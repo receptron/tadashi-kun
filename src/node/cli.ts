@@ -124,6 +124,13 @@ const readSource = async (file: string): Promise<SourceRead> => {
   }
 };
 
+// check would otherwise reuse saved work for a document it could not read, and report on it
+// as if it were current; verify only ever reports on the saved formula, so it just warns.
+const refuseUnreadableCheck = (command: Command, source: SourceRead): void => {
+  if (command === "check" && source.problem !== null && !source.missing)
+    throw new Error(source.problem);
+};
+
 // A missing source is the ordinary "cannot tell"; any other read failure deserves a word.
 const reportUnreadable = (source: SourceRead, io: Io): void => {
   if (source.problem !== null && !source.missing)
@@ -249,6 +256,7 @@ const runCommand = async (
   const source = await readSource(sourcePath(paths, state));
   const status = compareSource(state.sourceDigest, source.text);
   const plan = planSteps(command, state, status);
+  refuseUnreadableCheck(command, source);
   reportUnreadable(source, io);
   reportSourceChange(status, command, state, io);
   refuseEarly(plan, state, source, values);

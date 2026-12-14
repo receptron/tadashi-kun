@@ -4,28 +4,38 @@ const WRAP_RATIO = 0.8;
 const SENTENCE_END = /[。．.！？!?：:）)」』]$/;
 const BLOCK_START =
   /^(第\s*[0-9０-９一二三四五六七八九十百千]+\s*条|[0-9０-９]+[.．、)）]|[(（][0-9０-９一二三四五六七八九十]+[)）]|[・•\-－*])/;
+const LATIN_END = /[A-Za-z0-9,;]$/;
+const LATIN_START = /^[A-Za-z0-9]/;
 
 const lengthOf = (line: string): number => Array.from(line).length;
 
-const continues = (previous: string, line: string, fullLength: number): boolean =>
-  lengthOf(previous) >= WRAP_RATIO * fullLength &&
-  !SENTENCE_END.test(previous) &&
+// Only the physical line just above decides, so a long joined sentence cannot pull in a title.
+const continues = (above: string, line: string, fullLength: number): boolean =>
+  lengthOf(above) >= WRAP_RATIO * fullLength &&
+  !SENTENCE_END.test(above) &&
   !BLOCK_START.test(line);
 
-const joinInto = (lines: string[], line: string, fullLength: number): string[] => {
-  const previous = lines.at(-1);
-  if (previous === undefined || !continues(previous, line, fullLength)) return [...lines, line];
-  return [...lines.slice(0, -1), `${previous}${line}`];
-};
+const separator = (above: string, line: string): string =>
+  LATIN_END.test(above) && LATIN_START.test(line) ? " " : "";
 
-// Rejoins sentences that a PDF broke at the right margin; short lines (titles) stay on their own.
-export const joinWrappedLines = (text: string): string => {
-  const lines = text
+const physicalLines = (text: string): string[] =>
+  text
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter((line) => line.length > 0);
+
+// Rejoins sentences that a PDF broke at the right margin; short lines (titles) stay on their own.
+// This is an estimate from line lengths: a PDF does not record where its author ended a line.
+export const joinWrappedLines = (text: string): string => {
+  const lines = physicalLines(text);
   const fullLength = lines.reduce((longest, line) => Math.max(longest, lengthOf(line)), 0);
-  return lines
-    .reduce<string[]>((joined, line) => joinInto(joined, line, fullLength), [])
-    .join("\n");
+  const joined: string[][] = [];
+  lines.forEach((line, index) => {
+    const above = lines[index - 1];
+    const current = joined.at(-1);
+    if (above !== undefined && current !== undefined && continues(above, line, fullLength))
+      current.push(separator(above, line), line);
+    else joined.push([line]);
+  });
+  return joined.map((parts) => parts.join("")).join("\n");
 };

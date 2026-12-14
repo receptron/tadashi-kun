@@ -11,13 +11,16 @@ const FORMATS: Record<string, DocumentFormat> = {
 
 const UNSUPPORTED: Record<string, string> = {
   ".doc": "古い形式の Word のファイル",
+  ".docm": "マクロ付きの Word のファイル",
   ".rtf": "リッチテキストのファイル",
   ".pages": "Pages のファイル",
   ".odt": "OpenDocument のファイル",
   ".xls": "Excel のファイル",
   ".xlsx": "Excel のファイル",
+  ".xlsm": "Excel のファイル",
   ".ppt": "PowerPoint のファイル",
   ".pptx": "PowerPoint のファイル",
+  ".pptm": "PowerPoint のファイル",
 };
 
 const extensionOf = (fileName: string): string => {

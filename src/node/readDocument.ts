@@ -1,6 +1,6 @@
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import mammoth from "mammoth";
-import { extractText, getDocumentProxy } from "unpdf";
+import { extractText } from "unpdf";
 import { decodeText } from "../core/decodeText.js";
 import { chooseFormat, type DocumentFormat } from "../core/documentFormat.js";
 import { htmlToText } from "../core/htmlText.js";
@@ -9,6 +9,10 @@ import { joinWrappedLines } from "../core/pdfText.js";
 
 // A document the tool understands the format of but cannot use; the message is for the reader.
 export class UnreadableDocument extends Error {}
+
+// Far above any set of rules a person writes, and low enough that converting stays quick.
+export const MAX_DOCUMENT_BYTES = 20 * 1024 * 1024;
+const BYTES_PER_MEGABYTE = 1024 * 1024;
 
 const textOf = (bytes: Uint8Array, file: string): string => {
   const text = decodeText(bytes);
@@ -19,15 +23,40 @@ const textOf = (bytes: Uint8Array, file: string): string => {
   return text;
 };
 
+// Given bytes rather than a proxy, unpdf opens and always destroys the document itself.
 const pdfText = async (bytes: Uint8Array): Promise<string> => {
-  const pdf = await getDocumentProxy(bytes);
-  const { text } = await extractText(pdf, { mergePages: true });
+  const { text } = await extractText(bytes, { mergePages: true });
   return joinWrappedLines(text);
 };
 
+// Images carry no rules; reading them would only cost memory.
+const skipImage = mammoth.images.imgElement(() => Promise.resolve({ src: "" }));
+
 const docxText = async (bytes: Uint8Array): Promise<string> => {
-  const { value } = await mammoth.convertToHtml({ buffer: Buffer.from(bytes) });
+  const { value } = await mammoth.convertToHtml(
+    { buffer: Buffer.from(bytes) },
+    { convertImage: skipImage },
+  );
   return htmlToText(value);
+};
+
+const BINARY_NAMES: Partial<Record<DocumentFormat, string>> = { pdf: "PDF", docx: "Word" };
+
+// A broken or mislabelled file surfaces as a library error; say which format was expected.
+const binaryText = async (
+  read: () => Promise<string>,
+  format: DocumentFormat,
+  file: string,
+): Promise<string> => {
+  try {
+    return await read();
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new UnreadableDocument(
+      `${BINARY_NAMES[format] ?? format} のファイルとして読めません: ${file}（${reason}）`,
+      { cause: error },
+    );
+  }
 };
 
 const convert = async (
@@ -35,8 +64,8 @@ const convert = async (
   bytes: Uint8Array,
   file: string,
 ): Promise<string> => {
-  if (format === "pdf") return pdfText(bytes);
-  if (format === "docx") return docxText(bytes);
+  if (format === "pdf") return binaryText(() => pdfText(bytes), format, file);
+  if (format === "docx") return binaryText(() => docxText(bytes), format, file);
   const text = textOf(bytes, file);
   if (format === "markdown") return markdownToText(text);
   return format === "html" ? htmlToText(text) : text;
@@ -48,9 +77,18 @@ const requireWords = (text: string, format: DocumentFormat, file: string): strin
   throw new UnreadableDocument(`文章から文字を取り出せませんでした: ${file}${hint}`);
 };
 
+const refuseOversized = async (file: string): Promise<void> => {
+  const { size } = await stat(file);
+  if (size > MAX_DOCUMENT_BYTES)
+    throw new UnreadableDocument(
+      `文章のファイルが大きすぎます: ${file}（${MAX_DOCUMENT_BYTES / BYTES_PER_MEGABYTE} MB まで）`,
+    );
+};
+
 export const readDocumentText = async (file: string): Promise<string> => {
   const choice = chooseFormat(file);
   if (!choice.ok) throw new UnreadableDocument(choice.message);
+  await refuseOversized(file);
   const bytes = new Uint8Array(await readFile(file));
   return requireWords(await convert(choice.format, bytes, file), choice.format, file);
 };

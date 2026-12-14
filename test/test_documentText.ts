@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { writeFile, mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -9,8 +9,16 @@ import { chooseFormat } from "../src/core/documentFormat.js";
 import { htmlToText } from "../src/core/htmlText.js";
 import { markdownToText } from "../src/core/markdownText.js";
 import { joinWrappedLines } from "../src/core/pdfText.js";
-import { readDocumentText, UnreadableDocument } from "../src/node/readDocument.js";
+import {
+  MAX_DOCUMENT_BYTES,
+  readDocumentText,
+  UnreadableDocument,
+} from "../src/node/readDocument.js";
 import { examplePath, fixturePath } from "./helpers.js";
+
+// Large enough that a quadratic pass takes visibly long, small enough to stay quick otherwise.
+const LONG_RUN = 20000;
+const QUICK_MS = 1000;
 
 const labels = (text: string): string[] => splitArticles(text).map((article) => article.label);
 
@@ -47,6 +55,31 @@ describe("markdownToText", () => {
   });
 });
 
+describe("markdownToText keeps what is not markup", () => {
+  it("leaves names, closing marks outside headings, escapes and fenced text as written", () => {
+    assert.equal(markdownToText("USER_ID_A と snake_case_name"), "USER_ID_A と snake_case_name");
+    assert.equal(markdownToText("第1条 #"), "第1条 #");
+    assert.equal(markdownToText("## 第1条 目的 ##"), "第1条 目的");
+    assert.equal(markdownToText("[X](https://a/b_(c)) を見る"), "X を見る");
+    assert.equal(
+      markdownToText(String.raw`\*強調ではない\* と \_これも\_`),
+      "*強調ではない* と _これも_",
+    );
+    assert.equal(
+      markdownToText(["```", "---", "**そのまま**", "```"].join("\n")),
+      "---\n**そのまま**",
+    );
+  });
+
+  it("finishes quickly on long runs of spaces and marks", () => {
+    const started = performance.now();
+    markdownToText(
+      `${" ".repeat(LONG_RUN)}x\n${"- ".repeat(LONG_RUN)}x\n#${" ".repeat(LONG_RUN)}x`,
+    );
+    assert.ok(performance.now() - started < QUICK_MS);
+  });
+});
+
 describe("htmlToText", () => {
   it("puts each block on its own line and skips what a reader never sees", () => {
     const html = [
@@ -74,6 +107,20 @@ describe("htmlToText", () => {
     assert.equal(htmlToText("<p>第1条 閉じていない"), "第1条 閉じていない");
     assert.equal(htmlToText("<div><br></div>"), "");
     assert.equal(htmlToText("<script>第1条"), "");
+  });
+});
+
+describe("htmlToText keeps a block on one line however the source is laid out", () => {
+  it("ignores line breaks inside text, and keeps a table row together", () => {
+    assert.equal(htmlToText("<p>第1条 条件\n  結果</p>"), "第1条 条件 結果");
+    const row = "<table>\n<tr>\n  <td><p>第1条</p></td>\n  <td><p>本文</p></td>\n</tr>\n</table>";
+    assert.equal(htmlToText(row), "第1条 本文");
+    assert.equal(htmlToText("<pre>一行目\n二行目</pre>"), "一行目\n二行目");
+  });
+
+  it("shows the content of a page that never closes <head>, and hides templates", () => {
+    assert.equal(htmlToText("<head><title>T</title><p>第1条 本文"), "第1条 本文");
+    assert.equal(htmlToText("A<template><div>X</div></template>B"), "AB");
   });
 });
 
@@ -114,6 +161,34 @@ describe("joinWrappedLines", () => {
   });
 });
 
+describe("joinWrappedLines looks only at the line just above", () => {
+  it("does not let a joined sentence pull in the short lines after it", () => {
+    assert.deepEqual(joinWrappedLines("あいうえおかきくけこ\n短い\n別件").split("\n"), [
+      "あいうえおかきくけこ短い",
+      "別件",
+    ]);
+  });
+
+  it("keeps a space between words of a spaced language", () => {
+    assert.equal(joinWrappedLines("You must send\nthe form."), "You must send the form.");
+  });
+
+  it("starts a new article even after a long line that ends mid-sentence", () => {
+    assert.deepEqual(
+      joinWrappedLines("第1条 出張する場合は事前に申請し\n第2条 承認する").split("\n"),
+      ["第1条 出張する場合は事前に申請し", "第2条 承認する"],
+    );
+  });
+
+  it("finishes quickly on many lines", () => {
+    const started = performance.now();
+    joinWrappedLines(
+      Array.from({ length: LONG_RUN }, () => "あいうえおかきくけこさしすせそ").join("\n"),
+    );
+    assert.ok(performance.now() - started < QUICK_MS);
+  });
+});
+
 describe("splitArticles with spaced article numbers", () => {
   it("reads 「第 1 条」 as 第1条", () => {
     assert.deepEqual(labels("第 1 条 申請する。\n第　２　条 休む。\n第 3 条の2 届け出る。"), [
@@ -121,6 +196,7 @@ describe("splitArticles with spaced article numbers", () => {
       "第２条",
       "第3条の2",
     ]);
+    assert.deepEqual(labels("第 1 条 の 2 本文\n第 1 条の 3 本文"), ["第1条の2", "第1条の3"]);
   });
 });
 
@@ -189,10 +265,35 @@ describe("readDocumentText", () => {
         await write("old.doc", "x"),
         await write("binary.txt", Uint8Array.from([0xff, 0xff, 0xff])),
         await write("empty.md", "---\n"),
+        await write("broken.pdf", "これは PDF ではない"),
+        await write("broken.docx", "これは Word ではない"),
       ];
       for (const file of cases)
         await assert.rejects(readDocumentText(file), UnreadableDocument, file);
       assert.equal(await readDocumentText(await write("empty.txt", "")), "");
+      const oversized = await write("big.txt", "");
+      await truncate(oversized, MAX_DOCUMENT_BYTES + 1);
+      await assert.rejects(readDocumentText(oversized), /大きすぎます/);
+      await assert.rejects(readDocumentText(fixturePath("白紙.pdf")), /画像だけの PDF/);
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("readDocumentText on Markdown and HTML", () => {
+  it("splits Markdown and HTML versions of the rules into the same articles", async () => {
+    const folder = await mkdtemp(path.join(tmpdir(), "tadashi-read-"));
+    try {
+      const plain = splitArticles(await readDocumentText(examplePath("出張規程.txt")));
+      const lines = plain.map((article) => `${article.label} ${article.text}`);
+      const markdown = ["# 出張規程", "", ...lines.map((line) => `- **${line}**`)].join("\n");
+      const html = `<html><head><title>規程</title></head><body>${lines.map((line) => `<p>\n  ${line}\n</p>`).join("")}</body></html>`;
+      await writeFile(path.join(folder, "r.md"), markdown);
+      await writeFile(path.join(folder, "r.html"), html);
+      const fromMarkdown = splitArticles(await readDocumentText(path.join(folder, "r.md")));
+      assert.deepEqual(fromMarkdown.slice(1), plain);
+      assert.deepEqual(splitArticles(await readDocumentText(path.join(folder, "r.html"))), plain);
     } finally {
       await rm(folder, { recursive: true, force: true });
     }

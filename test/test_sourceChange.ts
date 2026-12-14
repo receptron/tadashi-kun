@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { splitArticles } from "../src/core/articles.js";
 import { compareSource, sourceDigest } from "../src/core/sourceChange.js";
+import { examplePath } from "./helpers.js";
 
 const original = "第1条 出張する場合は、事前に申請する。\n第2条 日帰りの出張は、申請を要しない。\n";
 
@@ -69,6 +71,15 @@ describe("compareSource", () => {
   it("keeps all 53 bits, so a pair that collided in 42 bits now differs", () => {
     const pair = ["第1条 上限額は364685円とする。", "第1条 上限額は1567154円とする。"];
     assert.equal(compareSource(sourceDigest(pair[0]), pair[1]), "changed");
-    assert.equal(sourceDigest(pair[0]), "articles-cyrb53-v3:11ccde0d32cf21");
+    assert.equal(sourceDigest(pair[0]), "articles-cyrb53-v2:11ccde0d32cf21");
+  });
+});
+
+describe("compareSource against digests already saved", () => {
+  it("still notices an edit against a digest saved by an earlier release", () => {
+    const saved = "articles-cyrb53-v2:b6d36e045fbf0";
+    const text = readFileSync(examplePath("出張規程.txt"), "utf8");
+    assert.equal(compareSource(saved, text), "unchanged");
+    assert.equal(compareSource(saved, text.replace("事前に", "事後に")), "changed");
   });
 });
