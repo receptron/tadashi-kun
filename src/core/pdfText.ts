@@ -40,11 +40,21 @@ export const joinWrappedLines = (text: string): string => {
   return joined.map((parts) => parts.join("")).join("\n");
 };
 
-export type PageContent = { textLength: number; imageCount: number };
+export type PageContent = { textLength: number; imageCount: number; imageCoverage: number };
 
-// A page with pictures and no text is most likely a scan; reading around it would miss its rules.
+// A picture over half the page with no more text than a page number is most likely a scan;
+// a logo covers less, and a scan with a text layer has more text.
+const SCAN_COVERAGE = 0.5;
+const PAGE_NUMBER_LENGTH = 4;
+
+const looksScanned = (page: PageContent): boolean =>
+  page.imageCount > 0 &&
+  (page.textLength === 0 ||
+    (page.imageCoverage >= SCAN_COVERAGE && page.textLength <= PAGE_NUMBER_LENGTH));
+
+// Reading around a scanned page would miss its rules without saying so.
 export const scannedPageNumbers = (pages: readonly PageContent[]): number[] =>
-  pages.flatMap((page, index) => (page.textLength === 0 && page.imageCount > 0 ? [index + 1] : []));
+  pages.flatMap((page, index) => (looksScanned(page) ? [index + 1] : []));
 
 export const scannedPagesMessage = (pageNumbers: readonly number[]): string =>
   `${pageNumbers.join("・")} ページ目に文字がなく、画像だけがあります（紙をスキャンしたページかもしれません）。文字を読み取る機能（OCR）のある道具で文字にしてから使ってください`;

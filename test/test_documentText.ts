@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, truncate, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { splitArticles } from "../src/core/articles.js";
+import { binaryKind } from "../src/core/binarySignature.js";
 import { decodeText } from "../src/core/decodeText.js";
 import { chooseFormat } from "../src/core/documentFormat.js";
 import { htmlToText } from "../src/core/htmlText.js";
 import { markdownToText } from "../src/core/markdownText.js";
+import { hasHiddenText } from "../src/core/wordHidden.js";
 import { joinWrappedLines, scannedPageNumbers, scannedPagesMessage } from "../src/core/pdfText.js";
 import {
   MAX_DOCUMENT_BYTES,
@@ -298,13 +300,17 @@ describe("joinWrappedLines at the margin threshold", () => {
 describe("scannedPageNumbers", () => {
   it("names pages with pictures and no text, and not blank or text pages", () => {
     const pages = [
-      { textLength: 12, imageCount: 0 },
-      { textLength: 0, imageCount: 1 },
-      { textLength: 0, imageCount: 0 },
-      { textLength: 30, imageCount: 2 },
-      { textLength: 0, imageCount: 3 },
+      { textLength: 12, imageCount: 0, imageCoverage: 0 },
+      { textLength: 0, imageCount: 1, imageCoverage: 0.1 },
+      { textLength: 0, imageCount: 0, imageCoverage: 0 },
+      { textLength: 300, imageCount: 2, imageCoverage: 1 },
+      { textLength: 0, imageCount: 3, imageCoverage: 0.9 },
+      { textLength: 1, imageCount: 1, imageCoverage: 0.7 },
+      { textLength: 4, imageCount: 1, imageCoverage: 0.5 },
+      { textLength: 5, imageCount: 1, imageCoverage: 0.9 },
+      { textLength: 2, imageCount: 1, imageCoverage: 0.49 },
     ];
-    assert.deepEqual(scannedPageNumbers(pages), [2, 5]);
+    assert.deepEqual(scannedPageNumbers(pages), [2, 5, 6, 7]);
     assert.deepEqual(scannedPageNumbers([]), []);
     assert.match(scannedPagesMessage([2, 5]), /^2・5 ページ目.*OCR/);
   });
@@ -418,7 +424,7 @@ describe("readDocumentText", () => {
       const oversized = await write("big.txt", "");
       await truncate(oversized, MAX_DOCUMENT_BYTES + 1);
       await assert.rejects(readDocumentText(oversized), /大きすぎます/);
-      await truncate(oversized, MAX_DOCUMENT_BYTES);
+      await writeFile(oversized, Buffer.alloc(MAX_DOCUMENT_BYTES, "a"));
       assert.equal((await readDocumentText(oversized)).length, MAX_DOCUMENT_BYTES);
       await assert.rejects(readDocumentText(fixturePath("白紙.pdf")), /画像だけの PDF/);
     } finally {
@@ -468,5 +474,97 @@ describe("readDocumentText refuses what it would read only in part", () => {
   it("refuses a PDF with a scanned page, and accepts one with a blank page", async () => {
     await assert.rejects(readDocumentText(fixturePath("表紙と画像.pdf")), /2 ページ目.*OCR/);
     assert.equal(await readDocumentText(fixturePath("表紙と白紙.pdf")), "Travel Policy");
+  });
+});
+
+describe("htmlToText keeps amounts and separators apart", () => {
+  it("marks superscripts and subscripts so 10² is not 102", () => {
+    assert.equal(htmlToText("<p>第1条 10<sup>2</sup>円</p>"), "第1条 10^2円");
+    assert.equal(htmlToText("<p>第1条 H<sub>2</sub>O</p>"), "第1条 H_2O");
+    assert.notEqual(htmlToText("<p>第1条 10<sup>2</sup>円</p>"), htmlToText("<p>第1条 102円</p>"));
+  });
+
+  it("keeps a space written as an entity in a page without <body>", () => {
+    const page = (space: string): string => `<head><title>T</title>第1条 10${space}20円`;
+    assert.equal(htmlToText(page("&nbsp;")), "第1条 10 20円");
+    assert.equal(htmlToText(page("&#32;")), htmlToText(page(" ")));
+  });
+
+  it("starts a new line at figures and dialogs", () => {
+    const html = "第1条 A<figure>第2条 B</figure>第3条 C<dialog open>第4条 D</dialog>";
+    assert.deepEqual(labels(htmlToText(html)), ["第1条", "第2条", "第3条", "第4条"]);
+  });
+
+  it("collapses full-width spaces in preformatted text as everywhere else", () => {
+    assert.equal(htmlToText("<pre>a\u3000\u3000b</pre>"), "a b");
+    assert.equal(markdownToText("```\na\u3000\u3000b\n```"), markdownToText("`a\u3000\u3000b`"));
+  });
+
+  it("hides noscript, and turns a newline inside a code span into a space", () => {
+    assert.equal(htmlToText("<p>A</p><noscript><p>B</p></noscript>"), "A");
+    assert.equal(markdownToText("第1条 `a\nb` c"), "第1条 a b c");
+  });
+});
+
+describe("joinWrappedLines and numbered items", () => {
+  it("does not join a numbered item onto a long line", () => {
+    const long = "あ".repeat(10);
+    assert.deepEqual(joinWrappedLines(`${long}\n1. 項目`).split("\n"), [long, "1. 項目"]);
+  });
+});
+
+describe("binaryKind", () => {
+  it("names PDF, compressed Office and old Office bytes, and binary data", () => {
+    assert.equal(binaryKind(new TextEncoder().encode("%PDF-1.4\n")), "PDF");
+    assert.match(binaryKind(Uint8Array.from([0x50, 0x4b, 0x03, 0x04])) ?? "", /圧縮/);
+    assert.match(binaryKind(Uint8Array.from([0xd0, 0xcf, 0x11, 0xe0])) ?? "", /古い形式/);
+    assert.match(binaryKind(Uint8Array.from([0x41, 0x00, 0x42])) ?? "", /文字ではない/);
+  });
+
+  it("leaves text, Shift_JIS and empty input alone", () => {
+    assert.equal(binaryKind(new TextEncoder().encode("第1条 申請する。")), null);
+    assert.equal(binaryKind(Uint8Array.from([0x91, 0xe6, 0x31, 0x8f, 0xf0])), null);
+    assert.equal(binaryKind(new Uint8Array()), null);
+    assert.equal(binaryKind(new TextEncoder().encode("%PD")), null);
+  });
+});
+
+describe("hasHiddenText", () => {
+  it("finds vanish marks that are on, and ignores ones turned off", () => {
+    assert.equal(hasHiddenText("<w:rPr><w:vanish/></w:rPr>"), true);
+    assert.equal(hasHiddenText('<w:rPr><w:vanish w:val="true"/></w:rPr>'), true);
+    assert.equal(hasHiddenText("<w:rPr><w:specVanish/></w:rPr>"), true);
+    assert.equal(hasHiddenText('<w:vanish w:val="0"/><w:vanish w:val="false"/>'), false);
+    assert.equal(hasHiddenText('<w:vanish w:val="off"/>'), false);
+    assert.equal(hasHiddenText("<w:rPr><w:b/></w:rPr>"), false);
+    assert.equal(hasHiddenText(""), false);
+  });
+});
+
+describe("readDocumentText on misnamed, hidden and broken-up documents", () => {
+  it("refuses a PDF saved under a text name", async () => {
+    const folder = await mkdtemp(path.join(tmpdir(), "tadashi-read-"));
+    try {
+      const bytes = await readFile(fixturePath("埋め込みなし.pdf"));
+      for (const name of ["r.txt", "r.md"]) {
+        await writeFile(path.join(folder, name), bytes);
+        await assert.rejects(readDocumentText(path.join(folder, name)), /PDF のファイルのようです/);
+      }
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses a Word file with hidden text", async () => {
+    await assert.rejects(readDocumentText(fixturePath("隠し文字.docx")), /隠し文字/);
+  });
+
+  it("separates words across Word page and column breaks, and marks superscripts", async () => {
+    const text = await readDocumentText(fixturePath("改ページ.docx"));
+    assert.deepEqual(text.split("\n"), ["第1条 10 20 30円", "第2条 10^2円"]);
+  });
+
+  it("refuses a PDF page that has only a page number over a full-page picture", async () => {
+    await assert.rejects(readDocumentText(fixturePath("画像とページ番号.pdf")), /2 ページ目/);
   });
 });

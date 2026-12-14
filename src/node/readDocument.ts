@@ -1,12 +1,15 @@
 import { readFile, stat } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import JSZip from "jszip";
 import mammoth from "mammoth";
 import { extractText, getDocumentProxy, inspectPages } from "unpdf";
+import { binaryKind, binaryKindMessage } from "../core/binarySignature.js";
 import { decodeText } from "../core/decodeText.js";
 import { chooseFormat, type DocumentFormat } from "../core/documentFormat.js";
 import { htmlToText } from "../core/htmlText.js";
 import { markdownToText } from "../core/markdownText.js";
 import { joinWrappedLines, scannedPageNumbers, scannedPagesMessage } from "../core/pdfText.js";
+import { HIDDEN_TEXT_MESSAGE, hasHiddenText } from "../core/wordHidden.js";
 import { droppedElements, droppedElementsMessage } from "../core/wordMessages.js";
 
 // A document the tool understands the format of but cannot use; the message is for the reader.
@@ -18,6 +21,8 @@ const MAX_DOCUMENT_MEBIBYTES = 20;
 export const MAX_DOCUMENT_BYTES = MAX_DOCUMENT_MEBIBYTES * BYTES_PER_MEBIBYTE;
 
 const textOf = (bytes: Uint8Array, file: string): string => {
+  const kind = binaryKind(bytes);
+  if (kind !== null) throw new UnreadableDocument(binaryKindMessage(file, kind));
   const text = decodeText(bytes);
   if (text === null)
     throw new UnreadableDocument(
@@ -45,11 +50,26 @@ const pdfText = async (bytes: Uint8Array): Promise<string> => {
 // Images carry no rules; reading them would only cost memory.
 const skipImage = mammoth.images.imgElement(() => Promise.resolve({ src: "" }));
 
+// mammoth ignores hidden text and keeps it; the parts that can mark text hidden are read first.
+const WORD_PARTS_WITH_FORMATTING = ["word/document.xml", "word/styles.xml"];
+
+const refuseHiddenText = async (bytes: Uint8Array): Promise<void> => {
+  const zip = await JSZip.loadAsync(bytes);
+  const parts = await Promise.all(
+    WORD_PARTS_WITH_FORMATTING.map(async (name) => (await zip.file(name)?.async("string")) ?? ""),
+  );
+  if (parts.some(hasHiddenText)) throw new Error(HIDDEN_TEXT_MESSAGE);
+};
+
+// A page or column break separates words as much as a line break does.
+const WORD_STYLE_MAP = ["br[type='page'] => br:fresh", "br[type='column'] => br:fresh"];
+
 const docxText = async (bytes: Uint8Array): Promise<string> => {
+  await refuseHiddenText(bytes);
   const { value, messages } = await mammoth.convertToHtml(
     { buffer: Buffer.from(bytes) },
     // A style map embedded in the file could map words to nothing; read the text as written.
-    { convertImage: skipImage, includeEmbeddedStyleMap: false },
+    { convertImage: skipImage, includeEmbeddedStyleMap: false, styleMap: WORD_STYLE_MAP },
   );
   const dropped = droppedElements(messages);
   if (dropped.length > 0) throw new Error(droppedElementsMessage(dropped));

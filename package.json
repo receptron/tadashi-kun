@@ -57,6 +57,7 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",
     "htmlparser2": "12.0.0",
+    "jszip": "3.10.2",
     "kuromoji": "^0.1.2",
     "mammoth": "1.13.1",
     "markdown-it": "15.0.3",

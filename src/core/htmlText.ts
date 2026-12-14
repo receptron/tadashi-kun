@@ -9,10 +9,12 @@ const BLOCK_TAGS = new Set([
   "br",
   "dd",
   "details",
+  "dialog",
   "div",
   "dl",
   "dt",
   "figcaption",
+  "figure",
   "footer",
   "h1",
   "h2",
@@ -39,6 +41,12 @@ const CELL_TAGS = new Set(["td", "th"]);
 const HIDDEN_TAGS = new Set(["script", "style", "template", "noscript", "title", "rt", "rp"]);
 // Everything else that may sit in <head>; any other element starts the body, tag or no tag.
 const HEAD_TAGS = new Set(["head", "html", "meta", "link", "base", ...HIDDEN_TAGS]);
+
+// 10<sup>2</sup> is not 102; a mark keeps the two amounts apart.
+const SCRIPT_MARKS = new Map([
+  ["sup", "^"],
+  ["sub", "_"],
+]);
 
 export type HtmlTextOptions = {
   // Word writes a soft line break as <br>; it continues the same paragraph.
@@ -81,6 +89,7 @@ const onOpen = (state: Collector, name: string, attributes: Record<string, strin
   state.open.push(hidden);
   if (hidden) state.hiddenDepth += 1;
   if (name === "pre") state.preDepth += 1;
+  push(state, SCRIPT_MARKS.get(name) ?? "");
   if (CELL_TAGS.has(name)) {
     push(state, " ");
     state.cellDepth += 1;
@@ -102,6 +111,7 @@ const onClose = (state: Collector, name: string): void => {
 const onText = (state: Collector, text: string): void => {
   if (state.hiddenDepth > 0) return;
   if (text.trim().length === 0 && state.inHead) return;
+  state.inHead = false;
   if (state.cellDepth > 0 && text.trim().length > 0) state.cellHasText = true;
   if (state.preDepth > 0 && state.cellDepth === 0) state.parts.push(text);
   else state.parts.push(text.replace(/\s+/g, " "));
@@ -110,7 +120,7 @@ const onText = (state: Collector, text: string): void => {
 const collapseLines = (raw: string): string =>
   raw
     .split("\n")
-    .map((line) => line.replace(/[ \t\f\r\u00a0]+/g, " ").trim())
+    .map((line) => line.replace(/[^\S\n]+/g, " ").trim())
     .filter((line) => line.length > 0)
     .join("\n");
 
