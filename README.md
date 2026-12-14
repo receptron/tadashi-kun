@@ -66,7 +66,7 @@ tadashi-kun verify <文章 または .tadashi.json>
 
   --llm auto|api|claude   --model <名前>   --no-llm
   --lean <パス>   --no-lean   --lean-out <ファイル>
-  --yes                   質問に最初の候補で答え、確認をすべて「はい」にする
+  --yes                   質問に最初の候補で答え、確認を「はい」にする（保存済みのものを捨てる場面では止まる）
 ```
 
 終了値は、矛盾なし 0、矛盾あり 1、エラーまたは Lean の検査に失敗 2 です。

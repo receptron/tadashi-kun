@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import {
   copyFileSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -16,8 +17,27 @@ import { examplePath } from "./helpers.js";
 
 const cli = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "src", "node", "cli.ts");
 
+// No credentials reach the child, so a test can never call a real language model.
+const childEnv = Object.fromEntries(
+  Object.entries(process.env).filter(([name]) => !name.startsWith("ANTHROPIC_")),
+);
+
 const runCli = (...args: string[]) =>
-  spawnSync(process.execPath, ["--import", "tsx", cli, ...args], { encoding: "utf8" });
+  spawnSync(process.execPath, ["--import", "tsx", cli, ...args], {
+    encoding: "utf8",
+    env: childEnv,
+  });
+
+const ENOUGH_REPLIES = 100;
+
+const runCliWithInput = (input: string, ...args: string[]) =>
+  spawnSync(process.execPath, ["--import", "tsx", cli, ...args], {
+    encoding: "utf8",
+    env: childEnv,
+    input,
+  });
+
+const replies = (first: string): string => `${first}\n${"1\n".repeat(ENOUGH_REPLIES)}`;
 
 describe("tadashi-kun verify", () => {
   it("exits 1 and names the conflict for the example", () => {
@@ -103,9 +123,9 @@ describe("saved work", () => {
     try {
       writeFileSync(source, editedText);
       const before = readFileSync(state, "utf8");
-      const result = runCli("check", source, "--no-llm", "--no-lean", "--yes");
+      const result = runCli("check", source, "--llm", "api", "--no-lean", "--yes");
       assert.equal(result.status, 2);
-      assert.match(result.stdout, /文章が、保存済みの答えと論理式を作ったときから変わっています/);
+      assert.match(result.stdout, /文章が、保存したときから変わっています/);
       assert.match(result.stderr, /上書きしないよう止めました/);
       assert.equal(readFileSync(state, "utf8"), before);
     } finally {
@@ -149,6 +169,81 @@ describe("saved work", () => {
       assert.ok(existsSync(statePath));
       const saved: unknown = JSON.parse(readFileSync(statePath, "utf8"));
       assert.equal(Object(saved).sourceText, originalText);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("formalize refuses answers given for an earlier text, and changes nothing", () => {
+    const { dir, source, state } = withSavedText(originalText);
+    try {
+      writeFileSync(source, editedText);
+      const before = readFileSync(state, "utf8");
+      const result = runCliWithInput("y\n", "formalize", source, "--no-llm");
+      assert.equal(result.status, 2);
+      assert.match(result.stderr, /保存済みの答えは、前の文章についてのものです/);
+      assert.equal(readFileSync(state, "utf8"), before);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("check on an edited text with --no-llm fails before discarding anything", () => {
+    const { dir, source, state } = withSavedText(originalText);
+    try {
+      writeFileSync(source, editedText);
+      const before = readFileSync(state, "utf8");
+      const result = runCliWithInput(replies("y"), "check", source, "--no-llm", "--no-lean");
+      assert.equal(result.status, 2);
+      assert.match(result.stderr, /言語モデルが要ります/);
+      assert.equal(readFileSync(state, "utf8"), before);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a cancelled check exits 2, since nothing was verified", () => {
+    const { dir, source, state } = withSavedText(originalText);
+    try {
+      writeFileSync(source, editedText);
+      const before = readFileSync(state, "utf8");
+      const result = runCliWithInput("n\n", "check", source, "--no-lean");
+      assert.equal(result.status, 2, result.stderr);
+      assert.match(result.stdout, /やめました/);
+      assert.equal(readFileSync(state, "utf8"), before);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a state file only finds its source next to itself", () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "tadashi-kun-test-"));
+    try {
+      const inner = path.join(dir, "inner");
+      mkdirSync(inner);
+      writeFileSync(path.join(dir, "outside.txt"), editedText);
+      const saved: unknown = JSON.parse(readFileSync(examplePath("出張規程.tadashi.json"), "utf8"));
+      const state = path.join(inner, "r.tadashi.json");
+      const escaping = { ...Object(saved), sourceFile: "../outside.txt", sourceText: originalText };
+      writeFileSync(state, JSON.stringify(escaping));
+      const result = runCli("verify", state, "--no-lean");
+      assert.equal(result.status, 1, result.stderr);
+      assert.doesNotMatch(result.stdout, /変わっています/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("follows the source file that was last given, when its extension changes", () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "tadashi-kun-test-"));
+    try {
+      copyFileSync(examplePath("出張規程.txt"), path.join(dir, "r.txt"));
+      assert.equal(runCli("ask", path.join(dir, "r.txt"), "--no-llm", "--yes").status, 0);
+      copyFileSync(examplePath("出張規程.txt"), path.join(dir, "r.md"));
+      const result = runCliWithInput(replies("y"), "ask", path.join(dir, "r.md"), "--no-llm");
+      assert.equal(result.status, 0, result.stderr);
+      const saved: unknown = JSON.parse(readFileSync(path.join(dir, "r.tadashi.json"), "utf8"));
+      assert.equal(Object(saved).sourceFile, "r.md");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
