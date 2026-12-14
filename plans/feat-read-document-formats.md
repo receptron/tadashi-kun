@@ -12,7 +12,7 @@
 | --- | --- |
 | `.md`・`.markdown` | `markdown-it` で HTML に直してから、HTML と同じに読む。`breaks` で一行を一行のままにする |
 | `.html`・`.htm` | `htmlparser2` で読み、段落・見出し・項目・表の行ごとに一行にする。`script`・`style`・`head`・`hidden` の要素は読まない。`<body>` が書かれていなくても、`head` に置けない要素から本文とみなす |
-| `.docx` | `mammoth` で HTML に直してから、HTML と同じに読む。段落の中の改行（`<br>`）は空白にする |
+| `.docx` | `mammoth` で HTML に直してから、HTML と同じに読む。段落の中の改行（`<br>`）は空白にする。mammoth が知らない要素（ルビなど）は中の文字ごと捨てられるので、その警告が出たら止まる |
 | `.pdf` | `unpdf` でページの文字を取り出す。埋め込まれていない日本語の字形のために、pdf.js の文字の対応表（`vendor/pdfjs-cmaps/`）を渡す。行の折り返しは、文の途中で切れている行を前の行につなぐ |
 | それ以外 | 文字のファイルとして読む。UTF-8 として読めなければ Shift_JIS として読む |
 
@@ -30,7 +30,7 @@
 - `mammoth`（BSD-2-Clause、Word の読み取りで広く使われている）
 - `unpdf`（MIT、依存なし。`pdfjs-dist` は大きすぎるため）
 - `markdown-it`（MIT。正規表現で印を外す方法は、コードの中身を壊したり、長い入力で遅くなったりしたため）
-- pdf.js の文字の対応表（Apache-2.0）を `vendor/pdfjs-cmaps/` に写して同梱する。`pdfjs-dist` を丸ごと入れずに、日本語の PDF を読むのに要る部分だけを持つため
+- pdf.js の文字の対応表（Adobe の使用条件。`cmaps/LICENSE` をそのまま同梱する）を `vendor/pdfjs-cmaps/` に写して同梱する。`pdfjs-dist` を丸ごと入れずに、日本語の PDF を読むのに要る部分だけを持つため
 
 どれも、出てから日が浅すぎない版に固定する。
 
