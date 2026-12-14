@@ -118,26 +118,28 @@ describe("formalizeStep", () => {
   });
 
   it("rebuilds a formula for a changed text when no answers were saved", async () => {
-    const formalization = loadExample("出張規程.tadashi.json");
-    const generate = fakeGenerate({ formalizations: [formalization] });
+    const rebuilt = loadExample("出張規程.tadashi.json");
+    const generate = fakeGenerate({ formalizations: [rebuilt] });
     const formulaOnly = {
-      ...loadExampleState("出張規程.tadashi.json"),
+      ...loadExampleState("出張規程-修正版.tadashi.json"),
       answers: [],
       sourceDigest: sourceDigest("第1条 別の文章。"),
     };
     const after = await formalizeStep(sourceText, formulaOnly, deps({ generate }));
     assert.equal(after.sourceDigest, sourceDigest(sourceText));
+    assert.deepEqual(after.formalization, rebuilt);
   });
 
   it("accepts answers whose text is the same or was never recorded", async () => {
-    const formalization = loadExample("出張規程.tadashi.json");
+    const rebuilt = loadExample("出張規程-修正版.tadashi.json");
     const answered = loadExampleState("出張規程.tadashi.json");
     const states = [answered, { ...answered, sourceDigest: sourceDigest(`\n${sourceText}`) }];
     await Promise.all(
       states.map(async (state) => {
-        const generate = fakeGenerate({ formalizations: [formalization] });
+        const generate = fakeGenerate({ formalizations: [rebuilt] });
         const after = await formalizeStep(sourceText, state, deps({ generate }));
         assert.equal(after.sourceDigest, sourceDigest(sourceText));
+        assert.deepEqual(after.formalization, rebuilt);
       }),
     );
   });

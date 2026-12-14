@@ -11,15 +11,26 @@ const parseChoice = (reply: string, options: string[]): number | null => {
 
 type Ask = (prompt: string) => Promise<string>;
 
+const INPUT_ENDED = "入力が終わったので止めました";
+
+// readline rejects with an English "Aborted with Ctrl+D" when the terminal closes its input.
+const askTerminal = async (readline: Interface, prompt: string): Promise<string> => {
+  try {
+    return await readline.question(prompt);
+  } catch (error) {
+    throw new Error(INPUT_ENDED, { cause: error });
+  }
+};
+
 // question() drops piped lines that arrive before it is called, so a pipe is read through the
 // line iterator, which buffers them; a terminal keeps question(), which redraws its prompt on edits.
 const createAsk = (readline: Interface): Ask => {
-  if (process.stdin.isTTY) return (prompt) => readline.question(prompt);
+  if (process.stdin.isTTY) return (prompt) => askTerminal(readline, prompt);
   const lines = readline[Symbol.asyncIterator]();
   return async (prompt) => {
     process.stdout.write(prompt);
     const next = await lines.next();
-    if (next.done === true) throw new Error("入力が終わったので止めました");
+    if (next.done === true) throw new Error(INPUT_ENDED);
     return String(next.value);
   };
 };
