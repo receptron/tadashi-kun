@@ -223,6 +223,17 @@ describe("generated Lean passes the real checker", { skip: skipWithoutLean }, ()
     await assertModelPasses(wideRule(DEEP_WIDE_RULE));
   });
 
+  it("for a conclusion of alternatives wider than a flat chain can nest", async () => {
+    const alternatives = [...Array(DEEP_WIDE_RULE - 1).fill(lit("B")), lit("B", true)];
+    await assertModelPasses(
+      formalizationOf(
+        ["A", "B"],
+        [rule("alternatives", Array(SPLIT_CONDITIONS).fill(lit("A", true)), "any", alternatives)],
+        [[lit("A", true), lit("B", true)]],
+      ),
+    );
+  });
+
   it("for an assumption that repeats one literal many times", async () => {
     await assertModelPasses(formalizationOf(["A"], [], [Array(REPEATED_LITERALS).fill(lit("A"))]));
   });
