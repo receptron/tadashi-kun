@@ -110,9 +110,10 @@ const proveEachConjunct = (count: number): string => {
   return `  refine ${balanced(holes, (left, right) => `⟨${left}, ${right}⟩`)} <;> decide`;
 };
 
-// Deciding a clause builds two instances per literal, plus one for the clause itself.
-const INSTANCES_PER_LITERAL = 2;
-const INSTANCES_PER_CLAUSE = 1;
+// Deciding a clause builds up to three instances per literal (the literal, its negation, its
+// connective) and up to three for the clause (the quantifier, the implication, an empty side).
+const INSTANCES_PER_LITERAL = 3;
+const INSTANCES_PER_CLAUSE = 3;
 const LEAN_DEFAULT_INSTANCE_SIZE = 128;
 
 const literalCounts = (formalization: Formalization, analysis: Analysis): number[] => [

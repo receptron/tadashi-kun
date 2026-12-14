@@ -82,7 +82,7 @@ describe("generateLean", () => {
       )?.[1];
     assert.equal(sizeOf(loadExample("出張規程-修正版.tadashi.json")), "128");
     const repeated = formalizationOf(["A"], [], [Array(REPEATED_LITERALS).fill(lit("A"))]);
-    assert.equal(sizeOf(repeated), String(2 * REPEATED_LITERALS + 1));
+    assert.equal(sizeOf(repeated), String(3 * REPEATED_LITERALS + 3));
   });
 });
 
@@ -221,6 +221,22 @@ describe("generated Lean passes the real checker", { skip: skipWithoutLean }, ()
 
   it("for an assumption that repeats one literal many times", async () => {
     await assertModelPasses(formalizationOf(["A"], [], [Array(REPEATED_LITERALS).fill(lit("A"))]));
+  });
+
+  it("for an assumption that repeats one negated literal many times", async () => {
+    await assertModelPasses(
+      formalizationOf(["A"], [], [Array(REPEATED_LITERALS).fill(lit("A", true))]),
+    );
+  });
+
+  it("for wide conditions with an empty conclusion of either kind", async () => {
+    const kinds: Array<"all" | "any"> = ["all", "any"];
+    for (const kind of kinds) {
+      const conditions = Array(FIRST_OVERSIZED_RULE).fill(lit("A"));
+      await assertModelPasses(
+        formalizationOf(["A"], [rule("wide", conditions, kind, [])], [[lit("A", true)]]),
+      );
+    }
   });
 
   it("and rejects the same proof once it is replaced by sorry", async () => {
