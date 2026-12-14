@@ -188,6 +188,7 @@ describe("saved work", () => {
       const result = runCliWithInput("y\n", "formalize", source, "--no-llm");
       assert.equal(result.status, 2);
       assert.match(result.stderr, /保存済みの答えは、前の文章についてのものです/);
+      assert.doesNotMatch(result.stdout, /捨てて/);
       assert.equal(readFileSync(state, "utf8"), before);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -203,6 +204,7 @@ describe("saved work", () => {
       assert.equal(result.status, 2);
       assert.match(result.stderr, /言語モデルが要ります/);
       assert.match(result.stdout, /文章が、保存したときから変わっています/);
+      assert.doesNotMatch(result.stdout, /捨てて/);
       assert.equal(readFileSync(state, "utf8"), before);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -293,6 +295,7 @@ describe("saved work", () => {
       '  if (!prompt.includes("事後に届け出る")) process.exit(3);',
       "  const asking = prompt.includes('\"questions\"');",
       '  if (!asking && !prompt.includes("上司")) process.exit(4);',
+      '  if (!asking && process.env.FAKE_CLAUDE_FAIL_FORMALIZE === "1") process.exit(5);',
       `  const answer = asking ? { questions: [${JSON.stringify(fakeQuestion)}] } : ${JSON.stringify(formalization)};`,
       "  process.stdout.write(JSON.stringify({ result: JSON.stringify(answer) }));",
       "});",
@@ -356,6 +359,7 @@ describe("saved work", () => {
       const result = runCliWithInput("1\n", "ask", source, "--no-llm");
       assert.equal(result.status, 2);
       assert.match(result.stdout, /y か n で答えてください/);
+      assert.match(result.stdout, /質問からやり直しますか？（論理式は消えたままになります/);
       assert.equal(readFileSync(state, "utf8"), before);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -373,7 +377,7 @@ describe("saved work", () => {
         const asked = runCliWithInput("", "ask", state, "--no-llm");
         assert.equal(asked.status, 2);
         assert.match(asked.stderr, /文章のファイルを読み込めません/);
-        assert.doesNotMatch(asked.stdout, /捨てて作り直しますか/);
+        assert.doesNotMatch(asked.stdout, /捨てて/);
         const verified = runCli("verify", state, "--no-lean");
         assert.equal(verified.status, 1, verified.stderr);
         assert.match(verified.stdout, /矛盾 1:/);
@@ -403,6 +407,39 @@ describe("saved work", () => {
         assert.match(result.stdout, /注意: 文章が、論理式を作ったときから変わっています/);
       } finally {
         rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it(
+    "check keeps the new answers on disk when formalizing then fails",
+    { skip: process.platform === "win32" ? "the fake claude is a shebang script" : false },
+    () => {
+      const fake = fakeClaudeDir();
+      const { dir, source, state } = withSavedText(originalText);
+      const env = {
+        ...childEnv,
+        PATH: `${fake}${path.delimiter}${childEnv.PATH ?? ""}`,
+        FAKE_CLAUDE_FAIL_FORMALIZE: "1",
+      };
+      try {
+        writeFileSync(source, editedText);
+        const input = `y\n2\n${"y\n".repeat(ENOUGH_REPLIES)}`;
+        const result = spawnSync(
+          process.execPath,
+          ["--import", "tsx", cli, "check", state, "--llm", "claude", "--no-lean"],
+          { encoding: "utf8", env, input },
+        );
+        assert.equal(result.status, 2, result.stdout);
+        const saved: unknown = JSON.parse(readFileSync(state, "utf8"));
+        assert.equal(Object(saved).sourceDigest, sourceDigest(editedText));
+        assert.equal(Object(saved).formalization, null);
+        const answers: unknown = Object(saved).answers;
+        assert.ok(Array.isArray(answers));
+        assert.ok(answers.some((answer: unknown) => Object(answer).answer === "上司"));
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+        rmSync(fake, { recursive: true, force: true });
       }
     },
   );

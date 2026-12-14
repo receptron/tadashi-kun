@@ -13,6 +13,7 @@ import {
 } from "../core/sourceChange.js";
 import { emptyState, stateSchema, type State } from "../core/state.js";
 import { findLean, runLean } from "./lean.js";
+import { siblingSourcePath } from "./sourcePath.js";
 import { createGenerator, isClaudeAvailable, type GenerateJson } from "./llm.js";
 import { askStep, exitCodeFor, formalizeStep, verifyStep, type Deps, type Io } from "./pipeline.js";
 import { createTerminalIo } from "./terminal.js";
@@ -75,12 +76,10 @@ const saveState = async (paths: Paths, state: State): Promise<void> => {
   await writeFile(paths.state, `${JSON.stringify(state, null, 2)}\n`, "utf8");
 };
 
-// A state file names its source by base name only, so `../` cannot reach another folder.
 const sourcePath = (paths: Paths, state: State): string =>
   paths.source !== ""
     ? paths.source
-    : // join would collapse `link/..` lexically, while the OS resolves the link first.
-      `${path.dirname(paths.state)}${path.sep}${path.basename(state.sourceFile)}`;
+    : siblingSourcePath(paths.state, state.sourceFile, path, process.cwd());
 
 type SourceRead = { file: string; text: string | null; problem: string | null; missing: boolean };
 
@@ -146,6 +145,12 @@ const createLeanRunner = (values: Options, print: (line: string) => void): Deps[
   return (source) => runLean(leanPath, source, values["lean-out"]);
 };
 
+// ask alone clears a saved formula without making a new one, which the prompt has to say.
+const formulaNote = (plan: StepPlan): string =>
+  plan.ask && !plan.formalize && plan.discards.some((item) => item.includes("論理式"))
+    ? "（論理式は消えたままになります。作り直すには、そのあと formalize を実行してください）"
+    : "";
+
 const confirmDiscard = async (
   plan: StepPlan,
   paths: Paths,
@@ -154,11 +159,14 @@ const confirmDiscard = async (
 ): Promise<boolean> => {
   if (plan.discards.length === 0) return true;
   const what = plan.discards.join("と");
+  const redo = plan.ask
+    ? { plain: "質問からやり直す", question: "質問からやり直しますか？" }
+    : { plain: "作り直す", question: "作り直しますか？" };
   if (values.yes)
     throw new Error(
-      `${what}を上書きしないよう止めました（${paths.state}）。作り直すなら --yes を外して実行してください`,
+      `${what}を上書きしないよう止めました（${paths.state}）。${redo.plain}なら --yes を外して実行してください`,
     );
-  return io.confirm(`${what}を捨てて作り直しますか？`);
+  return io.confirm(`${what}を捨てて${redo.question}${formulaNote(plan)}`);
 };
 
 const reportSourceChange = (status: SourceStatus, command: Command, state: State, io: Io): void => {
