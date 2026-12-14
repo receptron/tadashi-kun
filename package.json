@@ -2,8 +2,27 @@
   "name": "tadashi-kun",
   "version": "0.1.0",
   "description": "日本語の規程の曖昧さを聞き出し、矛盾を見つけて Lean 4 で確かめる CLI",
+  "keywords": [
+    "lean4",
+    "japanese",
+    "contradiction",
+    "consistency",
+    "rules",
+    "kuromoji",
+    "claude",
+    "cli"
+  ],
+  "author": "isamu",
   "type": "module",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/receptron/tadashi-kun.git"
+  },
+  "homepage": "https://github.com/receptron/tadashi-kun#readme",
+  "bugs": {
+    "url": "https://github.com/receptron/tadashi-kun/issues"
+  },
   "bin": {
     "tadashi-kun": "lib/node/cli.js"
   },
@@ -20,7 +39,8 @@
     }
   },
   "files": [
-    "lib"
+    "lib",
+    "examples"
   ],
   "engines": {
     "node": ">=24"
@@ -30,7 +50,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "lint": "eslint src test",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
-    "test": "node --import tsx --test \"test/**/test_*.ts\""
+    "test": "node --import tsx --test \"test/**/test_*.ts\"",
+    "prepublishOnly": "yarn build"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",
