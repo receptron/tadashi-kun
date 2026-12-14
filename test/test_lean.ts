@@ -24,6 +24,16 @@ const DEEP_RULES = 256;
 const ODD_RULES = 1;
 // As many predicates in one rule as the plain search handles.
 const WIDE_RULE = 20;
+// The narrowest rule of positive conditions and one conclusion whose instance search outgrows
+// Lean's default size limit.
+const FIRST_OVERSIZED_RULE = 64;
+// Negated conditions and conclusions that fit the default limit on each side but not together.
+const SPLIT_CONDITIONS = 31;
+const SPLIT_CONCLUSIONS = 33;
+// A rule wide enough that one flat chain of its conditions exceeds Lean's maximum recursion depth.
+const DEEP_WIDE_RULE = 300;
+// The same literal repeated in one assumption, as long as the clause in issue #11.
+const REPEATED_LITERALS = 100;
 const leanPath = findLean(undefined, process.env);
 const skipWithoutLean = leanPath === null ? "lean が見つからない" : false;
 
@@ -67,6 +77,16 @@ describe("generateLean", () => {
     const document = generateLean(formalization, analyze(formalization));
     assert.equal(document.theorems.length, 0);
     assert.equal(document.skipped.length, 1);
+  });
+
+  it("raises the instance search limit to fit the widest clause, never below Lean's default", () => {
+    const sizeOf = (formalization: Formalization) =>
+      generateLean(formalization, analyze(formalization)).source.match(
+        /^set_option synthInstance\.maxSize (\d+) in\ntheorem consistent :/m,
+      )?.[1];
+    assert.equal(sizeOf(loadExample("出張規程-修正版.tadashi.json")), "128");
+    const repeated = formalizationOf(["A"], [], [Array(REPEATED_LITERALS).fill(lit("A"))]);
+    assert.equal(sizeOf(repeated), String(3 * REPEATED_LITERALS + 3));
   });
 });
 
@@ -181,17 +201,72 @@ describe("generated Lean passes the real checker", { skip: skipWithoutLean }, ()
     assert.equal(verdict.ok, true, JSON.stringify(verdict));
   });
 
-  it("for a consistent document with one wide rule", async () => {
-    const ids = Array.from({ length: WIDE_RULE }, (__, index) => `P${index}`);
+  const wideRule = (count: number): Formalization => {
+    const ids = Array.from({ length: count }, (__, index) => `P${index}`);
     const conditions = ids.slice(1).map((id) => lit(id));
-    const formalization = formalizationOf(
+    return formalizationOf(
       ids,
       [rule("wide", conditions, "all", [lit("P0")])],
       [[lit("P0", true)]],
     );
-    const document = generateLean(formalization, analyze(formalization));
-    const verdict = await check(document.source, document.theorems);
-    assert.equal(verdict.ok, true, JSON.stringify(verdict));
+  };
+
+  it("for a consistent document with one wide rule", async () => {
+    await assertModelPasses(wideRule(WIDE_RULE));
+  });
+
+  it("for a rule too wide for Lean's default instance search", async () => {
+    await assertModelPasses(wideRule(FIRST_OVERSIZED_RULE));
+  });
+
+  it("for a rule wider than a flat chain can nest", async () => {
+    await assertModelPasses(wideRule(DEEP_WIDE_RULE));
+  });
+
+  it("for a conclusion of alternatives wider than a flat chain can nest", async () => {
+    const alternatives = [...Array(DEEP_WIDE_RULE - 1).fill(lit("B")), lit("B", true)];
+    await assertModelPasses(
+      formalizationOf(
+        ["A", "B"],
+        [rule("alternatives", Array(SPLIT_CONDITIONS).fill(lit("A", true)), "any", alternatives)],
+        [[lit("A", true), lit("B", true)]],
+      ),
+    );
+  });
+
+  it("for an assumption that repeats one literal many times", async () => {
+    await assertModelPasses(formalizationOf(["A"], [], [Array(REPEATED_LITERALS).fill(lit("A"))]));
+  });
+
+  it("for an assumption that repeats one negated literal many times", async () => {
+    await assertModelPasses(
+      formalizationOf(["A"], [], [Array(REPEATED_LITERALS).fill(lit("A", true))]),
+    );
+  });
+
+  it("for wide conditions with an empty conclusion of either kind", async () => {
+    const kinds: Array<"all" | "any"> = ["all", "any"];
+    for (const kind of kinds) {
+      const conditions = Array(FIRST_OVERSIZED_RULE).fill(lit("A"));
+      await assertModelPasses(
+        formalizationOf(["A"], [rule("wide", conditions, kind, [])], [[lit("A", true)]]),
+      );
+    }
+  });
+
+  it("for a rule whose width is split between conditions and conclusion", async () => {
+    const kinds: Array<"all" | "any"> = ["all", "any"];
+    for (const kind of kinds) {
+      const conditions = Array(SPLIT_CONDITIONS).fill(lit("A", true));
+      const conclusion = Array(SPLIT_CONCLUSIONS).fill(lit("B", true));
+      await assertModelPasses(
+        formalizationOf(
+          ["A", "B"],
+          [rule("split", conditions, kind, conclusion)],
+          [[lit("A", true)]],
+        ),
+      );
+    }
   });
 
   it("and rejects the same proof once it is replaced by sorry", async () => {

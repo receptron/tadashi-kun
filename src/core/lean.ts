@@ -33,7 +33,10 @@ const leanJoin = (
   operator: "∧" | "∨",
 ): string => {
   if (literals.length === 0) return operator === "∧" ? "True" : "False";
-  return literals.map((literal) => leanLiteral(literal, term, nameOf)).join(` ${operator} `);
+  return balanced(
+    literals.map((literal) => leanLiteral(literal, term, nameOf)),
+    (left, right) => `(${left} ${operator} ${right})`,
+  );
 };
 
 const leanRuleBody = (rule: Rule, term: string, nameOf: Naming): string => {
@@ -107,6 +110,27 @@ const proveEachConjunct = (count: number): string => {
   return `  refine ${balanced(holes, (left, right) => `⟨${left}, ${right}⟩`)} <;> decide`;
 };
 
+// Deciding a clause builds up to three instances per literal (the literal, its negation, its
+// connective) and up to three for the clause (the quantifier, the implication, an empty side).
+const INSTANCES_PER_LITERAL = 3;
+const INSTANCES_PER_CLAUSE = 3;
+const LEAN_DEFAULT_INSTANCE_SIZE = 128;
+
+const literalCounts = (formalization: Formalization, analysis: Analysis): number[] => [
+  ...formalization.rules.map((rule) => rule.when.length + rule.then.literals.length),
+  ...analysis.assumptions.map((assumption) => assumption.literals.length),
+];
+
+const instanceSizeOption = (formalization: Formalization, analysis: Analysis): string => {
+  const widest = literalCounts(formalization, analysis).reduce(
+    (most, count) => Math.max(most, count),
+    0,
+  );
+  const needed = INSTANCES_PER_LITERAL * widest + INSTANCES_PER_CLAUSE;
+  const size = Math.max(LEAN_DEFAULT_INSTANCE_SIZE, needed);
+  return `set_option synthInstance.maxSize ${size} in`;
+};
+
 const modelTheorem = (formalization: Formalization, analysis: Analysis, size: number): string[] => {
   const ruleClauses = formalization.rules.map(
     (rule) => `(∀ t : Fin ${size}, ${leanRuleBody(rule, "t", modelName)})`,
@@ -116,6 +140,7 @@ const modelTheorem = (formalization: Formalization, analysis: Analysis, size: nu
   );
   const conjuncts = [...ruleClauses, ...assumptionClauses];
   return [
+    instanceSizeOption(formalization, analysis),
     "theorem consistent :",
     `    ${balanced(conjuncts, (left, right) => `(${left} ∧\n    ${right})`)} := by`,
     proveEachConjunct(conjuncts.length),
