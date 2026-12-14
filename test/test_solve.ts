@@ -5,11 +5,10 @@ import {
   analyze,
   findWitness,
   literalHolds,
-  MAX_PREDICATES,
   minimizeConflict,
   ruleHolds,
-  type Assignment,
 } from "../src/core/solve.js";
+import type { Assignment } from "../src/core/search.js";
 import {
   createRandom,
   formalizationOf,
@@ -21,6 +20,7 @@ import {
 } from "./helpers.js";
 
 const RANDOM_CASES = 400;
+const WIDE_PREDICATES = 60;
 
 const everyAssignment = (predicateIds: string[]): Assignment[] =>
   Array.from({ length: 2 ** predicateIds.length }, (__, mask) =>
@@ -37,6 +37,27 @@ const satisfiableByEnumeration = (
       assumption.literals.every((literal) => literalHolds(literal, assignment)) &&
       rules.every((candidate) => ruleHolds(candidate, assignment)),
   );
+
+// The order findWitness promises: used predicates sorted by name, each tried false before true.
+const firstByEnumeration = (rules: Rule[], assumption: Assumption): Assignment | null => {
+  const literals = [
+    ...rules.flatMap((r) => [...r.when, ...r.then.literals]),
+    ...assumption.literals,
+  ];
+  const ids = [...new Set(literals.map((literal) => literal.predicate))].sort();
+  const ordered = Array.from({ length: 2 ** ids.length }, (__, rank) =>
+    Object.fromEntries(
+      ids.map((id, position) => [id, ((rank >> (ids.length - 1 - position)) & 1) === 1]),
+    ),
+  );
+  return (
+    ordered.find(
+      (assignment) =>
+        assumption.literals.every((literal) => literalHolds(literal, assignment)) &&
+        rules.every((candidate) => ruleHolds(candidate, assignment)),
+    ) ?? null
+  );
+};
 
 describe("analyze on the examples", () => {
   it("finds the conflict among articles 2, 3, 4 and 5 and leaves article 1 out", () => {
@@ -96,15 +117,20 @@ describe("edge cases", () => {
     assert.deepEqual(analysis.model, [{ A: false }]);
   });
 
-  it("refuses more predicates than it can enumerate", () => {
-    const ids = Array.from({ length: MAX_PREDICATES + 1 }, (__, index) => `P${index}`);
-    const wide = rule(
-      "wide",
-      ids.map((id) => lit(id)),
-      "all",
-      [],
+  it("handles far more predicates than plain enumeration could", () => {
+    const ids = Array.from(
+      { length: WIDE_PREDICATES },
+      (__, index) => `P${String(index).padStart(2, "0")}`,
     );
-    assert.throws(() => findWitness([wide], { id: "a", description: "", literals: [] }), /上限/);
+    const chain = ids
+      .slice(1)
+      .map((id, index) => rule(`r${index}`, [lit(ids[index])], "all", [lit(id)]));
+    const start = { id: "a", description: "", literals: [lit(ids[0])] };
+    const witness = findWitness(chain, start);
+    assert.ok(witness !== null);
+    assert.ok(ids.every((id) => witness[id]));
+    const closing = rule("close", [lit(ids[ids.length - 1])], "all", [lit(ids[0], true)]);
+    assert.equal(findWitness([...chain, closing], start), null);
   });
 });
 
@@ -135,6 +161,22 @@ describe("generated rule sets", () => {
               `${context} (without ${dropped.id})`,
             );
           });
+        });
+      },
+    );
+  });
+
+  it(`return the first satisfying assignment in enumeration order (seed ${seed})`, () => {
+    const random = createRandom(seed);
+    Array.from({ length: RANDOM_CASES }, () => randomFormalization(random)).forEach(
+      (formalization, caseIndex) => {
+        analyze(formalization).assumptions.forEach((assumption) => {
+          const context = `seed ${seed}, case ${caseIndex}: ${JSON.stringify(formalization)}`;
+          assert.deepEqual(
+            findWitness(formalization.rules, assumption),
+            firstByEnumeration(formalization.rules, assumption),
+            context,
+          );
         });
       },
     );

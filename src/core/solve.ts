@@ -1,8 +1,8 @@
 import type { Assumption, Formalization, Literal, Rule } from "./schema.js";
+import { firstSatisfying, type Assignment, type Clause } from "./search.js";
 
-export const MAX_PREDICATES = 20;
-
-export type Assignment = Record<string, boolean>;
+// Worst-case search is exponential; this bounds one call so a hard input stops instead of hanging.
+export const MAX_SEARCH_STEPS = 1_000_000;
 
 export type Conflict = {
   assumption: Assumption;
@@ -41,31 +41,26 @@ const predicatesUsedBy = (rules: Rule[], assumption: Assumption): string[] => {
   return [...new Set(literals.map((literal) => literal.predicate))].sort();
 };
 
-const searchAssignment = (
-  predicateIds: string[],
-  accepts: (assignment: Assignment) => boolean,
-  partial: Assignment = {},
-): Assignment | null => {
-  if (predicateIds.length === 0) return accepts(partial) ? partial : null;
-  const [head, ...rest] = predicateIds;
-  return (
-    searchAssignment(rest, accepts, { ...partial, [head]: false }) ??
-    searchAssignment(rest, accepts, { ...partial, [head]: true })
-  );
+const negate = (literal: Literal): Literal => ({ ...literal, negated: !literal.negated });
+
+const ruleClauses = (rule: Rule): Clause[] => {
+  const unless = rule.when.map(negate);
+  return rule.then.kind === "any"
+    ? [[...unless, ...rule.then.literals]]
+    : rule.then.literals.map((literal) => [...unless, literal]);
 };
 
-export const findWitness = (rules: Rule[], assumption: Assumption): Assignment | null => {
-  const predicateIds = predicatesUsedBy(rules, assumption);
-  if (predicateIds.length > MAX_PREDICATES) {
-    throw new Error(
-      `述語が ${predicateIds.length} 個あり、総当たりの上限 ${MAX_PREDICATES} 個を超えています`,
-    );
-  }
-  const accepts = (assignment: Assignment) =>
-    assumption.literals.every((literal) => literalHolds(literal, assignment)) &&
-    rules.every((rule) => ruleHolds(rule, assignment));
-  return searchAssignment(predicateIds, accepts);
-};
+const clausesOf = (rules: Rule[], assumption: Assumption): Clause[] => [
+  ...assumption.literals.map((literal) => [literal]),
+  ...rules.flatMap(ruleClauses),
+];
+
+export const findWitness = (rules: Rule[], assumption: Assumption): Assignment | null =>
+  firstSatisfying(
+    predicatesUsedBy(rules, assumption),
+    clausesOf(rules, assumption),
+    MAX_SEARCH_STEPS,
+  );
 
 export const minimizeConflict = (rules: Rule[], assumption: Assumption): Rule[] =>
   rules.reduce<Rule[]>((kept, rule) => {
