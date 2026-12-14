@@ -6,6 +6,7 @@ import { extractFormFields, extractText, getDocumentProxy, inspectPages } from "
 import { binaryKind, binaryKindMessage } from "../core/binarySignature.js";
 import { decodeText } from "../core/decodeText.js";
 import { chooseFormat, type DocumentFormat } from "../core/documentFormat.js";
+import { FORM_VALUES_MESSAGE, hasFormValues } from "../core/htmlForms.js";
 import { htmlToText } from "../core/htmlText.js";
 import { markdownToText } from "../core/markdownText.js";
 import {
@@ -19,7 +20,7 @@ import {
 } from "../core/pdfText.js";
 import { HIDDEN_TEXT_MESSAGE, hasHiddenText } from "../core/wordHidden.js";
 import { droppedElements, droppedElementsMessage } from "../core/wordMessages.js";
-import { scriptStyleMappings } from "../core/wordStyles.js";
+import { hasStyledScript, STYLED_SCRIPT_MESSAGE } from "../core/wordStyles.js";
 
 // A document the tool understands the format of but cannot use; the message is for the reader.
 export class UnreadableDocument extends Error {}
@@ -91,14 +92,19 @@ const readFormattingParts = async (bytes: Uint8Array): Promise<string[]> => {
 // A page or column break separates words as much as a line break does.
 const WORD_STYLE_MAP = ["br[type='page'] => br:fresh", "br[type='column'] => br:fresh"];
 
+const webPageText = (html: string): string => {
+  if (hasFormValues(html)) throw new Error(FORM_VALUES_MESSAGE);
+  return htmlToText(html);
+};
+
 const docxText = async (bytes: Uint8Array): Promise<string> => {
   const [document = "", styles = ""] = await readFormattingParts(bytes);
   if (hasHiddenText(document) || hasHiddenText(styles)) throw new Error(HIDDEN_TEXT_MESSAGE);
-  const styleMap = [...WORD_STYLE_MAP, ...scriptStyleMappings(styles)];
+  if (hasStyledScript(styles)) throw new Error(STYLED_SCRIPT_MESSAGE);
   const { value, messages } = await mammoth.convertToHtml(
     { buffer: Buffer.from(bytes) },
     // A style map embedded in the file could map words to nothing; read the text as written.
-    { convertImage: skipImage, includeEmbeddedStyleMap: false, styleMap },
+    { convertImage: skipImage, includeEmbeddedStyleMap: false, styleMap: WORD_STYLE_MAP },
   );
   const dropped = droppedElements(messages);
   if (dropped.length > 0) throw new Error(droppedElementsMessage(dropped));
@@ -133,7 +139,7 @@ const convert = async (
   if (format === "docx") return binaryText(() => docxText(bytes), format, file);
   const text = textOf(bytes, file);
   if (format === "markdown") return markdownToText(text);
-  return format === "html" ? htmlToText(text) : text;
+  return format === "html" ? webPageText(text) : text;
 };
 
 const requireWords = (text: string, format: DocumentFormat, file: string): string => {

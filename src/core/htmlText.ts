@@ -74,6 +74,7 @@ type Collector = {
   inHead: boolean;
   visibleText: number;
   scripts: OpenScript[];
+  rowCells: number[];
 };
 
 const isHidden = (state: Collector): boolean => state.hiddenDepth > 0 || state.inHead;
@@ -100,11 +101,23 @@ const onOpen = (state: Collector, name: string, attributes: Record<string, strin
   if (hidden) state.hiddenDepth += 1;
   if (name === "pre") state.preDepth += 1;
   openScript(state, name);
+  if (name === "tr") state.rowCells.push(0);
   if (CELL_TAGS.has(name)) {
-    push(state, " ");
+    push(state, cellSeparator(state));
     state.cellDepth += 1;
     state.cellHasText = false;
   } else if (BLOCK_TAGS.has(name)) push(state, breakFor(state, name));
+};
+
+// Cells are kept apart, empty ones included, so a mark moved to the next column reads differently.
+const CELL_SEPARATOR = " | ";
+
+const cellSeparator = (state: Collector): string => {
+  const row = state.rowCells.length - 1;
+  const before = state.rowCells[row];
+  if (before === undefined || isHidden(state)) return " ";
+  state.rowCells[row] = before + 1;
+  return before > 0 ? CELL_SEPARATOR : " ";
 };
 
 const openScript = (state: Collector, name: string): void => {
@@ -127,6 +140,7 @@ const onClose = (state: Collector, name: string): void => {
   const wasHidden = isHidden(state);
   if (state.open.pop() === true) state.hiddenDepth -= 1;
   if (name === "pre") state.preDepth = Math.max(0, state.preDepth - 1);
+  if (name === "tr") state.rowCells.pop();
   if (CELL_TAGS.has(name)) state.cellDepth = Math.max(0, state.cellDepth - 1);
   else if (BLOCK_TAGS.has(name) && name !== "br" && !wasHidden)
     push(state, state.cellDepth > 0 ? " " : "\n");
@@ -161,6 +175,7 @@ const newCollector = (options: HtmlTextOptions): Collector => ({
   inHead: false,
   visibleText: 0,
   scripts: [],
+  rowCells: [],
 });
 
 // One line per block element, so each paragraph, heading, list item and table row stays apart.

@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, it } from "node:test";
 import { filledFieldNames, filledFieldsMessage, freeTextContents } from "../src/core/pdfText.js";
-import { scriptStyleMappings } from "../src/core/wordStyles.js";
+import { htmlToText } from "../src/core/htmlText.js";
+import { FORM_VALUES_MESSAGE, hasFormValues } from "../src/core/htmlForms.js";
+import { readDocumentText } from "../src/node/readDocument.js";
+import { hasStyledScript, STYLED_SCRIPT_MESSAGE } from "../src/core/wordStyles.js";
 
 describe("filledFieldNames", () => {
   it("names fields with a value, and skips empty, unset and unchecked ones", () => {
@@ -35,21 +41,58 @@ describe("freeTextContents", () => {
   });
 });
 
-describe("scriptStyleMappings", () => {
-  it("maps character styles that raise or lower text, and nothing else", () => {
-    const styles = [
-      '<w:style w:type="character" w:styleId="E"><w:name w:val="Exponent"/>',
-      '<w:rPr><w:vertAlign w:val="superscript"/></w:rPr></w:style>',
-      '<w:style w:type="character" w:styleId="L"><w:name w:val="Lower"/>',
-      '<w:rPr><w:vertAlign w:val="subscript"/></w:rPr></w:style>',
-      '<w:style w:type="character" w:styleId="B"><w:name w:val="Bold"/><w:rPr><w:b/></w:rPr></w:style>',
-      '<w:style w:type="paragraph" w:styleId="P"><w:name w:val="Para"/>',
-      '<w:rPr><w:vertAlign w:val="superscript"/></w:rPr></w:style>',
-    ].join("");
-    assert.deepEqual(scriptStyleMappings(styles), [
-      "r[style-name='Exponent'] => sup",
-      "r[style-name='Lower'] => sub",
-    ]);
-    assert.deepEqual(scriptStyleMappings(""), []);
+describe("htmlToText table cells", () => {
+  it("counts visible cells only, and keeps rows of nested tables apart", () => {
+    assert.equal(
+      htmlToText("<table><tr><td>a</td><td hidden>b</td><td>c</td></tr></table>"),
+      "a | c",
+    );
+    assert.equal(htmlToText("<table><tr><td>a</td><td></td></tr></table>"), "a |");
+    assert.equal(htmlToText("<table><tr><td hidden>x</td><td>b</td></tr></table>"), "b");
+    assert.equal(htmlToText("<td>a</td><td>b</td>"), "a b");
+  });
+});
+
+describe("hasStyledScript", () => {
+  it("finds superscript or subscript set anywhere in the styles, and nothing else", () => {
+    const raise = '<w:rPr><w:vertAlign w:val="superscript"/></w:rPr>';
+    assert.equal(hasStyledScript(`<w:style w:type="character">${raise}</w:style>`), true);
+    assert.equal(
+      hasStyledScript("<w:docDefaults><w:vertAlign w:val='subscript'/></w:docDefaults>"),
+      true,
+    );
+    assert.equal(hasStyledScript('<w:vertAlign w:val="baseline"/><w:b/>'), false);
+    assert.equal(hasStyledScript(""), false);
+    assert.match(STYLED_SCRIPT_MESSAGE, /スタイル.*直接/);
+  });
+});
+
+describe("hasFormValues", () => {
+  it("finds form controls holding a value, and skips buttons, hidden fields and empty boxes", () => {
+    assert.equal(hasFormValues('<p>上限<input readonly value="100">円</p>'), true);
+    assert.equal(hasFormValues("<select><option>許可</option></select>"), true);
+    assert.equal(hasFormValues('<INPUT TYPE="checkbox" CHECKED>'), true);
+    assert.equal(
+      hasFormValues('<input type="hidden" value="x"><input type="submit" value="送信">'),
+      false,
+    );
+    assert.equal(hasFormValues('<input type="text" value=""><input>'), false);
+    assert.equal(hasFormValues("<p>第1条 A</p>"), false);
+    assert.match(FORM_VALUES_MESSAGE, /本文の文字/);
+  });
+});
+
+describe("readDocumentText on a web page with form values", () => {
+  it("refuses a saved value in an input or a select, and reads the page without one", async () => {
+    const folder = await mkdtemp(path.join(tmpdir(), "tadashi-form-"));
+    try {
+      const page = path.join(folder, "規程.html");
+      await writeFile(page, '<p>第1条 上限<input readonly value="100">円</p>');
+      await assert.rejects(readDocumentText(page), /入力欄や選択欄/);
+      await writeFile(page, "<p>第1条 上限は100円とする。</p>");
+      assert.equal(await readDocumentText(page), "第1条 上限は100円とする。");
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
   });
 });

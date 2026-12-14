@@ -47,7 +47,7 @@ describe("markdownToText", () => {
     const markdown = ["| 区分 | 金額 |", "| --- | :---: |", "---", "```", "第1条 本文", "```"].join(
       "\n",
     );
-    assert.equal(markdownToText(markdown), ["区分 金額", "第1条 本文"].join("\n"));
+    assert.equal(markdownToText(markdown), ["区分 | 金額", "第1条 本文"].join("\n"));
   });
 
   it("leaves plain text and odd input alone", () => {
@@ -99,7 +99,7 @@ describe("htmlToText", () => {
         "第2条 承認は&申請に",
         "第3条 日帰り",
         "は除く",
-        "区分 金額",
+        "区分 | 金額",
       ].join("\n"),
     );
   });
@@ -116,7 +116,7 @@ describe("htmlToText keeps a block on one line however the source is laid out", 
   it("ignores line breaks inside text, and keeps a table row together", () => {
     assert.equal(htmlToText("<p>第1条 条件\n  結果</p>"), "第1条 条件 結果");
     const row = "<table>\n<tr>\n  <td><p>第1条</p></td>\n  <td><p>本文</p></td>\n</tr>\n</table>";
-    assert.equal(htmlToText(row), "第1条 本文");
+    assert.equal(htmlToText(row), "第1条 | 本文");
     assert.equal(htmlToText("<pre>一行目\n二行目</pre>"), "一行目\n二行目");
   });
 
@@ -577,7 +577,7 @@ describe("readDocumentText on misnamed, hidden and broken-up documents", () => {
   });
 
   it("refuses a Word file with hidden text", async () => {
-    await assert.rejects(readDocumentText(fixturePath("隠し文字.docx")), /隠し文字/);
+    await assert.rejects(readDocumentText(fixturePath("隠し文字.docx")), /隠し文字を消すか/);
   });
 
   it("separates words across Word page and column breaks, and marks superscripts", async () => {
@@ -597,21 +597,39 @@ describe("readDocumentText on misnamed, hidden and broken-up documents", () => {
 });
 
 describe("readDocumentText on Word styles and PDF additions", () => {
-  it("marks superscripts and subscripts set by a style or directly, and leaves plain numbers", async () => {
-    const text = await readDocumentText(fixturePath("上付きのスタイル.docx"));
-    assert.deepEqual(text.split("\n"), [
-      "第1条 10^(2)円",
-      "第2条 H_(2)O",
-      "第3条 H_(2)O",
-      "第4条 102円",
-    ]);
+  it("marks a subscript set directly, and leaves plain numbers", async () => {
+    const text = await readDocumentText(fixturePath("下付き.docx"));
+    assert.deepEqual(text.split("\n"), ["第1条 H_(2)O", "第2条 102円"]);
+  });
+
+  it("refuses superscripts and subscripts set through a Word style", async () => {
+    const styled = fixturePath("上付きのスタイル.docx");
+    await assert.rejects(readDocumentText(styled), /スタイルで付けた上付き/);
+  });
+
+  it("keeps each table column apart, empty cells included, in Word, HTML and Markdown", async () => {
+    const word = await readDocumentText(fixturePath("丸の表.docx"));
+    assert.deepEqual(word.split("\n").slice(1), ["対象 | 許可 | 禁止", "出張 | ○ |", "残業 | | ○"]);
+    const html = "<table><tr><td>出張</td><td>○</td><td></td></tr></table>";
+    assert.notEqual(
+      htmlToText(html),
+      htmlToText(html.replace("<td>○</td><td></td>", "<td></td><td>○</td>")),
+    );
+    const markdown = "| 対象 | 許可 | 禁止 |\n|---|---|---|\n| 出張 | ○ | |";
+    assert.equal(markdownToText(markdown).split("\n")[1], "出張 | ○ |");
   });
 
   it("refuses a Word file whose hidden text comes from a style", async () => {
-    await assert.rejects(readDocumentText(fixturePath("スタイルの隠し文字.docx")), /隠し文字/);
+    await assert.rejects(
+      readDocumentText(fixturePath("スタイルの隠し文字.docx")),
+      /隠し文字を消すか/,
+    );
   });
 
   it("refuses a PDF with a text box added in an editor", async () => {
-    await assert.rejects(readDocumentText(fixturePath("テキストボックス.pdf")), /テキストボックス/);
+    await assert.rejects(
+      readDocumentText(fixturePath("テキストボックス.pdf")),
+      /テキストボックス）は読めません/,
+    );
   });
 });
