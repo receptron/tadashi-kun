@@ -374,6 +374,11 @@ describe("edge cases", () => {
     const ids = padded(SQUARE_SIDE);
     const selfFilling = rule("fill", ids.map(negate), "all", ids);
     assert.equal(toClauses([selfFilling], NONE).length, 1);
+    const reordered = [
+      rule("ab", [], "any", [lit("A"), lit("B")]),
+      rule("ba", [], "any", [lit("B"), lit("A")]),
+    ];
+    assert.equal(toClauses(reordered, NONE).length, 1);
     const witness = findWitness([selfFilling], NONE);
     assert.equal(witness?.[ids[SQUARE_SIDE - 1].predicate], true);
   });
