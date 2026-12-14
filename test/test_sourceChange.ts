@@ -69,6 +69,6 @@ describe("compareSource", () => {
   it("keeps all 53 bits, so a pair that collided in 42 bits now differs", () => {
     const pair = ["第1条 上限額は364685円とする。", "第1条 上限額は1567154円とする。"];
     assert.equal(compareSource(sourceDigest(pair[0]), pair[1]), "changed");
-    assert.equal(sourceDigest(pair[0]), "articles-cyrb53-v2:11ccde0d32cf21");
+    assert.equal(sourceDigest(pair[0]), "articles-cyrb53-v3:11ccde0d32cf21");
   });
 });

@@ -13,6 +13,7 @@ import {
 } from "../core/sourceChange.js";
 import { emptyState, stateSchema, type State } from "../core/state.js";
 import { findLean, runLean } from "./lean.js";
+import { readDocumentText, UnreadableDocument } from "./readDocument.js";
 import { siblingSourcePath } from "./sourcePath.js";
 import { createGenerator, isClaudeAvailable, type GenerateJson } from "./llm.js";
 import { askStep, exitCodeFor, formalizeStep, verifyStep, type Deps, type Io } from "./pipeline.js";
@@ -106,8 +107,10 @@ const readSource = async (file: string): Promise<SourceRead> => {
   try {
     if (!statSync(file).isFile())
       return { file, text: null, problem: `文章のファイルではありません: ${file}`, missing: false };
-    return { file, text: await readFile(file, "utf8"), problem: null, missing: false };
+    return { file, text: await readDocumentText(file), problem: null, missing: false };
   } catch (error) {
+    if (error instanceof UnreadableDocument)
+      return { file, text: null, problem: error.message, missing: false };
     if (isMissing(error))
       return {
         file,

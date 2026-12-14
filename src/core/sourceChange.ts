@@ -3,7 +3,7 @@ import { splitArticles } from "./articles.js";
 export type SourceStatus = "unknown" | "unchanged" | "changed";
 
 // Change this whenever the digest is computed differently, so an old digest reads as "unknown", not "changed".
-const DIGEST_PREFIX = "articles-cyrb53-v2:";
+const DIGEST_PREFIX = "articles-cyrb53-v3:";
 const SEED_HIGH = 0xdeadbeef;
 const SEED_LOW = 0x41c6ce57;
 const MULTIPLIER_A = 2654435761;

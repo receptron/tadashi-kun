@@ -8,6 +8,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 
 export const examplePath = (name: string): string => path.join(here, "..", "examples", name);
 
+export const fixturePath = (name: string): string => path.join(here, "fixtures", name);
+
 export const loadExampleState = (name: string): State =>
   stateSchema.parse(JSON.parse(readFileSync(examplePath(name), "utf8")));
 
