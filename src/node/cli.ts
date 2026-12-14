@@ -79,7 +79,8 @@ const saveState = async (paths: Paths, state: State): Promise<void> => {
 const sourcePath = (paths: Paths, state: State): string =>
   paths.source !== ""
     ? paths.source
-    : path.join(path.dirname(paths.state), path.basename(state.sourceFile));
+    : // join would collapse `link/..` lexically, while the OS resolves the link first.
+      `${path.dirname(paths.state)}${path.sep}${path.basename(state.sourceFile)}`;
 
 type SourceRead = { file: string; text: string | null; problem: string | null; missing: boolean };
 
@@ -221,9 +222,9 @@ const runCommand = async (
   const source = await readSource(sourcePath(paths, state));
   const status = compareSource(state.sourceDigest, source.text);
   const plan = planSteps(command, state, status);
-  refuseEarly(plan, state, source, values);
   reportUnreadable(source, io);
   reportSourceChange(status, command, state, io);
+  refuseEarly(plan, state, source, values);
   if (!(await confirmDiscard(plan, paths, values, io))) {
     io.print("やめました。保存済みのものはそのままです。");
     return command === "check" ? CANCELLED_CHECK_EXIT_CODE : 0;

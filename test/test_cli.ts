@@ -202,6 +202,7 @@ describe("saved work", () => {
       const result = runCliWithInput(replies("y"), "check", source, "--no-llm", "--no-lean");
       assert.equal(result.status, 2);
       assert.match(result.stderr, /言語モデルが要ります/);
+      assert.match(result.stdout, /文章が、保存したときから変わっています/);
       assert.equal(readFileSync(state, "utf8"), before);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -268,8 +269,17 @@ describe("saved work", () => {
       ),
     );
 
-  // The fake claude fails unless the prompt carries the edited article, then answers with no
-  // questions and editedFormalization; Windows cannot run the shebang script, so it is skipped.
+  const fakeQuestion = {
+    id: "q1",
+    articles: ["第1条"],
+    kind: "missing_subject",
+    question: "誰が届け出ますか？",
+    options: ["本人", "上司"],
+    reason: "主語が書かれていない",
+  };
+
+  // The fake claude fails unless the prompt carries the edited article (and, when formalizing,
+  // the chosen answer); Windows cannot run the shebang script, so the test using it is skipped.
   const fakeClaudeDir = (): string => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "tadashi-kun-fake-claude-"));
     const formalization = editedFormalization();
@@ -281,7 +291,9 @@ describe("saved work", () => {
       'process.stdin.on("end", () => {',
       '  const prompt = Buffer.concat(chunks).toString("utf8");',
       '  if (!prompt.includes("事後に届け出る")) process.exit(3);',
-      `  const answer = prompt.includes('"questions"') ? { questions: [] } : ${JSON.stringify(formalization)};`,
+      "  const asking = prompt.includes('\"questions\"');",
+      '  if (!asking && !prompt.includes("上司")) process.exit(4);',
+      `  const answer = asking ? { questions: [${JSON.stringify(fakeQuestion)}] } : ${JSON.stringify(formalization)};`,
       "  process.stdout.write(JSON.stringify({ result: JSON.stringify(answer) }));",
       "});",
     ].join("\n");
@@ -305,7 +317,7 @@ describe("saved work", () => {
       try {
         writeFileSync(source, editedText);
         const rerun = run(
-          "y\n".repeat(ENOUGH_REPLIES),
+          `y\n2\n${"y\n".repeat(ENOUGH_REPLIES)}`,
           "check",
           state,
           "--llm",
@@ -315,7 +327,12 @@ describe("saved work", () => {
         assert.equal(rerun.status, 1, rerun.stderr);
         const saved: unknown = JSON.parse(readFileSync(state, "utf8"));
         assert.equal(Object(saved).sourceDigest, sourceDigest(editedText));
-        assert.deepEqual(Object(saved).answers, []);
+        const answers: unknown = Object(saved).answers;
+        assert.ok(Array.isArray(answers));
+        assert.ok(
+          answers.some((answer: unknown) => Object(answer).answer === "上司"),
+          rerun.stdout,
+        );
         assert.deepEqual(Object(saved).formalization, editedFormalization());
 
         writeFileSync(source, `${editedText}第6条 追加の条文。\n`);
@@ -358,7 +375,32 @@ describe("saved work", () => {
         assert.match(asked.stderr, /文章のファイルを読み込めません/);
         assert.doesNotMatch(asked.stdout, /捨てて作り直しますか/);
         const verified = runCli("verify", state, "--no-lean");
+        assert.equal(verified.status, 1, verified.stderr);
+        assert.match(verified.stdout, /矛盾 1:/);
         assert.match(verified.stdout, /注意: 文章のファイルを読み込めません.*確かめていません/);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it(
+    "reads the source in the folder the OS resolves, even through `link/..`",
+    { skip: process.platform === "win32" ? "symlinks need extra rights on Windows" : false },
+    () => {
+      const { dir, source, state } = withSavedText(originalText);
+      try {
+        const real = path.join(dir, "b");
+        const alias = path.join(dir, "a");
+        mkdirSync(path.join(real, "sub"), { recursive: true });
+        mkdirSync(alias);
+        writeFileSync(path.join(real, path.basename(source)), editedText);
+        writeFileSync(path.join(alias, path.basename(source)), originalText);
+        writeFileSync(path.join(real, path.basename(state)), readFileSync(state, "utf8"));
+        symlinkSync(path.join("..", "b", "sub"), path.join(alias, "link"));
+        const aliased = `${alias}${path.sep}link${path.sep}..${path.sep}${path.basename(state)}`;
+        const result = runCli("verify", aliased, "--no-lean");
+        assert.match(result.stdout, /注意: 文章が、論理式を作ったときから変わっています/);
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }
