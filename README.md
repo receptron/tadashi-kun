@@ -29,6 +29,13 @@ Lean 4 での確認: 通りました（conflict_1）
 Node.js 24 以上と、確認用に Lean 4 が要ります。
 
 ```
+npm install -g tadashi-kun
+# または入れずに: npx tadashi-kun verify <ファイル>
+```
+
+手元で作る場合:
+
+```
 git clone https://github.com/receptron/tadashi-kun.git
 cd tadashi-kun
 yarn install && yarn build
@@ -64,7 +71,7 @@ tadashi-kun verify <文章 または .tadashi.json>
 
 終了値は、矛盾なし 0、矛盾あり 1、エラーまたは Lean の検査に失敗 2 です。
 
-試すなら、論理式まで入った例があります（言語モデルなしで動きます）。
+試すなら、論理式まで入った例があります（言語モデルなしで動きます）。`examples/` はリポジトリと npm パッケージの両方に入っています。
 
 ```
 tadashi-kun verify examples/出張規程.tadashi.json          # 矛盾あり（終了値 1）
@@ -88,3 +95,7 @@ yarn format && yarn lint && yarn typecheck && yarn build && yarn test
 ```
 
 テストは言語モデルを呼びません（偽の応答を使います）。Lean が入っていれば生成した証明を実際に検査し、なければその部分を飛ばします。乱数で作る規則の試験は種を表示するので、`TADASHI_TEST_SEED=<種> yarn test` で再現できます。
+
+## ライセンス
+
+MIT
