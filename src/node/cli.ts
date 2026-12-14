@@ -67,7 +67,10 @@ const resolvePaths = (file: string): Paths => {
 };
 
 const loadState = async (paths: Paths): Promise<State> => {
-  if (!existsSync(paths.state)) return emptyState(path.basename(paths.source));
+  if (!existsSync(paths.state)) {
+    if (paths.source === "") throw new Error(`保存ファイルが見つかりません: ${paths.state}`);
+    return emptyState(path.basename(paths.source));
+  }
   const raw = await readFile(paths.state, "utf8");
   return stateSchema.parse(JSON.parse(raw));
 };

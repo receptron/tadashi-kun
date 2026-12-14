@@ -443,4 +443,58 @@ describe("saved work", () => {
       }
     },
   );
+
+  it("names a missing state file instead of looking for its text", () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "tadashi-kun-cli-"));
+    try {
+      const missing = path.join(dir, "no-such.tadashi.json");
+      ["verify", "check", "ask"].forEach((command) => {
+        const result = runCli(command, missing, "--no-lean", "--no-llm", "--yes");
+        assert.equal(result.status, 2, command);
+        assert.match(result.stderr, /保存ファイルが見つかりません/, command);
+        assert.doesNotMatch(result.stdout, /文章のファイル/, command);
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it(
+    "formalize records a new source file name too",
+    { skip: process.platform === "win32" ? "the fake claude is a shebang script" : false },
+    () => {
+      const fake = fakeClaudeDir();
+      const dir = mkdtempSync(path.join(os.tmpdir(), "tadashi-kun-cli-"));
+      const env = { ...childEnv, PATH: `${fake}${path.delimiter}${childEnv.PATH ?? ""}` };
+      try {
+        const chosen = {
+          questionId: fakeQuestion.id,
+          articles: fakeQuestion.articles,
+          question: fakeQuestion.question,
+          answer: "上司",
+        };
+        const state = {
+          version: 1,
+          sourceFile: "r.txt",
+          sourceDigest: sourceDigest(editedText),
+          answers: [chosen],
+          formalization: null,
+        };
+        writeFileSync(path.join(dir, "r.tadashi.json"), JSON.stringify(state));
+        writeFileSync(path.join(dir, "r.md"), editedText);
+        const result = spawnSync(
+          process.execPath,
+          ["--import", "tsx", cli, "formalize", path.join(dir, "r.md"), "--llm", "claude"],
+          { encoding: "utf8", env, input: "y\n".repeat(ENOUGH_REPLIES) },
+        );
+        assert.equal(result.status, 0, result.stderr);
+        const saved: unknown = JSON.parse(readFileSync(path.join(dir, "r.tadashi.json"), "utf8"));
+        assert.equal(Object(saved).sourceFile, "r.md");
+        assert.deepEqual(Object(saved).formalization, editedFormalization());
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+        rmSync(fake, { recursive: true, force: true });
+      }
+    },
+  );
 });

@@ -50,6 +50,12 @@ describe("planSteps", () => {
       discards: ["保存済みの答え 3 件", "保存済みの論理式"],
     });
     assert.deepEqual(planSteps("check", answeredOnly, "changed").discards, ["保存済みの答え 3 件"]);
+    assert.deepEqual(planSteps("check", { ...full, answers: [] }, "changed"), {
+      ask: true,
+      formalize: true,
+      verify: true,
+      discards: ["保存済みの論理式"],
+    });
   });
 
   it("keeps reusing saved work when the text is unchanged or cannot be compared", () => {
