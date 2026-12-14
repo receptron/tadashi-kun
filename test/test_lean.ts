@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { generateLean, MAX_LEAN_CASE_SPLITS, type LeanTheorem } from "../src/core/lean.js";
 import { judgeLeanRun, parseAxioms, type LeanRun } from "../src/core/leanOutput.js";
+import { type Formalization } from "../src/core/schema.js";
 import { analyze } from "../src/core/solve.js";
 import { findLean, runLean } from "../src/node/lean.js";
 import {
@@ -17,6 +18,10 @@ import {
 const RANDOM_LEAN_CASES = 6;
 // Enough rules that deciding them as one conjunction outgrows Lean's instance-search size limit.
 const MANY_RULES = 80;
+// Enough rules that one flat chain of conjunctions exceeds Lean's maximum recursion depth.
+const DEEP_RULES = 256;
+// One rule and two assumptions: an odd number of parts, so the halves differ in size.
+const ODD_RULES = 1;
 // As many predicates in one rule as the plain search handles.
 const WIDE_RULE = 20;
 const leanPath = findLean(undefined, process.env);
@@ -137,18 +142,36 @@ describe("generated Lean passes the real checker", { skip: skipWithoutLean }, ()
     }
   });
 
-  it("for a consistent document with many rules", async () => {
+  const cyclicRules = (count: number): Formalization => {
     const ids = ["A", "B", "C", "D", "E"];
-    const rules = Array.from({ length: MANY_RULES }, (__, index) =>
+    const rules = Array.from({ length: count }, (__, index) =>
       rule(`r${index}`, [lit(ids[index % ids.length])], "all", [
         lit(ids[(index + 1) % ids.length]),
       ]),
     );
-    const formalization = formalizationOf(ids, rules, [[lit("A")], [lit("A", true)]]);
+    return formalizationOf(ids, rules, [[lit("A")], [lit("A", true)]]);
+  };
+
+  const assertModelPasses = async (formalization: Formalization) => {
     const document = generateLean(formalization, analyze(formalization));
     assert.deepEqual(document.theorems, [{ name: "consistent", kind: "model" }]);
+    const occurrences = (quantifier: string) => document.source.split(quantifier).length - 1;
+    assert.equal(occurrences("(∀ t : Fin"), formalization.rules.length);
+    assert.equal(occurrences("(∃ t : Fin"), formalization.assumptions.length);
     const verdict = await check(document.source, document.theorems);
     assert.equal(verdict.ok, true, JSON.stringify(verdict));
+  };
+
+  it("for a consistent document with many rules", async () => {
+    await assertModelPasses(cyclicRules(MANY_RULES));
+  });
+
+  it("for a consistent document with more rules than a flat chain can nest", async () => {
+    await assertModelPasses(cyclicRules(DEEP_RULES));
+  });
+
+  it("for a consistent document with an odd number of parts", async () => {
+    await assertModelPasses(cyclicRules(ODD_RULES));
   });
 
   it("for a consistent document with a single part to prove", async () => {

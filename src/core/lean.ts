@@ -18,6 +18,14 @@ const modelName: Naming = (predicateId) => `model_${predicateId}`;
 const leanLiteral = (literal: Literal, term: string, nameOf: Naming): string =>
   `${literal.negated ? "¬ " : ""}${nameOf(literal.predicate)} ${term}`;
 
+// Pairs neighbours into a balanced tree, so nesting grows with the logarithm of the count; a flat
+// chain of many conjuncts exceeds Lean's maximum recursion depth.
+const balanced = (parts: string[], pair: (left: string, right: string) => string): string => {
+  if (parts.length === 1) return parts[0];
+  const middle = Math.ceil(parts.length / 2);
+  return pair(balanced(parts.slice(0, middle), pair), balanced(parts.slice(middle), pair));
+};
+
 const leanJoin = (
   literals: Literal[],
   term: string,
@@ -93,10 +101,11 @@ const modelDefinitions = (formalization: Formalization, model: Assignment[]): st
 
 // One decide per conjunct: deciding the whole conjunction at once outgrows Lean's limit on the size
 // of an instance search once there are many rules.
-const proveEachConjunct = (count: number): string =>
-  count === 1
-    ? "  decide"
-    : `  refine ⟨${Array.from({ length: count }, () => "?_").join(", ")}⟩ <;> decide`;
+const proveEachConjunct = (count: number): string => {
+  if (count === 1) return "  decide";
+  const holes = Array.from({ length: count }, () => "?_");
+  return `  refine ${balanced(holes, (left, right) => `⟨${left}, ${right}⟩`)} <;> decide`;
+};
 
 const modelTheorem = (formalization: Formalization, analysis: Analysis, size: number): string[] => {
   const ruleClauses = formalization.rules.map(
@@ -108,7 +117,7 @@ const modelTheorem = (formalization: Formalization, analysis: Analysis, size: nu
   const conjuncts = [...ruleClauses, ...assumptionClauses];
   return [
     "theorem consistent :",
-    `    ${conjuncts.join(" ∧\n    ")} := by`,
+    `    ${balanced(conjuncts, (left, right) => `(${left} ∧\n    ${right})`)} := by`,
     proveEachConjunct(conjuncts.length),
     "",
   ];
