@@ -2,13 +2,19 @@ import { readFile, stat } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import JSZip from "jszip";
 import mammoth from "mammoth";
-import { extractText, getDocumentProxy, inspectPages } from "unpdf";
+import { extractFormFields, extractText, getDocumentProxy, inspectPages } from "unpdf";
 import { binaryKind, binaryKindMessage } from "../core/binarySignature.js";
 import { decodeText } from "../core/decodeText.js";
 import { chooseFormat, type DocumentFormat } from "../core/documentFormat.js";
 import { htmlToText } from "../core/htmlText.js";
 import { markdownToText } from "../core/markdownText.js";
-import { joinWrappedLines, scannedPageNumbers, scannedPagesMessage } from "../core/pdfText.js";
+import {
+  filledFieldNames,
+  filledFieldsMessage,
+  joinWrappedLines,
+  scannedPageNumbers,
+  scannedPagesMessage,
+} from "../core/pdfText.js";
 import { HIDDEN_TEXT_MESSAGE, hasHiddenText } from "../core/wordHidden.js";
 import { droppedElements, droppedElementsMessage } from "../core/wordMessages.js";
 
@@ -35,11 +41,21 @@ const textOf = (bytes: Uint8Array, file: string): string => {
 // pdf.js wants a trailing "/" even on Windows, so add it after converting to a native path.
 const CMAP_DIRECTORY = `${fileURLToPath(new URL("../../vendor/pdfjs-cmaps", import.meta.url))}/`;
 
+type PdfDocument = Awaited<ReturnType<typeof getDocumentProxy>>;
+
+const refusePartialPdf = async (pdf: PdfDocument): Promise<void> => {
+  const filled = filledFieldNames(await extractFormFields(pdf));
+  if (filled.length > 0) throw new Error(filledFieldsMessage(filled));
+  const { pages } = await inspectPages(pdf);
+  const { text } = await extractText(pdf);
+  const scanned = scannedPageNumbers(pages.map((page, i) => ({ ...page, text: text[i] ?? "" })));
+  if (scanned.length > 0) throw new Error(scannedPagesMessage(scanned));
+};
+
 const pdfText = async (bytes: Uint8Array): Promise<string> => {
   const pdf = await getDocumentProxy(bytes, { cMapUrl: CMAP_DIRECTORY, cMapPacked: true });
   try {
-    const scanned = scannedPageNumbers((await inspectPages(pdf)).pages);
-    if (scanned.length > 0) throw new Error(scannedPagesMessage(scanned));
+    await refusePartialPdf(pdf);
     const { text } = await extractText(pdf, { mergePages: true });
     return joinWrappedLines(text);
   } finally {

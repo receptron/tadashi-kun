@@ -10,7 +10,13 @@ import { chooseFormat } from "../src/core/documentFormat.js";
 import { htmlToText } from "../src/core/htmlText.js";
 import { markdownToText } from "../src/core/markdownText.js";
 import { hasHiddenText } from "../src/core/wordHidden.js";
-import { joinWrappedLines, scannedPageNumbers, scannedPagesMessage } from "../src/core/pdfText.js";
+import {
+  filledFieldNames,
+  filledFieldsMessage,
+  joinWrappedLines,
+  scannedPageNumbers,
+  scannedPagesMessage,
+} from "../src/core/pdfText.js";
 import {
   MAX_DOCUMENT_BYTES,
   readDocumentText,
@@ -300,17 +306,21 @@ describe("joinWrappedLines at the margin threshold", () => {
 describe("scannedPageNumbers", () => {
   it("names pages with pictures and no text, and not blank or text pages", () => {
     const pages = [
-      { textLength: 12, imageCount: 0, imageCoverage: 0 },
-      { textLength: 0, imageCount: 1, imageCoverage: 0.1 },
-      { textLength: 0, imageCount: 0, imageCoverage: 0 },
-      { textLength: 300, imageCount: 2, imageCoverage: 1 },
-      { textLength: 0, imageCount: 3, imageCoverage: 0.9 },
-      { textLength: 1, imageCount: 1, imageCoverage: 0.7 },
-      { textLength: 4, imageCount: 1, imageCoverage: 0.5 },
-      { textLength: 5, imageCount: 1, imageCoverage: 0.9 },
-      { textLength: 2, imageCount: 1, imageCoverage: 0.49 },
+      { textLength: 12, imageCount: 0, imageCoverage: 0, text: "" },
+      { textLength: 0, imageCount: 1, imageCoverage: 0.1, text: "" },
+      { textLength: 0, imageCount: 0, imageCoverage: 0, text: "" },
+      { textLength: 300, imageCount: 2, imageCoverage: 1, text: "第1条 出張は申請する。" },
+      { textLength: 0, imageCount: 3, imageCoverage: 0.9, text: "" },
+      { textLength: 1, imageCount: 1, imageCoverage: 0.7, text: "" },
+      { textLength: 4, imageCount: 1, imageCoverage: 0.5, text: "" },
+      { textLength: 5, imageCount: 1, imageCoverage: 0.9, text: "第1条 A" },
+      { textLength: 2, imageCount: 1, imageCoverage: 0.49, text: "" },
+      { textLength: 8, imageCount: 1, imageCoverage: 0.7, text: "Page 2 / 10" },
+      { textLength: 6, imageCount: 1, imageCoverage: 0.7, text: "- 12 -" },
+      { textLength: 4, imageCount: 1, imageCoverage: 0.7, text: "3ページ" },
+      { textLength: 8, imageCount: 1, imageCoverage: 0.3, text: "Page 2 / 10" },
     ];
-    assert.deepEqual(scannedPageNumbers(pages), [2, 5, 6, 7]);
+    assert.deepEqual(scannedPageNumbers(pages), [2, 5, 6, 7, 10, 11, 12]);
     assert.deepEqual(scannedPageNumbers([]), []);
     assert.match(scannedPagesMessage([2, 5]), /^2・5 ページ目.*OCR/);
   });
@@ -479,8 +489,11 @@ describe("readDocumentText refuses what it would read only in part", () => {
 
 describe("htmlToText keeps amounts and separators apart", () => {
   it("marks superscripts and subscripts so 10² is not 102", () => {
-    assert.equal(htmlToText("<p>第1条 10<sup>2</sup>円</p>"), "第1条 10^2円");
-    assert.equal(htmlToText("<p>第1条 H<sub>2</sub>O</p>"), "第1条 H_2O");
+    assert.equal(htmlToText("<p>第1条 10<sup>2</sup>円</p>"), "第1条 10^(2)円");
+    assert.equal(htmlToText("<p>第1条 H<sub>2</sub>O</p>"), "第1条 H_(2)O");
+    assert.notEqual(htmlToText("10<sup>2</sup>0円"), htmlToText("10<sup>20</sup>円"));
+    assert.equal(htmlToText("10<sup><span hidden>1</span></sup>20円"), "1020円");
+    assert.equal(htmlToText("10<sub></sub>円"), "10円");
     assert.notEqual(htmlToText("<p>第1条 10<sup>2</sup>円</p>"), htmlToText("<p>第1条 102円</p>"));
   });
 
@@ -488,6 +501,20 @@ describe("htmlToText keeps amounts and separators apart", () => {
     const page = (space: string): string => `<head><title>T</title>第1条 10${space}20円`;
     assert.equal(htmlToText(page("&nbsp;")), "第1条 10 20円");
     assert.equal(htmlToText(page("&#32;")), htmlToText(page(" ")));
+  });
+
+  it("starts a new line at fieldsets, legends, forms and search blocks", () => {
+    const html =
+      "<fieldset><legend>第1条 A</legend>第2条 B</fieldset><fieldset>第3条 C</fieldset>" +
+      "<form>第4条 D</form>第5条 E<search>第6条 F</search>";
+    assert.deepEqual(labels(htmlToText(html)), [
+      "第1条",
+      "第2条",
+      "第3条",
+      "第4条",
+      "第5条",
+      "第6条",
+    ]);
   });
 
   it("starts a new line at figures and dialogs", () => {
@@ -561,10 +588,31 @@ describe("readDocumentText on misnamed, hidden and broken-up documents", () => {
 
   it("separates words across Word page and column breaks, and marks superscripts", async () => {
     const text = await readDocumentText(fixturePath("改ページ.docx"));
-    assert.deepEqual(text.split("\n"), ["第1条 10 20 30円", "第2条 10^2円"]);
+    assert.deepEqual(text.split("\n"), ["第1条 10 20 30円", "第2条 10^(2)円"]);
   });
 
   it("refuses a PDF page that has only a page number over a full-page picture", async () => {
     await assert.rejects(readDocumentText(fixturePath("画像とページ番号.pdf")), /2 ページ目/);
+    const labelled = fixturePath("画像と見出し付きページ番号.pdf");
+    await assert.rejects(readDocumentText(labelled), /2 ページ目/);
+  });
+
+  it("refuses a PDF with a value typed into a form field", async () => {
+    await assert.rejects(readDocumentText(fixturePath("入力欄.pdf")), /入力欄（Limit）/);
+  });
+});
+
+describe("filledFieldNames", () => {
+  it("names fields with a value, and skips empty, unset and unchecked ones", () => {
+    const fields = [
+      { name: "Limit", value: "100" },
+      { name: "Note", value: "" },
+      { name: "Agree", value: "Off" },
+      { name: "Sign", value: null },
+      { name: "Choice", value: "Yes" },
+    ];
+    assert.deepEqual(filledFieldNames(fields), ["Limit", "Choice"]);
+    assert.deepEqual(filledFieldNames([]), []);
+    assert.match(filledFieldsMessage(["Limit"]), /入力欄（Limit）.*平らにした/);
   });
 });

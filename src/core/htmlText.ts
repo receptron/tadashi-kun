@@ -13,9 +13,11 @@ const BLOCK_TAGS = new Set([
   "div",
   "dl",
   "dt",
+  "fieldset",
   "figcaption",
   "figure",
   "footer",
+  "form",
   "h1",
   "h2",
   "h3",
@@ -24,12 +26,14 @@ const BLOCK_TAGS = new Set([
   "h6",
   "header",
   "hr",
+  "legend",
   "li",
   "main",
   "nav",
   "ol",
   "p",
   "pre",
+  "search",
   "section",
   "summary",
   "table",
@@ -42,11 +46,15 @@ const HIDDEN_TAGS = new Set(["script", "style", "template", "noscript", "title",
 // Everything else that may sit in <head>; any other element starts the body, tag or no tag.
 const HEAD_TAGS = new Set(["head", "html", "meta", "link", "base", ...HIDDEN_TAGS]);
 
-// 10<sup>2</sup> is not 102; a mark keeps the two amounts apart.
+// 10<sup>2</sup> is not 102, and 10<sup>2</sup>0 is not 10<sup>20</sup>; a mark and brackets
+// keep the amounts apart. A script with no visible text gets no mark.
 const SCRIPT_MARKS = new Map([
-  ["sup", "^"],
-  ["sub", "_"],
+  ["sup", "^("],
+  ["sub", "_("],
 ]);
+const SCRIPT_END = ")";
+
+type OpenScript = { index: number; visibleTextAt: number };
 
 export type HtmlTextOptions = {
   // Word writes a soft line break as <br>; it continues the same paragraph.
@@ -64,6 +72,8 @@ type Collector = {
   cellHasText: boolean;
   preDepth: number;
   inHead: boolean;
+  visibleText: number;
+  scripts: OpenScript[];
 };
 
 const isHidden = (state: Collector): boolean => state.hiddenDepth > 0 || state.inHead;
@@ -89,7 +99,7 @@ const onOpen = (state: Collector, name: string, attributes: Record<string, strin
   state.open.push(hidden);
   if (hidden) state.hiddenDepth += 1;
   if (name === "pre") state.preDepth += 1;
-  push(state, SCRIPT_MARKS.get(name) ?? "");
+  openScript(state, name);
   if (CELL_TAGS.has(name)) {
     push(state, " ");
     state.cellDepth += 1;
@@ -97,7 +107,22 @@ const onOpen = (state: Collector, name: string, attributes: Record<string, strin
   } else if (BLOCK_TAGS.has(name)) push(state, breakFor(state, name));
 };
 
+const openScript = (state: Collector, name: string): void => {
+  const mark = SCRIPT_MARKS.get(name);
+  if (mark === undefined) return;
+  state.scripts.push({ index: state.parts.length, visibleTextAt: state.visibleText });
+  push(state, mark);
+};
+
+const closeScript = (state: Collector, name: string): void => {
+  const open = SCRIPT_MARKS.has(name) ? state.scripts.pop() : undefined;
+  if (open === undefined) return;
+  if (state.visibleText > open.visibleTextAt) push(state, SCRIPT_END);
+  else state.parts[open.index] = "";
+};
+
 const onClose = (state: Collector, name: string): void => {
+  closeScript(state, name);
   if (name === "head") state.inHead = false;
   const wasHidden = isHidden(state);
   if (state.open.pop() === true) state.hiddenDepth -= 1;
@@ -112,6 +137,7 @@ const onText = (state: Collector, text: string): void => {
   if (state.hiddenDepth > 0) return;
   if (text.trim().length === 0 && state.inHead) return;
   state.inHead = false;
+  if (text.trim().length > 0) state.visibleText += 1;
   if (state.cellDepth > 0 && text.trim().length > 0) state.cellHasText = true;
   if (state.preDepth > 0 && state.cellDepth === 0) state.parts.push(text);
   else state.parts.push(text.replace(/\s+/g, " "));
@@ -133,6 +159,8 @@ const newCollector = (options: HtmlTextOptions): Collector => ({
   cellHasText: false,
   preDepth: 0,
   inHead: false,
+  visibleText: 0,
+  scripts: [],
 });
 
 // One line per block element, so each paragraph, heading, list item and table row stays apart.

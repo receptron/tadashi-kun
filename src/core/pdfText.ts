@@ -40,21 +40,41 @@ export const joinWrappedLines = (text: string): string => {
   return joined.map((parts) => parts.join("")).join("\n");
 };
 
-export type PageContent = { textLength: number; imageCount: number; imageCoverage: number };
+export type PageContent = {
+  textLength: number;
+  imageCount: number;
+  imageCoverage: number;
+  text: string;
+};
 
 // A picture over half the page with no more text than a page number is most likely a scan;
 // a logo covers less, and a scan with a text layer has more text.
 const SCAN_COVERAGE = 0.5;
 const PAGE_NUMBER_LENGTH = 4;
+const PAGE_NUMBER =
+  /^(?:page|p\.?|ページ|頁)?\s*[-–—(（]?\s*[0-9０-９]+\s*[-–—)）]?\s*(?:(?:\/|／|of)\s*[0-9０-９]+)?\s*(?:ページ|頁)?$/i;
+
+const onlyPageNumber = (page: PageContent): boolean =>
+  page.textLength <= PAGE_NUMBER_LENGTH || PAGE_NUMBER.test(page.text.trim());
 
 const looksScanned = (page: PageContent): boolean =>
   page.imageCount > 0 &&
-  (page.textLength === 0 ||
-    (page.imageCoverage >= SCAN_COVERAGE && page.textLength <= PAGE_NUMBER_LENGTH));
+  (page.textLength === 0 || (page.imageCoverage >= SCAN_COVERAGE && onlyPageNumber(page)));
 
 // Reading around a scanned page would miss its rules without saying so.
 export const scannedPageNumbers = (pages: readonly PageContent[]): number[] =>
   pages.flatMap((page, index) => (looksScanned(page) ? [index + 1] : []));
 
 export const scannedPagesMessage = (pageNumbers: readonly number[]): string =>
-  `${pageNumbers.join("・")} ページ目に文字がなく、画像だけがあります（紙をスキャンしたページかもしれません）。文字を読み取る機能（OCR）のある道具で文字にしてから使ってください`;
+  `${pageNumbers.join("・")} ページ目に文字がほとんどなく、画像がほとんどを占めています（紙をスキャンしたページかもしれません）。文字を読み取る機能（OCR）のある道具で文字にしてから使ってください`;
+
+export type FormField = { name: string; value: string | null };
+
+// A value typed into a form field is not part of the page text that gets read.
+export const filledFieldNames = (fields: readonly FormField[]): string[] =>
+  fields.flatMap((field) =>
+    field.value !== null && field.value !== "" && field.value !== "Off" ? [field.name] : [],
+  );
+
+export const filledFieldsMessage = (names: readonly string[]): string =>
+  `入力欄（${names.join("、")}）に書き込まれた文字は読めません。入力欄を確定した（平らにした）PDF にするか、テキストで保存し直してください`;
