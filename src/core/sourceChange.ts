@@ -1,0 +1,51 @@
+import { splitArticles } from "./articles.js";
+
+export type SourceStatus = "unknown" | "unchanged" | "changed";
+
+// Change this whenever the digest is computed differently, so an old digest reads as "unknown", not "changed".
+const DIGEST_PREFIX = "articles-cyrb53-v2:";
+const SEED_HIGH = 0xdeadbeef;
+const SEED_LOW = 0x41c6ce57;
+const MULTIPLIER_A = 2654435761;
+const MULTIPLIER_B = 1597334677;
+const MULTIPLIER_C = 2246822507;
+const MULTIPLIER_D = 3266489909;
+const HIGH_LANE_MASK = 0x1fffff;
+const TWO_TO_32 = 0x100000000;
+const HEX_RADIX = 16;
+
+// cyrb53, a 53-bit string hash: it notices edits; it is not meant to resist deliberate collisions.
+const cyrb53 = (text: string): number => {
+  const [h1, h2] = Array.from(text).reduce(
+    ([a, b], char) => {
+      const code = char.codePointAt(0) ?? 0;
+      return [Math.imul(a ^ code, MULTIPLIER_A), Math.imul(b ^ code, MULTIPLIER_B)];
+    },
+    [SEED_HIGH, SEED_LOW],
+  );
+  const low = Math.imul(h1 ^ (h1 >>> 16), MULTIPLIER_C) ^ Math.imul(h2 ^ (h2 >>> 13), MULTIPLIER_D);
+  const high =
+    Math.imul(h2 ^ (h2 >>> 16), MULTIPLIER_C) ^ Math.imul(low ^ (low >>> 13), MULTIPLIER_D);
+  return TWO_TO_32 * (high & HIGH_LANE_MASK) + (low >>> 0);
+};
+
+export const sourceDigest = (text: string): string =>
+  `${DIGEST_PREFIX}${cyrb53(JSON.stringify(splitArticles(text))).toString(HEX_RADIX)}`;
+
+export const compareSource = (
+  savedDigest: string | undefined,
+  currentText: string | null,
+): SourceStatus => {
+  if (savedDigest === undefined || currentText === null) return "unknown";
+  if (!savedDigest.startsWith(DIGEST_PREFIX)) return "unknown";
+  return savedDigest === sourceDigest(currentText) ? "unchanged" : "changed";
+};
+
+export const STALE_ANSWERS_MESSAGE =
+  "保存済みの答えは、前の文章についてのものです。質問からやり直すには ask か check を実行してください";
+
+export const hasStaleAnswers = (
+  saved: { sourceDigest?: string | undefined; answers: readonly unknown[] },
+  currentText: string | null,
+): boolean =>
+  saved.answers.length > 0 && compareSource(saved.sourceDigest, currentText) === "changed";

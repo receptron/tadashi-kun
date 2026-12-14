@@ -1,23 +1,32 @@
 #!/usr/bin/env node
-import { existsSync } from "node:fs";
+import { statSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
 import { chooseBackend, isBackendRequest } from "../core/backend.js";
 import { isCommand, planSteps, type Command, type StepPlan } from "../core/plan.js";
+import {
+  compareSource,
+  hasStaleAnswers,
+  STALE_ANSWERS_MESSAGE,
+  type SourceStatus,
+} from "../core/sourceChange.js";
 import { emptyState, stateSchema, type State } from "../core/state.js";
 import { findLean, runLean } from "./lean.js";
+import { siblingSourcePath } from "./sourcePath.js";
 import { createGenerator, isClaudeAvailable, type GenerateJson } from "./llm.js";
 import { askStep, exitCodeFor, formalizeStep, verifyStep, type Deps, type Io } from "./pipeline.js";
 import { createTerminalIo } from "./terminal.js";
 import { createTokenizer } from "./tokenizer.js";
 
 const STATE_SUFFIX = ".tadashi.json";
+// A check that was cancelled has verified nothing, so it must not report 0 (no conflict).
+const CANCELLED_CHECK_EXIT_CODE = 2;
 
 const USAGE = `使い方: tadashi-kun <コマンド> <ファイル> [オプション]
 
 コマンド:
-  check <文章>        ask → formalize → verify を続けて行う（保存済みの答えと論理式は使い回す）
+  check <文章>        ask → formalize → verify を続けて行う（文章が変わっていなければ保存済みの答えと論理式を使い回す）
   ask <文章>          曖昧な箇所を拾って質問し、答えを保存する
   formalize <文章>    答えをもとに論理式に直し、読み方を確かめる
   verify <文章>       保存した論理式で矛盾を探し、Lean で確かめる（言語モデルは使わない）
@@ -29,10 +38,10 @@ const USAGE = `使い方: tadashi-kun <コマンド> <ファイル> [オプシ�
   --lean <パス>           lean コマンドの場所
   --no-lean               Lean での確認を省く
   --lean-out <ファイル>   作った Lean のファイルを保存する
-  --yes                   質問に最初の候補で答え、確認をすべて「はい」にする
+  --yes                   質問に最初の候補で答え、確認を「はい」にする（保存済みのものを捨てる場面では止まる）
   -h, --help              この説明を出す
 
-終了値: 0 矛盾なし / 1 矛盾あり / 2 エラーまたは Lean の検査に失敗`;
+終了値: 0 矛盾なし / 1 矛盾あり / 2 エラー、Lean の検査に失敗、または check の取りやめ`;
 
 const OPTIONS = {
   llm: { type: "string", default: "auto" },
@@ -57,9 +66,28 @@ const resolvePaths = (file: string): Paths => {
   return { source: file, state: `${base}${STATE_SUFFIX}` };
 };
 
+const isMissing = (error: unknown): boolean =>
+  error instanceof Error && "code" in error && error.code === "ENOENT";
+
+const readStateText = async (paths: Paths): Promise<string | null> => {
+  try {
+    return await readFile(paths.state, "utf8");
+  } catch (error) {
+    if (!isMissing(error)) {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(`保存ファイルを読み込めません: ${paths.state}（${reason}）`, {
+        cause: error,
+      });
+    }
+    if (paths.source === "")
+      throw new Error(`保存ファイルが見つかりません: ${paths.state}`, { cause: error });
+    return null;
+  }
+};
+
 const loadState = async (paths: Paths): Promise<State> => {
-  if (!existsSync(paths.state)) return emptyState(path.basename(paths.source));
-  const raw = await readFile(paths.state, "utf8");
+  const raw = await readStateText(paths);
+  if (raw === null) return emptyState(path.basename(paths.source));
   return stateSchema.parse(JSON.parse(raw));
 };
 
@@ -68,7 +96,44 @@ const saveState = async (paths: Paths, state: State): Promise<void> => {
 };
 
 const sourcePath = (paths: Paths, state: State): string =>
-  paths.source !== "" ? paths.source : path.join(path.dirname(paths.state), state.sourceFile);
+  paths.source !== ""
+    ? paths.source
+    : siblingSourcePath(paths.state, state.sourceFile, path, process.cwd());
+
+type SourceRead = { file: string; text: string | null; problem: string | null; missing: boolean };
+
+const readSource = async (file: string): Promise<SourceRead> => {
+  try {
+    if (!statSync(file).isFile())
+      return { file, text: null, problem: `文章のファイルではありません: ${file}`, missing: false };
+    return { file, text: await readFile(file, "utf8"), problem: null, missing: false };
+  } catch (error) {
+    if (isMissing(error))
+      return {
+        file,
+        text: null,
+        problem: `文章のファイルが見つかりません: ${file}`,
+        missing: true,
+      };
+    const reason = error instanceof Error ? error.message : String(error);
+    const problem = `文章のファイルを読み込めません: ${file}（${reason}）`;
+    return { file, text: null, problem, missing: false };
+  }
+};
+
+// A missing source is the ordinary "cannot tell"; any other read failure deserves a word.
+const reportUnreadable = (source: SourceRead, io: Io): void => {
+  if (source.problem !== null && !source.missing)
+    io.print(`注意: ${source.problem}。文章が変わったかどうかは確かめていません。`);
+};
+
+const withSourceFile = (paths: Paths, state: State): State =>
+  paths.source !== "" ? { ...state, sourceFile: path.basename(paths.source) } : state;
+
+const requireText = (source: SourceRead): string => {
+  if (source.text === null) throw new Error(source.problem ?? `文章がありません: ${source.file}`);
+  return source.text;
+};
 
 const createLlm = (values: Options): GenerateJson | null => {
   if (values["no-llm"]) return null;
@@ -96,6 +161,12 @@ const createLeanRunner = (values: Options, print: (line: string) => void): Deps[
   return (source) => runLean(leanPath, source, values["lean-out"]);
 };
 
+// ask alone clears a saved formula without making a new one, which the prompt has to say.
+const formulaNote = (plan: StepPlan): string =>
+  plan.ask && !plan.formalize && plan.discards.some((item) => item.includes("論理式"))
+    ? "（論理式は消えたままになります。作り直すには、そのあと formalize を実行してください）"
+    : "";
+
 const confirmDiscard = async (
   plan: StepPlan,
   paths: Paths,
@@ -104,17 +175,41 @@ const confirmDiscard = async (
 ): Promise<boolean> => {
   if (plan.discards.length === 0) return true;
   const what = plan.discards.join("と");
+  const redo = plan.ask
+    ? { plain: "質問からやり直す", question: "質問からやり直しますか？" }
+    : { plain: "作り直す", question: "作り直しますか？" };
   if (values.yes)
     throw new Error(
-      `${what}を上書きしないよう止めました。作り直すなら --yes を外すか ${paths.state} を消してください`,
+      `${what}を上書きしないよう止めました（${paths.state}）。${redo.plain}なら --yes を外して実行してください`,
     );
-  return io.confirm(`${what}を捨てて作り直しますか？`);
+  return io.confirm(`${what}を捨てて${redo.question}${formulaNote(plan)}`);
 };
 
-const reportReuse = (plan: StepPlan, command: Command, io: Io): void => {
+const reportSourceChange = (status: SourceStatus, command: Command, state: State, io: Io): void => {
+  if (status !== "changed") return;
+  if (command === "check")
+    io.print(
+      "文章が、保存したときから変わっています。保存済みのものは前の文章についてのものなので、質問からやり直す必要があります。",
+    );
+  if (command === "verify" && state.formalization !== null)
+    io.print(
+      "注意: 文章が、論理式を作ったときから変わっています。この結果は前の文章についてのものです（作り直すには check を実行）。",
+    );
+};
+
+const reportReuse = (plan: StepPlan, command: Command, state: State, io: Io): void => {
   if (command !== "check") return;
-  if (!plan.ask) io.print("保存済みの答えを使います（質問し直すには ask を実行）");
+  if (!plan.ask && state.answers.length > 0)
+    io.print("保存済みの答えを使います（質問し直すには ask を実行）");
   if (!plan.formalize) io.print("保存済みの論理式を使います（作り直すには formalize を実行）");
+};
+
+const refuseEarly = (plan: StepPlan, state: State, source: SourceRead, values: Options): void => {
+  if (plan.ask || plan.formalize) requireText(source);
+  if (plan.formalize && !plan.ask && hasStaleAnswers(state, source.text))
+    throw new Error(STALE_ANSWERS_MESSAGE);
+  if (plan.formalize && values["no-llm"])
+    throw new Error("論理式に直すには言語モデルが要ります（--no-llm は使えません）");
 };
 
 const buildDeps = async (plan: StepPlan, values: Options, io: Io): Promise<Deps> => ({
@@ -127,13 +222,16 @@ const buildDeps = async (plan: StepPlan, values: Options, io: Io): Promise<Deps>
 const runSteps = async (
   plan: StepPlan,
   paths: Paths,
+  source: SourceRead,
   state: State,
   deps: Deps,
 ): Promise<number> => {
-  const text = plan.ask || plan.formalize ? await readFile(sourcePath(paths, state), "utf8") : "";
-  const asked = plan.ask ? await askStep(text, state, deps) : state;
+  const text = plan.ask || plan.formalize ? requireText(source) : "";
+  const asked = plan.ask ? withSourceFile(paths, await askStep(text, state, deps)) : state;
   if (plan.ask) await saveState(paths, asked);
-  const formalized = plan.formalize ? await formalizeStep(text, asked, deps) : asked;
+  const formalized = plan.formalize
+    ? withSourceFile(paths, await formalizeStep(text, asked, deps))
+    : asked;
   if (plan.formalize) await saveState(paths, formalized);
   return plan.verify ? exitCodeFor(await verifyStep(formalized, deps)) : 0;
 };
@@ -145,13 +243,18 @@ const runCommand = async (
   io: Io,
 ): Promise<number> => {
   const state = await loadState(paths);
-  const plan = planSteps(command, state);
+  const source = await readSource(sourcePath(paths, state));
+  const status = compareSource(state.sourceDigest, source.text);
+  const plan = planSteps(command, state, status);
+  reportUnreadable(source, io);
+  reportSourceChange(status, command, state, io);
+  refuseEarly(plan, state, source, values);
   if (!(await confirmDiscard(plan, paths, values, io))) {
     io.print("やめました。保存済みのものはそのままです。");
-    return 0;
+    return command === "check" ? CANCELLED_CHECK_EXIT_CODE : 0;
   }
-  reportReuse(plan, command, io);
-  return runSteps(plan, paths, state, await buildDeps(plan, values, io));
+  reportReuse(plan, command, state, io);
+  return runSteps(plan, paths, source, state, await buildDeps(plan, values, io));
 };
 
 const main = async (): Promise<number> => {

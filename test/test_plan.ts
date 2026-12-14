@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { COMMANDS, isCommand, planSteps } from "../src/core/plan.js";
+import { COMMANDS, isCommand, planSteps, type Command } from "../src/core/plan.js";
+import type { SourceStatus } from "../src/core/sourceChange.js";
 import { emptyState, type State } from "../src/core/state.js";
 import { loadExampleState } from "./helpers.js";
 
@@ -39,6 +40,42 @@ describe("planSteps", () => {
     assert.deepEqual(planSteps("formalize", full).discards, ["保存済みの論理式"]);
     assert.deepEqual(planSteps("formalize", answeredOnly).discards, []);
     assert.deepEqual(planSteps("ask", empty).discards, []);
+  });
+
+  it("starts check over, naming what it discards, once the text has changed", () => {
+    assert.deepEqual(planSteps("check", full, "changed"), {
+      ask: true,
+      formalize: true,
+      verify: true,
+      discards: ["保存済みの答え 3 件", "保存済みの論理式"],
+    });
+    assert.deepEqual(planSteps("check", answeredOnly, "changed"), {
+      ask: true,
+      formalize: true,
+      verify: true,
+      discards: ["保存済みの答え 3 件"],
+    });
+    assert.deepEqual(planSteps("check", { ...full, answers: [] }, "changed"), {
+      ask: true,
+      formalize: true,
+      verify: true,
+      discards: ["保存済みの論理式"],
+    });
+  });
+
+  it("keeps reusing saved work when the text is unchanged or cannot be compared", () => {
+    const sources: SourceStatus[] = ["unchanged", "unknown"];
+    sources.forEach((source) => {
+      assert.deepEqual(planSteps("check", full, source), planSteps("check", full));
+      assert.deepEqual(planSteps("check", answeredOnly, source), planSteps("check", answeredOnly));
+    });
+  });
+
+  it("does not let a changed text alter what ask, formalize and verify do", () => {
+    const commands: Command[] = ["ask", "formalize", "verify"];
+    commands.forEach((command) =>
+      assert.deepEqual(planSteps(command, full, "changed"), planSteps(command, full)),
+    );
   });
 
   it("runs only verification for verify", () => {
