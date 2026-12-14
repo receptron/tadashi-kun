@@ -1,0 +1,526 @@
+{
+  "entity": "労働者の遅刻・早退・欠勤・私用外出（一件ごと）",
+  "predicates": [
+    {
+      "id": "Late",
+      "label": "遅刻である"
+    },
+    {
+      "id": "EarlyLeave",
+      "label": "早退である"
+    },
+    {
+      "id": "Absence",
+      "label": "欠勤である"
+    },
+    {
+      "id": "PrivateOuting",
+      "label": "勤務時間中に私用で事業場から外出するものである"
+    },
+    {
+      "id": "Unavoidable",
+      "label": "やむを得ない理由で事前に申し出ることができなかった"
+    },
+    {
+      "id": "NotifiedInAdvance",
+      "label": "事前に所属長に申し出た"
+    },
+    {
+      "id": "ReportedAfterward",
+      "label": "事後に速やかに届出をした"
+    },
+    {
+      "id": "Approved",
+      "label": "所属長の承認を受けた"
+    },
+    {
+      "id": "WageDeducted",
+      "label": "不就労分に対応する賃金が控除される"
+    },
+    {
+      "id": "DueToIllnessOrInjury",
+      "label": "傷病のためである"
+    },
+    {
+      "id": "FourOrMoreConsecutiveDays",
+      "label": "休日を含めた暦日で継続して4日以上にわたる"
+    },
+    {
+      "id": "MedicalCertificateSubmitted",
+      "label": "医師の診断書を所属長に提出した"
+    }
+  ],
+  "rules": [
+    {
+      "id": "rule1a_late",
+      "article": "第18条第1項",
+      "source": "労働者は遅刻、早退若しくは欠勤をし、又は勤務時間中に私用で事業場から外出する際は、事前に所属長に対し申し出るとともに、承認を受けなければならない。",
+      "when": [
+        {
+          "predicate": "Late",
+          "negated": false
+        },
+        {
+          "predicate": "Unavoidable",
+          "negated": true
+        }
+      ],
+      "then": {
+        "kind": "all",
+        "literals": [
+          {
+            "predicate": "NotifiedInAdvance",
+            "negated": false
+          },
+          {
+            "predicate": "Approved",
+            "negated": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "rule1a_earlyLeave",
+      "article": "第18条第1項",
+      "source": "労働者は遅刻、早退若しくは欠勤をし、又は勤務時間中に私用で事業場から外出する際は、事前に所属長に対し申し出るとともに、承認を受けなければならない。",
+      "when": [
+        {
+          "predicate": "EarlyLeave",
+          "negated": false
+        },
+        {
+          "predicate": "Unavoidable",
+          "negated": true
+        }
+      ],
+      "then": {
+        "kind": "all",
+        "literals": [
+          {
+            "predicate": "NotifiedInAdvance",
+            "negated": false
+          },
+          {
+            "predicate": "Approved",
+            "negated": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "rule1a_absence",
+      "article": "第18条第1項",
+      "source": "労働者は遅刻、早退若しくは欠勤をし、又は勤務時間中に私用で事業場から外出する際は、事前に所属長に対し申し出るとともに、承認を受けなければならない。",
+      "when": [
+        {
+          "predicate": "Absence",
+          "negated": false
+        },
+        {
+          "predicate": "Unavoidable",
+          "negated": true
+        }
+      ],
+      "then": {
+        "kind": "all",
+        "literals": [
+          {
+            "predicate": "NotifiedInAdvance",
+            "negated": false
+          },
+          {
+            "predicate": "Approved",
+            "negated": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "rule1a_privateOuting",
+      "article": "第18条第1項",
+      "source": "労働者は遅刻、早退若しくは欠勤をし、又は勤務時間中に私用で事業場から外出する際は、事前に所属長に対し申し出るとともに、承認を受けなければならない。",
+      "when": [
+        {
+          "predicate": "PrivateOuting",
+          "negated": false
+        },
+        {
+          "predicate": "Unavoidable",
+          "negated": true
+        }
+      ],
+      "then": {
+        "kind": "all",
+        "literals": [
+          {
+            "predicate": "NotifiedInAdvance",
+            "negated": false
+          },
+          {
+            "predicate": "Approved",
+            "negated": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "rule1b_late",
+      "article": "第18条第1項ただし書",
+      "source": "ただし、やむを得ない理由で事前に申し出ることができなかった場合は、事後に速やかに届出をし、承認を得なければならない。",
+      "when": [
+        {
+          "predicate": "Late",
+          "negated": false
+        },
+        {
+          "predicate": "Unavoidable",
+          "negated": false
+        }
+      ],
+      "then": {
+        "kind": "all",
+        "literals": [
+          {
+            "predicate": "ReportedAfterward",
+            "negated": false
+          },
+          {
+            "predicate": "Approved",
+            "negated": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "rule1b_earlyLeave",
+      "article": "第18条第1項ただし書",
+      "source": "ただし、やむを得ない理由で事前に申し出ることができなかった場合は、事後に速やかに届出をし、承認を得なければならない。",
+      "when": [
+        {
+          "predicate": "EarlyLeave",
+          "negated": false
+        },
+        {
+          "predicate": "Unavoidable",
+          "negated": false
+        }
+      ],
+      "then": {
+        "kind": "all",
+        "literals": [
+          {
+            "predicate": "ReportedAfterward",
+            "negated": false
+          },
+          {
+            "predicate": "Approved",
+            "negated": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "rule1b_absence",
+      "article": "第18条第1項ただし書",
+      "source": "ただし、やむを得ない理由で事前に申し出ることができなかった場合は、事後に速やかに届出をし、承認を得なければならない。",
+      "when": [
+        {
+          "predicate": "Absence",
+          "negated": false
+        },
+        {
+          "predicate": "Unavoidable",
+          "negated": false
+        }
+      ],
+      "then": {
+        "kind": "all",
+        "literals": [
+          {
+            "predicate": "ReportedAfterward",
+            "negated": false
+          },
+          {
+            "predicate": "Approved",
+            "negated": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "rule1b_privateOuting",
+      "article": "第18条第1項ただし書",
+      "source": "ただし、やむを得ない理由で事前に申し出ることができなかった場合は、事後に速やかに届出をし、承認を得なければならない。",
+      "when": [
+        {
+          "predicate": "PrivateOuting",
+          "negated": false
+        },
+        {
+          "predicate": "Unavoidable",
+          "negated": false
+        }
+      ],
+      "then": {
+        "kind": "all",
+        "literals": [
+          {
+            "predicate": "ReportedAfterward",
+            "negated": false
+          },
+          {
+            "predicate": "Approved",
+            "negated": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "rule2_late",
+      "article": "第18条第2項",
+      "source": "前項の場合は、第45条に定めるところにより、原則として不就労分に対応する賃金は控除する。",
+      "when": [
+        {
+          "predicate": "Late",
+          "negated": false
+        },
+        {
+          "predicate": "Approved",
+          "negated": false
+        }
+      ],
+      "then": {
+        "kind": "all",
+        "literals": [
+          {
+            "predicate": "WageDeducted",
+            "negated": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "rule2_earlyLeave",
+      "article": "第18条第2項",
+      "source": "前項の場合は、第45条に定めるところにより、原則として不就労分に対応する賃金は控除する。",
+      "when": [
+        {
+          "predicate": "EarlyLeave",
+          "negated": false
+        },
+        {
+          "predicate": "Approved",
+          "negated": false
+        }
+      ],
+      "then": {
+        "kind": "all",
+        "literals": [
+          {
+            "predicate": "WageDeducted",
+            "negated": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "rule2_absence",
+      "article": "第18条第2項",
+      "source": "前項の場合は、第45条に定めるところにより、原則として不就労分に対応する賃金は控除する。",
+      "when": [
+        {
+          "predicate": "Absence",
+          "negated": false
+        },
+        {
+          "predicate": "Approved",
+          "negated": false
+        }
+      ],
+      "then": {
+        "kind": "all",
+        "literals": [
+          {
+            "predicate": "WageDeducted",
+            "negated": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "rule2_privateOuting",
+      "article": "第18条第2項",
+      "source": "前項の場合は、第45条に定めるところにより、原則として不就労分に対応する賃金は控除する。",
+      "when": [
+        {
+          "predicate": "PrivateOuting",
+          "negated": false
+        },
+        {
+          "predicate": "Approved",
+          "negated": false
+        }
+      ],
+      "then": {
+        "kind": "all",
+        "literals": [
+          {
+            "predicate": "WageDeducted",
+            "negated": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "rule3",
+      "article": "第18条第3項",
+      "source": "傷病のため継続して4日以上欠勤するときは、医師の診断書を提出しなければならない。",
+      "when": [
+        {
+          "predicate": "Absence",
+          "negated": false
+        },
+        {
+          "predicate": "DueToIllnessOrInjury",
+          "negated": false
+        },
+        {
+          "predicate": "FourOrMoreConsecutiveDays",
+          "negated": false
+        }
+      ],
+      "then": {
+        "kind": "all",
+        "literals": [
+          {
+            "predicate": "MedicalCertificateSubmitted",
+            "negated": false
+          }
+        ]
+      }
+    }
+  ],
+  "assumptions": [
+    {
+      "id": "existsLate",
+      "description": "遅刻が少なくとも一件ある",
+      "literals": [
+        {
+          "predicate": "Late",
+          "negated": false
+        }
+      ]
+    },
+    {
+      "id": "existsEarlyLeave",
+      "description": "早退が少なくとも一件ある",
+      "literals": [
+        {
+          "predicate": "EarlyLeave",
+          "negated": false
+        }
+      ]
+    },
+    {
+      "id": "existsPrivateOuting",
+      "description": "勤務時間中の私用外出が少なくとも一件ある",
+      "literals": [
+        {
+          "predicate": "PrivateOuting",
+          "negated": false
+        }
+      ]
+    },
+    {
+      "id": "existsUnavoidableAbsence",
+      "description": "やむを得ない理由で事前に申し出ることができなかった欠勤が少なくとも一件ある",
+      "literals": [
+        {
+          "predicate": "Absence",
+          "negated": false
+        },
+        {
+          "predicate": "Unavoidable",
+          "negated": false
+        }
+      ]
+    },
+    {
+      "id": "existsAvoidableAbsence",
+      "description": "事前に申し出ることができた（やむを得ない理由のない）欠勤が少なくとも一件ある",
+      "literals": [
+        {
+          "predicate": "Absence",
+          "negated": false
+        },
+        {
+          "predicate": "Unavoidable",
+          "negated": true
+        }
+      ]
+    },
+    {
+      "id": "existsLongSickAbsence",
+      "description": "傷病のため継続して4日以上にわたる欠勤が少なくとも一件ある",
+      "literals": [
+        {
+          "predicate": "Absence",
+          "negated": false
+        },
+        {
+          "predicate": "DueToIllnessOrInjury",
+          "negated": false
+        },
+        {
+          "predicate": "FourOrMoreConsecutiveDays",
+          "negated": false
+        }
+      ]
+    },
+    {
+      "id": "existsShortSickAbsence",
+      "description": "傷病のためだが継続4日未満の欠勤が少なくとも一件ある",
+      "literals": [
+        {
+          "predicate": "Absence",
+          "negated": false
+        },
+        {
+          "predicate": "DueToIllnessOrInjury",
+          "negated": false
+        },
+        {
+          "predicate": "FourOrMoreConsecutiveDays",
+          "negated": true
+        }
+      ]
+    },
+    {
+      "id": "existsNonSickAbsence",
+      "description": "傷病によらない欠勤が少なくとも一件ある",
+      "literals": [
+        {
+          "predicate": "Absence",
+          "negated": false
+        },
+        {
+          "predicate": "DueToIllnessOrInjury",
+          "negated": true
+        }
+      ]
+    }
+  ],
+  "limitations": [
+    "1項の「事前に」、ただし書の「事後に速やかに」、3項の診断書を「欠勤が4日目に入った時点ですぐに」出すことなど、時間の前後や期限は式に表していない（申出・届出・提出をしたかどうかの性質としてだけ表した）。",
+    "3項の「継続して4日以上」は休日も含めた暦日で数えるが、日数の数え方と比較は式に表せないため、その結果を一つの性質 FourOrMoreConsecutiveDays として扱った。",
+    "1項・3項の「しなければならない」は義務だが、式では「満たす」という事実として表しており、義務と事実の区別はしていない。そのため、承認を受けていない遅刻などの存在は前提に入れていない。",
+    "2項の「前項の場合」は、書いた人の答えに従い所属長の承認を受けたものだけに当てはめた。承認のない遅刻・早退・欠勤・私用外出の扱いは「別の扱い」とされているが、この条文には書かれていないため式にしていない。",
+    "2項の「原則として」の例外は第45条に定められているが、第45条の内容はここにないため式に表していない。2項の式は例外のない形になっている。",
+    "2項の控除は「第45条に定めるところにより」行うとされており、控除の額・計算方法は表していない。",
+    "3項の診断書の提出先は書いた人の答えにより所属長とし、性質の文に含めた。",
+    "書いた人の答えにより、3項の診断書を出しても1項の申出と承認は要らなくならず、2項の賃金控除も当てはまる。式どうしが独立に効くので、これはそのまま成り立つ（特別な式は足していない）。",
+    "遅刻・早退・欠勤・私用外出が互いに重ならないかどうかは条文に書かれていないため、式にしていない。",
+    "「やむを得ない理由」に当たるかどうかを誰が判断するかは、条文に書かれていないため表していない。",
+    "承認を受けるのが事前か事後かの区別（1項本文の承認の時期）は表していない。"
+  ]
+}

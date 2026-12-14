@@ -9,6 +9,7 @@ import {
   formalizationOf,
   lit,
   loadExample,
+  loadFixture,
   randomFormalization,
   rule,
   seedFromEnv,
@@ -139,6 +140,15 @@ describe("generated Lean passes the real checker", { skip: skipWithoutLean }, ()
     const broken = document.source.replace(/ {2}by_cases[^\n]*/, "  sorry");
     assert.notEqual(broken, document.source);
     assert.equal((await check(broken, document.theorems)).ok, false);
+  });
+
+  it("for a consistent rule set too large to decide as one conjunction", async () => {
+    const formalization = loadFixture("large-consistent.json");
+    const analysis = analyze(formalization);
+    assert.notEqual(analysis.model, null);
+    const document = generateLean(formalization, analysis);
+    const verdict = await check(document.source, document.theorems);
+    assert.equal(verdict.ok, true, JSON.stringify(verdict));
   });
 
   it("for a rule that mentions no predicate at all", async () => {

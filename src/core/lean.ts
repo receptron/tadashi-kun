@@ -100,7 +100,8 @@ const modelTheorem = (formalization: Formalization, analysis: Analysis, size: nu
   return [
     "theorem consistent :",
     `    ${[...ruleClauses, ...assumptionClauses].join(" ∧\n    ")} := by`,
-    "  decide",
+    // One Decidable instance for the whole conjunction exceeds instance-synthesis limits on large rule sets.
+    "  and_intros <;> decide",
     "",
   ];
 };

@@ -1,7 +1,12 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Formalization, Literal, Rule } from "../src/core/schema.js";
+import {
+  formalizationSchema,
+  type Formalization,
+  type Literal,
+  type Rule,
+} from "../src/core/schema.js";
 import { stateSchema, type State } from "../src/core/state.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -16,6 +21,9 @@ export const loadExample = (name: string): Formalization => {
   if (formalization === null) throw new Error(`${name} に論理式がありません`);
   return formalization;
 };
+
+export const loadFixture = (name: string): Formalization =>
+  formalizationSchema.parse(JSON.parse(readFileSync(path.join(here, "fixtures", name), "utf8")));
 
 export const lit = (predicate: string, negated = false): Literal => ({ predicate, negated });
 
