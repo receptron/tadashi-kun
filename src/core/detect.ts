@@ -1,0 +1,180 @@
+import type { Article } from "./articles.js";
+import { splitSentences } from "./articles.js";
+
+export type Token = { surface: string; pos: string; posDetail1: string; basicForm: string };
+
+export type Tokenize = (text: string) => Token[];
+
+export type Candidate = {
+  articles: string[];
+  kind: string;
+  excerpt: string;
+  question: string;
+  options: string[];
+  reason: string;
+};
+
+const ACTOR_NOUNS = [
+  "社員",
+  "従業員",
+  "職員",
+  "上長",
+  "所属長",
+  "会社",
+  "本人",
+  "申請者",
+  "担当者",
+  "総務部",
+  "経理部",
+  "人事部",
+];
+const ACTOR_SUFFIX = /(者|長|部|課|員|社)$/;
+const RECIPIENT_VERBS = new Set(["申請", "提出", "報告", "届出", "届け出", "連絡", "相談", "通知"]);
+const NON_ACTION_VERBS = new Set(["要する", "ある", "なる", "いる", "できる", "おる"]);
+const TIME_NOUNS = new Set(["事前", "事後", "前", "後", "当日", "速やか", "直ち", "期限", "同時"]);
+const MIN_OPTIONS = 2;
+const MAX_OPTIONS = 4;
+
+type TextPattern = {
+  kind: string;
+  pattern: RegExp;
+  question: (match: string) => string;
+  options: string[];
+  reason: string;
+};
+
+const TEXT_PATTERNS: TextPattern[] = [
+  {
+    kind: "permission",
+    pattern: /要しない|必要としない|必要はない|しなくてもよい|しなくてよい|てもよい|ことができる/,
+    question: (match) => `「${match}」はどちらの意味ですか？`,
+    options: ["手続きや行為そのものがなく、誰もしない", "してもしなくてもよい"],
+    reason: "「しなくてよい」と「してはならない・しない」のどちらにも読める",
+  },
+  {
+    kind: "exception",
+    pattern: /除き|除く|限り|ただし|但し/,
+    question: (match) => `「${match}」で外す範囲は、この条文だけですか？ほかの条文にも及びますか？`,
+    options: ["この条文だけ", "ほかの条文にも及ぶ"],
+    reason: "例外がどの条文まで及ぶかが書かれていない",
+  },
+  {
+    kind: "hedge",
+    pattern: /原則として|原則|通常|必要に応じて|適宜|場合によっては/,
+    question: (match) => `「${match}」の例外は、どんな場合ですか？`,
+    options: ["例外を条文に書き足す", "例外はない（いつも成り立つ）"],
+    reason: "例外がどこまで許されるかが決まっていない",
+  },
+  {
+    kind: "negation_scope",
+    pattern: /(全員|すべて|全て|いずれも)[^。]*(?<!なければなら|なくてはなら)(ない|ません)/,
+    question: () => "否定はどこまでかかりますか？",
+    options: ["一つも〜しない", "全部が〜するわけではない"],
+    reason: "「全員」と否定が同じ文にあり、否定のかかる範囲が二通りに読める",
+  },
+];
+
+const textCandidates = (article: Article): Candidate[] =>
+  TEXT_PATTERNS.flatMap((entry) => {
+    const match = entry.pattern.exec(article.text);
+    if (!match) return [];
+    const { kind, options, reason } = entry;
+    return [
+      {
+        articles: [article.label],
+        kind,
+        excerpt: match[0],
+        question: entry.question(match[0]),
+        options,
+        reason,
+      },
+    ];
+  });
+
+const isActorNoun = (token: Token): boolean =>
+  token.pos === "名詞" && (ACTOR_NOUNS.includes(token.surface) || ACTOR_SUFFIX.test(token.surface));
+
+const isSubjectMarker = (token: Token, previous: Token | undefined): boolean =>
+  token.pos === "助詞" &&
+  (token.surface === "が" || token.surface === "は") &&
+  previous !== undefined &&
+  isActorNoun(previous);
+
+const hasSubject = (tokens: Token[]): boolean =>
+  tokens.some((token, index) => isSubjectMarker(token, tokens[index - 1]));
+
+const isActionNoun = (token: Token, next: Token | undefined): boolean =>
+  token.posDetail1 === "サ変接続" && next !== undefined && next.basicForm === "する";
+
+export const mainVerb = (tokens: Token[]): string | null => {
+  const verbs = tokens.flatMap((token, index) => {
+    if (isActionNoun(token, tokens[index + 1])) return [`${token.surface}する`];
+    const isVerb = token.pos === "動詞" && token.posDetail1 === "自立";
+    return isVerb && token.basicForm !== "する" ? [token.basicForm] : [];
+  });
+  return verbs.length > 0 ? verbs[verbs.length - 1] : null;
+};
+
+const isActionVerb = (verb: string): boolean => !NON_ACTION_VERBS.has(verb);
+
+const isRecipientMarker = (token: Token, previous: Token | undefined): boolean =>
+  token.pos === "助詞" &&
+  (token.surface === "に" || token.surface === "へ") &&
+  !(previous !== undefined && TIME_NOUNS.has(previous.surface));
+
+const hasRecipient = (tokens: Token[]): boolean =>
+  tokens.some((token, index) => isRecipientMarker(token, tokens[index - 1]));
+
+const needsRecipient = (verb: string | null, tokens: Token[]): boolean =>
+  verb !== null && RECIPIENT_VERBS.has(verb.replace(/する$/, "")) && !hasRecipient(tokens);
+
+export const actorOptions = (text: string): string[] => {
+  const found = ACTOR_NOUNS.filter((noun) => text.includes(noun));
+  const padded = [...found, ...["会社", "本人"].filter((noun) => !found.includes(noun))];
+  return padded.slice(0, Math.max(MIN_OPTIONS, Math.min(MAX_OPTIONS, found.length)));
+};
+
+const sentenceCandidates = (
+  article: Article,
+  sentence: string,
+  tokens: Token[],
+  actors: string[],
+): Candidate[] => {
+  const verb = mainVerb(tokens);
+  const subject: Candidate[] =
+    verb && isActionVerb(verb) && !hasSubject(tokens)
+      ? [
+          {
+            articles: [article.label],
+            kind: "missing_subject",
+            excerpt: sentence,
+            question: `「${verb}」のは誰ですか？`,
+            options: actors,
+            reason: "主語が書かれていない",
+          },
+        ]
+      : [];
+  const recipient: Candidate[] = needsRecipient(verb, tokens)
+    ? [
+        {
+          articles: [article.label],
+          kind: "missing_recipient",
+          excerpt: sentence,
+          question: `誰に「${verb}」のですか？`,
+          options: actors,
+          reason: "相手が書かれていない",
+        },
+      ]
+    : [];
+  return [...subject, ...recipient];
+};
+
+export const detectCandidates = (articles: Article[], tokenize: Tokenize): Candidate[] => {
+  const actors = actorOptions(articles.map((article) => article.text).join("\n"));
+  return articles.flatMap((article) => [
+    ...splitSentences(article.text).flatMap((sentence) =>
+      sentenceCandidates(article, sentence, tokenize(sentence), actors),
+    ),
+    ...textCandidates(article),
+  ]);
+};

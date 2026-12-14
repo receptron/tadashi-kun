@@ -1,0 +1,72 @@
+import type { Formalization, Literal } from "./schema.js";
+
+const RESERVED_NAMES = new Set([
+  "Type",
+  "Prop",
+  "Sort",
+  "True",
+  "False",
+  "Nat",
+  "List",
+  "Fin",
+  "Bool",
+  "Decidable",
+  "Entity",
+  "witness",
+  "t",
+  "fun",
+  "have",
+  "by",
+  "theorem",
+  "def",
+  "instance",
+  "example",
+  "let",
+  "if",
+  "then",
+  "else",
+  "match",
+  "with",
+  "do",
+  "at",
+  "from",
+  "in",
+  "show",
+  "open",
+  "namespace",
+  "section",
+  "end",
+  "where",
+  "deriving",
+  "structure",
+  "class",
+  "variable",
+]);
+
+const findDuplicates = (ids: string[]): string[] => [
+  ...new Set(ids.filter((id, index) => ids.indexOf(id) !== index)),
+];
+
+const literalsOf = (formalization: Formalization): Literal[] => [
+  ...formalization.rules.flatMap((rule) => [...rule.when, ...rule.then.literals]),
+  ...formalization.assumptions.flatMap((assumption) => assumption.literals),
+];
+
+const allIds = (formalization: Formalization): string[] => [
+  ...formalization.predicates.map((predicate) => predicate.id),
+  ...formalization.rules.map((rule) => rule.id),
+  ...formalization.assumptions.map((assumption) => assumption.id),
+];
+
+export const validateFormalization = (formalization: Formalization): string[] => {
+  const ids = allIds(formalization);
+  const predicateIds = new Set(formalization.predicates.map((predicate) => predicate.id));
+  const unknown = [
+    ...new Set(literalsOf(formalization).map((literal) => literal.predicate)),
+  ].filter((id) => !predicateIds.has(id));
+  return [
+    ...findDuplicates(ids).map((id) => `名前「${id}」が重複しています`),
+    ...ids.filter((id) => RESERVED_NAMES.has(id)).map((id) => `名前「${id}」は使えません`),
+    ...unknown.map((id) => `述語「${id}」が predicates にありません`),
+  ];
+};

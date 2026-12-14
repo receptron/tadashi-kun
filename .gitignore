@@ -1,0 +1,5 @@
+node_modules/
+lib/
+*.tadashi.json
+!examples/*.tadashi.json
+.lean-out/

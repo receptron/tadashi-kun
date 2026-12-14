@@ -1,0 +1,37 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { formalizationSchema } from "../src/core/schema.js";
+import { validateFormalization } from "../src/core/validate.js";
+import { formalizationOf, lit, loadExample, rule } from "./helpers.js";
+
+describe("validateFormalization", () => {
+  it("accepts the examples", () => {
+    assert.deepEqual(validateFormalization(loadExample("出張規程.tadashi.json")), []);
+  });
+
+  it("reports duplicates, reserved names and unknown predicates", () => {
+    const broken = formalizationOf(["A", "witness"], [rule("A", [lit("Z")], "all", [])]);
+    assert.deepEqual(validateFormalization(broken), [
+      "名前「A」が重複しています",
+      "名前「witness」は使えません",
+      "述語「Z」が predicates にありません",
+    ]);
+  });
+
+  it("rejects identifiers Lean cannot use, through the schema", () => {
+    const sample = formalizationOf(["A"], []);
+    assert.equal(
+      formalizationSchema.safeParse({ ...sample, predicates: [{ id: "日帰り", label: "x" }] })
+        .success,
+      false,
+    );
+    assert.equal(
+      formalizationSchema.safeParse({ ...sample, predicates: [{ id: "1A", label: "x" }] }).success,
+      false,
+    );
+    assert.equal(
+      formalizationSchema.safeParse({ ...sample, limitations: undefined }).success,
+      false,
+    );
+  });
+});

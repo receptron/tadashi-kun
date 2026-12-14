@@ -1,0 +1,32 @@
+import type { State } from "./state.js";
+
+export const COMMANDS = ["check", "ask", "formalize", "verify"] as const;
+
+export type Command = (typeof COMMANDS)[number];
+
+export const isCommand = (value: unknown): value is Command =>
+  typeof value === "string" && COMMANDS.some((command) => command === value);
+
+export type StepPlan = { ask: boolean; formalize: boolean; verify: boolean; discards: string[] };
+
+const savedWork = (state: State, includeAnswers: boolean): string[] => [
+  ...(includeAnswers && state.answers.length > 0
+    ? [`保存済みの答え ${state.answers.length} 件`]
+    : []),
+  ...(state.formalization !== null ? ["保存済みの論理式"] : []),
+];
+
+export const planSteps = (command: Command, state: State): StepPlan => {
+  if (command === "ask")
+    return { ask: true, formalize: false, verify: false, discards: savedWork(state, true) };
+  if (command === "formalize")
+    return { ask: false, formalize: true, verify: false, discards: savedWork(state, false) };
+  if (command === "verify") return { ask: false, formalize: false, verify: true, discards: [] };
+  const hasFormalization = state.formalization !== null;
+  return {
+    ask: !hasFormalization && state.answers.length === 0,
+    formalize: !hasFormalization,
+    verify: true,
+    discards: [],
+  };
+};

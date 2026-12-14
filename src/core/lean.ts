@@ -1,0 +1,156 @@
+import type { Assumption, Formalization, Literal, Rule } from "./schema.js";
+import type { Analysis, Assignment, Conflict } from "./solve.js";
+
+export const MAX_LEAN_CASE_SPLITS = 12;
+
+export type LeanTheorem = { name: string; kind: "conflict" | "model" };
+
+export type LeanSkip = { conflictIndex: number; reason: string };
+
+export type LeanDocument = { source: string; theorems: LeanTheorem[]; skipped: LeanSkip[] };
+
+type Naming = (predicateId: string) => string;
+
+const plainName: Naming = (predicateId) => predicateId;
+const modelName: Naming = (predicateId) => `model_${predicateId}`;
+
+const leanLiteral = (literal: Literal, term: string, nameOf: Naming): string =>
+  `${literal.negated ? "¬ " : ""}${nameOf(literal.predicate)} ${term}`;
+
+const leanJoin = (
+  literals: Literal[],
+  term: string,
+  nameOf: Naming,
+  operator: "∧" | "∨",
+): string => {
+  if (literals.length === 0) return operator === "∧" ? "True" : "False";
+  return literals.map((literal) => leanLiteral(literal, term, nameOf)).join(` ${operator} `);
+};
+
+const leanRuleBody = (rule: Rule, term: string, nameOf: Naming): string => {
+  const conclusion = leanJoin(
+    rule.then.literals,
+    term,
+    nameOf,
+    rule.then.kind === "all" ? "∧" : "∨",
+  );
+  if (rule.when.length === 0) return conclusion;
+  return `(${leanJoin(rule.when, term, nameOf, "∧")}) → (${conclusion})`;
+};
+
+const predicatesIn = (rules: Rule[], assumption: Assumption): string[] => {
+  const literals = [
+    ...rules.flatMap((rule) => [...rule.when, ...rule.then.literals]),
+    ...assumption.literals,
+  ];
+  return [...new Set(literals.map((literal) => literal.predicate))].sort();
+};
+
+const conflictHeader = (
+  name: string,
+  predicateIds: string[],
+  rules: Rule[],
+  assumption: Assumption,
+): string[] => [
+  predicateIds.length === 0
+    ? `theorem ${name} {Entity : Type}`
+    : `theorem ${name} {Entity : Type} (${predicateIds.join(" ")} : Entity → Prop)`,
+  ...rules.map((rule) => `    (${rule.id} : ∀ t : Entity, ${leanRuleBody(rule, "t", plainName)})`),
+  assumption.literals.length === 0
+    ? "    (witness : Entity) : False := by"
+    : `    (witness : Entity) (${assumption.id} : ${leanJoin(assumption.literals, "witness", plainName, "∧")}) : False := by`,
+];
+
+const caseSplit = (predicateIds: string[]): string => {
+  const splits = predicateIds.map((id, index) => `by_cases p${index} : ${id} witness`);
+  return `  ${[...splits, "simp_all"].join(" <;> ")}`;
+};
+
+const conflictTheorem = (name: string, rules: Rule[], assumption: Assumption): string[] => {
+  const predicateIds = predicatesIn(rules, assumption);
+  return [
+    `-- ${assumption.description}`,
+    ...conflictHeader(name, predicateIds, rules, assumption),
+    ...rules.map((rule) => `  have h_${rule.id} := ${rule.id} witness`),
+    caseSplit(predicateIds),
+    "",
+  ];
+};
+
+const rulesOfConflict = (formalization: Formalization, conflict: Conflict): Rule[] =>
+  formalization.rules.filter((rule) => conflict.ruleIds.includes(rule.id));
+
+const modelDefinitions = (formalization: Formalization, model: Assignment[]): string[] =>
+  formalization.predicates.flatMap((predicate) => {
+    const indices = model.flatMap((assignment, index) => (assignment[predicate.id] ? [index] : []));
+    const name = modelName(predicate.id);
+    return [
+      `def ${name} (t : Fin ${model.length}) : Prop := t.val ∈ ([${indices.join(", ")}] : List Nat)`,
+      `instance (t : Fin ${model.length}) : Decidable (${name} t) := by unfold ${name}; infer_instance`,
+    ];
+  });
+
+const modelTheorem = (formalization: Formalization, analysis: Analysis, size: number): string[] => {
+  const ruleClauses = formalization.rules.map(
+    (rule) => `(∀ t : Fin ${size}, ${leanRuleBody(rule, "t", modelName)})`,
+  );
+  const assumptionClauses = analysis.assumptions.map(
+    (assumption) => `(∃ t : Fin ${size}, ${leanJoin(assumption.literals, "t", modelName, "∧")})`,
+  );
+  return [
+    "theorem consistent :",
+    `    ${[...ruleClauses, ...assumptionClauses].join(" ∧\n    ")} := by`,
+    "  decide",
+    "",
+  ];
+};
+
+const conflictSkip = (predicateCount: number, conflictIndex: number): LeanSkip | null =>
+  predicateCount > MAX_LEAN_CASE_SPLITS
+    ? {
+        conflictIndex,
+        reason: `述語が ${predicateCount} 個あり、Lean で場合分けする上限 ${MAX_LEAN_CASE_SPLITS} 個を超えています`,
+      }
+    : null;
+
+const conflictSection = (
+  formalization: Formalization,
+  analysis: Analysis,
+): Omit<LeanDocument, "source"> & { lines: string[] } => {
+  const entries = analysis.conflicts.map((conflict, index) => {
+    const rules = rulesOfConflict(formalization, conflict);
+    const skip = conflictSkip(predicatesIn(rules, conflict.assumption).length, index);
+    const name = `conflict_${index + 1}`;
+    return { skip, name, lines: skip ? [] : conflictTheorem(name, rules, conflict.assumption) };
+  });
+  return {
+    lines: entries.flatMap((entry) => entry.lines),
+    theorems: entries.flatMap((entry): LeanTheorem[] =>
+      entry.skip ? [] : [{ name: entry.name, kind: "conflict" }],
+    ),
+    skipped: entries.flatMap((entry) => (entry.skip ? [entry.skip] : [])),
+  };
+};
+
+const printAxioms = (theorems: LeanTheorem[]): string[] =>
+  theorems.map((theorem) => `#print axioms ${theorem.name}`);
+
+export const generateLean = (formalization: Formalization, analysis: Analysis): LeanDocument => {
+  const header = [`-- tadashi-kun が作った検査用のファイル（対象: ${formalization.entity}）`, ""];
+  if (analysis.model === null) {
+    const section = conflictSection(formalization, analysis);
+    const source = [...header, ...section.lines, ...printAxioms(section.theorems), ""].join("\n");
+    return { source, theorems: section.theorems, skipped: section.skipped };
+  }
+  const theorems: LeanTheorem[] = [{ name: "consistent", kind: "model" }];
+  const body = [
+    ...modelDefinitions(formalization, analysis.model),
+    "",
+    ...modelTheorem(formalization, analysis, analysis.model.length),
+  ];
+  return {
+    source: [...header, ...body, ...printAxioms(theorems), ""].join("\n"),
+    theorems,
+    skipped: [],
+  };
+};

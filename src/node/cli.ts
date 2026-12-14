@@ -1,0 +1,180 @@
+#!/usr/bin/env node
+import { existsSync } from "node:fs";
+import { readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
+import { chooseBackend, isBackendRequest } from "../core/backend.js";
+import { isCommand, planSteps, type Command, type StepPlan } from "../core/plan.js";
+import { emptyState, stateSchema, type State } from "../core/state.js";
+import { findLean, runLean } from "./lean.js";
+import { createGenerator, isClaudeAvailable, type GenerateJson } from "./llm.js";
+import { askStep, exitCodeFor, formalizeStep, verifyStep, type Deps, type Io } from "./pipeline.js";
+import { createTerminalIo } from "./terminal.js";
+import { createTokenizer } from "./tokenizer.js";
+
+const STATE_SUFFIX = ".tadashi.json";
+
+const USAGE = `使い方: tadashi-kun <コマンド> <ファイル> [オプション]
+
+コマンド:
+  check <文章>        ask → formalize → verify を続けて行う（保存済みの答えと論理式は使い回す）
+  ask <文章>          曖昧な箇所を拾って質問し、答えを保存する
+  formalize <文章>    答えをもとに論理式に直し、読み方を確かめる
+  verify <文章>       保存した論理式で矛盾を探し、Lean で確かめる（言語モデルは使わない）
+
+オプション:
+  --llm auto|api|claude   使う言語モデル（既定: auto）
+  --model <名前>          モデル名（api の既定: claude-opus-5-5）
+  --no-llm                言語モデルを使わない（ask は辞書の質問をそのまま出す）
+  --lean <パス>           lean コマンドの場所
+  --no-lean               Lean での確認を省く
+  --lean-out <ファイル>   作った Lean のファイルを保存する
+  --yes                   質問に最初の候補で答え、確認をすべて「はい」にする
+  -h, --help              この説明を出す
+
+終了値: 0 矛盾なし / 1 矛盾あり / 2 エラーまたは Lean の検査に失敗`;
+
+const OPTIONS = {
+  llm: { type: "string", default: "auto" },
+  model: { type: "string" },
+  "no-llm": { type: "boolean", default: false },
+  lean: { type: "string" },
+  "no-lean": { type: "boolean", default: false },
+  "lean-out": { type: "string" },
+  yes: { type: "boolean", default: false },
+  help: { type: "boolean", short: "h", default: false },
+} satisfies ParseArgsOptionsConfig;
+
+type Options = ReturnType<
+  typeof parseArgs<{ options: typeof OPTIONS; allowPositionals: true }>
+>["values"];
+
+type Paths = { source: string; state: string };
+
+const resolvePaths = (file: string): Paths => {
+  if (file.endsWith(STATE_SUFFIX)) return { source: "", state: file };
+  const base = file.replace(/\.[^./\\]+$/, "");
+  return { source: file, state: `${base}${STATE_SUFFIX}` };
+};
+
+const loadState = async (paths: Paths): Promise<State> => {
+  if (!existsSync(paths.state)) return emptyState(path.basename(paths.source));
+  const raw = await readFile(paths.state, "utf8");
+  return stateSchema.parse(JSON.parse(raw));
+};
+
+const saveState = async (paths: Paths, state: State): Promise<void> => {
+  await writeFile(paths.state, `${JSON.stringify(state, null, 2)}\n`, "utf8");
+};
+
+const sourcePath = (paths: Paths, state: State): string =>
+  paths.source !== "" ? paths.source : path.join(path.dirname(paths.state), state.sourceFile);
+
+const createLlm = (values: Options): GenerateJson | null => {
+  if (values["no-llm"]) return null;
+  const request = values.llm ?? "auto";
+  if (!isBackendRequest(request))
+    throw new Error(`--llm には auto、api、claude のどれかを指定してください（指定: ${request}）`);
+  const choice = chooseBackend(
+    request,
+    process.env,
+    request === "api" ? false : isClaudeAvailable(),
+  );
+  if (!choice.ok) throw new Error(choice.message);
+  return createGenerator(choice.backend, values.model ?? null);
+};
+
+const createLeanRunner = (values: Options, print: (line: string) => void): Deps["runLean"] => {
+  if (values["no-lean"]) return null;
+  const leanPath = findLean(values.lean, process.env);
+  if (leanPath === null) {
+    print(
+      "Lean が見つからないので、Lean での確認を省きます（入れ方: https://lean-lang.org/install/ 、または --lean で場所を指定）",
+    );
+    return null;
+  }
+  return (source) => runLean(leanPath, source, values["lean-out"]);
+};
+
+const confirmDiscard = async (
+  plan: StepPlan,
+  paths: Paths,
+  values: Options,
+  io: Io,
+): Promise<boolean> => {
+  if (plan.discards.length === 0) return true;
+  const what = plan.discards.join("と");
+  if (values.yes)
+    throw new Error(
+      `${what}を上書きしないよう止めました。作り直すなら --yes を外すか ${paths.state} を消してください`,
+    );
+  return io.confirm(`${what}を捨てて作り直しますか？`);
+};
+
+const reportReuse = (plan: StepPlan, command: Command, io: Io): void => {
+  if (command !== "check") return;
+  if (!plan.ask) io.print("保存済みの答えを使います（質問し直すには ask を実行）");
+  if (!plan.formalize) io.print("保存済みの論理式を使います（作り直すには formalize を実行）");
+};
+
+const buildDeps = async (plan: StepPlan, values: Options, io: Io): Promise<Deps> => ({
+  io,
+  tokenize: plan.ask ? await createTokenizer() : () => [],
+  generate: plan.ask || plan.formalize ? createLlm(values) : null,
+  runLean: plan.verify ? createLeanRunner(values, io.print) : null,
+});
+
+const runSteps = async (
+  plan: StepPlan,
+  paths: Paths,
+  state: State,
+  deps: Deps,
+): Promise<number> => {
+  const text = plan.ask || plan.formalize ? await readFile(sourcePath(paths, state), "utf8") : "";
+  const asked = plan.ask ? await askStep(text, state, deps) : state;
+  if (plan.ask) await saveState(paths, asked);
+  const formalized = plan.formalize ? await formalizeStep(text, asked, deps) : asked;
+  if (plan.formalize) await saveState(paths, formalized);
+  return plan.verify ? exitCodeFor(await verifyStep(formalized, deps)) : 0;
+};
+
+const runCommand = async (
+  command: Command,
+  paths: Paths,
+  values: Options,
+  io: Io,
+): Promise<number> => {
+  const state = await loadState(paths);
+  const plan = planSteps(command, state);
+  if (!(await confirmDiscard(plan, paths, values, io))) {
+    io.print("やめました。保存済みのものはそのままです。");
+    return 0;
+  }
+  reportReuse(plan, command, io);
+  return runSteps(plan, paths, state, await buildDeps(plan, values, io));
+};
+
+const main = async (): Promise<number> => {
+  const { values, positionals } = parseArgs({ options: OPTIONS, allowPositionals: true });
+  const [command, file] = positionals;
+  if (values.help || !isCommand(command) || file === undefined) {
+    process.stdout.write(`${USAGE}\n`);
+    return values.help ? 0 : 2;
+  }
+  const terminal = createTerminalIo(values.yes);
+  try {
+    return await runCommand(command, resolvePaths(file), values, terminal.io);
+  } finally {
+    terminal.close();
+  }
+};
+
+main().then(
+  (code) => {
+    process.exitCode = code;
+  },
+  (error: unknown) => {
+    process.stderr.write(`エラー: ${error instanceof Error ? error.message : String(error)}\n`);
+    process.exitCode = 2;
+  },
+);

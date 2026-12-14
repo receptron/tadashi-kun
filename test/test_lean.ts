@@ -1,0 +1,164 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { generateLean, MAX_LEAN_CASE_SPLITS, type LeanTheorem } from "../src/core/lean.js";
+import { judgeLeanRun, parseAxioms, type LeanRun } from "../src/core/leanOutput.js";
+import { analyze } from "../src/core/solve.js";
+import { findLean, runLean } from "../src/node/lean.js";
+import {
+  createRandom,
+  formalizationOf,
+  lit,
+  loadExample,
+  randomFormalization,
+  rule,
+  seedFromEnv,
+} from "./helpers.js";
+
+const RANDOM_LEAN_CASES = 6;
+const leanPath = findLean(undefined, process.env);
+const skipWithoutLean = leanPath === null ? "lean が見つからない" : false;
+
+const run = (stdout: string, extra: Partial<LeanRun> = {}): LeanRun => ({
+  exitCode: 0,
+  stdout,
+  stderr: "",
+  timedOut: false,
+  ...extra,
+});
+
+describe("generateLean", () => {
+  it("writes a conflict theorem that assumes only the conflicting rules", () => {
+    const formalization = loadExample("出張規程.tadashi.json");
+    const document = generateLean(formalization, analyze(formalization));
+    assert.deepEqual(document.theorems, [{ name: "conflict_1", kind: "conflict" }]);
+    assert.match(document.source, /\(someDayTrip : DayTrip witness\) : False := by/);
+    assert.doesNotMatch(document.source, /\(rule1 :/);
+    assert.match(document.source, /#print axioms conflict_1/);
+  });
+
+  it("writes a model theorem when there is no conflict", () => {
+    const formalization = loadExample("出張規程-修正版.tadashi.json");
+    const document = generateLean(formalization, analyze(formalization));
+    assert.deepEqual(document.theorems, [{ name: "consistent", kind: "model" }]);
+    assert.match(document.source, /def model_DayTrip \(t : Fin 2\)/);
+    assert.match(document.source, /\(∃ t : Fin 2, model_DayTrip t\)/);
+  });
+
+  it("skips a conflict with too many predicates to split on", () => {
+    const ids = Array.from({ length: MAX_LEAN_CASE_SPLITS + 1 }, (__, index) => `P${index}`);
+    const formalization = formalizationOf(ids, [
+      rule(
+        "r1",
+        [],
+        "all",
+        ids.map((id) => lit(id)),
+      ),
+      rule("r2", [], "all", [lit("P0", true)]),
+    ]);
+    const document = generateLean(formalization, analyze(formalization));
+    assert.equal(document.theorems.length, 0);
+    assert.equal(document.skipped.length, 1);
+  });
+});
+
+describe("judgeLeanRun", () => {
+  const theorems: LeanTheorem[] = [{ name: "conflict_1", kind: "conflict" }];
+
+  it("accepts the standard axioms", () => {
+    const verdict = judgeLeanRun(
+      run("'conflict_1' depends on axioms: [propext, Classical.choice, Quot.sound]\n"),
+      theorems,
+    );
+    assert.equal(verdict.ok, true);
+  });
+
+  it("accepts a theorem that depends on no axioms", () => {
+    assert.equal(
+      judgeLeanRun(run("'conflict_1' does not depend on any axioms\n"), theorems).ok,
+      true,
+    );
+  });
+
+  it("rejects sorry, errors, missing axiom lines, timeouts and a non-zero exit", () => {
+    const sorry =
+      "x.lean:1:8: warning: declaration uses `sorry`\n'conflict_1' depends on axioms: [sorryAx]\n";
+    assert.equal(judgeLeanRun(run(sorry), theorems).ok, false);
+    assert.equal(
+      judgeLeanRun(run("x.lean:3:2: error: unsolved goals\n", { exitCode: 1 }), theorems).ok,
+      false,
+    );
+    assert.equal(judgeLeanRun(run(""), theorems).ok, false);
+    assert.equal(judgeLeanRun(run("", { exitCode: null, timedOut: true }), theorems).ok, false);
+    assert.equal(
+      judgeLeanRun(run("'conflict_1' does not depend on any axioms\n", { exitCode: 1 }), theorems)
+        .ok,
+      false,
+    );
+  });
+
+  it("rejects sorry by the warning alone and by the axiom alone", () => {
+    const warningOnly =
+      "x.lean:1:8: warning: declaration uses `sorry`\n'conflict_1' depends on axioms: [propext]\n";
+    const axiomOnly = "'conflict_1' depends on axioms: [propext, sorryAx]\n";
+    assert.deepEqual(judgeLeanRun(run(warningOnly), theorems).problems, [
+      "証明に sorry が残っています",
+    ]);
+    assert.equal(judgeLeanRun(run(axiomOnly), theorems).ok, false);
+  });
+
+  it("parses axiom lists", () => {
+    const axioms = parseAxioms(
+      "'a' depends on axioms: [propext]\n'b' does not depend on any axioms\nnoise\n",
+    );
+    assert.deepEqual(
+      [...axioms.entries()],
+      [
+        ["a", ["propext"]],
+        ["b", []],
+      ],
+    );
+  });
+});
+
+describe("generated Lean passes the real checker", { skip: skipWithoutLean }, () => {
+  const check = async (source: string, theorems: LeanTheorem[]) =>
+    judgeLeanRun(await runLean(leanPath ?? "lean", source, undefined), theorems);
+
+  it("for both examples", async () => {
+    for (const name of ["出張規程.tadashi.json", "出張規程-修正版.tadashi.json"]) {
+      const formalization = loadExample(name);
+      const document = generateLean(formalization, analyze(formalization));
+      const verdict = await check(document.source, document.theorems);
+      assert.equal(verdict.ok, true, `${name}: ${JSON.stringify(verdict)}`);
+    }
+  });
+
+  it("and rejects the same proof once it is replaced by sorry", async () => {
+    const formalization = loadExample("出張規程.tadashi.json");
+    const document = generateLean(formalization, analyze(formalization));
+    const broken = document.source.replace(/ {2}by_cases[^\n]*/, "  sorry");
+    assert.notEqual(broken, document.source);
+    assert.equal((await check(broken, document.theorems)).ok, false);
+  });
+
+  it("for a rule that mentions no predicate at all", async () => {
+    const formalization = formalizationOf(["A"], [rule("r1", [], "any", [])]);
+    const document = generateLean(formalization, analyze(formalization));
+    assert.equal((await check(document.source, document.theorems)).ok, true);
+  });
+
+  const seed = seedFromEnv();
+  it(`for generated rule sets (seed ${seed})`, async () => {
+    const random = createRandom(seed);
+    const cases = Array.from({ length: RANDOM_LEAN_CASES }, () => randomFormalization(random));
+    for (const formalization of cases) {
+      const document = generateLean(formalization, analyze(formalization));
+      const verdict = await check(document.source, document.theorems);
+      assert.equal(
+        verdict.ok,
+        true,
+        `seed ${seed}: ${JSON.stringify(formalization)}\n${document.source}\n${JSON.stringify(verdict)}`,
+      );
+    }
+  });
+});

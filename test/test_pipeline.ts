@@ -1,0 +1,174 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { describe, it } from "node:test";
+import type { z } from "zod";
+import type { Prompt } from "../src/core/prompts.js";
+import { formalizationSchema, type Formalization } from "../src/core/schema.js";
+import { emptyState, questionListSchema, type QuestionList } from "../src/core/state.js";
+import type { GenerateJson } from "../src/node/llm.js";
+import {
+  askStep,
+  exitCodeFor,
+  formalizeStep,
+  MAX_REVISIONS,
+  verifyStep,
+  type Deps,
+  type Io,
+} from "../src/node/pipeline.js";
+import { examplePath, formalizationOf, loadExample, loadExampleState } from "./helpers.js";
+
+type Script = { confirms: boolean[]; inputs: string[] };
+
+const fakeIo = (script: Script = { confirms: [], inputs: [] }): Io & { lines: string[] } => {
+  const lines: string[] = [];
+  return {
+    lines,
+    print: (line) => lines.push(line),
+    choose: async (__question, options) => options[options.length - 1],
+    confirm: async () => script.confirms.shift() ?? true,
+    input: async () => script.inputs.shift() ?? "",
+  };
+};
+
+const tokenize = () => [];
+
+const fakeGenerate = (
+  answers: { questions?: QuestionList; formalizations?: Formalization[] },
+  prompts: Prompt[] = [],
+): GenerateJson =>
+  (async <Schema extends z.ZodType>(schema: Schema, prompt: Prompt): Promise<z.infer<Schema>> => {
+    prompts.push(prompt);
+    const value = Object.is(schema, questionListSchema)
+      ? answers.questions
+      : answers.formalizations?.shift();
+    if (value === undefined) throw new Error("偽の言語モデルに答えが用意されていません");
+    return schema.parse(value);
+  }) satisfies GenerateJson;
+
+const deps = (overrides: Partial<Deps>): Deps => ({
+  io: fakeIo(),
+  tokenize,
+  generate: null,
+  runLean: null,
+  ...overrides,
+});
+
+const sourceText = readFileSync(examplePath("出張規程.txt"), "utf8");
+
+describe("askStep", () => {
+  it("asks the model's questions and records the chosen answers", async () => {
+    const questions: QuestionList = {
+      questions: [
+        {
+          id: "q1",
+          articles: ["第3条"],
+          kind: "permission",
+          question: "どちら？",
+          options: ["誰もしない", "してもよい"],
+          reason: "r",
+        },
+      ],
+    };
+    const io = fakeIo();
+    const state = await askStep(
+      sourceText,
+      emptyState("出張規程.txt"),
+      deps({ io, generate: fakeGenerate({ questions }) }),
+    );
+    assert.deepEqual(state.answers, [
+      { questionId: "q1", articles: ["第3条"], question: "どちら？", answer: "してもよい" },
+    ]);
+    assert.equal(io.lines[0], "曖昧な箇所が 1 つあります。");
+  });
+
+  it("clears an old formalization, since the answers changed", async () => {
+    const before = loadExampleState("出張規程.tadashi.json");
+    const after = await askStep("", before, deps({}));
+    assert.equal(after.formalization, null);
+    assert.deepEqual(after.answers, []);
+  });
+});
+
+describe("formalizeStep", () => {
+  it("needs a language model", async () => {
+    await assert.rejects(
+      formalizeStep(sourceText, emptyState("x"), deps({})),
+      /言語モデルが要ります/,
+    );
+  });
+
+  it("passes the writer's correction into the next attempt", async () => {
+    const good = loadExample("出張規程.tadashi.json");
+    const prompts: Prompt[] = [];
+    const generate = fakeGenerate({ formalizations: [good, good] }, prompts);
+    const io = fakeIo({ confirms: [false, true], inputs: ["第3条の読みが違う"] });
+    const state = await formalizeStep(sourceText, emptyState("x"), deps({ io, generate }));
+    assert.deepEqual(state.formalization, good);
+    assert.equal(prompts.length, 2);
+    assert.match(prompts[1].user, /第3条の読みが違う/);
+  });
+
+  it("feeds validation problems back without asking the writer", async () => {
+    const broken = formalizationOf(["A"], [], []);
+    const invalid = { ...broken, predicates: [...broken.predicates, { id: "A", label: "重複" }] };
+    const prompts: Prompt[] = [];
+    const generate = fakeGenerate({ formalizations: [invalid, broken] }, prompts);
+    const state = await formalizeStep(sourceText, emptyState("x"), deps({ generate }));
+    assert.deepEqual(state.formalization, broken);
+    assert.match(prompts[1].user, /重複しています/);
+  });
+
+  it(`gives up after ${MAX_REVISIONS} rejected readings`, async () => {
+    const good = loadExample("出張規程.tadashi.json");
+    const generate = fakeGenerate({
+      formalizations: Array.from({ length: MAX_REVISIONS }, () => good),
+    });
+    const io = fakeIo({ confirms: Array.from({ length: MAX_REVISIONS }, () => false), inputs: [] });
+    await assert.rejects(
+      formalizeStep(sourceText, emptyState("x"), deps({ io, generate })),
+      /決まりませんでした/,
+    );
+  });
+
+  it("checks the model's output against the schema", () => {
+    assert.equal(formalizationSchema.safeParse({}).success, false);
+  });
+});
+
+describe("verifyStep", () => {
+  const leanOk = async () => ({
+    exitCode: 0,
+    stdout:
+      "'conflict_1' depends on axioms: [propext]\n'consistent' depends on axioms: [propext]\n",
+    stderr: "",
+    timedOut: false,
+  });
+  const leanBroken = async () => ({
+    exitCode: 1,
+    stdout: "x.lean:1:1: error: boom\n",
+    stderr: "",
+    timedOut: false,
+  });
+
+  it("returns 1 for a conflict that Lean confirms", async () => {
+    const result = await verifyStep(
+      loadExampleState("出張規程.tadashi.json"),
+      deps({ runLean: leanOk }),
+    );
+    assert.equal(exitCodeFor(result), 1);
+  });
+
+  it("returns 0 for consistent rules, and 2 when Lean rejects the file", async () => {
+    const fixed = loadExampleState("出張規程-修正版.tadashi.json");
+    assert.equal(exitCodeFor(await verifyStep(fixed, deps({ runLean: leanOk }))), 0);
+    assert.equal(exitCodeFor(await verifyStep(fixed, deps({ runLean: leanBroken }))), 2);
+  });
+
+  it("works without Lean, and refuses a state with no formalization", async () => {
+    assert.equal(
+      exitCodeFor(await verifyStep(loadExampleState("出張規程.tadashi.json"), deps({}))),
+      1,
+    );
+    await assert.rejects(verifyStep(emptyState("x"), deps({})), /まだ論理式がありません/);
+  });
+});

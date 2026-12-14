@@ -1,0 +1,192 @@
+{
+  "version": 1,
+  "sourceFile": "出張規程-修正版.txt",
+  "answers": [
+    {
+      "questionId": "q1",
+      "articles": [
+        "第1条"
+      ],
+      "question": "「申請する」のは誰で、誰に申請しますか？",
+      "answer": "出張する社員が上長へ"
+    },
+    {
+      "questionId": "q2",
+      "articles": [
+        "第1条",
+        "第3条"
+      ],
+      "question": "第3条は第1条の例外ですか？",
+      "answer": "はい（日帰りを除く）"
+    },
+    {
+      "questionId": "q3",
+      "articles": [
+        "第3条"
+      ],
+      "question": "「申請を要しない」はどちらの意味ですか？",
+      "answer": "日帰りには申請の手続きがなく、誰も申請しない"
+    },
+    {
+      "questionId": "q4",
+      "articles": [
+        "第4条",
+        "第5条"
+      ],
+      "question": "日帰りの出張は、承認がなくても旅費を支給しますか？",
+      "answer": "はい（第4条に「日帰りを除き」を足す）"
+    }
+  ],
+  "formalization": {
+    "entity": "出張",
+    "predicates": [
+      {
+        "id": "DayTrip",
+        "label": "日帰りである"
+      },
+      {
+        "id": "Applied",
+        "label": "事前に申請されている"
+      },
+      {
+        "id": "Approved",
+        "label": "承認されている"
+      },
+      {
+        "id": "Paid",
+        "label": "旅費が支給される"
+      }
+    ],
+    "rules": [
+      {
+        "id": "rule1",
+        "article": "第1条",
+        "source": "社員は、日帰りの出張を除き、出張する前に上長へ申請する。",
+        "when": [
+          {
+            "predicate": "DayTrip",
+            "negated": true
+          }
+        ],
+        "then": {
+          "kind": "all",
+          "literals": [
+            {
+              "predicate": "Applied",
+              "negated": false
+            }
+          ]
+        }
+      },
+      {
+        "id": "rule2",
+        "article": "第2条",
+        "source": "承認は、申請された出張に対してだけ行う。",
+        "when": [
+          {
+            "predicate": "Approved",
+            "negated": false
+          }
+        ],
+        "then": {
+          "kind": "all",
+          "literals": [
+            {
+              "predicate": "Applied",
+              "negated": false
+            }
+          ]
+        }
+      },
+      {
+        "id": "rule3",
+        "article": "第3条",
+        "source": "日帰りの出張には、申請の手続きを設けない。",
+        "when": [
+          {
+            "predicate": "DayTrip",
+            "negated": false
+          }
+        ],
+        "then": {
+          "kind": "all",
+          "literals": [
+            {
+              "predicate": "Applied",
+              "negated": true
+            }
+          ]
+        }
+      },
+      {
+        "id": "rule4",
+        "article": "第4条",
+        "source": "承認のない出張の旅費は、日帰りの出張を除き、支給しない。",
+        "when": [
+          {
+            "predicate": "Approved",
+            "negated": true
+          },
+          {
+            "predicate": "DayTrip",
+            "negated": true
+          }
+        ],
+        "then": {
+          "kind": "all",
+          "literals": [
+            {
+              "predicate": "Paid",
+              "negated": true
+            }
+          ]
+        }
+      },
+      {
+        "id": "rule5",
+        "article": "第5条",
+        "source": "日帰りの出張の旅費は支給する。",
+        "when": [
+          {
+            "predicate": "DayTrip",
+            "negated": false
+          }
+        ],
+        "then": {
+          "kind": "all",
+          "literals": [
+            {
+              "predicate": "Paid",
+              "negated": false
+            }
+          ]
+        }
+      }
+    ],
+    "assumptions": [
+      {
+        "id": "someDayTrip",
+        "description": "日帰りの出張が少なくとも一件ある",
+        "literals": [
+          {
+            "predicate": "DayTrip",
+            "negated": false
+          }
+        ]
+      },
+      {
+        "id": "someOvernightTrip",
+        "description": "泊まりの出張が少なくとも一件ある",
+        "literals": [
+          {
+            "predicate": "DayTrip",
+            "negated": true
+          }
+        ]
+      }
+    ],
+    "limitations": [
+      "第1条の「事前に」（申請の時期）と申請の相手は、式に入れていない"
+    ]
+  }
+}
