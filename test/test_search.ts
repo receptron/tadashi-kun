@@ -5,11 +5,16 @@ import type { Literal } from "../src/core/schema.js";
 import { createRandom, lit, seedFromEnv } from "./helpers.js";
 
 const STEP_LIMIT = 1000;
-// Clause looks per predicate for inputs whose values are all forced.
+// Literal looks per predicate for inputs whose values are all forced.
 const STEPS_PER_PREDICATE = 10;
 const FORCED = 480;
 const CHAIN = 1000;
 const RANDOM_CASES = 2000;
+// All the looking one two-literal clause takes, from root facts to the decision; any look that went
+// uncounted would let it finish within fewer.
+const ONE_CLAUSE_STEPS = 14;
+// The same for a clause whose first solution has to be searched again, copying what is fixed.
+const RESOLVED_CLAUSE_STEPS = 25;
 const RANDOM_IDS = ["A", "B", "C", "D", "E", "F"];
 const MAX_CLAUSES = 10;
 const MAX_CLAUSE_WIDTH = 3;
@@ -104,5 +109,19 @@ describe("firstSatisfying", () => {
         JSON.stringify(clauses),
       ),
     );
+  });
+  it("counts every look at a clause, from the root facts to the decision", () => {
+    const clauses = [[lit("A", true), lit("B", true)]];
+    assert.throws(() => firstSatisfying(["A", "B"], clauses, ONE_CLAUSE_STEPS - 1), /上限/);
+    assert.deepEqual(firstSatisfying(["A", "B"], clauses, ONE_CLAUSE_STEPS), {
+      A: false,
+      B: false,
+    });
+    const resolved = [[lit("A"), lit("B")]];
+    assert.throws(() => firstSatisfying(["A", "B"], resolved, RESOLVED_CLAUSE_STEPS - 1), /上限/);
+    assert.deepEqual(firstSatisfying(["A", "B"], resolved, RESOLVED_CLAUSE_STEPS), {
+      A: false,
+      B: true,
+    });
   });
 });

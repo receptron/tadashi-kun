@@ -67,14 +67,28 @@ export const fitsClauseForm = (rules: Rule[], assumption: Assumption): boolean =
   rules.reduce((total, rule) => total + ruleSize(rule), distinct(assumption.literals).length) <=
   MAX_CLAUSE_LITERALS;
 
-const clauseKey = (clause: Clause): string => JSON.stringify(clause.map(keyOf).sort());
+// Numbers stand in for predicate names in the keys, so a long name is not copied once per clause.
+const keysByCode = () => {
+  const codes = new Map<string, number>();
+  const codeOf = (predicate: string): number => {
+    const known = codes.get(predicate);
+    if (known !== undefined) return known;
+    codes.set(predicate, codes.size);
+    return codes.size - 1;
+  };
+  return (clause: Clause): string =>
+    clause
+      .map((literal) => codeOf(literal.predicate) * 2 + (literal.negated ? 1 : 0))
+      .sort((left, right) => left - right)
+      .join(",");
+};
 
 // The same clause twice adds nothing but the cost of looking at it again.
-export const toClauses = (rules: Rule[], assumption: Assumption): Clause[] => [
-  ...new Map(
-    [
-      ...distinct(assumption.literals).map((literal) => [literal]),
-      ...rules.flatMap(ruleClauses),
-    ].map((clause) => [clauseKey(clause), clause]),
-  ).values(),
-];
+export const toClauses = (rules: Rule[], assumption: Assumption): Clause[] => {
+  const keyOfClause = keysByCode();
+  const clauses = [
+    ...distinct(assumption.literals).map((literal) => [literal]),
+    ...rules.flatMap(ruleClauses),
+  ];
+  return [...new Map(clauses.map((clause) => [keyOfClause(clause), clause])).values()];
+};

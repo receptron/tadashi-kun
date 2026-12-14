@@ -2,7 +2,7 @@ import type { Assumption, Formalization, Literal, Rule } from "./schema.js";
 import { fitsClauseForm, toClauses } from "./clauses.js";
 import { assertSearchable, firstSatisfying, type Assignment } from "./search.js";
 
-// Worst-case search is exponential; one step is one clause looked at, so this bounds the time one
+// Worst-case search is exponential; one step is one literal looked at by the search, so this bounds the time one
 // call can take, and a hard input stops with a plain message instead of hanging.
 export const MAX_SEARCH_STEPS = 10_000_000;
 // Plain enumeration always finished up to this many predicates, so those inputs get no step limit.

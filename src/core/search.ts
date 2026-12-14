@@ -200,21 +200,30 @@ const findRoot = (parents: Map<string, string>, id: string): string => {
   return root;
 };
 
-// Groups clauses that are linked through shared predicates; groups never constrain each other.
-const componentsOf = (clauses: Clause[]): Clause[][] => {
+type Group = { ids: string[]; clauses: Clause[] };
+
+const unite = (clauses: Clause[]): Map<string, string> => {
   const parents = new Map<string, string>();
   clauses.forEach((clause) =>
     clause.forEach((literal) =>
       parents.set(findRoot(parents, literal.predicate), findRoot(parents, clause[0].predicate)),
     ),
   );
-  const groups = new Map<string, Clause[]>();
+  return parents;
+};
+
+// Groups clauses that are linked through shared predicates; groups never constrain each other.
+// Each group keeps its ids in the given order. Linear in the input, so it is not metered.
+const groupsOf = (predicateIds: string[], clauses: Clause[]): Group[] => {
+  const parents = unite(clauses);
+  const groups = new Map<string, Group>();
   clauses.forEach((clause) => {
     const key = findRoot(parents, clause[0].predicate);
-    const group = groups.get(key);
-    if (group === undefined) groups.set(key, [clause]);
-    else group.push(clause);
+    const group = groups.get(key) ?? { ids: [], clauses: [] };
+    groups.set(key, group);
+    group.clauses.push(clause);
   });
+  predicateIds.forEach((id) => groups.get(findRoot(parents, id))?.ids.push(id));
   return [...groups.values()];
 };
 
@@ -227,25 +236,19 @@ const residualOf = (clauses: Clause[], facts: Values, budget: Budget): Clause[] 
     return [clause.filter((literal) => literalValue(literal, facts) === undefined)];
   });
 
-const solveGroup = (predicateIds: string[], budget: Budget) => (group: Clause[]) => {
-  const used = new Set(group.flatMap((clause) => clause.map((literal) => literal.predicate)));
-  return firstOfComponent(
-    predicateIds.filter((id) => used.has(id)),
-    group,
-    budget,
-  );
-};
-
 // Smaller groups first, so a contradiction in a small group is found before a large group can
 // use up the limit; the merged result does not depend on the order.
-const solveGroups = (groups: Clause[][], predicateIds: string[], budget: Budget): Values[] | null =>
-  [...groups]
-    .sort((left, right) => left.length - right.length)
-    .reduce<Values[] | null>((solved, group) => {
-      if (solved === null) return null;
-      const values = solveGroup(predicateIds, budget)(group);
-      return values === null ? null : [...solved, values];
-    }, []);
+const solveGroups = (groups: Group[], budget: Budget): Values[] | null => {
+  const solved: Values[] = [];
+  const allSolved = [...groups]
+    .sort((left, right) => left.clauses.length - right.clauses.length)
+    .every((group) => {
+      const values = firstOfComponent(group.ids, group.clauses, budget);
+      if (values !== null) solved.push(values);
+      return values !== null;
+    });
+  return allSolved ? solved : null;
+};
 
 const firstWithin = (
   predicateIds: string[],
@@ -255,11 +258,7 @@ const firstWithin = (
   const trail: Trail = { values: new Map(), order: [] };
   if (!propagate(problemOf(clauses), trail, clauses, budget)) return null;
   const facts = trail.values;
-  const solved = solveGroups(
-    componentsOf(residualOf(clauses, facts, budget)),
-    predicateIds,
-    budget,
-  );
+  const solved = solveGroups(groupsOf(predicateIds, residualOf(clauses, facts, budget)), budget);
   if (solved === null) return null;
   const merged = new Map([facts, ...solved].flatMap((values) => [...values.entries()]));
   return Object.fromEntries(predicateIds.map((id) => [id, merged.get(id) === true]));

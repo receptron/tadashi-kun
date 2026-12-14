@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { describe, it } from "node:test";
-import { pathToFileURL } from "node:url";
 import { MAX_CLAUSE_LITERALS, toClauses } from "../src/core/clauses.js";
 import type { Assumption, Formalization, Literal, Rule } from "../src/core/schema.js";
 import {
@@ -49,6 +48,8 @@ const FAMILY_SIZE = 600;
 const WIDE_CLAUSES = 50;
 // Pigeons into one fewer holes: unsatisfiable, and hard for this kind of search at this size.
 const HOLES = 9;
+// A predicate name long enough that copying it once per clause would be slow.
+const LONG_NAME = 100_000;
 // A stack well below Node's default, in KiB.
 const SMALL_STACK = 256;
 const at = (pigeon: number, hole: number) => `p${pigeon}h${hole}`;
@@ -362,6 +363,13 @@ describe("edge cases", () => {
     assert.ok(findWitness([wide], NONE));
   });
 
+  it("handles a long shared condition with many different conclusions", () => {
+    const condition = lit("A".repeat(LONG_NAME));
+    const conclusions = padded(SQUARE_SIDE - 1);
+    const witness = findWitness([rule("long", [condition], "all", conclusions)], NONE);
+    assert.equal(witness?.[condition.predicate], false);
+  });
+
   it("looks at a repeated clause only once", () => {
     const ids = padded(SQUARE_SIDE);
     const selfFilling = rule("fill", ids.map(negate), "all", ids);
@@ -371,8 +379,8 @@ describe("edge cases", () => {
   });
 
   it("stops with a plain message when the stack runs out", () => {
-    const solve = pathToFileURL(new URL("../src/core/solve.ts", import.meta.url).pathname).href;
-    const helpers = pathToFileURL(new URL("./helpers.ts", import.meta.url).pathname).href;
+    const solve = new URL("../src/core/solve.ts", import.meta.url).href;
+    const helpers = new URL("./helpers.ts", import.meta.url).href;
     const script = [
       `import { findWitness } from ${JSON.stringify(solve)};`,
       `import { lit, rule } from ${JSON.stringify(helpers)};`,
@@ -385,6 +393,7 @@ describe("edge cases", () => {
       [`--stack-size=${SMALL_STACK}`, "--import", "tsx", "--input-type=module", "-e", script],
       { encoding: "utf8" },
     );
+    assert.equal(run.status, 0, run.stderr);
     assert.match(run.stdout, /^(answered|検査を終えられませんでした)/);
   });
 
