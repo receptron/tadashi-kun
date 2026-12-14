@@ -155,6 +155,9 @@ describe("generated Lean passes the real checker", { skip: skipWithoutLean }, ()
   const assertModelPasses = async (formalization: Formalization) => {
     const document = generateLean(formalization, analyze(formalization));
     assert.deepEqual(document.theorems, [{ name: "consistent", kind: "model" }]);
+    const occurrences = (quantifier: string) => document.source.split(quantifier).length - 1;
+    assert.equal(occurrences("(∀ t : Fin"), formalization.rules.length);
+    assert.equal(occurrences("(∃ t : Fin"), formalization.assumptions.length);
     const verdict = await check(document.source, document.theorems);
     assert.equal(verdict.ok, true, JSON.stringify(verdict));
   };
