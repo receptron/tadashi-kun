@@ -22,10 +22,12 @@ const askTerminal = async (readline: Interface, prompt: string): Promise<string>
   }
 };
 
-// question() drops piped lines that arrive before it is called, so a pipe is read through the
-// line iterator, which buffers them; a terminal keeps question(), which redraws its prompt on edits.
+// readline edits lines only when both ends are a terminal; otherwise question() can stay pending
+// after Ctrl+D, so only that mode uses it. The line iterator buffers piped lines and ends on EOF.
+const isInteractive = (): boolean => Boolean(process.stdin.isTTY && process.stdout.isTTY);
+
 const createAsk = (readline: Interface): Ask => {
-  if (process.stdin.isTTY) return (prompt) => askTerminal(readline, prompt);
+  if (isInteractive()) return (prompt) => askTerminal(readline, prompt);
   const lines = readline[Symbol.asyncIterator]();
   return async (prompt) => {
     process.stdout.write(prompt);
@@ -55,7 +57,7 @@ const confirmInteractively = async (ask: Ask, message: string): Promise<boolean>
 export const createTerminalIo = (assumeYes: boolean): { io: Io; close: () => void } => {
   const readline = assumeYes
     ? null
-    : createInterface({ input: process.stdin, output: process.stdout });
+    : createInterface({ input: process.stdin, output: process.stdout, terminal: isInteractive() });
   const ask = readline === null ? null : createAsk(readline);
   const print = (line: string) => process.stdout.write(`${line}\n`);
   const io: Io = {

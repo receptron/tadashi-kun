@@ -136,10 +136,13 @@ describe("formalizeStep", () => {
     const states = [answered, { ...answered, sourceDigest: sourceDigest(`\n${sourceText}`) }];
     await Promise.all(
       states.map(async (state) => {
-        const generate = fakeGenerate({ formalizations: [rebuilt] });
+        const prompts: Prompt[] = [];
+        const generate = fakeGenerate({ formalizations: [rebuilt] }, prompts);
         const after = await formalizeStep(sourceText, state, deps({ generate }));
         assert.equal(after.sourceDigest, sourceDigest(sourceText));
         assert.deepEqual(after.formalization, rebuilt);
+        assert.deepEqual(after.answers, answered.answers);
+        assert.match(prompts[0]?.user ?? "", /出張する社員が上長へ/);
       }),
     );
   });
