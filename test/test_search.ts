@@ -4,6 +4,7 @@ import { firstSatisfying } from "../src/core/search.js";
 import { lit } from "./helpers.js";
 
 const STEP_LIMIT = 10;
+const FORCED = 480;
 
 describe("firstSatisfying", () => {
   it("is null for an empty clause and the empty assignment for no clauses", () => {
@@ -34,5 +35,13 @@ describe("firstSatisfying", () => {
       /上限 1 手のうちに調べ終わりませんでした/,
     );
     assert.equal(firstSatisfying(ids, everyAssignmentExcluded, STEP_LIMIT), null);
+  });
+
+  it("takes one step per predicate when every value is forced", () => {
+    const ids = Array.from({ length: FORCED }, (__, index) => `A${index}`);
+    const units = ids.map((id) => [lit(id)]);
+    const witness = firstSatisfying(ids, units, ids.length + 1);
+    assert.ok(witness !== null);
+    assert.ok(ids.every((id) => witness[id]));
   });
 });

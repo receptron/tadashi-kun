@@ -5,7 +5,9 @@ import {
   analyze,
   findWitness,
   literalHolds,
+  MAX_SEARCH_STEPS,
   minimizeConflict,
+  stepLimit,
   ruleHolds,
 } from "../src/core/solve.js";
 import type { Assignment } from "../src/core/search.js";
@@ -20,7 +22,10 @@ import {
 } from "./helpers.js";
 
 const RANDOM_CASES = 400;
-const WIDE_PREDICATES = 60;
+const WIDE_PREDICATES = 1000;
+const ENUMERABLE = 20;
+// Large enough that multiplying out the repeats on either side alone would exceed the size limit.
+const REPEATS = 1_000_001;
 
 const everyAssignment = (predicateIds: string[]): Assignment[] =>
   Array.from({ length: 2 ** predicateIds.length }, (__, mask) =>
@@ -120,7 +125,7 @@ describe("edge cases", () => {
   it("handles far more predicates than plain enumeration could", () => {
     const ids = Array.from(
       { length: WIDE_PREDICATES },
-      (__, index) => `P${String(index).padStart(2, "0")}`,
+      (__, index) => `P${String(index).padStart(4, "0")}`,
     );
     const chain = ids
       .slice(1)
@@ -131,6 +136,60 @@ describe("edge cases", () => {
     assert.ok(ids.every((id) => witness[id]));
     const closing = rule("close", [lit(ids[ids.length - 1])], "all", [lit(ids[0], true)]);
     assert.equal(findWitness([...chain, closing], start), null);
+  });
+
+  it("answers inputs plain enumeration answered, even ones the search finds hard", () => {
+    const free = Array.from({ length: ENUMERABLE - 2 }, (__, index) => lit(`A${index + 10}`));
+    const freeRule = rule("free", free, "all", []);
+    const none = { id: "a", description: "", literals: [] };
+    const repeated = [
+      rule("x", [], "any", [lit("A00"), lit("Z"), lit("Z")]),
+      rule("y", [], "any", [lit("A00"), lit("Z", true), lit("Z", true)]),
+    ];
+    const witness = findWitness([freeRule, ...repeated], none);
+    assert.ok(witness !== null);
+    assert.deepEqual(
+      Object.keys(witness).filter((id) => witness[id]),
+      ["A00"],
+    );
+    const signs = [false, true].flatMap((y) => [false, true].map((z) => [y, z]));
+    const allSigns = signs.map(([y, z], index) =>
+      rule(`c${index}`, [], "any", [lit("Y", y), lit("Z", z)]),
+    );
+    assert.equal(findWitness([freeRule, ...allSigns], none), null);
+  });
+
+  it("collapses repeated literals instead of multiplying them out", () => {
+    const wide = rule("r", Array(REPEATS).fill(lit("A")), "all", Array(REPEATS).fill(lit("B")));
+    assert.deepEqual(findWitness([wide], { id: "a", description: "", literals: [] }), {
+      A: false,
+      B: false,
+    });
+  });
+
+  it("reads only predicates a rule set names, never inherited object properties", () => {
+    const opposite = [rule("r", [], "all", [lit("constructor")])];
+    const denied = { id: "a", description: "", literals: [lit("constructor", true)] };
+    assert.equal(findWitness(opposite, denied), null);
+    const model = analyze(formalizationOf(["constructor", "toString"], [], [])).model;
+    assert.deepEqual(model, [{ constructor: false, toString: false }]);
+    const inherited: Assignment = Object.create({ X: true, Y: false });
+    assert.equal(literalHolds(lit("X"), inherited), false);
+    assert.equal(literalHolds(lit("Y", true), inherited), false);
+  });
+
+  it("never limits the steps for as many predicates as plain enumeration handled", () => {
+    const ids = (count: number) => Array.from({ length: count }, (__, index) => `P${index}`);
+    assert.equal(stepLimit(ids(ENUMERABLE)), Infinity);
+    assert.equal(stepLimit(ids(ENUMERABLE + 1)), MAX_SEARCH_STEPS);
+  });
+
+  it("stops with a plain message past the predicates it can search", () => {
+    const ids = Array.from({ length: WIDE_PREDICATES + 1 }, (__, index) => lit(`P${index}`));
+    assert.throws(
+      () => findWitness([rule("r", ids, "all", [])], { id: "a", description: "", literals: [] }),
+      /扱える上限/,
+    );
   });
 });
 
