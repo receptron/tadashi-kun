@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { describe, it } from "node:test";
+import { pathToFileURL } from "node:url";
 import { MAX_CLAUSE_LITERALS, toClauses } from "../src/core/clauses.js";
 import type { Assumption, Formalization, Literal, Rule } from "../src/core/schema.js";
 import {
@@ -40,11 +42,39 @@ const pastEnumeration = rule(
 );
 // Enough to look at the four sign combinations of two predicates a few times over.
 const TAUTOLOGY_STEPS = 100;
-// Clause looks per predicate for inputs that should need no real search.
-const STEPS_PER_PREDICATE = 20;
+// Literal looks per predicate for inputs that should need no real search.
+const STEPS_PER_PREDICATE = 40;
 const FAMILY_SIZE = 600;
+// Distinct wide clauses the search revisits; counted per clause they would fit the limit below.
+const WIDE_CLAUSES = 50;
 // Pigeons into one fewer holes: unsatisfiable, and hard for this kind of search at this size.
 const HOLES = 9;
+// A stack well below Node's default, in KiB.
+const SMALL_STACK = 256;
+const at = (pigeon: number, hole: number) => `p${pigeon}h${hole}`;
+const pigeonholes = (): Rule[] => {
+  const pigeons = Array.from({ length: HOLES + 1 }, (__, pigeon) => pigeon);
+  const holes = Array.from({ length: HOLES }, (__, hole) => hole);
+  const placed = pigeons.map((pigeon) =>
+    rule(
+      `in${pigeon}`,
+      [],
+      "any",
+      holes.map((hole) => lit(at(pigeon, hole))),
+    ),
+  );
+  const alone = pigeons.flatMap((pigeon) =>
+    holes.map((hole) =>
+      rule(
+        `only${pigeon}_${hole}`,
+        [lit(at(pigeon, hole))],
+        "all",
+        pigeons.filter((other) => other > pigeon).map((other) => lit(at(other, hole), true)),
+      ),
+    ),
+  );
+  return [...placed, ...alone];
+};
 const negate = (literal: Literal): Literal => ({ ...literal, negated: !literal.negated });
 const padded = (count: number) =>
   Array.from({ length: count }, (__, index) => lit(`Q${String(index).padStart(4, "0")}`));
@@ -299,31 +329,63 @@ describe("edge cases", () => {
   });
 
   it("stops a hard input at the default step limit with a plain message", () => {
-    const at = (pigeon: number, hole: number) => `p${pigeon}h${hole}`;
-    const pigeons = Array.from({ length: HOLES + 1 }, (__, pigeon) => pigeon);
-    const holes = Array.from({ length: HOLES }, (__, hole) => hole);
-    const placed = pigeons.map((pigeon) =>
-      rule(
-        `in${pigeon}`,
-        [],
-        "any",
-        holes.map((hole) => lit(at(pigeon, hole))),
-      ),
-    );
-    const alone = pigeons.flatMap((pigeon) =>
-      holes.map((hole) =>
-        rule(
-          `only${pigeon}_${hole}`,
-          [lit(at(pigeon, hole))],
-          "all",
-          pigeons.filter((other) => other > pigeon).map((other) => lit(at(other, hole), true)),
-        ),
-      ),
-    );
     assert.throws(
-      () => findWitness([...placed, ...alone], NONE),
+      () => findWitness(pigeonholes(), NONE),
       new RegExp(`上限 ${MAX_SEARCH_STEPS} 手`),
     );
+  });
+
+  it("finds a contradiction in a small group before a hard group uses up the limit", () => {
+    const trapped = [0, 1, 2, 3].map((signs) =>
+      rule(`t${signs}`, [], "any", [lit("X", (signs & 1) === 1), lit("Y", (signs & 2) === 2)]),
+    );
+    assert.equal(findWitness([...trapped, ...pigeonholes()], NONE), null);
+    assert.equal(findWitness([...pigeonholes(), ...trapped], NONE), null);
+  });
+
+  it("counts every literal it looks at, however wide the clause", () => {
+    const ids = padded(SQUARE_SIDE);
+    const wideRules = Array.from({ length: WIDE_CLAUSES }, (__, flipped) =>
+      rule(
+        `w${flipped}`,
+        [],
+        "any",
+        ids.map((id, index) => (index === flipped ? negate(id) : id)),
+      ),
+    );
+    const literals = WIDE_CLAUSES * SQUARE_SIDE;
+    assert.throws(
+      () => findWitnessWithin(wideRules, NONE, () => literals * STEPS_PER_PREDICATE),
+      /上限/,
+    );
+    const wide = rule("wide", [], "any", ids);
+    assert.ok(findWitness([wide], NONE));
+  });
+
+  it("looks at a repeated clause only once", () => {
+    const ids = padded(SQUARE_SIDE);
+    const selfFilling = rule("fill", ids.map(negate), "all", ids);
+    assert.equal(toClauses([selfFilling], NONE).length, 1);
+    const witness = findWitness([selfFilling], NONE);
+    assert.equal(witness?.[ids[SQUARE_SIDE - 1].predicate], true);
+  });
+
+  it("stops with a plain message when the stack runs out", () => {
+    const solve = pathToFileURL(new URL("../src/core/solve.ts", import.meta.url).pathname).href;
+    const helpers = pathToFileURL(new URL("./helpers.ts", import.meta.url).pathname).href;
+    const script = [
+      `import { findWitness } from ${JSON.stringify(solve)};`,
+      `import { lit, rule } from ${JSON.stringify(helpers)};`,
+      `const rules = Array.from({ length: ${SQUARE_SIDE - 1} }, (_, i) => rule("r" + i, [], "any", [lit("P" + i, true), lit("Z")]));`,
+      "try { findWitness(rules, { id: 'a', description: '', literals: [] }); console.log('answered'); }",
+      "catch (error) { console.log(error.message); }",
+    ].join("\n");
+    const run = spawnSync(
+      process.execPath,
+      [`--stack-size=${SMALL_STACK}`, "--import", "tsx", "--input-type=module", "-e", script],
+      { encoding: "utf8" },
+    );
+    assert.match(run.stdout, /^(answered|検査を終えられませんでした)/);
   });
 
   it("passes the step limit for the predicate count through to the search", () => {

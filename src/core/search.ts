@@ -10,19 +10,12 @@ type Problem = { clauses: Clause[]; occurrences: Map<string, Clause[]> };
 type Budget = { remaining: number; limit: number };
 type ClauseState = "satisfied" | "falsified" | "open" | Literal;
 
-// Each pending decision is one stack frame, so this bounds the recursion depth.
+// Each pending decision holds two stack frames, so this bounds the recursion depth.
 export const MAX_SEARCH_PREDICATES = 1000;
 
 const literalValue = (literal: Literal, values: Values): boolean | undefined => {
   const value = values.get(literal.predicate);
   return value === undefined ? undefined : value !== literal.negated;
-};
-
-const clauseState = (clause: Clause, values: Values): ClauseState => {
-  if (clause.some((literal) => literalValue(literal, values) === true)) return "satisfied";
-  const open = clause.filter((literal) => literalValue(literal, values) === undefined);
-  if (open.length === 0) return "falsified";
-  return open.length === 1 ? open[0] : "open";
 };
 
 const problemOf = (clauses: Clause[]): Problem => {
@@ -37,13 +30,32 @@ const problemOf = (clauses: Clause[]): Problem => {
   return { clauses, occurrences };
 };
 
-// One step is one clause looked at or one value copied, so the limit bounds the time of a call.
-const spend = (budget: Budget, cost = 1): void => {
+// One step is one literal looked at or one value copied, so the limit bounds the time of a call
+// however wide the clauses are.
+const spend = (budget: Budget, cost: number): void => {
   budget.remaining -= cost;
   if (budget.remaining < 0)
     throw new Error(
       `検査を終えられませんでした（組み合わせが多く、上限 ${budget.limit} 手のうちに調べ終わりませんでした）。文書を分けて検査すると、分けた部分どうしにまたがる矛盾は見つけられません`,
     );
+};
+
+const clauseState = (clause: Clause, values: Values, budget: Budget): ClauseState => {
+  spend(budget, clause.length);
+  if (clause.some((literal) => literalValue(literal, values) === true)) return "satisfied";
+  const open = clause.filter((literal) => literalValue(literal, values) === undefined);
+  if (open.length === 0) return "falsified";
+  return open.length === 1 ? open[0] : "open";
+};
+
+const openLiteral = (
+  clause: Clause | undefined,
+  values: Values,
+  budget: Budget,
+): Literal | undefined => {
+  if (clause === undefined) return undefined;
+  spend(budget, clause.length);
+  return clause.find((literal) => literalValue(literal, values) === undefined);
 };
 
 const copyValues = (values: Values, budget: Budget): Values => {
@@ -85,8 +97,7 @@ const nextQueued = (frames: Frame[]): Clause | undefined => {
 const propagate = (problem: Problem, trail: Trail, seed: Clause[], budget: Budget): boolean => {
   const frames: Frame[] = [{ list: seed, next: 0 }];
   for (let clause = nextQueued(frames); clause !== undefined; clause = nextQueued(frames)) {
-    spend(budget);
-    const state = clauseState(clause, trail.values);
+    const state = clauseState(clause, trail.values, budget);
     if (state === "falsified") return false;
     if (typeof state === "string") continue;
     assign(trail, state.predicate, !state.negated);
@@ -99,8 +110,7 @@ const propagate = (problem: Problem, trail: Trail, seed: Clause[], budget: Budge
 // the scan resumes where the parent's stopped, without copying the rest of the list.
 const firstOpen = (problem: Problem, values: Values, from: number, budget: Budget): number => {
   for (let index = from; index < problem.clauses.length; index += 1) {
-    spend(budget);
-    if (clauseState(problem.clauses[index], values) === "open") return index;
+    if (clauseState(problem.clauses[index], values, budget) === "open") return index;
   }
   return -1;
 };
@@ -130,9 +140,7 @@ function satisfying(problem: Problem, trail: Trail, branch: Branch, budget: Budg
   const mark = trail.order.length;
   if (propagate(problem, trail, branch.seed, budget)) {
     const index = firstOpen(problem, trail.values, branch.from, budget);
-    const literal = problem.clauses[index]?.find(
-      (open) => literalValue(open, trail.values) === undefined,
-    );
+    const literal = openLiteral(problem.clauses[index], trail.values, budget);
     if (literal === undefined) return true;
     if (tryValue(problem, trail, literal, !literal.negated, index, budget)) return true;
     if (tryValue(problem, trail, literal, literal.negated, index, budget)) return true;
@@ -214,7 +222,7 @@ const componentsOf = (clauses: Clause[]): Clause[][] => {
 // satisfied, with their already false literals removed.
 const residualOf = (clauses: Clause[], facts: Values, budget: Budget): Clause[] =>
   clauses.flatMap((clause) => {
-    spend(budget);
+    spend(budget, clause.length);
     if (clause.some((literal) => literalValue(literal, facts) === true)) return [];
     return [clause.filter((literal) => literalValue(literal, facts) === undefined)];
   });
@@ -228,25 +236,52 @@ const solveGroup = (predicateIds: string[], budget: Budget) => (group: Clause[])
   );
 };
 
+// Smaller groups first, so a contradiction in a small group is found before a large group can
+// use up the limit; the merged result does not depend on the order.
+const solveGroups = (groups: Clause[][], predicateIds: string[], budget: Budget): Values[] | null =>
+  [...groups]
+    .sort((left, right) => left.length - right.length)
+    .reduce<Values[] | null>((solved, group) => {
+      if (solved === null) return null;
+      const values = solveGroup(predicateIds, budget)(group);
+      return values === null ? null : [...solved, values];
+    }, []);
+
+const firstWithin = (
+  predicateIds: string[],
+  clauses: Clause[],
+  budget: Budget,
+): Assignment | null => {
+  const trail: Trail = { values: new Map(), order: [] };
+  if (!propagate(problemOf(clauses), trail, clauses, budget)) return null;
+  const facts = trail.values;
+  const solved = solveGroups(
+    componentsOf(residualOf(clauses, facts, budget)),
+    predicateIds,
+    budget,
+  );
+  if (solved === null) return null;
+  const merged = new Map([facts, ...solved].flatMap((values) => [...values.entries()]));
+  return Object.fromEntries(predicateIds.map((id) => [id, merged.get(id) === true]));
+};
+
 // The first assignment in plain enumeration order (ids in the given order, false before true).
 // Facts every solution shares are set first; what remains splits into groups that share no
 // predicate, and the first solution of the whole is the first solution of each group side by side.
+// The search recurses per decision, so a stack smaller than Node's default can run out first.
 export const firstSatisfying = (
   predicateIds: string[],
   clauses: Clause[],
   maxSteps: number,
 ): Assignment | null => {
   assertSearchable(predicateIds);
-  const budget = { remaining: maxSteps, limit: maxSteps };
-  const trail: Trail = { values: new Map(), order: [] };
-  if (!propagate(problemOf(clauses), trail, clauses, budget)) return null;
-  const facts = trail.values;
-  const solved = componentsOf(residualOf(clauses, facts, budget)).map(
-    solveGroup(predicateIds, budget),
-  );
-  if (solved.some((values) => values === null)) return null;
-  const merged = new Map(
-    [facts, ...solved].flatMap((values) => [...(values ?? new Map()).entries()]),
-  );
-  return Object.fromEntries(predicateIds.map((id) => [id, merged.get(id) === true]));
+  try {
+    return firstWithin(predicateIds, clauses, { remaining: maxSteps, limit: maxSteps });
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    throw new Error(
+      "検査を終えられませんでした（決めることが多く、探索が深くなりすぎました）。文書を分けて検査すると、分けた部分どうしにまたがる矛盾は見つけられません",
+      { cause: error },
+    );
+  }
 };

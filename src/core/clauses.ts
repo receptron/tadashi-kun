@@ -67,7 +67,14 @@ export const fitsClauseForm = (rules: Rule[], assumption: Assumption): boolean =
   rules.reduce((total, rule) => total + ruleSize(rule), distinct(assumption.literals).length) <=
   MAX_CLAUSE_LITERALS;
 
+const clauseKey = (clause: Clause): string => JSON.stringify(clause.map(keyOf).sort());
+
+// The same clause twice adds nothing but the cost of looking at it again.
 export const toClauses = (rules: Rule[], assumption: Assumption): Clause[] => [
-  ...distinct(assumption.literals).map((literal) => [literal]),
-  ...rules.flatMap(ruleClauses),
+  ...new Map(
+    [
+      ...distinct(assumption.literals).map((literal) => [literal]),
+      ...rules.flatMap(ruleClauses),
+    ].map((clause) => [clauseKey(clause), clause]),
+  ).values(),
 ];
