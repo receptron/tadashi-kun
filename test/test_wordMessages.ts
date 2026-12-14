@@ -10,6 +10,9 @@ describe("droppedElements", () => {
       { type: "warning", message: "An unrecognised element was ignored: w:customXml" },
     ];
     assert.deepEqual(droppedElements(messages), ["w:ruby", "w:customXml"]);
+    const symbol =
+      "A w:sym element with an unsupported character was ignored: char 2264 in font MS Mincho";
+    assert.deepEqual(droppedElements([{ type: "warning", message: symbol }]), ["w:sym"]);
   });
 
   it("ignores other messages and an empty list", () => {

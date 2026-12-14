@@ -296,6 +296,9 @@ describe("saved work", () => {
         assert.equal(result.status, 2, name);
         assert.match(result.stderr, /^エラー: .*読めません/m, name);
         assert.doesNotMatch(result.stdout, /矛盾/, name);
+        const verified = runCli("verify", path.join(dir, name), "--no-lean");
+        assert.equal(verified.status, 0, name);
+        assert.match(verified.stdout, /注意: .*読めません.*確かめていません/, name);
       });
       assert.equal(readFileSync(path.join(dir, "rules.tadashi.json"), "utf8"), before);
     } finally {

@@ -8,7 +8,7 @@ import { decodeText } from "../src/core/decodeText.js";
 import { chooseFormat } from "../src/core/documentFormat.js";
 import { htmlToText } from "../src/core/htmlText.js";
 import { markdownToText } from "../src/core/markdownText.js";
-import { joinWrappedLines } from "../src/core/pdfText.js";
+import { joinWrappedLines, scannedPageNumbers, scannedPagesMessage } from "../src/core/pdfText.js";
 import {
   MAX_DOCUMENT_BYTES,
   readDocumentText,
@@ -180,6 +180,11 @@ describe("htmlToText on hidden subtrees and ruby", () => {
     assert.equal(htmlToText(cell), "第1条 申請不要");
   });
 
+  it("puts each disclosure summary and body on its own line", () => {
+    const html = "<details><summary>第1条 A</summary>第2条 B</details><details>第3条 C</details>";
+    assert.deepEqual(htmlToText(html).split("\n"), ["第1条 A", "第2条 B", "第3条 C"]);
+  });
+
   it("leaves out ruby readings", () => {
     const annotated =
       "<ruby>第<rt>だい</rt></ruby>1条 <ruby>出張<rp>(</rp><rt>しゅっちょう</rt><rp>)</rp></ruby>を禁ずる";
@@ -277,6 +282,34 @@ describe("joinWrappedLines looks only at the line just above", () => {
   });
 });
 
+describe("joinWrappedLines at the margin threshold", () => {
+  it("joins after a line at 8/10 of the longest, and not after one at 7/10", () => {
+    const longest = "あ".repeat(10);
+    assert.deepEqual(joinWrappedLines(`${longest}\n${"い".repeat(8)}\nう`).split("\n"), [
+      `${longest}${"い".repeat(8)}う`,
+    ]);
+    assert.deepEqual(joinWrappedLines(`${longest}\n${"い".repeat(7)}\nう`).split("\n"), [
+      `${longest}${"い".repeat(7)}`,
+      "う",
+    ]);
+  });
+});
+
+describe("scannedPageNumbers", () => {
+  it("names pages with pictures and no text, and not blank or text pages", () => {
+    const pages = [
+      { textLength: 12, imageCount: 0 },
+      { textLength: 0, imageCount: 1 },
+      { textLength: 0, imageCount: 0 },
+      { textLength: 30, imageCount: 2 },
+      { textLength: 0, imageCount: 3 },
+    ];
+    assert.deepEqual(scannedPageNumbers(pages), [2, 5]);
+    assert.deepEqual(scannedPageNumbers([]), []);
+    assert.match(scannedPagesMessage([2, 5]), /^2・5 ページ目.*OCR/);
+  });
+});
+
 describe("splitArticles with spaced article numbers", () => {
   it("reads 「第 1 条」 as 第1条", () => {
     assert.deepEqual(labels("第 1 条 申請する。\n第　２　条 休む。\n第 3 条の2 届け出る。"), [
@@ -284,7 +317,14 @@ describe("splitArticles with spaced article numbers", () => {
       "第２条",
       "第3条の2",
     ]);
-    assert.deepEqual(labels("第 1 条 の 2 本文\n第 1 条の 3 本文"), ["第1条の2", "第1条の3"]);
+    assert.deepEqual(splitArticles("第 1 条 の 2 本文\n第 1 条の 3 本文\n第1条の4本文"), [
+      { label: "第1条の2", text: "本文" },
+      { label: "第1条の3", text: "本文" },
+      { label: "第1条の4", text: "本文" },
+    ]);
+    assert.deepEqual(splitArticles("第1条 の一部を適用する。"), [
+      { label: "第1条", text: "の一部を適用する。" },
+    ]);
   });
 });
 
@@ -413,5 +453,20 @@ describe("readDocumentText limits", () => {
 
   it("limits documents to 20 MiB", () => {
     assert.equal(MAX_DOCUMENT_BYTES, 20 * 1024 * 1024);
+  });
+});
+
+describe("readDocumentText refuses what it would read only in part", () => {
+  it("reads a Word file as written, ignoring a style map embedded in it", async () => {
+    assert.match(await readDocumentText(fixturePath("埋め込みスタイル.docx")), /出張を禁止する/);
+  });
+
+  it("refuses a Word file with a symbol it cannot map", async () => {
+    await assert.rejects(readDocumentText(fixturePath("記号.docx")), /w:sym.*保存し直して/);
+  });
+
+  it("refuses a PDF with a scanned page, and accepts one with a blank page", async () => {
+    await assert.rejects(readDocumentText(fixturePath("表紙と画像.pdf")), /2 ページ目.*OCR/);
+    assert.equal(await readDocumentText(fixturePath("表紙と白紙.pdf")), "Travel Policy");
   });
 });

@@ -1,12 +1,12 @@
 import { readFile, stat } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import mammoth from "mammoth";
-import { extractText, getDocumentProxy } from "unpdf";
+import { extractText, getDocumentProxy, inspectPages } from "unpdf";
 import { decodeText } from "../core/decodeText.js";
 import { chooseFormat, type DocumentFormat } from "../core/documentFormat.js";
 import { htmlToText } from "../core/htmlText.js";
 import { markdownToText } from "../core/markdownText.js";
-import { joinWrappedLines } from "../core/pdfText.js";
+import { joinWrappedLines, scannedPageNumbers, scannedPagesMessage } from "../core/pdfText.js";
 import { droppedElements, droppedElementsMessage } from "../core/wordMessages.js";
 
 // A document the tool understands the format of but cannot use; the message is for the reader.
@@ -33,6 +33,8 @@ const CMAP_DIRECTORY = `${fileURLToPath(new URL("../../vendor/pdfjs-cmaps", impo
 const pdfText = async (bytes: Uint8Array): Promise<string> => {
   const pdf = await getDocumentProxy(bytes, { cMapUrl: CMAP_DIRECTORY, cMapPacked: true });
   try {
+    const scanned = scannedPageNumbers((await inspectPages(pdf)).pages);
+    if (scanned.length > 0) throw new Error(scannedPagesMessage(scanned));
     const { text } = await extractText(pdf, { mergePages: true });
     return joinWrappedLines(text);
   } finally {
@@ -46,7 +48,8 @@ const skipImage = mammoth.images.imgElement(() => Promise.resolve({ src: "" }));
 const docxText = async (bytes: Uint8Array): Promise<string> => {
   const { value, messages } = await mammoth.convertToHtml(
     { buffer: Buffer.from(bytes) },
-    { convertImage: skipImage },
+    // A style map embedded in the file could map words to nothing; read the text as written.
+    { convertImage: skipImage, includeEmbeddedStyleMap: false },
   );
   const dropped = droppedElements(messages);
   if (dropped.length > 0) throw new Error(droppedElementsMessage(dropped));
