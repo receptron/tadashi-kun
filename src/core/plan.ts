@@ -1,3 +1,4 @@
+import type { SourceStatus } from "./sourceChange.js";
 import type { State } from "./state.js";
 
 export const COMMANDS = ["check", "ask", "formalize", "verify"] as const;
@@ -16,12 +17,18 @@ const savedWork = (state: State, includeAnswers: boolean): string[] => [
   ...(state.formalization !== null ? ["保存済みの論理式"] : []),
 ];
 
-export const planSteps = (command: Command, state: State): StepPlan => {
+export const planSteps = (
+  command: Command,
+  state: State,
+  source: SourceStatus = "unknown",
+): StepPlan => {
   if (command === "ask")
     return { ask: true, formalize: false, verify: false, discards: savedWork(state, true) };
   if (command === "formalize")
     return { ask: false, formalize: true, verify: false, discards: savedWork(state, false) };
   if (command === "verify") return { ask: false, formalize: false, verify: true, discards: [] };
+  if (source === "changed")
+    return { ask: true, formalize: true, verify: true, discards: savedWork(state, true) };
   const hasFormalization = state.formalization !== null;
   return {
     ask: !hasFormalization && state.answers.length === 0,

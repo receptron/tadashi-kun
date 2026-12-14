@@ -7,6 +7,7 @@ import { buildFormalizePrompt, buildRefinePrompt } from "../core/prompts.js";
 import { candidatesToQuestions, toAnswer } from "../core/questions.js";
 import { formalizationSchema, type Formalization } from "../core/schema.js";
 import { analyze, type Analysis } from "../core/solve.js";
+import { hasStaleAnswers, sourceDigest, STALE_ANSWERS_MESSAGE } from "../core/sourceChange.js";
 import { questionListSchema, type Answer, type Question, type State } from "../core/state.js";
 import { validateFormalization } from "../core/validate.js";
 import type { GenerateJson } from "./llm.js";
@@ -54,7 +55,7 @@ export const askStep = async (text: string, state: State, deps: Deps): Promise<S
     async (collected, question) => [...(await collected), await askOne(question, deps.io)],
     Promise.resolve([]),
   );
-  return { ...state, answers, formalization: null };
+  return { ...state, sourceDigest: sourceDigest(text), answers, formalization: null };
 };
 
 const printFormalization = (formalization: Formalization, io: Io): void => {
@@ -95,8 +96,9 @@ const formalizeRound = async (
 export const formalizeStep = async (text: string, state: State, deps: Deps): Promise<State> => {
   if (deps.generate === null)
     throw new Error("論理式に直すには言語モデルが要ります（--no-llm は使えません）");
+  if (hasStaleAnswers(state, text)) throw new Error(STALE_ANSWERS_MESSAGE);
   const formalization = await formalizeRound(text, state, deps, deps.generate, [], 1);
-  return { ...state, formalization };
+  return { ...state, sourceDigest: sourceDigest(text), formalization };
 };
 
 const printLeanVerdict = (verdict: LeanVerdict, io: Io): void => {
@@ -127,7 +129,7 @@ const checkWithLean = async (
 
 export const verifyStep = async (state: State, deps: Deps): Promise<VerifyResult> => {
   if (state.formalization === null)
-    throw new Error("まだ論理式がありません。先に formalize を実行してください");
+    throw new Error("まだ論理式がありません。先に check を実行してください");
   const problems = validateFormalization(state.formalization);
   if (problems.length > 0) throw new Error(`論理式に問題があります: ${problems.join(" / ")}`);
   const analysis = analyze(state.formalization);
