@@ -36,7 +36,7 @@ describe("markdownToText", () => {
         "出張規程",
         "第1条 事前に 申請 する。",
         "第2条 承認 は 申請 に対してだけ行う。",
-        "第3条 図日帰りは 除く。",
+        "第3条 日帰りは 除く。",
       ].join("\n"),
     );
   });
@@ -124,6 +124,57 @@ describe("htmlToText keeps a block on one line however the source is laid out", 
   });
 });
 
+describe("markdownToText keeps code and private-use characters as written", () => {
+  it("keeps inline code and fenced text, even with marks inside", () => {
+    assert.equal(markdownToText("`[X](Y)` と `[X](Z)`"), "[X](Y) と [X](Z)");
+    assert.equal(markdownToText(["~~~", "```", "**raw**", "~~~"].join("\n")), "```\n**raw**");
+    assert.equal(markdownToText(["````", "```", "a", "````"].join("\n")), "```\na");
+  });
+
+  it("leaves private-use characters alone, and removes each short emphasis", () => {
+    const custom = "第1条 \ue00a第2条";
+    assert.equal(markdownToText(custom), custom);
+    assert.equal(
+      markdownToText("**可** と **否**、_可_ と _否_、~~可~~ と ~~否~~"),
+      "可 と 否、可 と 否、可 と 否",
+    );
+  });
+
+  it("finishes quickly on shapes that make a backtracking parser slow", () => {
+    const started = performance.now();
+    markdownToText(`# a${" ".repeat(LONG_RUN)}b`);
+    markdownToText("[".repeat(LONG_RUN));
+    markdownToText("![".repeat(LONG_RUN));
+    markdownToText("_x ".repeat(LONG_RUN));
+    assert.ok(performance.now() - started < QUICK_MS);
+  });
+});
+
+describe("htmlToText finds the body and skips hidden parts", () => {
+  it("reads the first rule of a page that omits </head> and <body>", () => {
+    const page = (first: string): string =>
+      `<html><head><title>T</title><span>第1条 ${first}</span><p>第2条 B`;
+    assert.equal(htmlToText(page("A")), "第1条 A\n第2条 B");
+    assert.notEqual(htmlToText(page("A")), htmlToText(page("C")));
+    assert.equal(htmlToText("<head><title>T</title>第1条 A<p>第2条 B"), "第1条 A\n第2条 B");
+  });
+
+  it("leaves out elements marked hidden, and keeps their visible siblings", () => {
+    assert.equal(htmlToText("<p>A</p><div hidden><p>B</p></div><p>C</p>"), "A\nC");
+    assert.equal(htmlToText('<p>A</p><p aria-hidden="true">B</p>'), "A");
+  });
+
+  it("puts a second paragraph inside one table cell on a line of its own", () => {
+    const cell = "<table><tr><td><p>第1条 A</p><p>第2条 B</p></td></tr></table>";
+    assert.deepEqual(htmlToText(cell).split("\n"), ["第1条 A", "第2条 B"]);
+  });
+
+  it("can read <br> as a space, as Word uses it inside a paragraph", () => {
+    assert.equal(htmlToText("<p>第1条 A<br />B</p>", { lineBreak: "space" }), "第1条 A B");
+    assert.equal(htmlToText("<p>第1条 A<br />B</p>"), "第1条 A\nB");
+  });
+});
+
 describe("joinWrappedLines", () => {
   const wrapped = [
     "旅費規程",
@@ -208,10 +259,13 @@ describe("chooseFormat", () => {
     assert.deepEqual(chooseFormat("a.pdf"), { ok: true, format: "pdf" });
     assert.deepEqual(chooseFormat("a.txt"), { ok: true, format: "text" });
     assert.deepEqual(chooseFormat("README"), { ok: true, format: "text" });
+    assert.deepEqual(chooseFormat("a.markdown"), { ok: true, format: "markdown" });
+    assert.deepEqual(chooseFormat("C:\\規程.d\\a.PDF"), { ok: true, format: "pdf" });
   });
 
   it("refuses formats it cannot read, and says what to save as instead", () => {
-    for (const name of ["a.doc", "a.xlsx", "a.PPTX", "a.pages", "a.rtf", "a.odt"]) {
+    const refused = ["a.doc", "a.docm", "a.rtf", "a.odt", "a.pages", "a.xls", "a.xlsx", "a.xlsm"];
+    for (const name of [...refused, "a.ppt", "a.PPTX", "a.pptm"]) {
       const choice = chooseFormat(name);
       assert.equal(choice.ok, false, name);
       if (!choice.ok) assert.match(choice.message, /\.docx/);
@@ -226,6 +280,7 @@ describe("decodeText", () => {
     assert.equal(decodeText(shiftJis), "第1条");
     assert.equal(decodeText(Uint8Array.from([0xff, 0xff, 0xff])), null);
     assert.equal(decodeText(new Uint8Array()), "");
+    assert.equal(decodeText(Uint8Array.from([0xc2, 0xa5])), "¥", "UTF-8 is tried first");
   });
 });
 
@@ -246,6 +301,18 @@ describe("readDocumentText", () => {
     );
     for (const file of files.slice(1))
       assert.deepEqual(splitArticles(await readDocumentText(file)), expected, file);
+  });
+
+  it("reads Japanese text in a font the PDF does not embed", async () => {
+    const text = await readDocumentText(fixturePath("埋め込みなし.pdf"));
+    assert.deepEqual(labels(text), ["1行目", "第1条", "第2条"]);
+    assert.match(text, /事前に申請する/);
+  });
+
+  it("keeps a Word paragraph together across a soft break, and splits paragraphs in a cell", async () => {
+    const text = await readDocumentText(fixturePath("改行と表.docx"));
+    assert.deepEqual(labels(text), ["第1条", "第2条", "第3条", "第4条"]);
+    assert.match(text, /出張する場合は、 事前に申請する。/);
   });
 
   it("rejoins articles that a PDF wrapped across lines", async () => {
@@ -274,6 +341,8 @@ describe("readDocumentText", () => {
       const oversized = await write("big.txt", "");
       await truncate(oversized, MAX_DOCUMENT_BYTES + 1);
       await assert.rejects(readDocumentText(oversized), /大きすぎます/);
+      await truncate(oversized, MAX_DOCUMENT_BYTES);
+      assert.equal((await readDocumentText(oversized)).length, MAX_DOCUMENT_BYTES);
       await assert.rejects(readDocumentText(fixturePath("白紙.pdf")), /画像だけの PDF/);
     } finally {
       await rm(folder, { recursive: true, force: true });

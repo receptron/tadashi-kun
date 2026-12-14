@@ -1,6 +1,7 @@
 import { readFile, stat } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import mammoth from "mammoth";
-import { extractText } from "unpdf";
+import { extractText, getDocumentProxy } from "unpdf";
 import { decodeText } from "../core/decodeText.js";
 import { chooseFormat, type DocumentFormat } from "../core/documentFormat.js";
 import { htmlToText } from "../core/htmlText.js";
@@ -23,10 +24,17 @@ const textOf = (bytes: Uint8Array, file: string): string => {
   return text;
 };
 
-// Given bytes rather than a proxy, unpdf opens and always destroys the document itself.
+// Japanese PDFs often name a font they do not embed; these maps turn its glyphs back into text.
+const CMAP_DIRECTORY = fileURLToPath(new URL("../../vendor/pdfjs-cmaps/", import.meta.url));
+
 const pdfText = async (bytes: Uint8Array): Promise<string> => {
-  const { text } = await extractText(bytes, { mergePages: true });
-  return joinWrappedLines(text);
+  const pdf = await getDocumentProxy(bytes, { cMapUrl: CMAP_DIRECTORY, cMapPacked: true });
+  try {
+    const { text } = await extractText(pdf, { mergePages: true });
+    return joinWrappedLines(text);
+  } finally {
+    await pdf.loadingTask.destroy();
+  }
 };
 
 // Images carry no rules; reading them would only cost memory.
@@ -37,7 +45,7 @@ const docxText = async (bytes: Uint8Array): Promise<string> => {
     { buffer: Buffer.from(bytes) },
     { convertImage: skipImage },
   );
-  return htmlToText(value);
+  return htmlToText(value, { lineBreak: "space" });
 };
 
 const BINARY_NAMES: Partial<Record<DocumentFormat, string>> = { pdf: "PDF", docx: "Word" };

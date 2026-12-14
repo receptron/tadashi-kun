@@ -34,46 +34,70 @@ const BLOCK_TAGS = new Set([
 ]);
 const CELL_TAGS = new Set(["td", "th"]);
 const HIDDEN_TAGS = new Set(["script", "style", "template", "noscript", "title"]);
+// Everything else that may sit in <head>; any other element starts the body, tag or no tag.
+const HEAD_TAGS = new Set(["head", "html", "meta", "link", "base", ...HIDDEN_TAGS]);
+
+export type HtmlTextOptions = {
+  // Word writes a soft line break as <br>; it continues the same paragraph.
+  lineBreak: "newline" | "space";
+};
+
+const HTML_DEFAULTS: HtmlTextOptions = { lineBreak: "newline" };
 
 type Collector = {
+  options: HtmlTextOptions;
   parts: string[];
+  open: boolean[];
   hiddenDepth: number;
   cellDepth: number;
+  cellHasText: boolean;
   preDepth: number;
   inHead: boolean;
 };
 
 const isHidden = (state: Collector): boolean => state.hiddenDepth > 0 || state.inHead;
 
-// Inside a table cell a block only separates words, so a cell never splits its row.
-const pushBreak = (state: Collector): void => {
-  if (!isHidden(state)) state.parts.push(state.cellDepth > 0 ? " " : "\n");
+const push = (state: Collector, text: string): void => {
+  if (!isHidden(state)) state.parts.push(text);
 };
 
-const onOpen = (state: Collector, name: string): void => {
+// A row is one line, but a second paragraph inside one cell is a line of its own.
+const blockBreak = (state: Collector): string =>
+  state.cellDepth > 0 && !state.cellHasText ? " " : "\n";
+
+const breakFor = (state: Collector, name: string): string =>
+  name === "br" && state.options.lineBreak === "space" ? " " : blockBreak(state);
+
+const hides = (name: string, attributes: Record<string, string>): boolean =>
+  HIDDEN_TAGS.has(name) || "hidden" in attributes || attributes["aria-hidden"] === "true";
+
+const onOpen = (state: Collector, name: string, attributes: Record<string, string>): void => {
   if (name === "head") state.inHead = true;
-  // A page that never closes <head> still starts its content at the first visible block.
-  if (BLOCK_TAGS.has(name)) state.inHead = false;
-  if (HIDDEN_TAGS.has(name)) state.hiddenDepth += 1;
+  else if (!HEAD_TAGS.has(name)) state.inHead = false;
+  const hidden = hides(name, attributes);
+  state.open.push(hidden);
+  if (hidden) state.hiddenDepth += 1;
   if (name === "pre") state.preDepth += 1;
-  if (BLOCK_TAGS.has(name)) pushBreak(state);
   if (CELL_TAGS.has(name)) {
-    if (!isHidden(state)) state.parts.push(" ");
+    push(state, " ");
     state.cellDepth += 1;
-  }
+    state.cellHasText = false;
+  } else if (BLOCK_TAGS.has(name)) push(state, breakFor(state, name));
 };
 
 const onClose = (state: Collector, name: string): void => {
   if (name === "head") state.inHead = false;
-  if (HIDDEN_TAGS.has(name)) state.hiddenDepth = Math.max(0, state.hiddenDepth - 1);
+  if (state.open.pop() === true) state.hiddenDepth -= 1;
   if (name === "pre") state.preDepth = Math.max(0, state.preDepth - 1);
   if (CELL_TAGS.has(name)) state.cellDepth = Math.max(0, state.cellDepth - 1);
-  if (BLOCK_TAGS.has(name)) pushBreak(state);
+  else if (BLOCK_TAGS.has(name) && name !== "br") push(state, state.cellDepth > 0 ? " " : "\n");
 };
 
 // Line breaks in the source are layout, except inside <pre>.
 const onText = (state: Collector, text: string): void => {
-  if (isHidden(state)) return;
+  if (state.hiddenDepth > 0) return;
+  if (text.trim().length === 0 && state.inHead) return;
+  if (state.cellDepth > 0 && text.trim().length > 0) state.cellHasText = true;
   if (state.preDepth > 0 && state.cellDepth === 0) state.parts.push(text);
   else state.parts.push(text.replace(/\s+/g, " "));
 };
@@ -85,24 +109,27 @@ const collapseLines = (raw: string): string =>
     .filter((line) => line.length > 0)
     .join("\n");
 
-const newCollector = (): Collector => ({
+const newCollector = (options: HtmlTextOptions): Collector => ({
+  options,
   parts: [],
+  open: [],
   hiddenDepth: 0,
   cellDepth: 0,
+  cellHasText: false,
   preDepth: 0,
   inHead: false,
 });
 
 // One line per block element, so each paragraph, heading, list item and table row stays apart.
-export const htmlToText = (html: string): string => {
-  const state = newCollector();
+export const htmlToText = (html: string, options: HtmlTextOptions = HTML_DEFAULTS): string => {
+  const state = newCollector(options);
   const parser = new Parser(
     {
-      onopentagname: (name) => onOpen(state, name),
+      onopentag: (name, attributes) => onOpen(state, name, attributes),
       onclosetag: (name) => onClose(state, name),
       ontext: (text) => onText(state, text),
     },
-    { decodeEntities: true, lowerCaseTags: true },
+    { decodeEntities: true, lowerCaseTags: true, lowerCaseAttributeNames: true },
   );
   parser.write(html);
   parser.end();
