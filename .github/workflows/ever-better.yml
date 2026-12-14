@@ -17,11 +17,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
 
@@ -31,7 +31,9 @@ jobs:
         run: npx --yes ever-better@1.1.0 check --no-write
 
       # `always()`: the run where check has just failed is the run where knowing what the
-      # backlog looks like is worth most. A report is not a gate and never changes the result.
+      # backlog looks like is worth most. `continue-on-error`: a report is not a gate, so a
+      # report that cannot even start must not turn the job red.
       - name: ever-better report
         if: always()
+        continue-on-error: true
         run: npx --yes ever-better@1.1.0 report
