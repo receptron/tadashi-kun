@@ -34,3 +34,8 @@ yarn format && yarn lint && yarn typecheck && yarn build && yarn test
 - `lib/` は `yarn build` の出力。
 - `QUALITY.md`・`.ever-better/state.json`・`eslint-suppressions.json` は ever-better が書く。手で直さない。
 - `examples/*.tadashi.json` は同梱の例。`ask`・`formalize` を直接かけると上書きされるので、試すときはコピーしてから使う。
+
+## ever-better
+
+- lint の違反数の上限は `eslint-suppressions.json` にある。CI の `ever-better check` は、上限を超える違反が出ると落ちる。
+- 違反を直したら `ever-better prune` で上限を下げる。`freeze` をもう一度走らせて上限を上げない。

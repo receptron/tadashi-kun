@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "tool": "ever-better",
+  "phase": "drain",
+  "updatedAt": "2026-12-14T20:30:10.441Z",
+  "frozenAt": "2026-12-14T20:30:10.438Z",
+  "diagnosedAt": null,
+  "diagnosedCommit": null,
+  "diagnosis": null,
+  "rules": {
+    "max-lines-per-function": {
+      "baseline": 6,
+      "current": 6,
+      "status": "draining"
+    },
+    "@typescript-eslint/no-unsafe-member-access": {
+      "baseline": 12,
+      "current": 12,
+      "status": "draining"
+    },
+    "@typescript-eslint/no-unsafe-assignment": {
+      "baseline": 3,
+      "current": 3,
+      "status": "draining"
+    },
+    "@typescript-eslint/no-unsafe-argument": {
+      "baseline": 10,
+      "current": 10,
+      "status": "draining"
+    }
+  },
+  "counters": {
+    "eslint:warnings": {
+      "baseline": 0,
+      "current": 0
+    }
+  },
+  "log": [
+    {
+      "kind": "note",
+      "text": "型を見る lint 規則 16 個と、費用 0 の型設定 6 個を有効にした。no-floating-promises は node:test の test()/describe() を安全な呼び出しとして登録（94 件はすべてこれ）。上限は 0",
+      "commit": "ecde20ec0eec115283f1cd64640a85f4bb520417",
+      "at": "2026-12-14T08:04:45.058Z"
+    },
+    {
+      "kind": "deferred",
+      "text": "有効にすると型エラー 26 件。型エラーには据え置きの仕組みがないので、直してから別の PR で有効にする",
+      "rule": "noUncheckedIndexedAccess",
+      "commit": "ecde20ec0eec115283f1cd64640a85f4bb520417",
+      "at": "2026-12-14T08:04:45.386Z"
+    },
+    {
+      "kind": "deferred",
+      "text": "有効にすると型エラー 3 件。同上",
+      "rule": "noPropertyAccessFromIndexSignature",
+      "commit": "ecde20ec0eec115283f1cd64640a85f4bb520417",
+      "at": "2026-12-14T08:04:45.838Z"
+    },
+    {
+      "kind": "deferred",
+      "text": "eslint-plugin-sonarjs を入れていない。入れるかは別に決める",
+      "rule": "sonarjs/cognitive-complexity",
+      "commit": "ecde20ec0eec115283f1cd64640a85f4bb520417",
+      "at": "2026-12-14T08:04:46.241Z"
+    },
+    {
+      "kind": "note",
+      "text": "訂正: 直前の記録の規則の数は誤り。diagnose が挙げた規則のうち sonarjs/cognitive-complexity 以外をすべて有効にした",
+      "commit": "ecde20ec0eec115283f1cd64640a85f4bb520417",
+      "at": "2026-12-14T08:05:03.357Z"
+    }
+  ]
+}
