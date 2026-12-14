@@ -2,21 +2,49 @@ import { splitArticles } from "./articles.js";
 
 export type SourceStatus = "unknown" | "unchanged" | "changed";
 
-const articleKey = (text: string): string => JSON.stringify(splitArticles(text));
+// Change this whenever the digest is computed differently, so an old digest reads as "unknown", not "changed".
+const DIGEST_PREFIX = "articles-cyrb53:";
+const SEED_HIGH = 0xdeadbeef;
+const SEED_LOW = 0x41c6ce57;
+const MULTIPLIER_A = 2654435761;
+const MULTIPLIER_B = 1597334677;
+const MULTIPLIER_C = 2246822507;
+const MULTIPLIER_D = 3266489909;
+const LOW_BITS = 0x200000;
+const HEX_RADIX = 16;
+
+// cyrb53, a 53-bit string hash: it notices edits; it is not meant to resist deliberate collisions.
+const cyrb53 = (text: string): number => {
+  const [h1, h2] = Array.from(text).reduce(
+    ([a, b], char) => {
+      const code = char.codePointAt(0) ?? 0;
+      return [Math.imul(a ^ code, MULTIPLIER_A), Math.imul(b ^ code, MULTIPLIER_B)];
+    },
+    [SEED_HIGH, SEED_LOW],
+  );
+  const high =
+    Math.imul(h1 ^ (h1 >>> 16), MULTIPLIER_C) ^ Math.imul(h2 ^ (h2 >>> 13), MULTIPLIER_D);
+  const low = Math.imul(h2 ^ (h2 >>> 16), MULTIPLIER_C) ^ Math.imul(h1 ^ (h1 >>> 13), MULTIPLIER_D);
+  return LOW_BITS * (low & (LOW_BITS - 1)) + (high >>> 0);
+};
+
+export const sourceDigest = (text: string): string =>
+  `${DIGEST_PREFIX}${cyrb53(JSON.stringify(splitArticles(text))).toString(HEX_RADIX)}`;
 
 export const compareSource = (
-  savedText: string | undefined,
+  savedDigest: string | undefined,
   currentText: string | null,
 ): SourceStatus => {
-  if (savedText === undefined || currentText === null) return "unknown";
-  return articleKey(savedText) === articleKey(currentText) ? "unchanged" : "changed";
+  if (savedDigest === undefined || currentText === null) return "unknown";
+  if (!savedDigest.startsWith(DIGEST_PREFIX)) return "unknown";
+  return savedDigest === sourceDigest(currentText) ? "unchanged" : "changed";
 };
 
 export const STALE_ANSWERS_MESSAGE =
   "保存済みの答えは、前の文章についてのものです。質問からやり直すには ask か check を実行してください";
 
 export const hasStaleAnswers = (
-  saved: { sourceText?: string | undefined; answers: readonly unknown[] },
+  saved: { sourceDigest?: string | undefined; answers: readonly unknown[] },
   currentText: string | null,
 ): boolean =>
-  saved.answers.length > 0 && compareSource(saved.sourceText, currentText) === "changed";
+  saved.answers.length > 0 && compareSource(saved.sourceDigest, currentText) === "changed";

@@ -1,4 +1,5 @@
 import { createInterface, type Interface } from "node:readline/promises";
+import { parseYesNo } from "../core/reply.js";
 import type { Io } from "./pipeline.js";
 
 const OTHER_OPTION = "その他（自分で書く）";
@@ -10,9 +11,10 @@ const parseChoice = (reply: string, options: string[]): number | null => {
 
 type Ask = (prompt: string) => Promise<string>;
 
-// readline's question() drops lines that arrive before it is called, so piped answers are read
-// from the line iterator, which buffers them in order.
+// question() drops piped lines that arrive before it is called, so a pipe is read through the
+// line iterator, which buffers them; a terminal keeps question(), which redraws its prompt on edits.
 const createAsk = (readline: Interface): Ask => {
+  if (process.stdin.isTTY) return (prompt) => readline.question(prompt);
   const lines = readline[Symbol.asyncIterator]();
   return async (prompt) => {
     process.stdout.write(prompt);
@@ -32,6 +34,13 @@ const chooseInteractively = async (ask: Ask, options: string[]): Promise<string>
   return all[choice];
 };
 
+const confirmInteractively = async (ask: Ask, message: string): Promise<boolean> => {
+  const answer = parseYesNo(await ask(`${message} [Y/n]: `));
+  if (answer !== null) return answer;
+  process.stdout.write("  y か n で答えてください。\n");
+  return confirmInteractively(ask, message);
+};
+
 export const createTerminalIo = (assumeYes: boolean): { io: Io; close: () => void } => {
   const readline = assumeYes
     ? null
@@ -47,11 +56,7 @@ export const createTerminalIo = (assumeYes: boolean): { io: Io; close: () => voi
       }
       return chooseInteractively(ask, options);
     },
-    confirm: async (message) => {
-      if (ask === null) return true;
-      const reply = await ask(`${message} [Y/n]: `);
-      return !/^n/i.test(reply.trim());
-    },
+    confirm: async (message) => (ask === null ? true : confirmInteractively(ask, message)),
     input: async (message) => (ask === null ? "" : (await ask(`${message} `)).trim()),
   };
   return { io, close: () => readline?.close() };

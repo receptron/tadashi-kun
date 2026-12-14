@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { compareSource } from "../src/core/sourceChange.js";
+import { compareSource, sourceDigest } from "../src/core/sourceChange.js";
 
 const original = "第1条 出張する場合は、事前に申請する。\n第2条 日帰りの出張は、申請を要しない。\n";
 
 describe("compareSource", () => {
   it("is unknown when either side is missing", () => {
     assert.equal(compareSource(undefined, original), "unknown");
-    assert.equal(compareSource(original, null), "unknown");
+    assert.equal(compareSource(sourceDigest(original), null), "unknown");
     assert.equal(compareSource(undefined, null), "unknown");
   });
 
@@ -19,7 +19,9 @@ describe("compareSource", () => {
       original.replace("第2条", "  第2条"),
       original.replace(/\n$/, ""),
     ];
-    variants.forEach((variant) => assert.equal(compareSource(original, variant), "unchanged"));
+    variants.forEach((variant) =>
+      assert.equal(compareSource(sourceDigest(original), variant), "unchanged"),
+    );
   });
 
   it("notices any change to what an article says or how it is numbered", () => {
@@ -31,11 +33,36 @@ describe("compareSource", () => {
       original.split("\n")[0],
       "",
     ];
-    edits.forEach((edit) => assert.equal(compareSource(original, edit), "changed", edit));
+    edits.forEach((edit) =>
+      assert.equal(compareSource(sourceDigest(original), edit), "changed", edit),
+    );
   });
 
-  it("treats an empty saved text as a real text", () => {
-    assert.equal(compareSource("", ""), "unchanged");
-    assert.equal(compareSource("", original), "changed");
+  it("treats an empty text as a real text", () => {
+    assert.equal(compareSource(sourceDigest(""), ""), "unchanged");
+    assert.equal(compareSource(sourceDigest(""), original), "changed");
+  });
+
+  it("reads a digest it does not recognise as unknown, not as a change", () => {
+    assert.equal(compareSource("other-method:1234", original), "unknown");
+    assert.equal(compareSource("", original), "unknown");
+  });
+
+  it("keeps no article text in the digest", () => {
+    const digest = sourceDigest(original);
+    assert.doesNotMatch(digest, /出張|申請/);
+    assert.ok(digest.length < original.length);
+  });
+
+  it("gives a different digest to every one-character edit of the text", () => {
+    const replacements = ["あ", "A", "1", "、", "第", "条"];
+    const edited = Array.from(original).flatMap((__, index) =>
+      replacements.map((char) => original.slice(0, index) + char + original.slice(index + 1)),
+    );
+    const changed = edited.filter(
+      (text) => compareSource(sourceDigest(original), text) === "changed",
+    );
+    const digests = new Set(changed.map(sourceDigest));
+    assert.equal(digests.size, changed.length);
   });
 });

@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 import type { z } from "zod";
 import type { Prompt } from "../src/core/prompts.js";
 import { formalizationSchema, type Formalization } from "../src/core/schema.js";
+import { sourceDigest } from "../src/core/sourceChange.js";
 import { emptyState, questionListSchema, type QuestionList } from "../src/core/state.js";
 import type { GenerateJson } from "../src/node/llm.js";
 import {
@@ -89,9 +90,9 @@ describe("askStep", () => {
   });
 
   it("records the text it read, replacing any earlier one", async () => {
-    const before = { ...emptyState("x"), sourceText: "第1条 古い文章。" };
+    const before = { ...emptyState("x"), sourceDigest: sourceDigest("第1条 古い文章。") };
     const after = await askStep(sourceText, before, deps({}));
-    assert.equal(after.sourceText, sourceText);
+    assert.equal(after.sourceDigest, sourceDigest(sourceText));
   });
 });
 
@@ -100,13 +101,16 @@ describe("formalizeStep", () => {
     const formalization = loadExample("出張規程.tadashi.json");
     const generate = fakeGenerate({ formalizations: [formalization] });
     const after = await formalizeStep(sourceText, emptyState("x"), deps({ generate }));
-    assert.equal(after.sourceText, sourceText);
+    assert.equal(after.sourceDigest, sourceDigest(sourceText));
   });
 
   it("refuses answers given for a different text, before calling the model", async () => {
     const prompts: Prompt[] = [];
     const generate = fakeGenerate({ formalizations: [] }, prompts);
-    const stale = { ...loadExampleState("出張規程.tadashi.json"), sourceText: "第1条 別の文章。" };
+    const stale = {
+      ...loadExampleState("出張規程.tadashi.json"),
+      sourceDigest: sourceDigest("第1条 別の文章。"),
+    };
     await assert.rejects(formalizeStep(sourceText, stale, deps({ generate })), /前の文章/);
     assert.equal(prompts.length, 0);
   });
@@ -114,12 +118,12 @@ describe("formalizeStep", () => {
   it("accepts answers whose text is the same or was never recorded", async () => {
     const formalization = loadExample("出張規程.tadashi.json");
     const answered = loadExampleState("出張規程.tadashi.json");
-    const states = [answered, { ...answered, sourceText: `\n${sourceText}` }];
+    const states = [answered, { ...answered, sourceDigest: sourceDigest(`\n${sourceText}`) }];
     await Promise.all(
       states.map(async (state) => {
         const generate = fakeGenerate({ formalizations: [formalization] });
         const after = await formalizeStep(sourceText, state, deps({ generate }));
-        assert.equal(after.sourceText, sourceText);
+        assert.equal(after.sourceDigest, sourceDigest(sourceText));
       }),
     );
   });

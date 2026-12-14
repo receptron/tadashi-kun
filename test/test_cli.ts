@@ -13,11 +13,12 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, it } from "node:test";
-import { examplePath } from "./helpers.js";
+import { sourceDigest } from "../src/core/sourceChange.js";
+import { examplePath, loadExample } from "./helpers.js";
 
 const cli = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "src", "node", "cli.ts");
 
-// No credentials reach the child, so a test can never call a real language model.
+// No API credentials reach the child; tests that need a model put a fake `claude` first on PATH.
 const childEnv = Object.fromEntries(
   Object.entries(process.env).filter(([name]) => !name.startsWith("ANTHROPIC_")),
 );
@@ -111,7 +112,10 @@ describe("saved work", () => {
   const withSavedText = (savedText: string): { dir: string; source: string; state: string } => {
     const copy = copyExample();
     const saved: unknown = JSON.parse(readFileSync(copy.state, "utf8"));
-    writeFileSync(copy.state, JSON.stringify({ ...Object(saved), sourceText: savedText }));
+    writeFileSync(
+      copy.state,
+      JSON.stringify({ ...Object(saved), sourceDigest: sourceDigest(savedText) }),
+    );
     return copy;
   };
 
@@ -168,7 +172,8 @@ describe("saved work", () => {
       const statePath = path.join(dir, "rules.tadashi.json");
       assert.ok(existsSync(statePath));
       const saved: unknown = JSON.parse(readFileSync(statePath, "utf8"));
-      assert.equal(Object(saved).sourceText, originalText);
+      assert.equal(Object(saved).sourceDigest, sourceDigest(originalText));
+      assert.doesNotMatch(readFileSync(statePath, "utf8"), /事前に申請する/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -224,7 +229,11 @@ describe("saved work", () => {
       writeFileSync(path.join(dir, "outside.txt"), editedText);
       const saved: unknown = JSON.parse(readFileSync(examplePath("出張規程.tadashi.json"), "utf8"));
       const state = path.join(inner, "r.tadashi.json");
-      const escaping = { ...Object(saved), sourceFile: "../outside.txt", sourceText: originalText };
+      const escaping = {
+        ...Object(saved),
+        sourceFile: "../outside.txt",
+        sourceDigest: sourceDigest(originalText),
+      };
       writeFileSync(state, JSON.stringify(escaping));
       const result = runCli("verify", state, "--no-lean");
       assert.equal(result.status, 1, result.stderr);
@@ -244,6 +253,82 @@ describe("saved work", () => {
       assert.equal(result.status, 0, result.stderr);
       const saved: unknown = JSON.parse(readFileSync(path.join(dir, "r.tadashi.json"), "utf8"));
       assert.equal(Object(saved).sourceFile, "r.md");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  // The fake claude answers with no questions and the example formalization; Windows resolves
+  // commands through cmd.exe, so the shebang script is not runnable there.
+  const fakeClaudeDir = (): string => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "tadashi-kun-fake-claude-"));
+    const formalization = loadExample("出張規程.tadashi.json");
+    const script = [
+      "#!/usr/bin/env node",
+      'if (process.argv.includes("--version")) process.exit(0);',
+      "const chunks = [];",
+      'process.stdin.on("data", (chunk) => chunks.push(chunk));',
+      'process.stdin.on("end", () => {',
+      '  const prompt = Buffer.concat(chunks).toString("utf8");',
+      `  const answer = prompt.includes('"questions"') ? { questions: [] } : ${JSON.stringify(formalization)};`,
+      "  process.stdout.write(JSON.stringify({ result: JSON.stringify(answer) }));",
+      "});",
+    ].join("\n");
+    writeFileSync(path.join(dir, "claude"), script, { mode: 0o755 });
+    return dir;
+  };
+
+  it(
+    "check through the state file re-asks after an edit, saves the new work, and guards it",
+    { skip: process.platform === "win32" ? "the fake claude is a shebang script" : false },
+    () => {
+      const fake = fakeClaudeDir();
+      const { dir, source, state } = withSavedText(originalText);
+      const env = { ...childEnv, PATH: `${fake}${path.delimiter}${childEnv.PATH ?? ""}` };
+      const run = (input: string, ...args: string[]) =>
+        spawnSync(process.execPath, ["--import", "tsx", cli, ...args], {
+          encoding: "utf8",
+          env,
+          input,
+        });
+      try {
+        writeFileSync(source, editedText);
+        const rerun = run(
+          "y\n".repeat(ENOUGH_REPLIES),
+          "check",
+          state,
+          "--llm",
+          "claude",
+          "--no-lean",
+        );
+        assert.equal(rerun.status, 1, rerun.stderr);
+        const saved: unknown = JSON.parse(readFileSync(state, "utf8"));
+        assert.equal(Object(saved).sourceDigest, sourceDigest(editedText));
+        assert.deepEqual(Object(saved).answers, []);
+        assert.deepEqual(Object(saved).formalization, loadExample("出張規程.tadashi.json"));
+
+        writeFileSync(source, `${editedText}第6条 追加の条文。\n`);
+        const warned = run("", "verify", state, "--no-lean");
+        assert.equal(warned.status, 1, warned.stderr);
+        assert.match(warned.stdout, /注意: 文章が、論理式を作ったときから変わっています/);
+        const refused = run("", "check", state, "--llm", "claude", "--no-lean", "--yes");
+        assert.equal(refused.status, 2);
+        assert.match(refused.stderr, /上書きしないよう止めました/);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+        rmSync(fake, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it("a piped choice number does not count as yes to discarding saved work", () => {
+    const { dir, source, state } = withSavedText(originalText);
+    try {
+      const before = readFileSync(state, "utf8");
+      const result = runCliWithInput("1\n", "ask", source, "--no-llm");
+      assert.equal(result.status, 2);
+      assert.match(result.stdout, /y か n で答えてください/);
+      assert.equal(readFileSync(state, "utf8"), before);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

@@ -75,26 +75,33 @@ const saveState = async (paths: Paths, state: State): Promise<void> => {
   await writeFile(paths.state, `${JSON.stringify(state, null, 2)}\n`, "utf8");
 };
 
-// A state file names its source by base name only, so it cannot point outside its own folder.
+// A state file names its source by base name only, so `../` cannot reach another folder.
 const sourcePath = (paths: Paths, state: State): string =>
   paths.source !== ""
     ? paths.source
     : path.join(path.dirname(paths.state), path.basename(state.sourceFile));
 
-const readSourceText = async (file: string): Promise<string | null> => {
+type SourceRead = { file: string; text: string | null; problem: string | null };
+
+const readSource = async (file: string): Promise<SourceRead> => {
+  if (!existsSync(file))
+    return { file, text: null, problem: `文章のファイルが見つかりません: ${file}` };
   try {
-    return existsSync(file) && statSync(file).isFile() ? await readFile(file, "utf8") : null;
-  } catch {
-    return null;
+    if (!statSync(file).isFile())
+      return { file, text: null, problem: `文章のファイルではありません: ${file}` };
+    return { file, text: await readFile(file, "utf8"), problem: null };
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    return { file, text: null, problem: `文章のファイルを読み込めません: ${file}（${reason}）` };
   }
 };
 
 const withSourceFile = (paths: Paths, state: State): State =>
   paths.source !== "" ? { ...state, sourceFile: path.basename(paths.source) } : state;
 
-const requireText = (text: string | null, file: string): string => {
-  if (text === null) throw new Error(`文章のファイルが見つかりません: ${file}`);
-  return text;
+const requireText = (source: SourceRead): string => {
+  if (source.text === null) throw new Error(source.problem ?? `文章がありません: ${source.file}`);
+  return source.text;
 };
 
 const createLlm = (values: Options): GenerateJson | null => {
@@ -174,11 +181,11 @@ const buildDeps = async (plan: StepPlan, values: Options, io: Io): Promise<Deps>
 const runSteps = async (
   plan: StepPlan,
   paths: Paths,
-  source: { file: string; text: string | null },
+  source: SourceRead,
   state: State,
   deps: Deps,
 ): Promise<number> => {
-  const text = plan.ask || plan.formalize ? requireText(source.text, source.file) : "";
+  const text = plan.ask || plan.formalize ? requireText(source) : "";
   const asked = plan.ask ? withSourceFile(paths, await askStep(text, state, deps)) : state;
   if (plan.ask) await saveState(paths, asked);
   const formalized = plan.formalize
@@ -195,9 +202,9 @@ const runCommand = async (
   io: Io,
 ): Promise<number> => {
   const state = await loadState(paths);
-  const file = sourcePath(paths, state);
-  const text = await readSourceText(file);
-  const status = compareSource(state.sourceText, text);
+  const source = await readSource(sourcePath(paths, state));
+  const text = source.text;
+  const status = compareSource(state.sourceDigest, text);
   const plan = planSteps(command, state, status);
   reportSourceChange(status, command, state, io);
   refuseEarly(plan, state, text, values);
@@ -206,7 +213,7 @@ const runCommand = async (
     return command === "check" ? CANCELLED_CHECK_EXIT_CODE : 0;
   }
   reportReuse(plan, command, state, io);
-  return runSteps(plan, paths, { file, text }, state, await buildDeps(plan, values, io));
+  return runSteps(plan, paths, source, state, await buildDeps(plan, values, io));
 };
 
 const main = async (): Promise<number> => {

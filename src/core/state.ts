@@ -24,10 +24,12 @@ export const answerSchema = z.object({
 export const stateSchema = z.object({
   version: z.literal(STATE_VERSION),
   sourceFile: z.string(),
-  sourceText: z
+  sourceDigest: z
     .string()
     .optional()
-    .describe("答えと論理式を作ったときの文章。文章が変わったことに気づくために使う"),
+    .describe(
+      "答えと論理式を作ったときの条文の指紋（文章そのものは残さない）。文章が変わったことに気づくために使う",
+    ),
   answers: z.array(answerSchema),
   formalization: formalizationSchema.nullable(),
 });
