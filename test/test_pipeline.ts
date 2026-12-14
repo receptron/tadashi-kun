@@ -133,6 +133,7 @@ describe("formalizeStep", () => {
   it("accepts answers whose text is the same or was never recorded", async () => {
     const rebuilt = loadExample("出張規程-修正版.tadashi.json");
     const answered = loadExampleState("出張規程.tadashi.json");
+    const expectedAnswers = loadExampleState("出張規程.tadashi.json").answers;
     const states = [answered, { ...answered, sourceDigest: sourceDigest(`\n${sourceText}`) }];
     await Promise.all(
       states.map(async (state) => {
@@ -141,8 +142,9 @@ describe("formalizeStep", () => {
         const after = await formalizeStep(sourceText, state, deps({ generate }));
         assert.equal(after.sourceDigest, sourceDigest(sourceText));
         assert.deepEqual(after.formalization, rebuilt);
-        assert.deepEqual(after.answers, answered.answers);
-        assert.match(prompts[0]?.user ?? "", /出張する社員が上長へ/);
+        assert.deepEqual(after.answers, expectedAnswers);
+        const prompt = prompts[0]?.user ?? "";
+        expectedAnswers.forEach(({ answer }) => assert.ok(prompt.includes(answer), answer));
       }),
     );
   });
