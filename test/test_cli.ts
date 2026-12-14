@@ -8,6 +8,7 @@ import {
   readFileSync,
   rmSync,
   writeFileSync,
+  symlinkSync,
 } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -258,11 +259,20 @@ describe("saved work", () => {
     }
   });
 
-  // The fake claude answers with no questions and the example formalization; Windows resolves
-  // commands through cmd.exe, so the shebang script is not runnable there.
+  // A formalization of the edited text, distinct from the saved one, so a stale save cannot pass.
+  const editedFormalization = (): unknown =>
+    JSON.parse(
+      JSON.stringify(loadExample("出張規程.tadashi.json")).replaceAll(
+        "事前に申請する",
+        "事後に届け出る",
+      ),
+    );
+
+  // The fake claude fails unless the prompt carries the edited article, then answers with no
+  // questions and editedFormalization; Windows cannot run the shebang script, so it is skipped.
   const fakeClaudeDir = (): string => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "tadashi-kun-fake-claude-"));
-    const formalization = loadExample("出張規程.tadashi.json");
+    const formalization = editedFormalization();
     const script = [
       "#!/usr/bin/env node",
       'if (process.argv.includes("--version")) process.exit(0);',
@@ -270,6 +280,7 @@ describe("saved work", () => {
       'process.stdin.on("data", (chunk) => chunks.push(chunk));',
       'process.stdin.on("end", () => {',
       '  const prompt = Buffer.concat(chunks).toString("utf8");',
+      '  if (!prompt.includes("事後に届け出る")) process.exit(3);',
       `  const answer = prompt.includes('"questions"') ? { questions: [] } : ${JSON.stringify(formalization)};`,
       "  process.stdout.write(JSON.stringify({ result: JSON.stringify(answer) }));",
       "});",
@@ -305,7 +316,7 @@ describe("saved work", () => {
         const saved: unknown = JSON.parse(readFileSync(state, "utf8"));
         assert.equal(Object(saved).sourceDigest, sourceDigest(editedText));
         assert.deepEqual(Object(saved).answers, []);
-        assert.deepEqual(Object(saved).formalization, loadExample("出張規程.tadashi.json"));
+        assert.deepEqual(Object(saved).formalization, editedFormalization());
 
         writeFileSync(source, `${editedText}第6条 追加の条文。\n`);
         const warned = run("", "verify", state, "--no-lean");
@@ -333,4 +344,24 @@ describe("saved work", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it(
+    "reports an unreadable source before asking anything, and warns when it only compares",
+    { skip: process.platform === "win32" ? "symlinks need extra rights on Windows" : false },
+    () => {
+      const { dir, source, state } = withSavedText(originalText);
+      try {
+        rmSync(source);
+        symlinkSync(path.basename(source), source);
+        const asked = runCliWithInput("", "ask", state, "--no-llm");
+        assert.equal(asked.status, 2);
+        assert.match(asked.stderr, /文章のファイルを読み込めません/);
+        assert.doesNotMatch(asked.stdout, /捨てて作り直しますか/);
+        const verified = runCli("verify", state, "--no-lean");
+        assert.match(verified.stdout, /注意: 文章のファイルを読み込めません.*確かめていません/);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
 });

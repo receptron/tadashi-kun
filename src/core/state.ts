@@ -28,7 +28,7 @@ export const stateSchema = z.object({
     .string()
     .optional()
     .describe(
-      "答えと論理式を作ったときの条文の指紋（文章そのものは残さない）。文章が変わったことに気づくために使う",
+      "答えと論理式を作ったときの条文の指紋（比べるためのもの。文章の写しではない）。文章が変わったことに気づくために使う",
     ),
   answers: z.array(answerSchema),
   formalization: formalizationSchema.nullable(),

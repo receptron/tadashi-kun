@@ -25,7 +25,7 @@ const CANCELLED_CHECK_EXIT_CODE = 2;
 const USAGE = `使い方: tadashi-kun <コマンド> <ファイル> [オプション]
 
 コマンド:
-  check <文章>        ask → formalize → verify を続けて行う（保存済みの答えと論理式は使い回す）
+  check <文章>        ask → formalize → verify を続けて行う（文章が変わっていなければ保存済みの答えと論理式を使い回す）
   ask <文章>          曖昧な箇所を拾って質問し、答えを保存する
   formalize <文章>    答えをもとに論理式に直し、読み方を確かめる
   verify <文章>       保存した論理式で矛盾を探し、Lean で確かめる（言語モデルは使わない）
@@ -40,7 +40,7 @@ const USAGE = `使い方: tadashi-kun <コマンド> <ファイル> [オプシ�
   --yes                   質問に最初の候補で答え、確認を「はい」にする（保存済みのものを捨てる場面では止まる）
   -h, --help              この説明を出す
 
-終了値: 0 矛盾なし / 1 矛盾あり / 2 エラーまたは Lean の検査に失敗`;
+終了値: 0 矛盾なし / 1 矛盾あり / 2 エラー、Lean の検査に失敗、または check の取りやめ`;
 
 const OPTIONS = {
   llm: { type: "string", default: "auto" },
@@ -81,19 +81,34 @@ const sourcePath = (paths: Paths, state: State): string =>
     ? paths.source
     : path.join(path.dirname(paths.state), path.basename(state.sourceFile));
 
-type SourceRead = { file: string; text: string | null; problem: string | null };
+type SourceRead = { file: string; text: string | null; problem: string | null; missing: boolean };
+
+const isMissing = (error: unknown): boolean =>
+  error instanceof Error && "code" in error && error.code === "ENOENT";
 
 const readSource = async (file: string): Promise<SourceRead> => {
-  if (!existsSync(file))
-    return { file, text: null, problem: `文章のファイルが見つかりません: ${file}` };
   try {
     if (!statSync(file).isFile())
-      return { file, text: null, problem: `文章のファイルではありません: ${file}` };
-    return { file, text: await readFile(file, "utf8"), problem: null };
+      return { file, text: null, problem: `文章のファイルではありません: ${file}`, missing: false };
+    return { file, text: await readFile(file, "utf8"), problem: null, missing: false };
   } catch (error) {
+    if (isMissing(error))
+      return {
+        file,
+        text: null,
+        problem: `文章のファイルが見つかりません: ${file}`,
+        missing: true,
+      };
     const reason = error instanceof Error ? error.message : String(error);
-    return { file, text: null, problem: `文章のファイルを読み込めません: ${file}（${reason}）` };
+    const problem = `文章のファイルを読み込めません: ${file}（${reason}）`;
+    return { file, text: null, problem, missing: false };
   }
+};
+
+// A missing source is the ordinary "cannot tell"; any other read failure deserves a word.
+const reportUnreadable = (source: SourceRead, io: Io): void => {
+  if (source.problem !== null && !source.missing)
+    io.print(`注意: ${source.problem}。文章が変わったかどうかは確かめていません。`);
 };
 
 const withSourceFile = (paths: Paths, state: State): State =>
@@ -164,8 +179,9 @@ const reportReuse = (plan: StepPlan, command: Command, state: State, io: Io): vo
   if (!plan.formalize) io.print("保存済みの論理式を使います（作り直すには formalize を実行）");
 };
 
-const refuseEarly = (plan: StepPlan, state: State, text: string | null, values: Options): void => {
-  if (plan.formalize && !plan.ask && hasStaleAnswers(state, text))
+const refuseEarly = (plan: StepPlan, state: State, source: SourceRead, values: Options): void => {
+  if (plan.ask || plan.formalize) requireText(source);
+  if (plan.formalize && !plan.ask && hasStaleAnswers(state, source.text))
     throw new Error(STALE_ANSWERS_MESSAGE);
   if (plan.formalize && values["no-llm"])
     throw new Error("論理式に直すには言語モデルが要ります（--no-llm は使えません）");
@@ -203,11 +219,11 @@ const runCommand = async (
 ): Promise<number> => {
   const state = await loadState(paths);
   const source = await readSource(sourcePath(paths, state));
-  const text = source.text;
-  const status = compareSource(state.sourceDigest, text);
+  const status = compareSource(state.sourceDigest, source.text);
   const plan = planSteps(command, state, status);
+  refuseEarly(plan, state, source, values);
+  reportUnreadable(source, io);
   reportSourceChange(status, command, state, io);
-  refuseEarly(plan, state, text, values);
   if (!(await confirmDiscard(plan, paths, values, io))) {
     io.print("やめました。保存済みのものはそのままです。");
     return command === "check" ? CANCELLED_CHECK_EXIT_CODE : 0;

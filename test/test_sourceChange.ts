@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { splitArticles } from "../src/core/articles.js";
 import { compareSource, sourceDigest } from "../src/core/sourceChange.js";
 
 const original = "第1条 出張する場合は、事前に申請する。\n第2条 日帰りの出張は、申請を要しない。\n";
@@ -54,15 +55,20 @@ describe("compareSource", () => {
     assert.ok(digest.length < original.length);
   });
 
-  it("gives a different digest to every one-character edit of the text", () => {
+  it("gives a different digest to every distinct article list among one-character edits", () => {
     const replacements = ["あ", "A", "1", "、", "第", "条"];
     const edited = Array.from(original).flatMap((__, index) =>
       replacements.map((char) => original.slice(0, index) + char + original.slice(index + 1)),
     );
-    const changed = edited.filter(
-      (text) => compareSource(sourceDigest(original), text) === "changed",
-    );
-    const digests = new Set(changed.map(sourceDigest));
-    assert.equal(digests.size, changed.length);
+    const texts = [original, ...edited];
+    const articleLists = new Set(texts.map((text) => JSON.stringify(splitArticles(text))));
+    const digests = new Set(texts.map(sourceDigest));
+    assert.equal(digests.size, articleLists.size);
+  });
+
+  it("keeps all 53 bits, so a pair that collided in 42 bits now differs", () => {
+    const pair = ["第1条 上限額は364685円とする。", "第1条 上限額は1567154円とする。"];
+    assert.equal(compareSource(sourceDigest(pair[0]), pair[1]), "changed");
+    assert.equal(sourceDigest(pair[0]), "articles-cyrb53-v2:11ccde0d32cf21");
   });
 });

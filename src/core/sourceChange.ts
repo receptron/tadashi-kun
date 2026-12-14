@@ -3,14 +3,15 @@ import { splitArticles } from "./articles.js";
 export type SourceStatus = "unknown" | "unchanged" | "changed";
 
 // Change this whenever the digest is computed differently, so an old digest reads as "unknown", not "changed".
-const DIGEST_PREFIX = "articles-cyrb53:";
+const DIGEST_PREFIX = "articles-cyrb53-v2:";
 const SEED_HIGH = 0xdeadbeef;
 const SEED_LOW = 0x41c6ce57;
 const MULTIPLIER_A = 2654435761;
 const MULTIPLIER_B = 1597334677;
 const MULTIPLIER_C = 2246822507;
 const MULTIPLIER_D = 3266489909;
-const LOW_BITS = 0x200000;
+const HIGH_LANE_MASK = 0x1fffff;
+const TWO_TO_32 = 0x100000000;
 const HEX_RADIX = 16;
 
 // cyrb53, a 53-bit string hash: it notices edits; it is not meant to resist deliberate collisions.
@@ -22,10 +23,10 @@ const cyrb53 = (text: string): number => {
     },
     [SEED_HIGH, SEED_LOW],
   );
+  const low = Math.imul(h1 ^ (h1 >>> 16), MULTIPLIER_C) ^ Math.imul(h2 ^ (h2 >>> 13), MULTIPLIER_D);
   const high =
-    Math.imul(h1 ^ (h1 >>> 16), MULTIPLIER_C) ^ Math.imul(h2 ^ (h2 >>> 13), MULTIPLIER_D);
-  const low = Math.imul(h2 ^ (h2 >>> 16), MULTIPLIER_C) ^ Math.imul(h1 ^ (h1 >>> 13), MULTIPLIER_D);
-  return LOW_BITS * (low & (LOW_BITS - 1)) + (high >>> 0);
+    Math.imul(h2 ^ (h2 >>> 16), MULTIPLIER_C) ^ Math.imul(low ^ (low >>> 13), MULTIPLIER_D);
+  return TWO_TO_32 * (high & HIGH_LANE_MASK) + (low >>> 0);
 };
 
 export const sourceDigest = (text: string): string =>
