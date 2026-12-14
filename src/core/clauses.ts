@@ -27,14 +27,22 @@ const isTautology = (clause: Clause): boolean => {
   return clause.some((literal) => keys.has(keyOf(negate(literal))));
 };
 
+// Conclusions that would only yield always-true clauses are dropped before the conditions are
+// copied into each one, so discarded clauses are never built.
+const allRuleClauses = (unless: Literal[], then: Literal[]): Clause[] => {
+  if (isTautology(unless)) return [];
+  const keys = new Set(unless.map(keyOf));
+  return then
+    .filter((literal) => !keys.has(keyOf(negate(literal))))
+    .map((literal) => (keys.has(keyOf(literal)) ? unless : [...unless, literal]));
+};
+
 const ruleClauses = (rule: Rule): Clause[] => {
   const unless = distinct(rule.when.map(negate));
   const then = distinct(rule.then.literals);
-  const clauses =
-    rule.then.kind === "any"
-      ? [distinct([...unless, ...then])]
-      : then.map((literal) => distinct([...unless, literal]));
-  return clauses.filter((clause) => !isTautology(clause));
+  if (rule.then.kind === "all") return allRuleClauses(unless, then);
+  const clause = distinct([...unless, ...then]);
+  return isTautology(clause) ? [] : [clause];
 };
 
 // The exact number of literals ruleClauses would emit, without building them.

@@ -1,9 +1,10 @@
 import type { Assumption, Formalization, Literal, Rule } from "./schema.js";
 import { fitsClauseForm, toClauses } from "./clauses.js";
-import { firstSatisfying, type Assignment } from "./search.js";
+import { assertSearchable, firstSatisfying, type Assignment } from "./search.js";
 
-// Worst-case search is exponential; this bounds one call so a hard input stops instead of hanging.
-export const MAX_SEARCH_STEPS = 1_000_000;
+// Worst-case search is exponential; one step is one clause looked at, so this bounds the time one
+// call can take, and a hard input stops with a plain message instead of hanging.
+export const MAX_SEARCH_STEPS = 10_000_000;
 // Plain enumeration always finished up to this many predicates, so those inputs get no step limit.
 const ENUMERABLE_PREDICATES = 20;
 
@@ -72,6 +73,7 @@ export const findWitnessWithin = (
   limitFor: (predicateIds: string[]) => number,
 ): Assignment | null => {
   const predicateIds = predicatesUsedBy(rules, assumption);
+  if (predicateIds.length > ENUMERABLE_PREDICATES) assertSearchable(predicateIds);
   if (fitsClauseForm(rules, assumption))
     return firstSatisfying(predicateIds, toClauses(rules, assumption), limitFor(predicateIds));
   if (predicateIds.length <= ENUMERABLE_PREDICATES)

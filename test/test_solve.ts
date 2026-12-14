@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { MAX_CLAUSE_LITERALS } from "../src/core/clauses.js";
+import { MAX_CLAUSE_LITERALS, toClauses } from "../src/core/clauses.js";
 import type { Assumption, Formalization, Literal, Rule } from "../src/core/schema.js";
 import {
   analyze,
@@ -38,8 +38,11 @@ const pastEnumeration = rule(
   "any",
   Array.from({ length: ENUMERABLE + 1 }, (__, index) => lit(`F${String(index).padStart(2, "0")}`)),
 );
-// Enough for the four sign combinations of two predicates once the tautologies are gone.
-const TAUTOLOGY_STEPS = 10;
+// Enough to look at the four sign combinations of two predicates a few times over.
+const TAUTOLOGY_STEPS = 100;
+// Clause looks per predicate for inputs that should need no real search.
+const STEPS_PER_PREDICATE = 20;
+const FAMILY_SIZE = 600;
 const negate = (literal: Literal): Literal => ({ ...literal, negated: !literal.negated });
 const padded = (count: number) =>
   Array.from({ length: count }, (__, index) => lit(`Q${String(index).padStart(4, "0")}`));
@@ -187,8 +190,8 @@ describe("edge cases", () => {
   it("measures the clause form exactly, conclusions already among the conditions included", () => {
     const fits = rule("r", padded(SQUARE_SIDE), "all", padded(SQUARE_SIDE).map(negate));
     assert.equal(Object.keys(findWitness([fits], NONE) ?? {}).length, SQUARE_SIDE);
-    const over = rule("r", padded(SQUARE_SIDE + 1), "all", padded(SQUARE_SIDE + 1).map(negate));
-    assert.throws(() => findWitness([over], NONE), /検査できる大きさを超えています/);
+    const oneMore = rule("x", [], "all", [lit("Q0000")]);
+    assert.throws(() => findWitness([fits, oneMore], NONE), /検査できる大きさを超えています/);
     const neverApplies = [lit("Q0000", true), ...padded(SQUARE_SIDE - 1)];
     const idle = rule("r", neverApplies, "all", padded(SQUARE_SIDE - 1).map(negate));
     assert.ok(findWitness([idle, idle], NONE) !== null);
@@ -238,6 +241,40 @@ describe("edge cases", () => {
     const fewSteps = () => TAUTOLOGY_STEPS;
     assert.equal(findWitnessWithin([...always, ...allSigns], NONE, fewSteps), null);
     assert.equal(findWitnessWithin([...allSigns, ...always], NONE, fewSteps), null);
+  });
+
+  it("does not search again for values the solution already found leaves false", () => {
+    const ids = Array.from(
+      { length: FAMILY_SIZE },
+      (__, index) => `P${String(index).padStart(4, "0")}`,
+    );
+    const eitherOff = ids.map((id, index) =>
+      rule(`r${index}`, [], "any", [lit(id, true), lit("Z")]),
+    );
+    const limit = () => FAMILY_SIZE * STEPS_PER_PREDICATE;
+    const witness = findWitnessWithin(eitherOff, NONE, limit);
+    assert.ok(witness !== null);
+    assert.ok(Object.values(witness).every((value) => value === false));
+  });
+
+  it("solves rule groups that share no predicate apart from each other", () => {
+    const pairs = Array.from({ length: ENUMERABLE - 1 }, (__, index) =>
+      rule(`p${index}`, [], "any", [lit(`A${index}`), lit(`B${index}`)]),
+    );
+    const signs = [false, true].flatMap((y) => [false, true].map((z) => [y, z]));
+    const allSigns = signs.map(([y, z], index) =>
+      rule(`c${index}`, [], "any", [lit("Y", y), lit("Z", z)]),
+    );
+    const limit = () => pairs.length * STEPS_PER_PREDICATE;
+    assert.equal(findWitnessWithin([...pairs, ...allSigns], NONE, limit), null);
+    assert.equal(findWitnessWithin([...allSigns, ...pairs], NONE, limit), null);
+  });
+
+  it("builds no clause for a rule that can only produce always-true ones", () => {
+    const same = padded(SQUARE_SIDE);
+    assert.deepEqual(toClauses([rule("r", same, "all", same)], NONE), []);
+    const contradictory = [lit("A"), lit("A", true), ...same];
+    assert.deepEqual(toClauses([rule("r", contradictory, "all", same.map(negate))], NONE), []);
   });
 
   it("passes the step limit for the predicate count through to the search", () => {
