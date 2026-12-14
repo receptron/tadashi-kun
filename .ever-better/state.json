@@ -2,12 +2,33 @@
   "version": 1,
   "tool": "ever-better",
   "phase": "drain",
-  "updatedAt": "2026-12-14T08:05:03.382Z",
-  "frozenAt": "2026-12-14T08:03:51.423Z",
+  "updatedAt": "2026-12-14T20:30:10.441Z",
+  "frozenAt": "2026-12-14T20:30:10.438Z",
   "diagnosedAt": null,
   "diagnosedCommit": null,
   "diagnosis": null,
-  "rules": {},
+  "rules": {
+    "max-lines-per-function": {
+      "baseline": 6,
+      "current": 6,
+      "status": "draining"
+    },
+    "@typescript-eslint/no-unsafe-member-access": {
+      "baseline": 12,
+      "current": 12,
+      "status": "draining"
+    },
+    "@typescript-eslint/no-unsafe-assignment": {
+      "baseline": 3,
+      "current": 3,
+      "status": "draining"
+    },
+    "@typescript-eslint/no-unsafe-argument": {
+      "baseline": 10,
+      "current": 10,
+      "status": "draining"
+    }
+  },
   "counters": {
     "eslint:warnings": {
       "baseline": 0,

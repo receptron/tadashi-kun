@@ -1,2 +1,50 @@
 {
+  "test/test_cli.ts": {
+    "@typescript-eslint/no-unsafe-assignment": {
+      "count": 1
+    },
+    "@typescript-eslint/no-unsafe-member-access": {
+      "count": 12
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "test/test_lean.ts": {
+    "@typescript-eslint/no-unsafe-argument": {
+      "count": 8
+    },
+    "@typescript-eslint/no-unsafe-assignment": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "test/test_pipeline.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "test/test_plan.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "test/test_search.ts": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "test/test_solve.ts": {
+    "@typescript-eslint/no-unsafe-argument": {
+      "count": 2
+    },
+    "@typescript-eslint/no-unsafe-assignment": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  }
 }

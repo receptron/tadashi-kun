@@ -7,8 +7,8 @@ Maintained by [ever-better](https://github.com/isamu/ever-better). Numbers are r
 > Numbers and file names may describe code that has since moved.
 
 - Phase: **drain**
-- Frozen: 2026-12-14T08:03:51.423Z
-- Open violations: **0**
+- Frozen: 2026-12-14T20:30:10.438Z
+- Open violations: **31**
 - Rules improved since the ceiling: **0**
 - Everything is at or below its ceiling.
 
@@ -18,8 +18,12 @@ Top to bottom. An unattended run works this list and nothing else.
 
 - [ ] **P0 diagnose** — not yet run
 - [ ] **P1 bootstrap** — nothing missing
-- [x] **P2 freeze** — frozen 2026-12-14T08:03:51.423Z
-- [x] **P3 drain** — backlog empty
+- [x] **P2 freeze** — frozen 2026-12-14T20:30:10.438Z
+- [ ] **P3 drain** — 31 violations across 4 rules
+  - [ ] `@typescript-eslint/no-unsafe-assignment` — 3 left
+  - [ ] `max-lines-per-function` — 6 left
+  - [ ] `@typescript-eslint/no-unsafe-argument` — 10 left
+  - [ ] `@typescript-eslint/no-unsafe-member-access` — 12 left
 - [ ] **P4 tighten** — add the next rule tier, then freeze and drain again
 - [ ] **P5 duplication and dead code** — report-only scans; extraction is judgment, not a threshold
 
@@ -35,7 +39,12 @@ Refactors left undone, with the commit each was seen at. Re-check before acting 
 
 Ceiling is the count at the last freeze. It may fall and must never rise.
 
-No rule violations recorded yet. Run `ever-better freeze`.
+| Rule | Ceiling | Now | Change | Status |
+| --- | ---: | ---: | ---: | --- |
+| `@typescript-eslint/no-unsafe-member-access` | 12 | 12 | 0 | draining |
+| `@typescript-eslint/no-unsafe-argument` | 10 | 10 | 0 | draining |
+| `max-lines-per-function` | 6 | 6 | 0 | draining |
+| `@typescript-eslint/no-unsafe-assignment` | 3 | 3 | 0 | draining |
 
 ## Other counters
 
