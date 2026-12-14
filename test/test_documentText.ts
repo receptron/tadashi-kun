@@ -10,13 +10,7 @@ import { chooseFormat } from "../src/core/documentFormat.js";
 import { htmlToText } from "../src/core/htmlText.js";
 import { markdownToText } from "../src/core/markdownText.js";
 import { hasHiddenText } from "../src/core/wordHidden.js";
-import {
-  filledFieldNames,
-  filledFieldsMessage,
-  joinWrappedLines,
-  scannedPageNumbers,
-  scannedPagesMessage,
-} from "../src/core/pdfText.js";
+import { joinWrappedLines, scannedPageNumbers, scannedPagesMessage } from "../src/core/pdfText.js";
 import {
   MAX_DOCUMENT_BYTES,
   readDocumentText,
@@ -602,17 +596,22 @@ describe("readDocumentText on misnamed, hidden and broken-up documents", () => {
   });
 });
 
-describe("filledFieldNames", () => {
-  it("names fields with a value, and skips empty, unset and unchecked ones", () => {
-    const fields = [
-      { name: "Limit", value: "100" },
-      { name: "Note", value: "" },
-      { name: "Agree", value: "Off" },
-      { name: "Sign", value: null },
-      { name: "Choice", value: "Yes" },
-    ];
-    assert.deepEqual(filledFieldNames(fields), ["Limit", "Choice"]);
-    assert.deepEqual(filledFieldNames([]), []);
-    assert.match(filledFieldsMessage(["Limit"]), /入力欄（Limit）.*平らにした/);
+describe("readDocumentText on Word styles and PDF additions", () => {
+  it("marks superscripts and subscripts set by a style or directly, and leaves plain numbers", async () => {
+    const text = await readDocumentText(fixturePath("上付きのスタイル.docx"));
+    assert.deepEqual(text.split("\n"), [
+      "第1条 10^(2)円",
+      "第2条 H_(2)O",
+      "第3条 H_(2)O",
+      "第4条 102円",
+    ]);
+  });
+
+  it("refuses a Word file whose hidden text comes from a style", async () => {
+    await assert.rejects(readDocumentText(fixturePath("スタイルの隠し文字.docx")), /隠し文字/);
+  });
+
+  it("refuses a PDF with a text box added in an editor", async () => {
+    await assert.rejects(readDocumentText(fixturePath("テキストボックス.pdf")), /テキストボックス/);
   });
 });

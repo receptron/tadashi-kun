@@ -66,15 +66,33 @@ export const scannedPageNumbers = (pages: readonly PageContent[]): number[] =>
   pages.flatMap((page, index) => (looksScanned(page) ? [index + 1] : []));
 
 export const scannedPagesMessage = (pageNumbers: readonly number[]): string =>
-  `${pageNumbers.join("・")} ページ目に文字がほとんどなく、画像がほとんどを占めています（紙をスキャンしたページかもしれません）。文字を読み取る機能（OCR）のある道具で文字にしてから使ってください`;
+  `${pageNumbers.join("・")} ページ目に画像があり、文字がほとんどありません（紙をスキャンしたページかもしれません）。文字を読み取る機能（OCR）のある道具で文字にしてから使ってください`;
 
-export type FormField = { name: string; value: string | null };
+export type FormField = { name: string; type: string; value: string | null };
+
+// "Off" means unchecked only for a box or a radio button; typed into a text field it is text.
+const UNCHECKED_TYPES = new Set(["checkbox", "radiobutton"]);
+
+const isFilled = (field: FormField): boolean =>
+  field.value !== null &&
+  field.value !== "" &&
+  !(field.value === "Off" && UNCHECKED_TYPES.has(field.type));
 
 // A value typed into a form field is not part of the page text that gets read.
 export const filledFieldNames = (fields: readonly FormField[]): string[] =>
-  fields.flatMap((field) =>
-    field.value !== null && field.value !== "" && field.value !== "Off" ? [field.name] : [],
-  );
+  fields.flatMap((field) => (isFilled(field) ? [field.name] : []));
+
+// A text box added in a PDF editor is an annotation, not page text, so it is not read either.
+export const freeTextContents = (annotation: unknown): string | null => {
+  if (typeof annotation !== "object" || annotation === null) return null;
+  if (!("subtype" in annotation) || annotation.subtype !== "FreeText") return null;
+  const contents = "contentsObj" in annotation ? annotation.contentsObj : null;
+  if (typeof contents !== "object" || contents === null || !("str" in contents)) return null;
+  return typeof contents.str === "string" && contents.str.trim() !== "" ? contents.str : null;
+};
+
+export const TEXT_BOX_MESSAGE =
+  "PDF に後から書き足した文字（テキストボックス）は読めません。書き足した文字を確定した（平らにした）PDF にするか、テキストで保存し直してください";
 
 export const filledFieldsMessage = (names: readonly string[]): string =>
   `入力欄（${names.join("、")}）に書き込まれた文字は読めません。入力欄を確定した（平らにした）PDF にするか、テキストで保存し直してください`;

@@ -11,12 +11,15 @@ import { markdownToText } from "../core/markdownText.js";
 import {
   filledFieldNames,
   filledFieldsMessage,
+  freeTextContents,
   joinWrappedLines,
   scannedPageNumbers,
   scannedPagesMessage,
+  TEXT_BOX_MESSAGE,
 } from "../core/pdfText.js";
 import { HIDDEN_TEXT_MESSAGE, hasHiddenText } from "../core/wordHidden.js";
 import { droppedElements, droppedElementsMessage } from "../core/wordMessages.js";
+import { scriptStyleMappings } from "../core/wordStyles.js";
 
 // A document the tool understands the format of but cannot use; the message is for the reader.
 export class UnreadableDocument extends Error {}
@@ -43,9 +46,18 @@ const CMAP_DIRECTORY = `${fileURLToPath(new URL("../../vendor/pdfjs-cmaps", impo
 
 type PdfDocument = Awaited<ReturnType<typeof getDocumentProxy>>;
 
+const hasTextBox = async (pdf: PdfDocument): Promise<boolean> => {
+  const pageNumbers = Array.from({ length: pdf.numPages }, (_, index) => index + 1);
+  const annotations = await Promise.all(
+    pageNumbers.map(async (pageNumber) => (await pdf.getPage(pageNumber)).getAnnotations()),
+  );
+  return annotations.flat().some((annotation: unknown) => freeTextContents(annotation) !== null);
+};
+
 const refusePartialPdf = async (pdf: PdfDocument): Promise<void> => {
   const filled = filledFieldNames(await extractFormFields(pdf));
   if (filled.length > 0) throw new Error(filledFieldsMessage(filled));
+  if (await hasTextBox(pdf)) throw new Error(TEXT_BOX_MESSAGE);
   const { pages } = await inspectPages(pdf);
   const { text } = await extractText(pdf);
   const scanned = scannedPageNumbers(pages.map((page, i) => ({ ...page, text: text[i] ?? "" })));
@@ -69,23 +81,24 @@ const skipImage = mammoth.images.imgElement(() => Promise.resolve({ src: "" }));
 // mammoth ignores hidden text and keeps it; the parts that can mark text hidden are read first.
 const WORD_PARTS_WITH_FORMATTING = ["word/document.xml", "word/styles.xml"];
 
-const refuseHiddenText = async (bytes: Uint8Array): Promise<void> => {
+const readFormattingParts = async (bytes: Uint8Array): Promise<string[]> => {
   const zip = await JSZip.loadAsync(bytes);
-  const parts = await Promise.all(
+  return Promise.all(
     WORD_PARTS_WITH_FORMATTING.map(async (name) => (await zip.file(name)?.async("string")) ?? ""),
   );
-  if (parts.some(hasHiddenText)) throw new Error(HIDDEN_TEXT_MESSAGE);
 };
 
 // A page or column break separates words as much as a line break does.
 const WORD_STYLE_MAP = ["br[type='page'] => br:fresh", "br[type='column'] => br:fresh"];
 
 const docxText = async (bytes: Uint8Array): Promise<string> => {
-  await refuseHiddenText(bytes);
+  const [document = "", styles = ""] = await readFormattingParts(bytes);
+  if (hasHiddenText(document) || hasHiddenText(styles)) throw new Error(HIDDEN_TEXT_MESSAGE);
+  const styleMap = [...WORD_STYLE_MAP, ...scriptStyleMappings(styles)];
   const { value, messages } = await mammoth.convertToHtml(
     { buffer: Buffer.from(bytes) },
     // A style map embedded in the file could map words to nothing; read the text as written.
-    { convertImage: skipImage, includeEmbeddedStyleMap: false, styleMap: WORD_STYLE_MAP },
+    { convertImage: skipImage, includeEmbeddedStyleMap: false, styleMap },
   );
   const dropped = droppedElements(messages);
   if (dropped.length > 0) throw new Error(droppedElementsMessage(dropped));
