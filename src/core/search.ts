@@ -37,72 +37,117 @@ const problemOf = (clauses: Clause[]): Problem => {
   return { clauses, occurrences };
 };
 
-const spend = (budget: Budget): void => {
-  budget.remaining -= 1;
+// One step is one clause looked at or one value copied, so the limit bounds the time of a call.
+const spend = (budget: Budget, cost = 1): void => {
+  budget.remaining -= cost;
   if (budget.remaining < 0)
     throw new Error(
       `検査を終えられませんでした（組み合わせが多く、上限 ${budget.limit} 手のうちに調べ終わりませんでした）。文書を分けて検査すると、分けた部分どうしにまたがる矛盾は見つけられません`,
     );
 };
 
-// Unit propagation: re-examines only the clauses that mention a newly set predicate.
-// Every clause it looks at costs one step, so the limit bounds the time, not just the decisions.
-const propagate = (
-  problem: Problem,
-  values: Values,
-  seed: Clause[],
-  budget: Budget,
-): Values | null => {
-  const forced = new Map(values);
-  const queue = [...seed];
-  for (let clause = queue.pop(); clause !== undefined; clause = queue.pop()) {
-    spend(budget);
-    const state = clauseState(clause, forced);
-    if (state === "falsified") return null;
-    if (typeof state === "string") continue;
-    forced.set(state.predicate, !state.negated);
-    problem.occurrences.get(state.predicate)?.forEach((affected) => queue.push(affected));
+const copyValues = (values: Values, budget: Budget): Values => {
+  spend(budget, values.size);
+  return new Map(values);
+};
+
+// One map of values for the whole search, with the order they were set in, so backtracking
+// undoes assignments instead of copying the map at every decision.
+type Trail = { values: Values; order: string[] };
+
+const assign = (trail: Trail, id: string, value: boolean): void => {
+  trail.values.set(id, value);
+  trail.order.push(id);
+};
+
+const undoTo = (trail: Trail, length: number): void => {
+  trail.order.splice(length).forEach((id) => trail.values.delete(id));
+};
+
+// Lists still to look at, each with a cursor, so a list is never copied and an entry costs a step
+// only when it is actually looked at.
+type Frame = { list: Clause[]; next: number };
+
+const nextQueued = (frames: Frame[]): Clause | undefined => {
+  while (frames.length > 0) {
+    const top = frames[frames.length - 1];
+    if (top.next < top.list.length) {
+      top.next += 1;
+      return top.list[top.next - 1];
+    }
+    frames.pop();
   }
-  return forced;
+  return undefined;
+};
+
+// Unit propagation: re-examines only the clauses that mention a newly set predicate.
+// Leaves what it set on the trail; the caller undoes it on failure.
+const propagate = (problem: Problem, trail: Trail, seed: Clause[], budget: Budget): boolean => {
+  const frames: Frame[] = [{ list: seed, next: 0 }];
+  for (let clause = nextQueued(frames); clause !== undefined; clause = nextQueued(frames)) {
+    spend(budget);
+    const state = clauseState(clause, trail.values);
+    if (state === "falsified") return false;
+    if (typeof state === "string") continue;
+    assign(trail, state.predicate, !state.negated);
+    frames.push({ list: problem.occurrences.get(state.predicate) ?? [], next: 0 });
+  }
+  return true;
 };
 
 // Values only grow down a branch, so a clause satisfied before index `from` stays satisfied and
-// the scan resumes where the parent's stopped.
+// the scan resumes where the parent's stopped, without copying the rest of the list.
 const firstOpen = (problem: Problem, values: Values, from: number, budget: Budget): number => {
-  const offset = problem.clauses.slice(from).findIndex((clause) => {
+  for (let index = from; index < problem.clauses.length; index += 1) {
     spend(budget);
-    return clauseState(clause, values) === "open";
-  });
-  return offset < 0 ? -1 : from + offset;
+    if (clauseState(problem.clauses[index], values) === "open") return index;
+  }
+  return -1;
 };
 
-type Branch = { values: Values; seed: Clause[]; from: number };
+type Branch = { seed: Clause[]; from: number };
 
-// DPLL: free to branch in any order, since it only answers whether `values` can be extended.
-// The values it returns satisfy every clause; a predicate it left unset may take either value.
-const satisfying = (problem: Problem, branch: Branch, budget: Budget): Values | null => {
-  const forced = propagate(problem, branch.values, branch.seed, budget);
-  if (forced === null) return null;
-  const index = firstOpen(problem, forced, branch.from, budget);
-  const literal = problem.clauses[index]?.find((open) => literalValue(open, forced) === undefined);
-  if (literal === undefined) return forced;
+const tryValue = (
+  problem: Problem,
+  trail: Trail,
+  literal: Literal,
+  value: boolean,
+  from: number,
+  budget: Budget,
+): boolean => {
+  const mark = trail.order.length;
+  assign(trail, literal.predicate, value);
   const seed = problem.occurrences.get(literal.predicate) ?? [];
-  const take = (value: boolean) => ({
-    values: new Map(forced).set(literal.predicate, value),
-    seed,
-    from: index,
-  });
-  return (
-    satisfying(problem, take(!literal.negated), budget) ??
-    satisfying(problem, take(literal.negated), budget)
-  );
+  if (satisfying(problem, trail, { seed, from }, budget)) return true;
+  undoTo(trail, mark);
+  return false;
 };
 
-const fromScratch = (problem: Problem, values: Values): Branch => ({
-  values,
-  seed: problem.clauses,
-  from: 0,
-});
+// DPLL: free to branch in any order, since it only answers whether the trail can be extended.
+// On success the trail's values satisfy every clause (an unset predicate may take either value);
+// on failure the trail is as it was.
+function satisfying(problem: Problem, trail: Trail, branch: Branch, budget: Budget): boolean {
+  const mark = trail.order.length;
+  if (propagate(problem, trail, branch.seed, budget)) {
+    const index = firstOpen(problem, trail.values, branch.from, budget);
+    const literal = problem.clauses[index]?.find(
+      (open) => literalValue(open, trail.values) === undefined,
+    );
+    if (literal === undefined) return true;
+    if (tryValue(problem, trail, literal, !literal.negated, index, budget)) return true;
+    if (tryValue(problem, trail, literal, literal.negated, index, budget)) return true;
+  }
+  undoTo(trail, mark);
+  return false;
+}
+
+// Whether `values` extends to a solution, and if so one such solution.
+const solutionFrom = (problem: Problem, values: Values, budget: Budget): Values | null => {
+  const trail = { values: copyValues(values, budget), order: [] };
+  return satisfying(problem, trail, { seed: problem.clauses, from: 0 }, budget)
+    ? trail.values
+    : null;
+};
 
 export const assertSearchable = (predicateIds: string[]): void => {
   if (predicateIds.length > MAX_SEARCH_PREDICATES)
@@ -115,26 +160,28 @@ type Progress = { fixed: Values; model: Values };
 
 // Keeps `model` a full solution that agrees with `fixed`, so an id the model already leaves false
 // costs no search; only an id the model sets true needs asking whether false still works.
+// Both maps are updated in place: copying them per id would cost more than the search.
 const fixNext =
   (problem: Problem, budget: Budget) =>
   (progress: Progress, id: string): Progress => {
-    const { fixed, model } = progress;
-    if (fixed.has(id)) return progress;
-    const withFalse = new Map(fixed).set(id, false);
-    if (model.get(id) !== true) return { fixed: withFalse, model: new Map(model).set(id, false) };
-    const other = satisfying(problem, fromScratch(problem, withFalse), budget);
-    if (other !== null) return { fixed: withFalse, model: other };
-    return { fixed: new Map(fixed).set(id, true), model };
+    if (progress.fixed.has(id)) return progress;
+    progress.fixed.set(id, false);
+    if (progress.model.get(id) !== true) {
+      progress.model.set(id, false);
+      return progress;
+    }
+    const other = solutionFrom(problem, progress.fixed, budget);
+    if (other !== null) return { fixed: progress.fixed, model: other };
+    progress.fixed.set(id, true);
+    return progress;
   };
 
 // Lexicographically first solution of one group of clauses that share no predicate with the rest.
 const firstOfComponent = (ids: string[], clauses: Clause[], budget: Budget): Values | null => {
   const problem = problemOf(clauses);
-  const forced = propagate(problem, new Map(), problem.clauses, budget);
-  if (forced === null) return null;
-  const model = satisfying(problem, fromScratch(problem, forced), budget);
+  const model = solutionFrom(problem, new Map(), budget);
   if (model === null) return null;
-  return ids.reduce(fixNext(problem, budget), { fixed: forced, model }).fixed;
+  return ids.reduce(fixNext(problem, budget), { fixed: new Map(), model }).fixed;
 };
 
 const findRoot = (parents: Map<string, string>, id: string): string => {
@@ -163,26 +210,43 @@ const componentsOf = (clauses: Clause[]): Clause[][] => {
   return [...groups.values()];
 };
 
+// What is left to decide once the facts every solution shares are set: clauses not yet
+// satisfied, with their already false literals removed.
+const residualOf = (clauses: Clause[], facts: Values, budget: Budget): Clause[] =>
+  clauses.flatMap((clause) => {
+    spend(budget);
+    if (clause.some((literal) => literalValue(literal, facts) === true)) return [];
+    return [clause.filter((literal) => literalValue(literal, facts) === undefined)];
+  });
+
+const solveGroup = (predicateIds: string[], budget: Budget) => (group: Clause[]) => {
+  const used = new Set(group.flatMap((clause) => clause.map((literal) => literal.predicate)));
+  return firstOfComponent(
+    predicateIds.filter((id) => used.has(id)),
+    group,
+    budget,
+  );
+};
+
 // The first assignment in plain enumeration order (ids in the given order, false before true).
-// Independent groups are solved apart and merged, since the first solution of the whole is the
-// first solution of each group side by side.
+// Facts every solution shares are set first; what remains splits into groups that share no
+// predicate, and the first solution of the whole is the first solution of each group side by side.
 export const firstSatisfying = (
   predicateIds: string[],
   clauses: Clause[],
   maxSteps: number,
 ): Assignment | null => {
   assertSearchable(predicateIds);
-  if (clauses.some((clause) => clause.length === 0)) return null;
   const budget = { remaining: maxSteps, limit: maxSteps };
-  const solved = componentsOf(clauses).map((group) => {
-    const used = new Set(group.flatMap((clause) => clause.map((literal) => literal.predicate)));
-    return firstOfComponent(
-      predicateIds.filter((id) => used.has(id)),
-      group,
-      budget,
-    );
-  });
+  const trail: Trail = { values: new Map(), order: [] };
+  if (!propagate(problemOf(clauses), trail, clauses, budget)) return null;
+  const facts = trail.values;
+  const solved = componentsOf(residualOf(clauses, facts, budget)).map(
+    solveGroup(predicateIds, budget),
+  );
   if (solved.some((values) => values === null)) return null;
-  const merged = new Map(solved.flatMap((values) => [...(values ?? new Map()).entries()]));
+  const merged = new Map(
+    [facts, ...solved].flatMap((values) => [...(values ?? new Map()).entries()]),
+  );
   return Object.fromEntries(predicateIds.map((id) => [id, merged.get(id) === true]));
 };

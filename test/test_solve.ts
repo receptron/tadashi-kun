@@ -12,7 +12,7 @@ import {
   findWitnessWithin,
   ruleHolds,
 } from "../src/core/solve.js";
-import type { Assignment } from "../src/core/search.js";
+import type { Assignment } from "../src/index.browser.js";
 import {
   createRandom,
   formalizationOf,
@@ -43,6 +43,8 @@ const TAUTOLOGY_STEPS = 100;
 // Clause looks per predicate for inputs that should need no real search.
 const STEPS_PER_PREDICATE = 20;
 const FAMILY_SIZE = 600;
+// Pigeons into one fewer holes: unsatisfiable, and hard for this kind of search at this size.
+const HOLES = 9;
 const negate = (literal: Literal): Literal => ({ ...literal, negated: !literal.negated });
 const padded = (count: number) =>
   Array.from({ length: count }, (__, index) => lit(`Q${String(index).padStart(4, "0")}`));
@@ -275,6 +277,53 @@ describe("edge cases", () => {
     assert.deepEqual(toClauses([rule("r", same, "all", same)], NONE), []);
     const contradictory = [lit("A"), lit("A", true), ...same];
     assert.deepEqual(toClauses([rule("r", contradictory, "all", same.map(negate))], NONE), []);
+  });
+
+  it("splits groups after the conditions every solution shares are set", () => {
+    const eligible = [lit("Eligible")];
+    const pairs = Array.from({ length: ENUMERABLE }, (__, index) =>
+      rule(`p${index}`, eligible, "any", [lit(`A${index}`), lit(`B${index}`)]),
+    );
+    const trapped = [
+      rule("one", eligible, "any", [lit("Y"), lit("Z")]),
+      rule("y", [lit("Y")], "all", [lit("W")]),
+      rule("z", [lit("Z")], "all", [lit("W")]),
+      rule("ban", [lit("W")], "all", [lit("Y", true), lit("Z", true)]),
+    ];
+    const limit = () => pairs.length * STEPS_PER_PREDICATE;
+    const assumed = { ...NONE, literals: eligible };
+    assert.equal(findWitnessWithin([...pairs, ...trapped], assumed, limit), null);
+    assert.equal(findWitnessWithin([...trapped, ...pairs], assumed, limit), null);
+    const byRule = [rule("e", [], "all", eligible), ...pairs, ...trapped];
+    assert.equal(findWitnessWithin(byRule, NONE, limit), null);
+  });
+
+  it("stops a hard input at the default step limit with a plain message", () => {
+    const at = (pigeon: number, hole: number) => `p${pigeon}h${hole}`;
+    const pigeons = Array.from({ length: HOLES + 1 }, (__, pigeon) => pigeon);
+    const holes = Array.from({ length: HOLES }, (__, hole) => hole);
+    const placed = pigeons.map((pigeon) =>
+      rule(
+        `in${pigeon}`,
+        [],
+        "any",
+        holes.map((hole) => lit(at(pigeon, hole))),
+      ),
+    );
+    const alone = pigeons.flatMap((pigeon) =>
+      holes.map((hole) =>
+        rule(
+          `only${pigeon}_${hole}`,
+          [lit(at(pigeon, hole))],
+          "all",
+          pigeons.filter((other) => other > pigeon).map((other) => lit(at(other, hole), true)),
+        ),
+      ),
+    );
+    assert.throws(
+      () => findWitness([...placed, ...alone], NONE),
+      new RegExp(`上限 ${MAX_SEARCH_STEPS} 手`),
+    );
   });
 
   it("passes the step limit for the predicate count through to the search", () => {
