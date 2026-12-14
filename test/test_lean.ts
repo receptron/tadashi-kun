@@ -15,6 +15,10 @@ import {
 } from "./helpers.js";
 
 const RANDOM_LEAN_CASES = 6;
+// Enough rules that deciding them as one conjunction outgrows Lean's instance-search size limit.
+const MANY_RULES = 80;
+// As many predicates in one rule as the plain search handles.
+const WIDE_RULE = 20;
 const leanPath = findLean(undefined, process.env);
 const skipWithoutLean = leanPath === null ? "lean が見つからない" : false;
 
@@ -131,6 +135,40 @@ describe("generated Lean passes the real checker", { skip: skipWithoutLean }, ()
       const verdict = await check(document.source, document.theorems);
       assert.equal(verdict.ok, true, `${name}: ${JSON.stringify(verdict)}`);
     }
+  });
+
+  it("for a consistent document with many rules", async () => {
+    const ids = ["A", "B", "C", "D", "E"];
+    const rules = Array.from({ length: MANY_RULES }, (__, index) =>
+      rule(`r${index}`, [lit(ids[index % ids.length])], "all", [
+        lit(ids[(index + 1) % ids.length]),
+      ]),
+    );
+    const formalization = formalizationOf(ids, rules, [[lit("A")], [lit("A", true)]]);
+    const document = generateLean(formalization, analyze(formalization));
+    assert.deepEqual(document.theorems, [{ name: "consistent", kind: "model" }]);
+    const verdict = await check(document.source, document.theorems);
+    assert.equal(verdict.ok, true, JSON.stringify(verdict));
+  });
+
+  it("for a consistent document with a single part to prove", async () => {
+    const formalization = formalizationOf(["A"], [], [[lit("A")]]);
+    const document = generateLean(formalization, analyze(formalization));
+    const verdict = await check(document.source, document.theorems);
+    assert.equal(verdict.ok, true, JSON.stringify(verdict));
+  });
+
+  it("for a consistent document with one wide rule", async () => {
+    const ids = Array.from({ length: WIDE_RULE }, (__, index) => `P${index}`);
+    const conditions = ids.slice(1).map((id) => lit(id));
+    const formalization = formalizationOf(
+      ids,
+      [rule("wide", conditions, "all", [lit("P0")])],
+      [[lit("P0", true)]],
+    );
+    const document = generateLean(formalization, analyze(formalization));
+    const verdict = await check(document.source, document.theorems);
+    assert.equal(verdict.ok, true, JSON.stringify(verdict));
   });
 
   it("and rejects the same proof once it is replaced by sorry", async () => {

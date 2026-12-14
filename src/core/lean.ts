@@ -91,6 +91,13 @@ const modelDefinitions = (formalization: Formalization, model: Assignment[]): st
     ];
   });
 
+// One decide per conjunct: deciding the whole conjunction at once outgrows Lean's limit on the size
+// of an instance search once there are many rules.
+const proveEachConjunct = (count: number): string =>
+  count === 1
+    ? "  decide"
+    : `  refine ⟨${Array.from({ length: count }, () => "?_").join(", ")}⟩ <;> decide`;
+
 const modelTheorem = (formalization: Formalization, analysis: Analysis, size: number): string[] => {
   const ruleClauses = formalization.rules.map(
     (rule) => `(∀ t : Fin ${size}, ${leanRuleBody(rule, "t", modelName)})`,
@@ -98,10 +105,11 @@ const modelTheorem = (formalization: Formalization, analysis: Analysis, size: nu
   const assumptionClauses = analysis.assumptions.map(
     (assumption) => `(∃ t : Fin ${size}, ${leanJoin(assumption.literals, "t", modelName, "∧")})`,
   );
+  const conjuncts = [...ruleClauses, ...assumptionClauses];
   return [
     "theorem consistent :",
-    `    ${[...ruleClauses, ...assumptionClauses].join(" ∧\n    ")} := by`,
-    "  decide",
+    `    ${conjuncts.join(" ∧\n    ")} := by`,
+    proveEachConjunct(conjuncts.length),
     "",
   ];
 };
