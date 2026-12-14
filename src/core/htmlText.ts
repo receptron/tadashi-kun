@@ -33,7 +33,8 @@ const BLOCK_TAGS = new Set([
   "ul",
 ]);
 const CELL_TAGS = new Set(["td", "th"]);
-const HIDDEN_TAGS = new Set(["script", "style", "template", "noscript", "title"]);
+// rt and rp hold a ruby reading, not the rule.
+const HIDDEN_TAGS = new Set(["script", "style", "template", "noscript", "title", "rt", "rp"]);
 // Everything else that may sit in <head>; any other element starts the body, tag or no tag.
 const HEAD_TAGS = new Set(["head", "html", "meta", "link", "base", ...HIDDEN_TAGS]);
 
@@ -87,10 +88,12 @@ const onOpen = (state: Collector, name: string, attributes: Record<string, strin
 
 const onClose = (state: Collector, name: string): void => {
   if (name === "head") state.inHead = false;
+  const wasHidden = isHidden(state);
   if (state.open.pop() === true) state.hiddenDepth -= 1;
   if (name === "pre") state.preDepth = Math.max(0, state.preDepth - 1);
   if (CELL_TAGS.has(name)) state.cellDepth = Math.max(0, state.cellDepth - 1);
-  else if (BLOCK_TAGS.has(name) && name !== "br") push(state, state.cellDepth > 0 ? " " : "\n");
+  else if (BLOCK_TAGS.has(name) && name !== "br" && !wasHidden)
+    push(state, state.cellDepth > 0 ? " " : "\n");
 };
 
 // Line breaks in the source are layout, except inside <pre>.

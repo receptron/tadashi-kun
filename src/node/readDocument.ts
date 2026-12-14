@@ -7,13 +7,15 @@ import { chooseFormat, type DocumentFormat } from "../core/documentFormat.js";
 import { htmlToText } from "../core/htmlText.js";
 import { markdownToText } from "../core/markdownText.js";
 import { joinWrappedLines } from "../core/pdfText.js";
+import { droppedElements, droppedElementsMessage } from "../core/wordMessages.js";
 
 // A document the tool understands the format of but cannot use; the message is for the reader.
 export class UnreadableDocument extends Error {}
 
 // Far above any set of rules a person writes, and low enough that converting stays quick.
-export const MAX_DOCUMENT_BYTES = 20 * 1024 * 1024;
-const BYTES_PER_MEGABYTE = 1024 * 1024;
+const BYTES_PER_MEBIBYTE = 1024 * 1024;
+const MAX_DOCUMENT_MEBIBYTES = 20;
+export const MAX_DOCUMENT_BYTES = MAX_DOCUMENT_MEBIBYTES * BYTES_PER_MEBIBYTE;
 
 const textOf = (bytes: Uint8Array, file: string): string => {
   const text = decodeText(bytes);
@@ -25,7 +27,8 @@ const textOf = (bytes: Uint8Array, file: string): string => {
 };
 
 // Japanese PDFs often name a font they do not embed; these maps turn its glyphs back into text.
-const CMAP_DIRECTORY = fileURLToPath(new URL("../../vendor/pdfjs-cmaps/", import.meta.url));
+// pdf.js wants a trailing "/" even on Windows, so add it after converting to a native path.
+const CMAP_DIRECTORY = `${fileURLToPath(new URL("../../vendor/pdfjs-cmaps", import.meta.url))}/`;
 
 const pdfText = async (bytes: Uint8Array): Promise<string> => {
   const pdf = await getDocumentProxy(bytes, { cMapUrl: CMAP_DIRECTORY, cMapPacked: true });
@@ -41,10 +44,12 @@ const pdfText = async (bytes: Uint8Array): Promise<string> => {
 const skipImage = mammoth.images.imgElement(() => Promise.resolve({ src: "" }));
 
 const docxText = async (bytes: Uint8Array): Promise<string> => {
-  const { value } = await mammoth.convertToHtml(
+  const { value, messages } = await mammoth.convertToHtml(
     { buffer: Buffer.from(bytes) },
     { convertImage: skipImage },
   );
+  const dropped = droppedElements(messages);
+  if (dropped.length > 0) throw new Error(droppedElementsMessage(dropped));
   return htmlToText(value, { lineBreak: "space" });
 };
 
@@ -89,7 +94,7 @@ const refuseOversized = async (file: string): Promise<void> => {
   const { size } = await stat(file);
   if (size > MAX_DOCUMENT_BYTES)
     throw new UnreadableDocument(
-      `文章のファイルが大きすぎます: ${file}（${MAX_DOCUMENT_BYTES / BYTES_PER_MEGABYTE} MB まで）`,
+      `文章のファイルが大きすぎます: ${file}（${MAX_DOCUMENT_MEBIBYTES} MiB まで）`,
     );
 };
 

@@ -150,6 +150,43 @@ describe("markdownToText keeps code and private-use characters as written", () =
   });
 });
 
+describe("markdownToText on the markup a rule may carry", () => {
+  it("keeps raw HTML as text, drops ordered-list numbers, and keeps each line", () => {
+    assert.equal(markdownToText("第1条 <b>申請</b>する。"), "第1条 <b>申請</b>する。");
+    assert.equal(
+      markdownToText("1. 第1条 申請する。\n2. 第2条 承認する。"),
+      "第1条 申請する。\n第2条 承認する。",
+    );
+    assert.equal(
+      markdownToText("第1条 申請する。\n第2条 承認する。"),
+      "第1条 申請する。\n第2条 承認する。",
+    );
+  });
+
+  it("collapses runs of spaces inside code, as everywhere else", () => {
+    assert.equal(markdownToText("`a  b`"), "a b");
+    assert.equal(markdownToText("```\na \t b\n```"), "a b");
+  });
+});
+
+describe("htmlToText on hidden subtrees and ruby", () => {
+  it("reads a rule with a hidden part as if that part were deleted", () => {
+    assert.equal(htmlToText("第1条 申請<div hidden>旧</div>不要"), "第1条 申請不要");
+    assert.equal(
+      htmlToText('<div>第1条 申請<div aria-hidden="true">旧</div>不要</div>'),
+      "第1条 申請不要",
+    );
+    const cell = "<table><tr><td>第1条 申請<div hidden>旧</div>不要</td></tr></table>";
+    assert.equal(htmlToText(cell), "第1条 申請不要");
+  });
+
+  it("leaves out ruby readings", () => {
+    const annotated =
+      "<ruby>第<rt>だい</rt></ruby>1条 <ruby>出張<rp>(</rp><rt>しゅっちょう</rt><rp>)</rp></ruby>を禁ずる";
+    assert.equal(htmlToText(annotated), "第1条 出張を禁ずる");
+  });
+});
+
 describe("htmlToText finds the body and skips hidden parts", () => {
   it("reads the first rule of a page that omits </head> and <body>", () => {
     const page = (first: string): string =>
@@ -366,5 +403,15 @@ describe("readDocumentText on Markdown and HTML", () => {
     } finally {
       await rm(folder, { recursive: true, force: true });
     }
+  });
+});
+
+describe("readDocumentText limits", () => {
+  it("refuses a Word file with parts it would drop, such as ruby", async () => {
+    await assert.rejects(readDocumentText(fixturePath("ルビ.docx")), /w:ruby.*保存し直して/);
+  });
+
+  it("limits documents to 20 MiB", () => {
+    assert.equal(MAX_DOCUMENT_BYTES, 20 * 1024 * 1024);
   });
 });

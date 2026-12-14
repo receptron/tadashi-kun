@@ -2,7 +2,8 @@ import { splitArticles } from "./articles.js";
 
 export type SourceStatus = "unknown" | "unchanged" | "changed";
 
-// Change this whenever the digest is computed differently, so an old digest reads as "unknown", not "changed".
+// Bump only when an old digest would wrongly read as "changed": a bump makes every saved digest
+// "unknown", and then an edit to the text goes unnoticed. Reading more texts as changed is safe.
 const DIGEST_PREFIX = "articles-cyrb53-v2:";
 const SEED_HIGH = 0xdeadbeef;
 const SEED_LOW = 0x41c6ce57;

@@ -1,0 +1,24 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { droppedElements, droppedElementsMessage } from "../src/core/wordMessages.js";
+
+describe("droppedElements", () => {
+  it("names each element mammoth dropped, once", () => {
+    const messages = [
+      { type: "warning", message: "An unrecognised element was ignored: w:ruby" },
+      { type: "warning", message: "An unrecognised element was ignored: w:ruby" },
+      { type: "warning", message: "An unrecognised element was ignored: w:customXml" },
+    ];
+    assert.deepEqual(droppedElements(messages), ["w:ruby", "w:customXml"]);
+  });
+
+  it("ignores other messages and an empty list", () => {
+    assert.deepEqual(droppedElements([]), []);
+    const other = { type: "warning", message: "Unrecognised paragraph style: Heading 9" };
+    assert.deepEqual(droppedElements([other]), []);
+  });
+
+  it("explains how to get a readable file", () => {
+    assert.match(droppedElementsMessage(["w:ruby"]), /w:ruby.*PDF かテキストで保存し直して/);
+  });
+});
