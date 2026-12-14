@@ -497,4 +497,45 @@ describe("saved work", () => {
       }
     },
   );
+
+  it(
+    "names a state file it cannot read, for either input form",
+    { skip: process.platform === "win32" ? "symlinks need extra rights on Windows" : false },
+    () => {
+      const dir = mkdtempSync(path.join(os.tmpdir(), "tadashi-kun-cli-"));
+      try {
+        const loop = path.join(dir, "loop.tadashi.json");
+        symlinkSync("loop.tadashi.json", loop);
+        writeFileSync(path.join(dir, "loop.txt"), originalText);
+        [loop, path.join(dir, "loop.txt")].forEach((input) => {
+          const result = runCli("ask", input, "--no-llm", "--yes");
+          assert.equal(result.status, 2, input);
+          assert.match(result.stderr, /保存ファイルを読み込めません/, input);
+          assert.doesNotMatch(result.stdout, /曖昧な箇所/, input);
+        });
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it("check reuses saved work when the text is gone, and stops when it needs the text", () => {
+    const { dir, source, state } = withSavedText(originalText);
+    try {
+      rmSync(source);
+      [state, source].forEach((input) => {
+        const result = runCli("check", input, "--no-llm", "--no-lean", "--yes");
+        assert.equal(result.status, 1, input);
+        assert.match(result.stdout, /保存済みの論理式を使います/, input);
+        assert.match(result.stdout, /矛盾 1:/, input);
+      });
+      const saved: unknown = JSON.parse(readFileSync(state, "utf8"));
+      writeFileSync(state, JSON.stringify({ ...Object(saved), formalization: null }));
+      const answersOnly = runCli("check", state, "--no-llm", "--no-lean", "--yes");
+      assert.equal(answersOnly.status, 2);
+      assert.match(answersOnly.stderr, /文章のファイルが見つかりません/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

@@ -112,7 +112,21 @@ describe("formalizeStep", () => {
       sourceDigest: sourceDigest("第1条 別の文章。"),
     };
     await assert.rejects(formalizeStep(sourceText, stale, deps({ generate })), /前の文章/);
+    const answersOnly = { ...stale, formalization: null };
+    await assert.rejects(formalizeStep(sourceText, answersOnly, deps({ generate })), /前の文章/);
     assert.equal(prompts.length, 0);
+  });
+
+  it("rebuilds a formula for a changed text when no answers were saved", async () => {
+    const formalization = loadExample("出張規程.tadashi.json");
+    const generate = fakeGenerate({ formalizations: [formalization] });
+    const formulaOnly = {
+      ...loadExampleState("出張規程.tadashi.json"),
+      answers: [],
+      sourceDigest: sourceDigest("第1条 別の文章。"),
+    };
+    const after = await formalizeStep(sourceText, formulaOnly, deps({ generate }));
+    assert.equal(after.sourceDigest, sourceDigest(sourceText));
   });
 
   it("accepts answers whose text is the same or was never recorded", async () => {

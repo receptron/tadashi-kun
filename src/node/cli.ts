@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { existsSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
@@ -66,12 +66,28 @@ const resolvePaths = (file: string): Paths => {
   return { source: file, state: `${base}${STATE_SUFFIX}` };
 };
 
-const loadState = async (paths: Paths): Promise<State> => {
-  if (!existsSync(paths.state)) {
-    if (paths.source === "") throw new Error(`保存ファイルが見つかりません: ${paths.state}`);
-    return emptyState(path.basename(paths.source));
+const isMissing = (error: unknown): boolean =>
+  error instanceof Error && "code" in error && error.code === "ENOENT";
+
+const readStateText = async (paths: Paths): Promise<string | null> => {
+  try {
+    return await readFile(paths.state, "utf8");
+  } catch (error) {
+    if (!isMissing(error)) {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(`保存ファイルを読み込めません: ${paths.state}（${reason}）`, {
+        cause: error,
+      });
+    }
+    if (paths.source === "")
+      throw new Error(`保存ファイルが見つかりません: ${paths.state}`, { cause: error });
+    return null;
   }
-  const raw = await readFile(paths.state, "utf8");
+};
+
+const loadState = async (paths: Paths): Promise<State> => {
+  const raw = await readStateText(paths);
+  if (raw === null) return emptyState(path.basename(paths.source));
   return stateSchema.parse(JSON.parse(raw));
 };
 
@@ -85,9 +101,6 @@ const sourcePath = (paths: Paths, state: State): string =>
     : siblingSourcePath(paths.state, state.sourceFile, path, process.cwd());
 
 type SourceRead = { file: string; text: string | null; problem: string | null; missing: boolean };
-
-const isMissing = (error: unknown): boolean =>
-  error instanceof Error && "code" in error && error.code === "ENOENT";
 
 const readSource = async (file: string): Promise<SourceRead> => {
   try {
