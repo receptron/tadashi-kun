@@ -24,8 +24,12 @@ const DEEP_RULES = 256;
 const ODD_RULES = 1;
 // As many predicates in one rule as the plain search handles.
 const WIDE_RULE = 20;
-// The narrowest rule whose instance search outgrows Lean's default size limit.
+// The narrowest rule of positive conditions and one conclusion whose instance search outgrows
+// Lean's default size limit.
 const FIRST_OVERSIZED_RULE = 64;
+// Negated conditions and conclusions that fit the default limit on each side but not together.
+const SPLIT_CONDITIONS = 31;
+const SPLIT_CONCLUSIONS = 33;
 // A rule wide enough that one flat chain of its conditions exceeds Lean's maximum recursion depth.
 const DEEP_WIDE_RULE = 300;
 // The same literal repeated in one assumption, as long as the clause in issue #11.
@@ -235,6 +239,21 @@ describe("generated Lean passes the real checker", { skip: skipWithoutLean }, ()
       const conditions = Array(FIRST_OVERSIZED_RULE).fill(lit("A"));
       await assertModelPasses(
         formalizationOf(["A"], [rule("wide", conditions, kind, [])], [[lit("A", true)]]),
+      );
+    }
+  });
+
+  it("for a rule whose width is split between conditions and conclusion", async () => {
+    const kinds: Array<"all" | "any"> = ["all", "any"];
+    for (const kind of kinds) {
+      const conditions = Array(SPLIT_CONDITIONS).fill(lit("A", true));
+      const conclusion = Array(SPLIT_CONCLUSIONS).fill(lit("B", true));
+      await assertModelPasses(
+        formalizationOf(
+          ["A", "B"],
+          [rule("split", conditions, kind, conclusion)],
+          [[lit("A", true)]],
+        ),
       );
     }
   });
