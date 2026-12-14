@@ -1,5 +1,6 @@
 import type { Assumption, Formalization, Literal, Rule } from "./schema.js";
-import type { Analysis, Assignment, Conflict } from "./solve.js";
+import type { Assignment } from "./search.js";
+import type { Analysis, Conflict } from "./solve.js";
 
 export const MAX_LEAN_CASE_SPLITS = 12;
 

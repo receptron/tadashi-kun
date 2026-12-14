@@ -1,5 +1,6 @@
 import type { Assumption, Formalization, Literal, Rule } from "./schema.js";
-import type { Analysis, Assignment } from "./solve.js";
+import type { Assignment } from "./search.js";
+import type { Analysis } from "./solve.js";
 
 const labelOf = (formalization: Formalization, predicateId: string): string =>
   formalization.predicates.find((predicate) => predicate.id === predicateId)?.label ?? predicateId;

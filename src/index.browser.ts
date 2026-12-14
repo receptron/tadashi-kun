@@ -18,8 +18,8 @@ export {
   findWitness,
   minimizeConflict,
   type Analysis,
-  type Assignment,
   type Conflict,
 } from "./core/solve.js";
+export { type Assignment } from "./core/search.js";
 export * from "./core/state.js";
 export { validateFormalization } from "./core/validate.js";
