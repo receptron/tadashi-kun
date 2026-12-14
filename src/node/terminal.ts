@@ -1,4 +1,5 @@
 import { createInterface, type Interface } from "node:readline/promises";
+import { parseYesNo } from "../core/reply.js";
 import type { Io } from "./pipeline.js";
 
 const OTHER_OPTION = "その他（自分で書く）";
@@ -8,38 +9,68 @@ const parseChoice = (reply: string, options: string[]): number | null => {
   return Number.isInteger(index) && index >= 1 && index <= options.length ? index - 1 : null;
 };
 
-const chooseInteractively = async (readline: Interface, options: string[]): Promise<string> => {
+type Ask = (prompt: string) => Promise<string>;
+
+const INPUT_ENDED = "入力が終わったので止めました";
+
+// readline rejects with an English "Aborted with Ctrl+D" when the terminal closes its input.
+const askTerminal = async (readline: Interface, prompt: string): Promise<string> => {
+  try {
+    return await readline.question(prompt);
+  } catch (error) {
+    throw new Error(INPUT_ENDED, { cause: error });
+  }
+};
+
+// readline edits lines only when both ends are a terminal; otherwise question() can stay pending
+// after Ctrl+D, so only that mode uses it. The line iterator buffers piped lines and ends on EOF.
+const isInteractive = (): boolean => Boolean(process.stdin.isTTY && process.stdout.isTTY);
+
+const createAsk = (readline: Interface): Ask => {
+  if (isInteractive()) return (prompt) => askTerminal(readline, prompt);
+  const lines = readline[Symbol.asyncIterator]();
+  return async (prompt) => {
+    process.stdout.write(prompt);
+    const next = await lines.next();
+    if (next.done === true) throw new Error(INPUT_ENDED);
+    return String(next.value);
+  };
+};
+
+const chooseInteractively = async (ask: Ask, options: string[]): Promise<string> => {
   const all = [...options, OTHER_OPTION];
   all.forEach((option, index) => process.stdout.write(`    ${index + 1}. ${option}\n`));
-  const reply = await readline.question("  番号を選んでください: ");
+  const reply = await ask("  番号を選んでください: ");
   const choice = parseChoice(reply, all);
-  if (choice === null) return chooseInteractively(readline, options);
-  if (all[choice] === OTHER_OPTION)
-    return (await readline.question("  答えを書いてください: ")).trim();
+  if (choice === null) return chooseInteractively(ask, options);
+  if (all[choice] === OTHER_OPTION) return (await ask("  答えを書いてください: ")).trim();
   return all[choice];
+};
+
+const confirmInteractively = async (ask: Ask, message: string): Promise<boolean> => {
+  const answer = parseYesNo(await ask(`${message} [Y/n]: `));
+  if (answer !== null) return answer;
+  process.stdout.write("  y か n で答えてください。\n");
+  return confirmInteractively(ask, message);
 };
 
 export const createTerminalIo = (assumeYes: boolean): { io: Io; close: () => void } => {
   const readline = assumeYes
     ? null
-    : createInterface({ input: process.stdin, output: process.stdout });
+    : createInterface({ input: process.stdin, output: process.stdout, terminal: isInteractive() });
+  const ask = readline === null ? null : createAsk(readline);
   const print = (line: string) => process.stdout.write(`${line}\n`);
   const io: Io = {
     print,
     choose: async (__question, options) => {
-      if (readline === null) {
+      if (ask === null) {
         print(`    → ${options[0]}（--yes のため最初の候補を選びました）`);
         return options[0];
       }
-      return chooseInteractively(readline, options);
+      return chooseInteractively(ask, options);
     },
-    confirm: async (message) => {
-      if (readline === null) return true;
-      const reply = await readline.question(`${message} [Y/n]: `);
-      return !/^n/i.test(reply.trim());
-    },
-    input: async (message) =>
-      readline === null ? "" : (await readline.question(`${message} `)).trim(),
+    confirm: async (message) => (ask === null ? true : confirmInteractively(ask, message)),
+    input: async (message) => (ask === null ? "" : (await ask(`${message} `)).trim()),
   };
   return { io, close: () => readline?.close() };
 };

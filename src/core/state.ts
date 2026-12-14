@@ -24,6 +24,12 @@ export const answerSchema = z.object({
 export const stateSchema = z.object({
   version: z.literal(STATE_VERSION),
   sourceFile: z.string(),
+  sourceDigest: z
+    .string()
+    .optional()
+    .describe(
+      "答えと論理式を作ったときの条文の指紋（比べるためのもの。文章の写しではない）。文章が変わったことに気づくために使う",
+    ),
   answers: z.array(answerSchema),
   formalization: formalizationSchema.nullable(),
 });

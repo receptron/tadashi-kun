@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 import type { z } from "zod";
 import type { Prompt } from "../src/core/prompts.js";
 import { formalizationSchema, type Formalization } from "../src/core/schema.js";
+import { sourceDigest } from "../src/core/sourceChange.js";
 import { emptyState, questionListSchema, type QuestionList } from "../src/core/state.js";
 import type { GenerateJson } from "../src/node/llm.js";
 import {
@@ -87,9 +88,67 @@ describe("askStep", () => {
     assert.equal(after.formalization, null);
     assert.deepEqual(after.answers, []);
   });
+
+  it("records the text it read, replacing any earlier one", async () => {
+    const before = { ...emptyState("x"), sourceDigest: sourceDigest("第1条 古い文章。") };
+    const after = await askStep(sourceText, before, deps({}));
+    assert.equal(after.sourceDigest, sourceDigest(sourceText));
+  });
 });
 
 describe("formalizeStep", () => {
+  it("records the text it read", async () => {
+    const formalization = loadExample("出張規程.tadashi.json");
+    const generate = fakeGenerate({ formalizations: [formalization] });
+    const after = await formalizeStep(sourceText, emptyState("x"), deps({ generate }));
+    assert.equal(after.sourceDigest, sourceDigest(sourceText));
+  });
+
+  it("refuses answers given for a different text, before calling the model", async () => {
+    const prompts: Prompt[] = [];
+    const generate = fakeGenerate({ formalizations: [] }, prompts);
+    const stale = {
+      ...loadExampleState("出張規程.tadashi.json"),
+      sourceDigest: sourceDigest("第1条 別の文章。"),
+    };
+    await assert.rejects(formalizeStep(sourceText, stale, deps({ generate })), /前の文章/);
+    const answersOnly = { ...stale, formalization: null };
+    await assert.rejects(formalizeStep(sourceText, answersOnly, deps({ generate })), /前の文章/);
+    assert.equal(prompts.length, 0);
+  });
+
+  it("rebuilds a formula for a changed text when no answers were saved", async () => {
+    const rebuilt = loadExample("出張規程.tadashi.json");
+    const generate = fakeGenerate({ formalizations: [rebuilt] });
+    const formulaOnly = {
+      ...loadExampleState("出張規程-修正版.tadashi.json"),
+      answers: [],
+      sourceDigest: sourceDigest("第1条 別の文章。"),
+    };
+    const after = await formalizeStep(sourceText, formulaOnly, deps({ generate }));
+    assert.equal(after.sourceDigest, sourceDigest(sourceText));
+    assert.deepEqual(after.formalization, rebuilt);
+  });
+
+  it("accepts answers whose text is the same or was never recorded", async () => {
+    const rebuilt = loadExample("出張規程-修正版.tadashi.json");
+    const answered = loadExampleState("出張規程.tadashi.json");
+    const expectedAnswers = loadExampleState("出張規程.tadashi.json").answers;
+    const states = [answered, { ...answered, sourceDigest: sourceDigest(`\n${sourceText}`) }];
+    await Promise.all(
+      states.map(async (state) => {
+        const prompts: Prompt[] = [];
+        const generate = fakeGenerate({ formalizations: [rebuilt] }, prompts);
+        const after = await formalizeStep(sourceText, state, deps({ generate }));
+        assert.equal(after.sourceDigest, sourceDigest(sourceText));
+        assert.deepEqual(after.formalization, rebuilt);
+        assert.deepEqual(after.answers, expectedAnswers);
+        const prompt = prompts[0]?.user ?? "";
+        expectedAnswers.forEach(({ answer }) => assert.ok(prompt.includes(answer), answer));
+      }),
+    );
+  });
+
   it("needs a language model", async () => {
     await assert.rejects(
       formalizeStep(sourceText, emptyState("x"), deps({})),

@@ -1,5 +1,6 @@
 import type { Assumption, Formalization, Literal, Rule } from "./schema.js";
-import type { Analysis, Assignment, Conflict } from "./solve.js";
+import type { Assignment } from "./search.js";
+import type { Analysis, Conflict } from "./solve.js";
 
 export const MAX_LEAN_CASE_SPLITS = 12;
 
@@ -17,6 +18,14 @@ const modelName: Naming = (predicateId) => `model_${predicateId}`;
 const leanLiteral = (literal: Literal, term: string, nameOf: Naming): string =>
   `${literal.negated ? "¬ " : ""}${nameOf(literal.predicate)} ${term}`;
 
+// Pairs neighbours into a balanced tree, so nesting grows with the logarithm of the count; a flat
+// chain of many conjuncts exceeds Lean's maximum recursion depth.
+const balanced = (parts: string[], pair: (left: string, right: string) => string): string => {
+  if (parts.length === 1) return parts[0];
+  const middle = Math.ceil(parts.length / 2);
+  return pair(balanced(parts.slice(0, middle), pair), balanced(parts.slice(middle), pair));
+};
+
 const leanJoin = (
   literals: Literal[],
   term: string,
@@ -24,7 +33,10 @@ const leanJoin = (
   operator: "∧" | "∨",
 ): string => {
   if (literals.length === 0) return operator === "∧" ? "True" : "False";
-  return literals.map((literal) => leanLiteral(literal, term, nameOf)).join(` ${operator} `);
+  return balanced(
+    literals.map((literal) => leanLiteral(literal, term, nameOf)),
+    (left, right) => `(${left} ${operator} ${right})`,
+  );
 };
 
 const leanRuleBody = (rule: Rule, term: string, nameOf: Naming): string => {
@@ -90,6 +102,35 @@ const modelDefinitions = (formalization: Formalization, model: Assignment[]): st
     ];
   });
 
+// One decide per conjunct: deciding the whole conjunction at once outgrows Lean's limit on the size
+// of an instance search once there are many rules.
+const proveEachConjunct = (count: number): string => {
+  if (count === 1) return "  decide";
+  const holes = Array.from({ length: count }, () => "?_");
+  return `  refine ${balanced(holes, (left, right) => `⟨${left}, ${right}⟩`)} <;> decide`;
+};
+
+// Deciding a clause builds up to three instances per literal (the literal, its negation, its
+// connective) and up to three for the clause (the quantifier, the implication, an empty side).
+const INSTANCES_PER_LITERAL = 3;
+const INSTANCES_PER_CLAUSE = 3;
+const LEAN_DEFAULT_INSTANCE_SIZE = 128;
+
+const literalCounts = (formalization: Formalization, analysis: Analysis): number[] => [
+  ...formalization.rules.map((rule) => rule.when.length + rule.then.literals.length),
+  ...analysis.assumptions.map((assumption) => assumption.literals.length),
+];
+
+const instanceSizeOption = (formalization: Formalization, analysis: Analysis): string => {
+  const widest = literalCounts(formalization, analysis).reduce(
+    (most, count) => Math.max(most, count),
+    0,
+  );
+  const needed = INSTANCES_PER_LITERAL * widest + INSTANCES_PER_CLAUSE;
+  const size = Math.max(LEAN_DEFAULT_INSTANCE_SIZE, needed);
+  return `set_option synthInstance.maxSize ${size} in`;
+};
+
 const modelTheorem = (formalization: Formalization, analysis: Analysis, size: number): string[] => {
   const ruleClauses = formalization.rules.map(
     (rule) => `(∀ t : Fin ${size}, ${leanRuleBody(rule, "t", modelName)})`,
@@ -97,10 +138,12 @@ const modelTheorem = (formalization: Formalization, analysis: Analysis, size: nu
   const assumptionClauses = analysis.assumptions.map(
     (assumption) => `(∃ t : Fin ${size}, ${leanJoin(assumption.literals, "t", modelName, "∧")})`,
   );
+  const conjuncts = [...ruleClauses, ...assumptionClauses];
   return [
+    instanceSizeOption(formalization, analysis),
     "theorem consistent :",
-    `    ${[...ruleClauses, ...assumptionClauses].join(" ∧\n    ")} := by`,
-    "  decide",
+    `    ${balanced(conjuncts, (left, right) => `(${left} ∧\n    ${right})`)} := by`,
+    proveEachConjunct(conjuncts.length),
     "",
   ];
 };

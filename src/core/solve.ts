@@ -1,8 +1,12 @@
 import type { Assumption, Formalization, Literal, Rule } from "./schema.js";
+import { fitsClauseForm, toClauses } from "./clauses.js";
+import { assertSearchable, firstSatisfying, type Assignment } from "./search.js";
 
-export const MAX_PREDICATES = 20;
-
-export type Assignment = Record<string, boolean>;
+// Worst-case search is exponential; one step is one literal the search looks at, so this bounds
+// the search time of one call (not the preparation), and a hard input stops with a plain message.
+export const MAX_SEARCH_STEPS = 10_000_000;
+// Plain enumeration always finished up to this many predicates, so those inputs get no step limit.
+const ENUMERABLE_PREDICATES = 20;
 
 export type Conflict = {
   assumption: Assumption;
@@ -22,6 +26,7 @@ export const DEFAULT_ASSUMPTION: Assumption = {
 };
 
 export const literalHolds = (literal: Literal, assignment: Assignment): boolean =>
+  Object.hasOwn(assignment, literal.predicate) &&
   assignment[literal.predicate] === !literal.negated;
 
 export const ruleHolds = (rule: Rule, assignment: Assignment): boolean => {
@@ -41,7 +46,8 @@ const predicatesUsedBy = (rules: Rule[], assumption: Assumption): string[] => {
   return [...new Set(literals.map((literal) => literal.predicate))].sort();
 };
 
-const searchAssignment = (
+// Plain enumeration needs no clause form, so it still answers when that form would be too large.
+const firstByEnumeration = (
   predicateIds: string[],
   accepts: (assignment: Assignment) => boolean,
   partial: Assignment = {},
@@ -49,23 +55,34 @@ const searchAssignment = (
   if (predicateIds.length === 0) return accepts(partial) ? partial : null;
   const [head, ...rest] = predicateIds;
   return (
-    searchAssignment(rest, accepts, { ...partial, [head]: false }) ??
-    searchAssignment(rest, accepts, { ...partial, [head]: true })
+    firstByEnumeration(rest, accepts, { ...partial, [head]: false }) ??
+    firstByEnumeration(rest, accepts, { ...partial, [head]: true })
   );
 };
 
-export const findWitness = (rules: Rule[], assumption: Assumption): Assignment | null => {
+const satisfiedBy = (rules: Rule[], assumption: Assumption) => (assignment: Assignment) =>
+  assumption.literals.every((literal) => literalHolds(literal, assignment)) &&
+  rules.every((rule) => ruleHolds(rule, assignment));
+
+export const stepLimit = (predicateIds: string[]): number =>
+  predicateIds.length <= ENUMERABLE_PREDICATES ? Infinity : MAX_SEARCH_STEPS;
+
+export const findWitnessWithin = (
+  rules: Rule[],
+  assumption: Assumption,
+  limitFor: (predicateIds: string[]) => number,
+): Assignment | null => {
   const predicateIds = predicatesUsedBy(rules, assumption);
-  if (predicateIds.length > MAX_PREDICATES) {
-    throw new Error(
-      `述語が ${predicateIds.length} 個あり、総当たりの上限 ${MAX_PREDICATES} 個を超えています`,
-    );
-  }
-  const accepts = (assignment: Assignment) =>
-    assumption.literals.every((literal) => literalHolds(literal, assignment)) &&
-    rules.every((rule) => ruleHolds(rule, assignment));
-  return searchAssignment(predicateIds, accepts);
+  if (predicateIds.length > ENUMERABLE_PREDICATES) assertSearchable(predicateIds);
+  if (fitsClauseForm(rules, assumption))
+    return firstSatisfying(predicateIds, toClauses(rules, assumption), limitFor(predicateIds));
+  if (predicateIds.length <= ENUMERABLE_PREDICATES)
+    return firstByEnumeration(predicateIds, satisfiedBy(rules, assumption));
+  throw new Error("条文の条件と結論が多すぎて、検査できる大きさを超えています");
 };
+
+export const findWitness = (rules: Rule[], assumption: Assumption): Assignment | null =>
+  findWitnessWithin(rules, assumption, stepLimit);
 
 export const minimizeConflict = (rules: Rule[], assumption: Assumption): Rule[] =>
   rules.reduce<Rule[]>((kept, rule) => {
@@ -75,7 +92,10 @@ export const minimizeConflict = (rules: Rule[], assumption: Assumption): Rule[] 
 
 const completeAssignment = (assignment: Assignment, formalization: Formalization): Assignment =>
   Object.fromEntries(
-    formalization.predicates.map((predicate) => [predicate.id, assignment[predicate.id] ?? false]),
+    formalization.predicates.map((predicate) => [
+      predicate.id,
+      Object.hasOwn(assignment, predicate.id) && assignment[predicate.id] === true,
+    ]),
   );
 
 export const analyze = (formalization: Formalization): Analysis => {
