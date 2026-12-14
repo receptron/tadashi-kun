@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { Assumption, Formalization, Rule } from "../src/core/schema.js";
+import { MAX_CLAUSE_LITERALS } from "../src/core/clauses.js";
+import type { Assumption, Formalization, Literal, Rule } from "../src/core/schema.js";
 import {
   analyze,
   findWitness,
@@ -8,6 +9,7 @@ import {
   MAX_SEARCH_STEPS,
   minimizeConflict,
   stepLimit,
+  findWitnessWithin,
   ruleHolds,
 } from "../src/core/solve.js";
 import type { Assignment } from "../src/core/search.js";
@@ -26,6 +28,21 @@ const WIDE_PREDICATES = 1000;
 const ENUMERABLE = 20;
 // Large enough that multiplying out the repeats on either side alone would exceed the size limit.
 const REPEATS = 1_000_001;
+// Clause-form size the solver accepts, and a square just past it.
+const SQUARE_SIDE = 1000;
+const NONE: Assumption = { id: "a", description: "", literals: [] };
+// Past plain enumeration, so a size miscount cannot be rescued by the enumeration fallback.
+const pastEnumeration = rule(
+  "free",
+  [],
+  "any",
+  Array.from({ length: ENUMERABLE + 1 }, (__, index) => lit(`F${String(index).padStart(2, "0")}`)),
+);
+// Enough for the four sign combinations of two predicates once the tautologies are gone.
+const TAUTOLOGY_STEPS = 10;
+const negate = (literal: Literal): Literal => ({ ...literal, negated: !literal.negated });
+const padded = (count: number) =>
+  Array.from({ length: count }, (__, index) => lit(`Q${String(index).padStart(4, "0")}`));
 
 const everyAssignment = (predicateIds: string[]): Assignment[] =>
   Array.from({ length: 2 ** predicateIds.length }, (__, mask) =>
@@ -161,10 +178,80 @@ describe("edge cases", () => {
 
   it("collapses repeated literals instead of multiplying them out", () => {
     const wide = rule("r", Array(REPEATS).fill(lit("A")), "all", Array(REPEATS).fill(lit("B")));
-    assert.deepEqual(findWitness([wide], { id: "a", description: "", literals: [] }), {
-      A: false,
-      B: false,
+    const witness = findWitness([wide, pastEnumeration], NONE);
+    assert.deepEqual([witness?.A, witness?.B, witness?.F20], [false, false, true]);
+    const repeated = { ...NONE, literals: Array(REPEATS).fill(lit("A")) };
+    assert.equal(findWitness([pastEnumeration], repeated)?.A, true);
+  });
+
+  it("measures the clause form exactly, conclusions already among the conditions included", () => {
+    const fits = rule("r", padded(SQUARE_SIDE), "all", padded(SQUARE_SIDE).map(negate));
+    assert.equal(Object.keys(findWitness([fits], NONE) ?? {}).length, SQUARE_SIDE);
+    const over = rule("r", padded(SQUARE_SIDE + 1), "all", padded(SQUARE_SIDE + 1).map(negate));
+    assert.throws(() => findWitness([over], NONE), /検査できる大きさを超えています/);
+    const neverApplies = [lit("Q0000", true), ...padded(SQUARE_SIDE - 1)];
+    const idle = rule("r", neverApplies, "all", padded(SQUARE_SIDE - 1).map(negate));
+    assert.ok(findWitness([idle, idle], NONE) !== null);
+  });
+
+  it("answers by plain enumeration what is too large to write out but small enough to enumerate", () => {
+    const half = ENUMERABLE / 2;
+    const xs = Array.from({ length: ENUMERABLE }, (__, index) => lit(`P${index}`));
+    const [when, then] = [xs.slice(0, half), xs.slice(half)];
+    const copies = Math.ceil(MAX_CLAUSE_LITERALS / (half * (half + 1))) + 1;
+    const rules = Array.from({ length: copies }, (__, index) =>
+      rule(`r${index}`, when, "all", then),
+    );
+    const witness = findWitness(rules, NONE);
+    assert.ok(witness !== null);
+    assert.ok(Object.values(witness).every((value) => value === false));
+  });
+
+  it("reads a literal by its predicate and sign alone", () => {
+    class Getter {
+      constructor(private readonly id: string) {}
+      get predicate(): string {
+        return this.id;
+      }
+      get negated(): boolean {
+        return false;
+      }
+    }
+    const implies = rule("r", [new Getter("A")], "all", [new Getter("B")]);
+    const assumeA = { ...NONE, literals: [lit("A")] };
+    assert.deepEqual(findWitness([implies], assumeA), { A: true, B: true });
+    const serialisesAlike = ["A", "B"].map((id) => ({ ...lit(id), toJSON: () => true }));
+    assert.deepEqual(findWitness([rule("r", [], "all", serialisesAlike)], NONE), {
+      A: true,
+      B: true,
     });
+  });
+
+  it("ignores conditions that can never fail instead of searching through them", () => {
+    const always = Array.from({ length: ENUMERABLE - 1 }, (__, index) =>
+      rule(`t${index}`, [], "any", [lit(`P${index}`), lit(`P${index}`, true)]),
+    );
+    const signs = [false, true].flatMap((y) => [false, true].map((z) => [y, z]));
+    const allSigns = signs.map(([y, z], index) =>
+      rule(`c${index}`, [], "any", [lit("Y", y), lit("Z", z)]),
+    );
+    const fewSteps = () => TAUTOLOGY_STEPS;
+    assert.equal(findWitnessWithin([...always, ...allSigns], NONE, fewSteps), null);
+    assert.equal(findWitnessWithin([...allSigns, ...always], NONE, fewSteps), null);
+  });
+
+  it("passes the step limit for the predicate count through to the search", () => {
+    const signs = [false, true].flatMap((y) => [false, true].map((z) => [y, z]));
+    const allSigns = signs.map(([y, z], index) =>
+      rule(`c${index}`, [], "any", [lit("Y", y), lit("Z", z)]),
+    );
+    const seen: string[][] = [];
+    const oneStep = (ids: string[]) => {
+      seen.push(ids);
+      return 1;
+    };
+    assert.throws(() => findWitnessWithin(allSigns, NONE, oneStep), /上限 1 手/);
+    assert.deepEqual(seen, [["Y", "Z"]]);
   });
 
   it("reads only predicates a rule set names, never inherited object properties", () => {

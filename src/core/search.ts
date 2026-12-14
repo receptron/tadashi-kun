@@ -6,9 +6,9 @@ export type Assignment = Record<string, boolean>;
 export type Clause = Literal[];
 
 type Values = Map<string, boolean>;
+type Problem = { clauses: Clause[]; occurrences: Map<string, Clause[]> };
 type Budget = { remaining: number; limit: number };
 type ClauseState = "satisfied" | "falsified" | "open" | Literal;
-type Pass = "conflict" | "changed" | "stable";
 
 // Each pending decision is one stack frame, so this bounds the recursion depth.
 export const MAX_SEARCH_PREDICATES = 1000;
@@ -19,28 +19,36 @@ const literalValue = (literal: Literal, values: Values): boolean | undefined => 
 };
 
 const clauseState = (clause: Clause, values: Values): ClauseState => {
-  const open = clause.filter((literal) => literalValue(literal, values) === undefined);
   if (clause.some((literal) => literalValue(literal, values) === true)) return "satisfied";
+  const open = clause.filter((literal) => literalValue(literal, values) === undefined);
   if (open.length === 0) return "falsified";
   return open.length === 1 ? open[0] : "open";
 };
 
-const propagationPass = (clauses: Clause[], forced: Values): Pass =>
-  clauses.reduce<Pass>((result, clause) => {
-    if (result === "conflict") return result;
-    const state = clauseState(clause, forced);
-    if (state === "falsified") return "conflict";
-    if (typeof state === "string") return result;
-    forced.set(state.predicate, !state.negated);
-    return "changed";
-  }, "stable");
+const problemOf = (clauses: Clause[]): Problem => {
+  const occurrences = new Map<string, Clause[]>();
+  clauses.forEach((clause) =>
+    clause.forEach((literal) => {
+      const list = occurrences.get(literal.predicate);
+      if (list === undefined) occurrences.set(literal.predicate, [clause]);
+      else list.push(clause);
+    }),
+  );
+  return { clauses, occurrences };
+};
 
-// Sets every literal that is the last open one in its clause; null when a clause cannot hold.
-const propagate = (clauses: Clause[], values: Values): Values | null => {
+// Unit propagation: re-examines only the clauses that mention a newly set predicate.
+const propagate = (problem: Problem, values: Values): Values | null => {
   const forced = new Map(values);
-  let pass = propagationPass(clauses, forced);
-  while (pass === "changed") pass = propagationPass(clauses, forced);
-  return pass === "conflict" ? null : forced;
+  const queue = [...problem.clauses];
+  for (let clause = queue.pop(); clause !== undefined; clause = queue.pop()) {
+    const state = clauseState(clause, forced);
+    if (state === "falsified") return null;
+    if (typeof state === "string") continue;
+    forced.set(state.predicate, !state.negated);
+    problem.occurrences.get(state.predicate)?.forEach((affected) => queue.push(affected));
+  }
+  return forced;
 };
 
 const spend = (budget: Budget): void => {
@@ -57,15 +65,15 @@ const branchLiteral = (clauses: Clause[], values: Values): Literal | undefined =
     ?.find((literal) => literalValue(literal, values) === undefined);
 
 // DPLL: free to branch in any order, since it only answers whether `values` can be extended.
-const satisfiable = (clauses: Clause[], values: Values, budget: Budget): boolean => {
+const satisfiable = (problem: Problem, values: Values, budget: Budget): boolean => {
   spend(budget);
-  const forced = propagate(clauses, values);
+  const forced = propagate(problem, values);
   if (forced === null) return false;
-  const literal = branchLiteral(clauses, forced);
+  const literal = branchLiteral(problem.clauses, forced);
   if (literal === undefined) return true;
   const holds = new Map(forced).set(literal.predicate, !literal.negated);
   const fails = new Map(forced).set(literal.predicate, literal.negated);
-  return satisfiable(clauses, holds, budget) || satisfiable(clauses, fails, budget);
+  return satisfiable(problem, holds, budget) || satisfiable(problem, fails, budget);
 };
 
 const assertSearchable = (predicateIds: string[]): void => {
@@ -75,21 +83,24 @@ const assertSearchable = (predicateIds: string[]): void => {
     );
 };
 
-// The first assignment in plain enumeration order (ids in the given order, false before true):
-// each id stays false whenever the assignment fixed so far can still be completed with it false.
+// The first assignment in plain enumeration order (ids in the given order, false before true).
+// Values forced before any choice hold in every solution, so they are fixed up front; every
+// other id stays false whenever the assignment fixed so far can still be completed with it.
 export const firstSatisfying = (
   predicateIds: string[],
   clauses: Clause[],
   maxSteps: number,
 ): Assignment | null => {
   assertSearchable(predicateIds);
+  const problem = problemOf(clauses);
   const budget = { remaining: maxSteps, limit: maxSteps };
-  if (!satisfiable(clauses, new Map(), budget)) return null;
-  const constrained = new Set(clauses.flat().map((literal) => literal.predicate));
+  const forced = propagate(problem, new Map());
+  if (forced === null || !satisfiable(problem, forced, budget)) return null;
   const fixed = predicateIds.reduce<Values>((values, id) => {
+    if (values.has(id)) return values;
     values.set(id, false);
-    if (constrained.has(id) && !satisfiable(clauses, values, budget)) values.set(id, true);
+    if (problem.occurrences.has(id) && !satisfiable(problem, values, budget)) values.set(id, true);
     return values;
-  }, new Map());
-  return Object.fromEntries(fixed);
+  }, forced);
+  return Object.fromEntries(predicateIds.map((id) => [id, fixed.get(id) === true]));
 };

@@ -1,12 +1,11 @@
 import type { Assumption, Formalization, Literal, Rule } from "./schema.js";
-import { firstSatisfying, type Assignment, type Clause } from "./search.js";
+import { fitsClauseForm, toClauses } from "./clauses.js";
+import { firstSatisfying, type Assignment } from "./search.js";
 
 // Worst-case search is exponential; this bounds one call so a hard input stops instead of hanging.
 export const MAX_SEARCH_STEPS = 1_000_000;
 // Plain enumeration always finished up to this many predicates, so those inputs get no step limit.
 const ENUMERABLE_PREDICATES = 20;
-// A rule with `all` becomes one clause per conclusion, each repeating the conditions.
-const MAX_CLAUSE_LITERALS = 1_000_000;
 
 export type Conflict = {
   assumption: Assumption;
@@ -46,40 +45,42 @@ const predicatesUsedBy = (rules: Rule[], assumption: Assumption): string[] => {
   return [...new Set(literals.map((literal) => literal.predicate))].sort();
 };
 
-const negate = (literal: Literal): Literal => ({ ...literal, negated: !literal.negated });
-
-const distinct = (literals: Literal[]): Literal[] => [
-  ...new Map(literals.map((literal) => [JSON.stringify(literal), literal])).values(),
-];
-
-const ruleClauses = (rule: Rule): Clause[] => {
-  const unless = distinct(rule.when.map(negate));
-  const then = distinct(rule.then.literals);
-  return rule.then.kind === "any"
-    ? [distinct([...unless, ...then])]
-    : then.map((literal) => distinct([...unless, literal]));
+// Plain enumeration needs no clause form, so it still answers when that form would be too large.
+const firstByEnumeration = (
+  predicateIds: string[],
+  accepts: (assignment: Assignment) => boolean,
+  partial: Assignment = {},
+): Assignment | null => {
+  if (predicateIds.length === 0) return accepts(partial) ? partial : null;
+  const [head, ...rest] = predicateIds;
+  return (
+    firstByEnumeration(rest, accepts, { ...partial, [head]: false }) ??
+    firstByEnumeration(rest, accepts, { ...partial, [head]: true })
+  );
 };
 
-const expandedSize = (rule: Rule): number => {
-  const when = distinct(rule.when).length;
-  const then = distinct(rule.then.literals).length;
-  return rule.then.kind === "any" ? when + then : then * (when + 1);
-};
-
-const clausesOf = (rules: Rule[], assumption: Assumption): Clause[] => {
-  const size = rules.reduce((total, rule) => total + expandedSize(rule), 0);
-  if (size > MAX_CLAUSE_LITERALS)
-    throw new Error("条文の条件と結論が多すぎて、検査できる大きさを超えています");
-  return [...assumption.literals.map((literal) => [literal]), ...rules.flatMap(ruleClauses)];
-};
+const satisfiedBy = (rules: Rule[], assumption: Assumption) => (assignment: Assignment) =>
+  assumption.literals.every((literal) => literalHolds(literal, assignment)) &&
+  rules.every((rule) => ruleHolds(rule, assignment));
 
 export const stepLimit = (predicateIds: string[]): number =>
   predicateIds.length <= ENUMERABLE_PREDICATES ? Infinity : MAX_SEARCH_STEPS;
 
-export const findWitness = (rules: Rule[], assumption: Assumption): Assignment | null => {
+export const findWitnessWithin = (
+  rules: Rule[],
+  assumption: Assumption,
+  limitFor: (predicateIds: string[]) => number,
+): Assignment | null => {
   const predicateIds = predicatesUsedBy(rules, assumption);
-  return firstSatisfying(predicateIds, clausesOf(rules, assumption), stepLimit(predicateIds));
+  if (fitsClauseForm(rules, assumption))
+    return firstSatisfying(predicateIds, toClauses(rules, assumption), limitFor(predicateIds));
+  if (predicateIds.length <= ENUMERABLE_PREDICATES)
+    return firstByEnumeration(predicateIds, satisfiedBy(rules, assumption));
+  throw new Error("条文の条件と結論が多すぎて、検査できる大きさを超えています");
 };
+
+export const findWitness = (rules: Rule[], assumption: Assumption): Assignment | null =>
+  findWitnessWithin(rules, assumption, stepLimit);
 
 export const minimizeConflict = (rules: Rule[], assumption: Assumption): Rule[] =>
   rules.reduce<Rule[]>((kept, rule) => {
