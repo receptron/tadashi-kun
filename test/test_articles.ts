@@ -35,6 +35,9 @@ describe("splitArticles", () => {
       splitArticles("1)3日以内に出す。\n(2)5日。\n（３）６日。").map((article) => article.label),
       ["1)（1行目）", "(2)（2行目）", "（３）（3行目）"],
     );
+    assert.deepEqual(splitArticles("(10) 申請する。"), [
+      { label: "(10)（1行目）", text: "申請する。" },
+    ]);
     assert.deepEqual(
       splitArticles("１．準備する。\n２）確かめる。\n１．５倍を払う。\n② 送る。\n⑳ 終える。").map(
         (article) => article.label,

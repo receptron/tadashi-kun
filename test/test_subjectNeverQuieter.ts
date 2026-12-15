@@ -82,6 +82,24 @@ const asked = (found: Found[], kind: string, sentence: string, about: string) =>
       candidate.question.includes(about),
   );
 
+// A numbered line used to be read with its mark in front, which can change the first word: ①来る
+// is a verb, 来る alone is not.
+const ITEM_MARKS = ["①", "1.", "1)", "（10）"];
+const ITEM_SEPARATORS = ["", " ", "\u3000"];
+const ITEM_STARTS = ["来る", "去る", "社員は", "顧客が", "書類を", ""];
+const ITEM_ENDS = [
+  "ようにする。",
+  "場合は入館証が必要です。",
+  "申請する。",
+  "持ち帰る。",
+  "する。",
+];
+const itemLines = ITEM_MARKS.flatMap((mark) =>
+  ITEM_SEPARATORS.flatMap((separator) =>
+    ITEM_STARTS.flatMap((start) => ITEM_ENDS.map((end) => `${mark}${separator}${start}${end}`)),
+  ),
+);
+
 describe("the question about who acts", () => {
   const state: { tokenize: Tokenize } = { tokenize: () => [] };
   before(async () => {
@@ -113,6 +131,18 @@ describe("the question about who acts", () => {
         });
       }),
     );
+    assert.deepEqual(missed, []);
+  });
+
+  it("is asked for a numbered line wherever the line read with its mark would ask", () => {
+    const missed = itemLines.filter((line) => {
+      const tokens = state.tokenize(splitSentences(line)[0] ?? "");
+      if (mayStayQuiet(tokens)) return false;
+      const verb = `「${mainVerb(tokens) ?? ""}」`;
+      return !detectCandidates(splitArticles(line), state.tokenize).some(
+        (candidate) => candidate.kind === "missing_subject" && candidate.question.includes(verb),
+      );
+    });
     assert.deepEqual(missed, []);
   });
 });

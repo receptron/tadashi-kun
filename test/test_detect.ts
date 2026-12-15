@@ -499,3 +499,16 @@ describe("quotations over several sentences, and padded answer choices", () => {
     assert.deepEqual(actorOptions("会社は申請する。"), ["会社", "本人"]);
   });
 });
+
+describe("numbered lines whose mark changes the first word", () => {
+  it("asks who acts, as when the line was read with its mark in front", () => {
+    ["①来るようにする。", "①\u3000来るようにする。", "1.来る場合は入館証が必要です。"].forEach(
+      (line) => {
+        const questions = detectCandidates(splitArticles(line), state.tokenize).map(
+          (c) => c.question,
+        );
+        assert.deepEqual(questions, ["「来る」のは誰ですか？"], line);
+      },
+    );
+  });
+});

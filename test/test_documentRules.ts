@@ -107,5 +107,7 @@ describe("joinWrappedLines with circled numbers", () => {
     const long = "① 申請はこの様式で行い、上長が内容を確かめてから総務部に回す";
     assert.equal(joinWrappedLines(`${long}\n② 承認する`), `${long}\n② 承認する`);
     assert.equal(joinWrappedLines(`${long}\n⑳ 終える`), `${long}\n⑳ 終える`);
+    const prose = "申請はこの様式で行い、上長が内容を確かめてから総務部に回す";
+    assert.equal(joinWrappedLines(`${prose}\n① 申請する`), `${prose}\n① 申請する`);
   });
 });
