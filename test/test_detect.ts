@@ -272,6 +272,11 @@ describe("detectCandidates on the actor of the final action and repeated questio
       "第1条 顧客が入室した時を記録する。",
       "第1条 顧客が入室した日時を記録する。",
       "第1条 「甲が担当」と記載する。",
+      "第1条 顧客が不在と判断する。",
+      "第1条 甲が担当と記載する。",
+      "第1条 顧客が不在で荷物を持ち帰る。",
+      "第1条 顧客が入室した時と場所を記録する。",
+      "第1条 甲が選んだ場合分けを記録する。",
     ].forEach((text) => assert.ok(kinds(text).includes("第1条:missing_subject"), text));
     ["場合", "とき", "時", "際", "前", "後", "うち", "間", "ため", "限り", "都度"].forEach(
       (noun) => {
@@ -283,6 +288,8 @@ describe("detectCandidates on the actor of the final action and repeated questio
       "社員が事前に上長へ申請する。",
       "社員が、必ず総務部へ申請する。",
       "社員が出張した際は報告する。",
+      "社員が出張するときに申請する。",
+      "社員が出張する場合、上長へ申請する。",
     ].forEach((text) => assert.ok(!kinds(`第1条 ${text}`).includes("第1条:missing_subject"), text));
   });
 
@@ -294,6 +301,30 @@ describe("detectCandidates on the actor of the final action and repeated questio
     assert.deepEqual(questions, [
       "「甲が作成した書類を上長へ提出する。」で、「提出する」のは誰ですか？",
       "「乙が承認した書類を会社へ提出する。」で、「提出する」のは誰ですか？",
+    ]);
+  });
+});
+
+describe("detectCandidates offers the choices in a fixed order", () => {
+  before(async () => {
+    state.tokenize = await createTokenizer();
+  });
+
+  it("puts writing the detail first and leaving it open second", () => {
+    const optionsOf = (text: string, kind: string): string[] =>
+      detectCandidates(splitArticles(text), state.tokenize).find((c) => c.kind === kind)?.options ??
+      [];
+    assert.deepEqual(optionsOf("第1条 社員は速やかに上長へ報告する。", "vague_deadline"), [
+      "期限を書き足す（例: 3営業日以内）",
+      "期限は決めない（目安でよい）",
+    ]);
+    assert.deepEqual(optionsOf("第1条 会社は旅費をおおむね支給する。", "vague_quantity"), [
+      "数を書き足す",
+      "数は決めない（目安でよい）",
+    ]);
+    assert.deepEqual(optionsOf("第1条 社員は旅費等を精算する。", "open_list"), [
+      "挙げたものだけ",
+      "挙げたもの以外も入る（何が入るかを書き足す）",
     ]);
   });
 });

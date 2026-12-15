@@ -115,3 +115,55 @@ describe("unformalizedArticles needs the copied text of the line", () => {
     });
   });
 });
+
+describe("unformalizedArticles with a number that is not the rule's own", () => {
+  it("keeps both lines listed when a source's number belongs to another line", () => {
+    const cases: [string, string, string][] = [
+      [
+        "第1条 申請書を提出する。\n第2条 第3条申請書を提出する。",
+        "第1条",
+        "第3条申請書を提出する。",
+      ],
+      ["第1条 申請する。\n第2条 ① 申請する。", "第1条", "① 申請する。"],
+      ["第1条 申請する。\n第2条 申請する。", "第1条", "第2条 申請する。"],
+    ];
+    cases.forEach(([text, article, source]) => {
+      const rules = [{ ...rule("r", [], "all", []), article, source }];
+      const left = unformalizedArticles(splitArticles(text), formalizationOf([], rules));
+      assert.equal(left.length, 2, source);
+    });
+  });
+
+  it("accepts the rule's own number in front, for articles and items", () => {
+    const cases: [string, string, string][] = [
+      ["第1条 申請する。\n第2条 承認する。", "第1条", "第1条 申請する。"],
+      ["1. 申請する。\n2. 承認する。", "1.（1行目）", "1. 申請する。"],
+      ["1. 申請する。\n1. 承認する。", "1.（2行目）", "1. 承認する。"],
+    ];
+    cases.forEach(([text, article, source]) => {
+      const rules = [{ ...rule("r", [], "all", []), article, source }];
+      const left = unformalizedArticles(splitArticles(text), formalizationOf([], rules));
+      assert.equal(left.length, 1, source);
+    });
+  });
+
+  it("confirms every one of many lines that share one number", () => {
+    const lines = Array.from({ length: 2000 }, (__, index) => `第1条 決まり${index}。`);
+    const articles = splitArticles(lines.join("\n"));
+    const rules = articles.map((line) => ({
+      ...rule("r", [], "all", []),
+      article: "第1条",
+      source: line.text,
+    }));
+    assert.deepEqual(unformalizedArticles(articles, formalizationOf([], rules)), []);
+  });
+});
+
+describe("unformalizedArticles with identical lines", () => {
+  it("keeps both listed when two lines share a number and a text", () => {
+    const text = "第1条 申請する。\n第1条 申請する。";
+    const rules = [{ ...rule("r", [], "all", []), article: "第1条", source: "申請する。" }];
+    const left = unformalizedArticles(splitArticles(text), formalizationOf([], rules));
+    assert.equal(left.length, 2);
+  });
+});

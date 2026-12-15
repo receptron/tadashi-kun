@@ -186,7 +186,11 @@ const CONDITION_NOUNS = new Set([
   "都度",
 ]);
 
-const CASE_PARTICLES = new Set(["を", "に", "へ", "と", "で", "から", "まで", "より", "は", "も"]);
+// と and で are left out: 不在と判断する and 不在で持ち帰る say something about the actor.
+const CASE_PARTICLES = new Set(["を", "に", "へ", "から", "まで", "より", "は", "も"]);
+
+// What may follow a condition noun: 場合は, ときに, 際、 — not 時を, 時と場所, 場合分け.
+const AFTER_CONDITION = new Set(["は", "に", "も", "、"]);
 
 const isPlain = (token: Token): boolean =>
   token.pos === "名詞" ||
@@ -210,7 +214,9 @@ const trailingActionStart = (tokens: Token[]): number =>
   tokens.reduce((start, token, at) => (isActionPart(token) ? start : at + 1), 0);
 
 const isConditionClause = (between: Token[], at: number): boolean => {
-  if (!CONDITION_NOUNS.has(between[at].surface) || between[at + 1]?.surface === "を") return false;
+  const next = between[at + 1];
+  if (!CONDITION_NOUNS.has(between[at].surface)) return false;
+  if (next !== undefined && !AFTER_CONDITION.has(next.surface)) return false;
   const before = between.slice(0, at);
   const head = before.slice(0, trailingActionStart(before));
   return head.every(isPlain) && between.slice(at + 1).every(isPlain);
