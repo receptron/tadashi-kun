@@ -98,6 +98,7 @@ describe("detectCandidates for wording beyond regulations", () => {
     assert.ok(!found.some((kind) => kind.endsWith(":vague_quantity")));
     assert.ok(kinds("第1条 会社は旅費を1万円程度支給する。").includes("第1条:vague_quantity"));
     assert.ok(kinds("第1条 会社は相当の費用を支給する。").includes("第1条:vague_quantity"));
+    assert.ok(!kinds("第1条 会社は３万円相当の品を贈る。").includes("第1条:vague_quantity"));
     assert.ok(
       kinds("第1条 社員は1件ごとに相当の費用を負担する。").includes("第1条:vague_quantity"),
     );
@@ -341,6 +342,46 @@ describe("detectCandidates on the shape between an actor and the action", () => 
       "会社が社員に旅費を支給する。",
       "社員が報告することとする。",
     ].forEach((text) => assert.equal(subjectQuestion(text), undefined, text));
+  });
+});
+
+describe("detectCandidates on party words, wrapped actions and quotations", () => {
+  before(async () => {
+    state.tokenize = await createTokenizer();
+  });
+
+  const questionsOf = (text: string): string[] =>
+    detectCandidates(splitArticles(`第1条 ${text}`), state.tokenize)
+      .filter((candidate) => candidate.kind.startsWith("missing"))
+      .map((candidate) => candidate.question);
+
+  it("asks about the real action and the actor around an event or a described party", () => {
+    const asked: [string, string][] = [
+      ["社員は事故を報告する方針とする。", "誰に「報告する」のですか？"],
+      ["社員は事故の発生を報告する手順とする。", "誰に「報告する」のですか？"],
+      ["社員は毎月、申請書を提出する決まりとする。", "誰に「提出する」のですか？"],
+      ["顧客が来店直前に店内を清掃する。", "「清掃する」のは誰ですか？"],
+      ["顧客が到着寸前に受付を開始する。", "「開始する」のは誰ですか？"],
+      ["死亡した顧客は名簿から削除する。", "「削除する」のは誰ですか？"],
+      ["顧客は不在のため、荷物を持ち帰る。", "「持ち帰る」のは誰ですか？"],
+      ["「利用は自由。甲は無料」と表示する。", "「表示する」のは誰ですか？"],
+      ['"甲は無料"と表示する。', "「表示する」のは誰ですか？"],
+      ['"社員は無料"と表示する。', "「表示する」のは誰ですか？"],
+      ["「利用は自由。社員は無料」と表示する。", "「表示する」のは誰ですか？"],
+    ];
+    asked.forEach(([text, question]) => assert.deepEqual(questionsOf(text), [question], text));
+  });
+
+  it("stays quiet when the actor and the recipient are written", () => {
+    [
+      "社員は上長に事故を報告する方針とする。",
+      "顧客が来店直前に社員が店内を清掃する。",
+      "社員は不在のため、荷物を持ち帰る。",
+      "社員は「顧客は無料」と表示する。",
+      "甲は乙に通知する。",
+      "甲は乙に対し通知する。",
+      "顧客が上長に業務の結果を報告する。",
+    ].forEach((text) => assert.deepEqual(questionsOf(text), [], text));
   });
 });
 

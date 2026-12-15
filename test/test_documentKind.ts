@@ -29,6 +29,7 @@ describe("guessDocumentKind", () => {
     assert.equal(kindOf(""), "other");
     assert.equal(kindOf("今日は晴れ。"), "other");
     assert.equal(kindOf("第1条 晴れ。"), "other");
+    assert.equal(kindOf("第１条 A。\n第二条 B。"), "regulation");
   });
 
   it("prefers the kind with more clues, and the earlier kind on a tie", () => {
