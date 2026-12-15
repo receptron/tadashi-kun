@@ -56,6 +56,13 @@ describe("unformalizedArticles", () => {
     assert.deepEqual(left("申請書を提出する。"), ["第1条申請書を提出する。"]);
   });
 
+  it("does not count a near name or a rule for an article that is not there", () => {
+    assert.deepEqual(labelsLeftOut("第1条 A。", ["第１条", "第9条"]), ["第1条"]);
+    assert.deepEqual(labelsLeftOut("", ["第1条"]), []);
+  });
+});
+
+describe("unformalizedArticles with a source that quotes another line", () => {
   it("does not credit a line whose number a rule names when its source quotes another line", () => {
     const text = "第１条 申請する。\n第1条 通知する。";
     const only = [{ ...rule("r", [], "all", []), article: "第1条", source: "申請する。" }];
@@ -64,16 +71,16 @@ describe("unformalizedArticles", () => {
       left.map((a) => a.text),
       ["申請する。", "通知する。"],
     );
+    ["第１条\u3000申請する。", "第１条 申請する。", "第１条申請する。"].forEach((source) => {
+      const copied = [{ ...rule("r", [], "all", []), article: "第1条", source }];
+      const listed = unformalizedArticles(splitArticles(text), formalizationOf([], copied));
+      assert.deepEqual(listed.length, 2, source);
+    });
     const right = [{ ...rule("r", [], "all", []), article: "第1条", source: "通知する。" }];
     const covered = unformalizedArticles(splitArticles(text), formalizationOf([], right));
     assert.deepEqual(
       covered.map((a) => a.text),
       ["申請する。"],
     );
-  });
-
-  it("does not count a near name or a rule for an article that is not there", () => {
-    assert.deepEqual(labelsLeftOut("第1条 A。", ["第１条", "第9条"]), ["第1条"]);
-    assert.deepEqual(labelsLeftOut("", ["第1条"]), []);
   });
 });

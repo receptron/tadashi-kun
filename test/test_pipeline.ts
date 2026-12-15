@@ -99,6 +99,22 @@ describe("askStep", () => {
   });
 });
 
+describe("askStep on vague amounts", () => {
+  it("saves each amount question with its wording and options", async () => {
+    const text = "第1条 会社は旅費をおおむね支給し、日当を若干支給する。";
+    const io = { ...fakeIo(), choose: async (__q: string, options: string[]) => options[0] };
+    const state = await askStep(text, emptyState("x"), deps({ io }));
+    const amounts = state.answers.filter((answer) => answer.question.includes("どれだけ"));
+    assert.deepEqual(
+      amounts.map((answer) => [answer.question, answer.answer]),
+      [
+        ["「おおむね」は、どれだけを指しますか？", "数を書き足す"],
+        ["「若干」は、どれだけを指しますか？", "数を書き足す"],
+      ],
+    );
+  });
+});
+
 describe("askStep with two lines of the same number", () => {
   it("keeps a separate answer for each line, so the two can be answered differently", async () => {
     const text = "第1条 社員は速やかに上長へ報告する。\n第1条 会社は速やかに本人に通知する。";

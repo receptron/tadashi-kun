@@ -35,6 +35,10 @@ describe("splitArticles", () => {
       splitArticles("1)3日以内に出す。\n(2)5日。\n（３）６日。").map((article) => article.label),
       ["1)（1行目）", "(2)（2行目）", "（３）（3行目）"],
     );
+    assert.deepEqual(
+      splitArticles("１．準備する。\n２）確かめる。").map((article) => article.label),
+      ["１．（1行目）", "２）（2行目）"],
+    );
   });
 
   it("does not read a number, a bare item mark or an article as an item", () => {

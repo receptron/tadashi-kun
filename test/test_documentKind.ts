@@ -40,7 +40,9 @@ describe("guessDocumentKind", () => {
     assert.equal(kindOf("各位\nお知らせ\n仕様\n画面"), "notice");
     assert.equal(kindOf("第1条 社員は規程と規則を守る。甲"), "regulation");
   });
+});
 
+describe("document kind names, focus and contract words", () => {
   it("names every kind and says what to look at for it", () => {
     DOCUMENT_KINDS.forEach((kind) => {
       assert.ok(DOCUMENT_KIND_NAMES[kind].length > 0);
@@ -55,5 +57,19 @@ describe("guessDocumentKind", () => {
       ["other", /^誰が・いつ・どの場合に・何をするか$/],
     ];
     expected.forEach(([kind, focus]) => assert.match(ambiguityFocus(kind), focus, kind));
+    assert.deepEqual(DOCUMENT_KIND_NAMES, {
+      regulation: "規程",
+      contract: "契約書",
+      procedure: "手順書",
+      specification: "仕様書",
+      notice: "お知らせ",
+      other: "その他の文章",
+    });
+  });
+
+  it("reads each contract word alone as a contract", () => {
+    ["委託者", "受託者", "当事者", "契約"].forEach((word) => {
+      assert.equal(kindOf(`${word}は書類を送る。`), "contract", word);
+    });
   });
 });

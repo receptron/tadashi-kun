@@ -166,10 +166,11 @@ const isSubjectAt = (tokens: Token[], index: number): boolean => {
   return !PARTIES.includes(actor.surface) || !KANJI_END.test(tokens[index - 2]?.surface ?? "");
 };
 
-// A が-marked actor counts as the subject only in these shapes: nothing that says something
-// (a verb, an adjective, 担当の) stands between it and the final action, or what stands there is
-// a condition such as 出張する場合. Any other clause may describe a noun (顧客が指定した書類を),
-// so the question is asked; this deliberately asks about some sentences that do name the actor.
+// A が-marked actor counts as the subject only in two shapes: only plain words (nouns, particles
+// that mark a case, commas, adverbs) stand between it and the final action;
+// or one action ends right before a condition noun (出張する場合は) with plain words on either side.
+// Any other clause may describe a noun (顧客が指定した書類を, 甲が責任者である案件を), so the
+// question is asked; this deliberately asks about some sentences that do name the actor.
 const CONDITION_NOUNS = new Set([
   "場合",
   "とき",
@@ -184,10 +185,18 @@ const CONDITION_NOUNS = new Set([
   "都度",
 ]);
 
-const saysSomething = (token: Token, next: Token | undefined): boolean =>
+const CASE_PARTICLES = new Set(["を", "に", "へ", "と", "で", "から", "まで", "より", "は", "も"]);
+
+const isPlain = (token: Token): boolean =>
+  token.pos === "名詞" ||
+  (token.pos === "助詞" && CASE_PARTICLES.has(token.surface)) ||
+  token.pos === "記号" ||
+  token.pos === "副詞";
+
+const isActionPart = (token: Token): boolean =>
   token.pos === "動詞" ||
-  token.pos === "形容詞" ||
-  (token.posDetail1 === "サ変接続" && next?.surface === "の");
+  token.pos === "助動詞" ||
+  (token.pos === "名詞" && token.posDetail1 === "サ変接続");
 
 const isFinalAction = (token: Token, next: Token | undefined): boolean =>
   isActionNoun(token, next) ||
@@ -196,11 +205,19 @@ const isFinalAction = (token: Token, next: Token | undefined): boolean =>
 const finalActionAt = (tokens: Token[]): number =>
   tokens.reduce((last, token, at) => (isFinalAction(token, tokens[at + 1]) ? at : last), -1);
 
+const trailingActionStart = (tokens: Token[]): number =>
+  tokens.reduce((start, token, at) => (isActionPart(token) ? start : at + 1), 0);
+
+const isConditionClause = (between: Token[], at: number): boolean => {
+  if (!CONDITION_NOUNS.has(between[at].surface)) return false;
+  const before = between.slice(0, at);
+  const head = before.slice(0, trailingActionStart(before));
+  return head.every(isPlain) && between.slice(at + 1).every(isPlain);
+};
+
 const governsFinalAction = (tokens: Token[], index: number): boolean => {
   const between = tokens.slice(index + 1, Math.max(index + 1, finalActionAt(tokens)));
-  if (between.some((token) => token.pos === "名詞" && CONDITION_NOUNS.has(token.surface)))
-    return true;
-  return !between.some((token, at) => saysSomething(token, between[at + 1]));
+  return between.every(isPlain) || between.some((__token, at) => isConditionClause(between, at));
 };
 
 const isSubjectMarker = (tokens: Token[], index: number): boolean => {
@@ -325,18 +342,23 @@ const articleCandidates = (article: Article, tokenize: Tokenize, actors: string[
 };
 
 // Two lines can both be 第1条; their questions are told apart by which one they come from,
-// or the two would share one saved answer.
-const sameLabelNote = (articles: Article[], index: number): string => {
-  const label = articles[index].label;
-  if (articles.filter((article) => article.label === label).length < 2) return "";
-  const nth = articles.slice(0, index + 1).filter((article) => article.label === label).length;
-  return `（${nth}つ目の${label}）`;
+// or the two would share one saved answer. Counted in one pass, so long texts stay fast.
+const sameLabelNotes = (articles: Article[]): string[] => {
+  const totals = new Map<string, number>();
+  articles.forEach((article) => totals.set(article.label, (totals.get(article.label) ?? 0) + 1));
+  const seen = new Map<string, number>();
+  return articles.map(({ label }) => {
+    const nth = (seen.get(label) ?? 0) + 1;
+    seen.set(label, nth);
+    return (totals.get(label) ?? 0) > 1 ? `（${nth}つ目の${label}）` : "";
+  });
 };
 
 export const detectCandidates = (articles: Article[], tokenize: Tokenize): Candidate[] => {
   const actors = actorOptions(articles.map((article) => article.text).join("\n"));
+  const notes = sameLabelNotes(articles);
   return articles.flatMap((article, index) => {
-    const note = sameLabelNote(articles, index);
+    const note = notes[index];
     return articleCandidates(article, tokenize, actors).map((candidate) => ({
       ...candidate,
       question: `${note}${candidate.question}`,
