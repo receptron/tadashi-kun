@@ -322,6 +322,8 @@ describe("detectCandidates on the shape between an actor and the action", () => 
       ["「甲は契約を解除する」と記載する。", "「記載する」のは誰ですか？"],
       ["「顧客は無料」と表示する。", "「表示する」のは誰ですか？"],
       ["甲が作成した文書は無効だ。", "「作成する」のは誰ですか？"],
+      ["社員が作成した文書は無効だ。", "「作成する」のは誰ですか？"],
+      ["社員が担当の案件を記録する。", "「記録する」のは誰ですか？"],
     ];
     asked.forEach(([text, question]) => assert.equal(subjectQuestion(text), question, text));
     [
@@ -373,6 +375,8 @@ describe("detectCandidates on party words, wrapped actions and quotations", () =
       "社員は不在のため、荷物を持ち帰る。",
       "社員は「顧客は無料」と表示する。",
       "社員が上長に業務の結果を報告する。",
+      "「社外秘」。社員は上長へ報告する。",
+      "「利用は自由。」社員は上長へ報告する。",
     ].forEach((text) => assert.deepEqual(questionsOf(text), [], text));
     ["甲は乙に通知する。", "顧客が上長に業務の結果を報告する。"].forEach((text) =>
       assert.ok(questionsOf(text)[0]?.endsWith("のは誰ですか？"), text),

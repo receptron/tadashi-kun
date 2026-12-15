@@ -38,3 +38,6 @@ export const splitSentences = (text: string): string[] =>
     .split(/(?<=。)/)
     .map((sentence) => sentence.trim())
     .filter((sentence) => sentence.length > 0);
+
+// How a line is shown to the language model: its label, a space, its text.
+export const renderedLine = (article: Article): string => `${article.label} ${article.text}`;

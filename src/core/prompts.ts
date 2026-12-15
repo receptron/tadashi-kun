@@ -1,4 +1,4 @@
-import type { Article } from "./articles.js";
+import { renderedLine, type Article } from "./articles.js";
 import type { Candidate } from "./detect.js";
 import {
   ambiguityFocus,
@@ -47,8 +47,7 @@ const FORMALIZE_SYSTEM = [
   "- 答えが「書き足す」「決めない（目安でよい）」のような直し方の選択なら、選んだ向き（例:「挙げたもの以外も入る」）は守り、まだ書かれていない中身（例: 何が入るか、何日以内か）だけを決まっていないこととして limitations に書いてください。中身を推測して足さないでください。",
 ].join("\n");
 
-const articleLines = (articles: Article[]): string =>
-  articles.map((article) => `${article.label} ${article.text}`).join("\n");
+const articleLines = (articles: Article[]): string => articles.map(renderedLine).join("\n");
 
 const candidateLines = (candidates: Candidate[]): string =>
   candidates.length === 0
@@ -61,18 +60,25 @@ const candidateLines = (candidates: Candidate[]): string =>
         .join("\n");
 
 // Answers saved before items were numbered name 「3行目」; show the label the list uses now.
-const currentLabel = (articles: Article[], reference: string): string =>
-  articles.find((article) => article.label.endsWith(`（${reference}）`))?.label ?? reference;
+const LINE_NOTE = /（([0-9]+行目)）$/;
 
-const answerLines = (articles: Article[], answers: Answer[]): string =>
-  answers.length === 0
+const currentLabels = (articles: Article[]): Map<string, string> =>
+  articles.reduce((labels, article) => {
+    const note = LINE_NOTE.exec(article.label)?.[1];
+    return note === undefined || labels.has(note) ? labels : labels.set(note, article.label);
+  }, new Map<string, string>());
+
+const answerLines = (articles: Article[], answers: Answer[]): string => {
+  const current = currentLabels(articles);
+  return answers.length === 0
     ? "（答えなし）"
     : answers
         .map((answer) => {
-          const labels = answer.articles.map((reference) => currentLabel(articles, reference));
+          const labels = answer.articles.map((reference) => current.get(reference) ?? reference);
           return `- [${labels.join("・")}] ${answer.question} → ${answer.answer}`;
         })
         .join("\n");
+};
 
 const kindLines = (kind: DocumentKind): string =>
   `## 文章の種類\n${DOCUMENT_KIND_NAMES[kind]}（特に見るところ: ${ambiguityFocus(kind)}）`;

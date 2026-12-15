@@ -1,4 +1,4 @@
-import { splitArticles, type Article } from "./articles.js";
+import { renderedLine, splitArticles, type Article } from "./articles.js";
 import type { Formalization, Rule } from "./schema.js";
 
 // A label without its line note: 1.（2行目） and 1.（5行目） both carry the item mark 1.
@@ -8,6 +8,7 @@ const itemMark = (label: string): string => label.replace(/（[0-9]+行目）$/,
 // each rule costs one lookup however many lines share a number.
 type LineIndex = {
   byText: Map<string, Article[]>;
+  byRendered: Map<string, Article[]>;
   byLabel: Map<string, Article[]>;
   byMark: Map<string, Article[]>;
 };
@@ -26,20 +27,26 @@ const grouped = (articles: readonly Article[], key: (article: Article) => string
 
 const indexLines = (articles: readonly Article[]): LineIndex => ({
   byText: grouped(articles, (article) => article.text),
+  byRendered: grouped(articles, renderedLine),
   byLabel: grouped(articles, (article) => keyOf(article.label, article.text)),
   byMark: grouped(articles, (article) => keyOf(itemMark(article.label), article.text)),
 });
 
-// The lines a source can be read as: the source as written, as some line's text; and, when it starts
-// with a number, the line with that number and the rest as its text. A rule with the wrong number,
+// The lines a source can be read as: the source as written, as some line's text or as a line
+// exactly as the prompt showed it (「2行目 署名する。」); and, when it starts with a number, the line
+// with that number and the rest as its text. A rule with the wrong number,
 // or a source that reads as two different lines, confirms nothing.
 const readings = (rule: Rule, lines: LineIndex): Article[] => {
   const raw = rule.source.trim();
   const read = splitArticles(raw);
   const numbered = read.length === 1 && read[0].text !== raw ? read[0] : undefined;
-  if (numbered === undefined) return lines.byLabel.get(keyOf(rule.article.trim(), raw)) ?? [];
+  const asShown = lines.byRendered.get(raw) ?? [];
+  if (numbered === undefined)
+    return [
+      ...new Set([...(lines.byLabel.get(keyOf(rule.article.trim(), raw)) ?? []), ...asShown]),
+    ];
   const byNumber = lines.byMark.get(keyOf(itemMark(numbered.label), numbered.text)) ?? [];
-  return [...new Set([...(lines.byText.get(raw) ?? []), ...byNumber])];
+  return [...new Set([...(lines.byText.get(raw) ?? []), ...byNumber, ...asShown])];
 };
 
 const copiedLine = (rule: Rule, lines: LineIndex): Article | undefined => {
