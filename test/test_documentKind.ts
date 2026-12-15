@@ -67,6 +67,18 @@ describe("document kind names, focus and contract words", () => {
     });
   });
 
+  it("reads every clue word, twice, as its kind", () => {
+    const clues: [string, string[]][] = [
+      ["notice", ["お知らせ", "各位", "ご案内", "ご注意", "ください"]],
+      ["specification", ["仕様", "要件", "機能", "画面", "入力値", "システム"]],
+      ["procedure", ["手順", "作業", "まず", "次に", "操作", "確認する"]],
+      ["regulation", ["規程", "規則", "規定", "社員", "従業員"]],
+    ];
+    clues.forEach(([kind, words]) =>
+      words.forEach((word) => assert.equal(kindOf(`${word}\n${word}`), kind, word)),
+    );
+  });
+
   it("reads each contract word alone as a contract", () => {
     ["委託者", "受託者", "当事者", "契約"].forEach((word) => {
       assert.equal(kindOf(`${word}は書類を送る。`), "contract", word);

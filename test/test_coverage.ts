@@ -4,11 +4,15 @@ import { splitArticles } from "../src/core/articles.js";
 import { unformalizedArticles } from "../src/core/coverage.js";
 import { formalizationOf, rule } from "./helpers.js";
 
+// Each rule names a label and copies that line's text, as the prompt asks.
 const labelsLeftOut = (text: string, ruleArticles: string[]): string[] => {
-  const rules = ruleArticles.map((article) => ({ ...rule("r", [], "all", []), article }));
-  return unformalizedArticles(splitArticles(text), formalizationOf([], rules)).map(
-    (article) => article.label,
-  );
+  const articles = splitArticles(text);
+  const rules = ruleArticles.map((article) => ({
+    ...rule("r", [], "all", []),
+    article,
+    source: articles.find((line) => line.label === article.trim())?.text ?? "",
+  }));
+  return unformalizedArticles(articles, formalizationOf([], rules)).map((line) => line.label);
 };
 
 describe("unformalizedArticles", () => {
@@ -82,5 +86,32 @@ describe("unformalizedArticles with a source that quotes another line", () => {
       covered.map((a) => a.text),
       ["申請する。"],
     );
+  });
+});
+
+describe("unformalizedArticles needs the copied text of the line", () => {
+  it("lists a line whose rule paraphrases it or copies only part of it", () => {
+    const text = "第1条 社員は出張の前に申請する。";
+    ["社員は申請する。", "出張の前に申請する"].forEach((source) => {
+      const rules = [{ ...rule("r", [], "all", []), article: "第1条", source }];
+      const left = unformalizedArticles(splitArticles(text), formalizationOf([], rules));
+      assert.equal(left.length, 1, source);
+    });
+  });
+
+  it("does not credit a line when the source copies another line with a number in front", () => {
+    const cases: [string, string, string][] = [
+      ["1. 申請する。\n1. 通知する。", "1.（2行目）", "1. 申請する。"],
+      ["第 １ 条 申請する。\n第1条 通知する。", "第1条", "第 １ 条 申請する。"],
+      ["第１条 申請する。\n第1条 通知する。", "第1条", "第1条 申請する。"],
+    ];
+    cases.forEach(([text, article, source]) => {
+      const rules = [{ ...rule("r", [], "all", []), article, source }];
+      const left = unformalizedArticles(splitArticles(text), formalizationOf([], rules));
+      assert.ok(
+        left.some((line) => line.text === "通知する。"),
+        `${text} / ${source}`,
+      );
+    });
   });
 });

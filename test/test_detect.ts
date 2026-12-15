@@ -86,6 +86,8 @@ describe("detectCandidates for wording beyond regulations", () => {
     assert.equal(repeated.filter((kind) => kind === "第1条:vague_deadline").length, 1);
     const amounts = kinds("第1条 会社は旅費をおおむね支給し、日当を若干支給する。");
     assert.equal(amounts.filter((kind) => kind === "第1条:vague_quantity").length, 2);
+    const same = kinds("第1条 会社は旅費を若干支給し、日当も若干支給する。");
+    assert.equal(same.filter((kind) => kind === "第1条:vague_quantity").length, 1);
     assert.ok(kinds("第1条 社員は遅滞なく上長へ届け出る。").includes("第1条:vague_deadline"));
   });
 
@@ -267,6 +269,9 @@ describe("detectCandidates on the actor of the final action and repeated questio
       "第1条 甲が提出済みの書類を保管する。",
       "第1条 顧客が必要な書類を上長へ提出する。",
       "第1条 顧客が指定した書類を出張する場合に上長へ提出する。",
+      "第1条 顧客が入室した時を記録する。",
+      "第1条 顧客が入室した日時を記録する。",
+      "第1条 「甲が担当」と記載する。",
     ].forEach((text) => assert.ok(kinds(text).includes("第1条:missing_subject"), text));
     ["場合", "とき", "時", "際", "前", "後", "うち", "間", "ため", "限り", "都度"].forEach(
       (noun) => {

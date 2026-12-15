@@ -168,7 +168,8 @@ const isSubjectAt = (tokens: Token[], index: number): boolean => {
 
 // A が-marked actor counts as the subject only in two shapes: only plain words (nouns, particles
 // that mark a case, commas, adverbs) stand between it and the final action;
-// or one action ends right before a condition noun (出張する場合は) with plain words on either side.
+// or one action ends right before a condition noun (出張する場合は, not 入室した時を) with plain
+// words on either side.
 // Any other clause may describe a noun (顧客が指定した書類を, 甲が責任者である案件を), so the
 // question is asked; this deliberately asks about some sentences that do name the actor.
 const CONDITION_NOUNS = new Set([
@@ -190,7 +191,7 @@ const CASE_PARTICLES = new Set(["を", "に", "へ", "と", "で", "から", "�
 const isPlain = (token: Token): boolean =>
   token.pos === "名詞" ||
   (token.pos === "助詞" && CASE_PARTICLES.has(token.surface)) ||
-  token.pos === "記号" ||
+  (token.pos === "記号" && token.posDetail1 === "読点") ||
   token.pos === "副詞";
 
 const isActionPart = (token: Token): boolean =>
@@ -209,7 +210,7 @@ const trailingActionStart = (tokens: Token[]): number =>
   tokens.reduce((start, token, at) => (isActionPart(token) ? start : at + 1), 0);
 
 const isConditionClause = (between: Token[], at: number): boolean => {
-  if (!CONDITION_NOUNS.has(between[at].surface)) return false;
+  if (!CONDITION_NOUNS.has(between[at].surface) || between[at + 1]?.surface === "を") return false;
   const before = between.slice(0, at);
   const head = before.slice(0, trailingActionStart(before));
   return head.every(isPlain) && between.slice(at + 1).every(isPlain);

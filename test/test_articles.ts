@@ -36,8 +36,10 @@ describe("splitArticles", () => {
       ["1)（1行目）", "(2)（2行目）", "（３）（3行目）"],
     );
     assert.deepEqual(
-      splitArticles("１．準備する。\n２）確かめる。").map((article) => article.label),
-      ["１．（1行目）", "２）（2行目）"],
+      splitArticles("１．準備する。\n２）確かめる。\n１．５倍を払う。").map(
+        (article) => article.label,
+      ),
+      ["１．（1行目）", "２）（2行目）", "3行目"],
     );
   });
 
