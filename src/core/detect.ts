@@ -21,9 +21,8 @@ export type Candidate = {
   reason: string;
 };
 
-// Customers and contract parties: a sentence is often about them rather than done by them.
-const PARTY_NOUNS = ["お客様", "顧客", "買主", "売主", "貸主", "借主"];
-const ACTOR_NOUNS = [
+// Words that mark who acts when followed by は or が.
+const SUBJECT_NOUNS = [
   "社員",
   "従業員",
   "職員",
@@ -36,10 +35,20 @@ const ACTOR_NOUNS = [
   "総務部",
   "経理部",
   "人事部",
+];
+// Customers and contract parties are offered as answers but never silence a question: a sentence
+// is often about them rather than done by them (死亡した顧客は名簿から削除する).
+const ACTOR_NOUNS = [
+  ...SUBJECT_NOUNS,
   "委託者",
   "受託者",
   "当社",
-  ...PARTY_NOUNS,
+  "お客様",
+  "顧客",
+  "買主",
+  "売主",
+  "貸主",
+  "借主",
 ];
 const ACTOR_SUFFIX = /(者|長|部|課|員|社)$/;
 const RECIPIENT_VERBS = new Set(["申請", "提出", "報告", "届出", "届け出", "連絡", "相談", "通知"]);
@@ -154,20 +163,9 @@ const openListCandidates = (article: Article, sentences: TokenizedSentence[]): C
     reason: "挙げたものだけか、ほかも含むかが二通りに読める",
   }));
 
-const isActorNoun = (token: Token): boolean =>
-  token.pos === "名詞" &&
-  (ACTOR_NOUNS.includes(token.surface) ||
-    PARTIES.includes(token.surface) ||
-    ACTOR_SUFFIX.test(token.surface));
-
-// 甲 after 別紙 names a document, not a party.
-const KANJI_END = /[\u4e00-\u9fff々]$/;
-
-const isSubjectAt = (tokens: Token[], index: number): boolean => {
-  const actor = tokens[index - 1];
-  if (actor === undefined || !isActorNoun(actor)) return false;
-  return !PARTIES.includes(actor.surface) || !KANJI_END.test(tokens[index - 2]?.surface ?? "");
-};
+const isActorNoun = (token: Token | undefined): boolean =>
+  token?.pos === "名詞" &&
+  (SUBJECT_NOUNS.includes(token.surface) || ACTOR_SUFFIX.test(token.surface));
 
 // A が-marked actor counts as the subject of the final action only in one permitted shape, read
 // from parts of speech rather than word lists: between them stand only noun phrases that end in a
@@ -176,12 +174,11 @@ const isSubjectAt = (tokens: Token[], index: number): boolean => {
 // — 到着次第、 死亡直後に 不在、 作成した文書を — and asks. This deliberately asks about some
 // sentences that do name the actor, such as 社員が出張する場合は申請する.
 const STRAIGHT_QUOTES = new Set(['"', "＂"]);
-const CASE_PARTICLES = new Set(["を", "に", "へ", "から", "まで", "より", "に対し", "に対して"]);
+const CASE_PARTICLES = new Set(["を", "に", "へ", "から", "まで", "より"]);
 const PLAIN_NOUNS = new Set(["一般", "固有名詞", "サ変接続", "代名詞", "数"]);
 
-// The dictionary reads 乙 as 乙な (stylish); in a contract it names a party.
 const isPlainNoun = (token: Token | undefined): boolean =>
-  token?.pos === "名詞" && (PLAIN_NOUNS.has(token.posDetail1) || PARTIES.includes(token.surface));
+  token?.pos === "名詞" && PLAIN_NOUNS.has(token.posDetail1);
 
 // 総務部へ and 申請書を name a place or a thing; 入院中に, 不在時、 and 到着次第 set a time, and the
 // dictionary marks those time words as usable like adverbs (副詞可能).
@@ -191,9 +188,10 @@ const isPlainSuffix = (token: Token): boolean =>
 const isCaseParticle = (token: Token | undefined): boolean =>
   token?.pos === "助詞" && CASE_PARTICLES.has(token.surface);
 
-// 来店直前に and 到着寸前に set a time around an event, though the dictionary tags 直前 as plain.
+// 来店直前に, 到着寸前まで and 来店直前から set a time around an event, though the dictionary tags
+// 直前 as plain; an object (…を) is not a time.
 const isAroundEvent = (token: Token, previous: Token, beforePrevious: Token | undefined): boolean =>
-  token.surface === "に" &&
+  token.surface !== "を" &&
   beforePrevious?.posDetail1 === "サ変接続" &&
   previous.posDetail1 !== "サ変接続";
 
@@ -281,18 +279,11 @@ const isQuoted = (tokens: Token[], index: number): boolean => {
   return depth > 0 || straightQuotes % 2 === 1;
 };
 
-// A party word marked with は or が counts only in the strict shape and when no clause describes
-// it: 死亡した顧客は名簿から削除する and 顧客は不在のため、 are about the customer, not by them.
-const isPartyWord = (token: Token): boolean =>
-  PARTIES.includes(token.surface) || PARTY_NOUNS.includes(token.surface);
-
-const isPartySubject = (tokens: Token[], index: number): boolean =>
-  !isVerbPart(tokens[index - 2]) && governsFinalAction(tokens, index);
-
+// Every rule here only narrows the one the regulation detector always used (an actor word right
+// before は or が), so no sentence goes quieter than it did there.
 const isSubjectMarker = (tokens: Token[], index: number): boolean => {
   const token = tokens[index];
-  if (token.pos !== "助詞" || !isSubjectAt(tokens, index)) return false;
-  if (isPartyWord(tokens[index - 1]) && !isPartySubject(tokens, index)) return false;
+  if (token.pos !== "助詞" || !isActorNoun(tokens[index - 1])) return false;
   if (token.surface === "は") return !isQuoted(tokens, index);
   return token.surface === "が" && governsFinalAction(tokens, index);
 };
@@ -303,13 +294,20 @@ const hasSubject = (tokens: Token[]): boolean =>
 const isActionNoun = (token: Token, next: Token | undefined): boolean =>
   token.posDetail1 === "サ変接続" && next !== undefined && next.basicForm === "する";
 
-export const mainVerb = (tokens: Token[]): string | null => lastAction(tokens)?.verb ?? null;
+export const mainVerb = (tokens: Token[]): string | null => {
+  const verbs = tokens.flatMap((token, index) => {
+    if (isActionNoun(token, tokens[index + 1])) return [`${token.surface}する`];
+    const isVerb = token.pos === "動詞" && token.posDetail1 === "自立";
+    return isVerb && token.basicForm !== "する" ? [token.basicForm] : [];
+  });
+  return verbs.length > 0 ? verbs[verbs.length - 1] : null;
+};
 
 const isActionVerb = (verb: string): boolean => !NON_ACTION_VERBS.has(verb);
 
 const isRecipientMarker = (token: Token, previous: Token | undefined): boolean =>
   token.pos === "助詞" &&
-  ["に", "へ", "に対し", "に対して"].includes(token.surface) &&
+  (token.surface === "に" || token.surface === "へ") &&
   !(previous !== undefined && TIME_NOUNS.has(previous.surface));
 
 const hasRecipient = (tokens: Token[]): boolean =>
@@ -336,6 +334,7 @@ const sentenceCandidates = (
   actors: string[],
 ): Candidate[] => {
   const verb = mainVerb(tokens);
+  const action = lastAction(tokens)?.verb ?? verb;
   const subject: Candidate[] =
     verb && isActionVerb(verb) && !hasSubject(tokens)
       ? [
@@ -343,7 +342,7 @@ const sentenceCandidates = (
             articles: [article.label],
             kind: "missing_subject",
             excerpt: sentence,
-            question: `「${verb}」のは誰ですか？`,
+            question: `「${action}」のは誰ですか？`,
             options: actors,
             reason: "主語が書かれていない",
           },
@@ -401,7 +400,7 @@ const distinguishRepeats = (candidates: Candidate[]): Candidate[] => {
 
 // 「利用は自由。甲は無料」と表示する is one sentence: a 。 inside a quotation does not end it.
 const isOpenQuote = (text: string): boolean =>
-  (text.match(/「/g) ?? []).length > (text.match(/」/g) ?? []).length ||
+  (text.match(/[「『]/g) ?? []).length > (text.match(/[」』]/g) ?? []).length ||
   (text.match(/["＂]/g) ?? []).length % 2 === 1;
 
 const keepQuotesTogether = (sentences: string[]): string[] =>

@@ -107,13 +107,6 @@ describe("detectCandidates for wording beyond regulations", () => {
     );
   });
 
-  it("counts the parties of a contract and customers as subjects", () => {
-    assert.deepEqual(kinds("第1条 甲は、乙に業務の結果を報告する。"), []);
-    assert.deepEqual(kinds("第1条 乙は、甲に業務の結果を報告する。"), []);
-    assert.deepEqual(kinds("第1条 お客様は、当社に返品を申請する。"), []);
-    assert.ok(kinds("第1条 業務の結果を報告する。").includes("第1条:missing_subject"));
-  });
-
   it("still asks who acts when the only noun is a thing ending like a title", () => {
     assert.ok(kinds("第1条 仕様は別途定める。").includes("第1条:missing_subject"));
   });
@@ -163,12 +156,24 @@ describe("detectCandidates on every party and time word", () => {
     state.tokenize = await createTokenizer();
   });
 
-  it("counts each listed party as a subject", () => {
-    ["丙", "買主", "売主", "貸主", "借主", "顧客", "委託者", "受託者", "お客様"].forEach(
-      (party) => {
-        assert.deepEqual(kinds(`第1条 ${party}は、会社に書類を提出する。`), [], party);
-      },
+  it("asks who acts in a contract and offers the parties as the answers", () => {
+    const [found] = detectCandidates(
+      splitArticles("第1条 甲は、乙に業務の結果を報告する。"),
+      state.tokenize,
     );
+    assert.equal(found.question, "「報告する」のは誰ですか？");
+    assert.ok(found.options.includes("甲") && found.options.includes("乙"));
+    assert.ok(kinds("第1条 お客様は、当社に返品を申請する。").includes("第1条:missing_subject"));
+  });
+
+  it("never lets a customer or a contract party silence the question", () => {
+    ["甲", "乙", "丙", "買主", "売主", "貸主", "借主", "顧客", "お客様"].forEach((party) => {
+      const found = kinds(`第1条 ${party}は、会社に書類を提出する。`);
+      assert.ok(found.includes("第1条:missing_subject"), party);
+    });
+    ["委託者", "受託者"].forEach((role) => {
+      assert.deepEqual(kinds(`第1条 ${role}は、会社に書類を提出する。`), [], role);
+    });
   });
 
   it("asks about every vague deadline word", () => {
@@ -202,7 +207,7 @@ describe("detectCandidates on clauses, repeats and every wording", () => {
       kinds("第1条 顧客が指定した書類を上長へ提出する。").includes("第1条:missing_subject"),
     );
     assert.ok(kinds("第1条 甲が作成した書類を上長へ提出する。").includes("第1条:missing_subject"));
-    assert.deepEqual(kinds("第1条 甲が書類を上長へ提出する。"), []);
+    assert.deepEqual(kinds("第1条 社員が書類を上長へ提出する。"), []);
     assert.deepEqual(kinds("第1条 社員が上長へ申請書を提出する。"), []);
     assert.deepEqual(kinds("第1条 社員は、出張する場合は上長へ申請する。"), []);
     assert.ok(
@@ -368,6 +373,12 @@ describe("detectCandidates on party words, wrapped actions and quotations", () =
       ['"甲は無料"と表示する。', "「表示する」のは誰ですか？"],
       ['"社員は無料"と表示する。', "「表示する」のは誰ですか？"],
       ["「利用は自由。社員は無料」と表示する。", "「表示する」のは誰ですか？"],
+      ["『利用は自由。社員は無料』と表示する。", "「表示する」のは誰ですか？"],
+      ["＂利用は自由。社員は無料＂と表示する。", "「表示する」のは誰ですか？"],
+      ["社員は事故を報告することを義務とする。", "誰に「報告する」のですか？"],
+      ["社員は苦情に対して処理結果を報告する。", "誰に「報告する」のですか？"],
+      ["社員が来店直前まで店内を清掃する。", "「清掃する」のは誰ですか？"],
+      ["社員が来店直前から店内を清掃する。", "「清掃する」のは誰ですか？"],
     ];
     asked.forEach(([text, question]) => assert.deepEqual(questionsOf(text), [question], text));
   });
@@ -378,10 +389,11 @@ describe("detectCandidates on party words, wrapped actions and quotations", () =
       "顧客が来店直前に社員が店内を清掃する。",
       "社員は不在のため、荷物を持ち帰る。",
       "社員は「顧客は無料」と表示する。",
-      "甲は乙に通知する。",
-      "甲は乙に対し通知する。",
-      "顧客が上長に業務の結果を報告する。",
+      "社員が上長に業務の結果を報告する。",
     ].forEach((text) => assert.deepEqual(questionsOf(text), [], text));
+    ["甲は乙に通知する。", "顧客が上長に業務の結果を報告する。"].forEach((text) =>
+      assert.ok(questionsOf(text)[0]?.endsWith("のは誰ですか？"), text),
+    );
   });
 });
 
