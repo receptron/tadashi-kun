@@ -202,9 +202,8 @@ describe("detectCandidates on clauses, repeats and every wording", () => {
     );
     assert.ok(kinds("第1条 甲が作成した書類を上長へ提出する。").includes("第1条:missing_subject"));
     assert.deepEqual(kinds("第1条 甲が書類を上長へ提出する。"), []);
-    assert.deepEqual(kinds("第1条 社員が出張する場合は、上長へ申請する。"), []);
-    assert.deepEqual(kinds("第1条 社員が出張するときは上長へ申請する。"), []);
-    assert.deepEqual(kinds("第1条 社員が出張した際は上長へ報告する。"), []);
+    assert.deepEqual(kinds("第1条 社員が上長へ申請書を提出する。"), []);
+    assert.deepEqual(kinds("第1条 社員は、出張する場合は上長へ申請する。"), []);
     assert.ok(
       kinds("第1条 顧客が指定している書類を上長へ提出する。").includes("第1条:missing_subject"),
     );
@@ -254,7 +253,7 @@ describe("detectCandidates on the actor of the final action and repeated questio
     state.tokenize = await createTokenizer();
   });
 
-  it("asks whenever something stands between a が-marked actor and the action, except a condition", () => {
+  it("asks whenever anything but plain words stands between a が-marked actor and the action", () => {
     [
       "第1条 顧客が会社の様式で作成した書類を上長へ提出する。",
       "第1条 顧客が多い店舗を調査する。",
@@ -278,18 +277,17 @@ describe("detectCandidates on the actor of the final action and repeated questio
       "第1条 顧客が入室した時と場所を記録する。",
       "第1条 甲が選んだ場合分けを記録する。",
     ].forEach((text) => assert.ok(kinds(text).includes("第1条:missing_subject"), text));
-    ["場合", "とき", "時", "際", "前", "後", "うち", "間", "ため", "限り", "都度"].forEach(
-      (noun) => {
-        const found = kinds(`第1条 社員が出張する${noun}は上長へ報告する。`);
-        assert.ok(!found.includes("第1条:missing_subject"), noun);
-      },
-    );
+    [
+      "第1条 甲が死亡した場合は相続人に通知する。",
+      "第1条 顧客が死亡した場合は口座を凍結する。",
+      "第1条 顧客が不在時は荷物を持ち帰る。",
+      "第1条 社員が出張する場合は、上長へ申請する。",
+      "第1条 社員が出張した際は上長へ報告する。",
+    ].forEach((text) => assert.ok(kinds(text).includes("第1条:missing_subject"), text));
     [
       "社員が事前に上長へ申請する。",
       "社員が、必ず総務部へ申請する。",
-      "社員が出張した際は報告する。",
-      "社員が出張するときに申請する。",
-      "社員が出張する場合、上長へ申請する。",
+      "社員が本社から支店まで書類を届ける。",
     ].forEach((text) => assert.ok(!kinds(`第1条 ${text}`).includes("第1条:missing_subject"), text));
   });
 

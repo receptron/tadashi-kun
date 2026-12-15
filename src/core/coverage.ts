@@ -4,24 +4,26 @@ import type { Formalization, Rule } from "./schema.js";
 // A label without its line note: 1.（2行目） and 1.（5行目） both carry the item mark 1.
 const itemMark = (label: string): string => label.replace(/（[0-9]+行目）$/, "");
 
-// The body a rule copied. A leading number is dropped only when it is the rule's own number; if
-// the source as written is also some line's body, the two readings disagree and nothing is copied.
-const copiedBody = (rule: Rule, articles: readonly Article[]): string | undefined => {
+// The lines a source can be read as: the source as written, as some line's text; and, when it starts
+// with a number, the line with that number and the rest as its text. A rule with the wrong number,
+// or a source that reads as two different lines, confirms nothing.
+const readings = (rule: Rule, articles: readonly Article[]): Article[] => {
   const raw = rule.source.trim();
+  const label = rule.article.trim();
   const read = splitArticles(raw);
-  if (read.length !== 1 || read[0].text === raw) return raw;
-  if (itemMark(read[0].label) !== itemMark(rule.article.trim())) return raw;
-  return articles.some((article) => article.text === raw) ? undefined : read[0].text;
+  const numbered = read.length === 1 && read[0].text !== raw ? read[0] : undefined;
+  if (numbered === undefined)
+    return articles.filter((article) => article.label === label && article.text === raw);
+  const byNumber = articles.filter(
+    (article) =>
+      itemMark(article.label) === itemMark(numbered.label) && article.text === numbered.text,
+  );
+  return [...new Set([...articles.filter((article) => article.text === raw), ...byNumber])];
 };
 
-// The one line a rule is confirmed to have copied: its number matches and its body is that line's
-// text, and no other line with the number matches. A paraphrase or a partial copy confirms nothing.
 const copiedLine = (rule: Rule, articles: readonly Article[]): Article | undefined => {
-  const body = copiedBody(rule, articles);
-  if (body === undefined) return undefined;
-  const label = rule.article.trim();
-  const matching = articles.filter((article) => article.label === label && article.text === body);
-  return matching.length === 1 ? matching[0] : undefined;
+  const found = readings(rule, articles);
+  return found.length === 1 && found[0].label === rule.article.trim() ? found[0] : undefined;
 };
 
 // A line no rule is confirmed to have copied is listed, so an omission is never silent.

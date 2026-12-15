@@ -166,42 +166,18 @@ const isSubjectAt = (tokens: Token[], index: number): boolean => {
   return !PARTIES.includes(actor.surface) || !KANJI_END.test(tokens[index - 2]?.surface ?? "");
 };
 
-// A が-marked actor counts as the subject only in two shapes: only plain words (nouns, particles
-// that mark a case, commas, adverbs) stand between it and the final action;
-// or one action ends right before a condition noun (出張する場合は, not 入室した時を) with plain
-// words on either side.
-// Any other clause may describe a noun (顧客が指定した書類を, 甲が責任者である案件を), so the
-// question is asked; this deliberately asks about some sentences that do name the actor.
-const CONDITION_NOUNS = new Set([
-  "場合",
-  "とき",
-  "時",
-  "際",
-  "前",
-  "後",
-  "うち",
-  "間",
-  "ため",
-  "限り",
-  "都度",
-]);
-
-// と and で are left out: 不在と判断する and 不在で持ち帰る say something about the actor.
-const CASE_PARTICLES = new Set(["を", "に", "へ", "から", "まで", "より", "は", "も"]);
-
-// What may follow a condition noun: 場合は, ときに, 際、 — not 時を, 時と場所, 場合分け.
-const AFTER_CONDITION = new Set(["は", "に", "も", "、"]);
+// A が-marked actor counts as the subject only when plain words alone (nouns, the case particles
+// below, commas, adverbs) stand between it and the final action. Anything else may be a clause of
+// its own: 顧客が指定した書類を describes a noun, 甲が死亡した場合は sets a condition whose actor is
+// not the one who acts, 顧客が不在時は starts a new topic. Those ask; this deliberately asks about
+// some sentences that do name the actor, such as 社員が出張する場合は申請する.
+const CASE_PARTICLES = new Set(["を", "に", "へ", "から", "まで", "より"]);
 
 const isPlain = (token: Token): boolean =>
   token.pos === "名詞" ||
   (token.pos === "助詞" && CASE_PARTICLES.has(token.surface)) ||
   (token.pos === "記号" && token.posDetail1 === "読点") ||
   token.pos === "副詞";
-
-const isActionPart = (token: Token): boolean =>
-  token.pos === "動詞" ||
-  token.pos === "助動詞" ||
-  (token.pos === "名詞" && token.posDetail1 === "サ変接続");
 
 const isFinalAction = (token: Token, next: Token | undefined): boolean =>
   isActionNoun(token, next) ||
@@ -210,22 +186,8 @@ const isFinalAction = (token: Token, next: Token | undefined): boolean =>
 const finalActionAt = (tokens: Token[]): number =>
   tokens.reduce((last, token, at) => (isFinalAction(token, tokens[at + 1]) ? at : last), -1);
 
-const trailingActionStart = (tokens: Token[]): number =>
-  tokens.reduce((start, token, at) => (isActionPart(token) ? start : at + 1), 0);
-
-const isConditionClause = (between: Token[], at: number): boolean => {
-  const next = between[at + 1];
-  if (!CONDITION_NOUNS.has(between[at].surface)) return false;
-  if (next !== undefined && !AFTER_CONDITION.has(next.surface)) return false;
-  const before = between.slice(0, at);
-  const head = before.slice(0, trailingActionStart(before));
-  return head.every(isPlain) && between.slice(at + 1).every(isPlain);
-};
-
-const governsFinalAction = (tokens: Token[], index: number): boolean => {
-  const between = tokens.slice(index + 1, Math.max(index + 1, finalActionAt(tokens)));
-  return between.every(isPlain) || between.some((__token, at) => isConditionClause(between, at));
-};
+const governsFinalAction = (tokens: Token[], index: number): boolean =>
+  tokens.slice(index + 1, Math.max(index + 1, finalActionAt(tokens))).every(isPlain);
 
 const isSubjectMarker = (tokens: Token[], index: number): boolean => {
   const token = tokens[index];
@@ -312,26 +274,35 @@ type TokenizedSentence = { sentence: string; tokens: Token[] };
 
 // A saved answer is keyed by its question, so two places in one article that would ask the same
 // question get the sentence quoted, and then a count if the sentence itself repeats.
-const repeats = (candidates: Candidate[], candidate: Candidate): number =>
-  candidates.filter((other) => other.question === candidate.question).length;
+const questionCounts = (candidates: Candidate[]): Map<string, number> =>
+  candidates.reduce(
+    (counts, { question }) => counts.set(question, (counts.get(question) ?? 0) + 1),
+    new Map<string, number>(),
+  );
 
 const withSentence = (candidate: Candidate): Candidate =>
   candidate.question.startsWith(`「${candidate.excerpt}」`)
     ? candidate
     : { ...candidate, question: `「${candidate.excerpt}」で、${candidate.question}` };
 
-const withCount = (candidates: Candidate[], index: number): Candidate => {
-  const candidate = candidates[index];
-  if (repeats(candidates, candidate) < 2) return candidate;
-  const nth = repeats(candidates.slice(0, index + 1), candidate);
-  return { ...candidate, question: `${candidate.question}（${nth}か所目）` };
+const withCounts = (candidates: Candidate[]): Candidate[] => {
+  const totals = questionCounts(candidates);
+  const seen = new Map<string, number>();
+  return candidates.map((candidate) => {
+    const nth = (seen.get(candidate.question) ?? 0) + 1;
+    seen.set(candidate.question, nth);
+    if ((totals.get(candidate.question) ?? 0) < 2) return candidate;
+    return { ...candidate, question: `${candidate.question}（${nth}か所目）` };
+  });
 };
 
 const distinguishRepeats = (candidates: Candidate[]): Candidate[] => {
-  const quoted = candidates.map((candidate) =>
-    repeats(candidates, candidate) > 1 ? withSentence(candidate) : candidate,
+  const totals = questionCounts(candidates);
+  return withCounts(
+    candidates.map((candidate) =>
+      (totals.get(candidate.question) ?? 0) > 1 ? withSentence(candidate) : candidate,
+    ),
   );
-  return quoted.map((__candidate, index) => withCount(quoted, index));
 };
 
 const articleCandidates = (article: Article, tokenize: Tokenize, actors: string[]): Candidate[] => {

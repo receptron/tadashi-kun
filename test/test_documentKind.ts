@@ -82,6 +82,7 @@ describe("document kind names, focus and contract words", () => {
   it("breaks a tie between procedure and regulation toward procedure, and reads 丙 alone", () => {
     assert.equal(kindOf("手順\n作業\n社員\n規程"), "procedure");
     assert.equal(kindOf("丙は払う。"), "contract");
+    assert.equal(kindOf("甲は各位にお知らせください。"), "contract");
   });
 
   it("reads each contract word alone as a contract", () => {
