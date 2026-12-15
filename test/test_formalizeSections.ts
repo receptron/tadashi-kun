@@ -88,6 +88,22 @@ const run = async (state: State, fake: Fake = {}, confirms: boolean[] = []) => {
   return { prompts, saved, io, result };
 };
 
+const KNOWN_HEADING = "## 先の区切りで決めたこと";
+const KNOWN_PREDICATES_NOTE =
+  "述語（同じ性質には同じ id を使ってください。ここにある述語は predicates に入れ直さなくてかまいません。literals の predicate には、この区切りの predicates の id と、ここにある id のどちらも使えます）:";
+const USED_NAMES_NOTE =
+  "使った名前（rules と assumptions の id には、これと違う名前を使ってください）: ";
+
+// The lines under the handoff heading, up to the next heading, so each line is checked in place.
+const knownBlock = (user: string): string[] => {
+  const lines = user.split("\n");
+  const start = lines.indexOf(KNOWN_HEADING);
+  if (start === -1) return [];
+  const rest = lines.slice(start + 1);
+  const end = rest.findIndex((line) => line.startsWith("## "));
+  return (end === -1 ? rest : rest.slice(0, end)).filter((line) => line !== "");
+};
+
 describe("formalizeStep on a long document", () => {
   it("reads every section and merges them, sharing predicates", async () => {
     const { prompts, saved, io, result } = await run(longState());
@@ -108,15 +124,28 @@ describe("formalizeStep on a long document", () => {
     assert.ok(saved.every((state) => state.formalization === null));
     assert.ok(io.lines.includes("区切り 2/3 を式に直しています…"));
   });
+});
 
+describe("formalizeStep handing a long document's sections on", () => {
   it("hands each section what the sections before it decided", async () => {
     const { prompts } = await run(longState());
     assert.match(prompts[0]?.user ?? "", /3 に分けた、1 番目の区切り/);
     assert.doesNotMatch(prompts[0]?.user ?? "", /先の区切りで決めたこと/);
-    assert.match(prompts[1]?.user ?? "", /対象: 出張/);
-    assert.match(prompts[1]?.user ?? "", /- Shared: 共通の性質\n- Own1: 性質1\n/);
-    assert.match(prompts[1]?.user ?? "", /使った名前.*: rule1、a1$/m);
-    assert.match(prompts[2]?.user ?? "", /- Own2: 性質2/);
+    assert.deepEqual(knownBlock(prompts[1]?.user ?? ""), [
+      "対象: 出張（entity はこれと同じにしてください）",
+      KNOWN_PREDICATES_NOTE,
+      "- Shared: 共通の性質",
+      "- Own1: 性質1",
+      `${USED_NAMES_NOTE}rule1、a1`,
+    ]);
+    assert.deepEqual(knownBlock(prompts[2]?.user ?? ""), [
+      "対象: 出張（entity はこれと同じにしてください）",
+      KNOWN_PREDICATES_NOTE,
+      "- Shared: 共通の性質",
+      "- Own1: 性質1",
+      "- Own2: 性質2",
+      `${USED_NAMES_NOTE}rule1、rule2、a1、a2`,
+    ]);
     prompts.forEach((prompt) => assert.match(prompt.user, /## 文章の種類\n規程/));
   });
 
