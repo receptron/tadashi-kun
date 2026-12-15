@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { statSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
 import { chooseBackend, isBackendRequest } from "../core/backend.js";
@@ -99,8 +99,17 @@ const loadState = async (paths: Paths): Promise<State> => {
   return stateSchema.parse(JSON.parse(raw));
 };
 
+// Written beside the file and renamed over it, so a stop mid-write (Ctrl+C after an answer)
+// leaves the previous complete file rather than a cut-off one that can no longer be read.
 const saveState = async (paths: Paths, state: State): Promise<void> => {
-  await writeFile(paths.state, `${JSON.stringify(state, null, 2)}\n`, "utf8");
+  const partial = `${paths.state}.${process.pid}.tmp`;
+  try {
+    await writeFile(partial, `${JSON.stringify(state, null, 2)}\n`, "utf8");
+    await rename(partial, paths.state);
+  } catch (error) {
+    await rm(partial, { force: true });
+    throw error;
+  }
 };
 
 const sourcePath = (paths: Paths, state: State): string =>
@@ -264,7 +273,7 @@ const runCommand = async (
   const state = await loadState(paths);
   const source = await readSource(sourcePath(paths, state));
   const status = compareSource(state.sourceDigest, source.text);
-  const plan = planSteps(command, state, status);
+  const plan = planSteps(command, state, status, !values["no-llm"]);
   refuseUnreadableCheck(command, source);
   reportUnreadable(source, io);
   reportSourceChange(status, command, state, io);

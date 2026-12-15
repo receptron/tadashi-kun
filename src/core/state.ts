@@ -25,6 +25,8 @@ export const progressSchema = z
   .object({
     questions: z.array(questionSchema).describe("これまでに作った質問（文章全体で通し番号）"),
     sectionsRead: z.number().int().min(0).describe("質問を作り終えた区切りの数"),
+    sectionCount: z.number().int().min(1).describe("区切りの数"),
+    byModel: z.boolean().describe("言語モデルで質問を作ったか（--no-llm なら false）"),
   })
   .describe("たずね終わるまでだけある。途中で止めたとき、続きから始めるためのもの");
 

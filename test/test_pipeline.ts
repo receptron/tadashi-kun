@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import type { z } from "zod";
-import { splitArticles } from "../src/core/articles.js";
-import { detectCandidates } from "../src/core/detect.js";
-import { buildRefinePrompt, type Prompt } from "../src/core/prompts.js";
+import type { Prompt } from "../src/core/prompts.js";
 import { SECTION_CHARS } from "../src/core/sections.js";
 import { formalizationSchema, type Formalization } from "../src/core/schema.js";
 import { sourceDigest } from "../src/core/sourceChange.js";
@@ -71,6 +70,10 @@ const deps = (overrides: Partial<Deps>): Deps => ({
 });
 
 const sourceText = readFileSync(examplePath("出張規程.txt"), "utf8");
+
+// The question request main sent for 出張規程.txt (no dictionary tokens); a short document must
+// still send exactly this. Recompute on main with the request built there if it ever must change.
+const MAIN_REQUEST_SHA256 = "1ad8f05a31297073919f0844720d9ca3fde5b58e079c8b0150ff0690e470f77d";
 
 describe("askStep", () => {
   it("asks the model's questions and records the chosen answers", async () => {
@@ -247,10 +250,83 @@ describe("askStep on a long document", () => {
     const prompts: Prompt[] = [];
     const generate = fakeGenerate({ questions: { questions: [] } }, prompts);
     await askStep(sourceText, emptyState("x"), deps({ generate }));
-    const articles = splitArticles(sourceText);
-    const expected = buildRefinePrompt(articles, detectCandidates(articles, tokenize));
-    assert.deepEqual(prompts, [expected]);
+    const fingerprint = createHash("sha256").update(JSON.stringify(prompts[0])).digest("hex");
+    assert.equal(fingerprint, MAIN_REQUEST_SHA256);
     assert.doesNotMatch(prompts[0]?.user ?? "", /区切り/);
+  });
+
+  it("tells the model which section it reads, and to ask only about it", async () => {
+    const prompts: Prompt[] = [];
+    await askStep(longText, emptyState("x"), deps({ generate: sectionGenerate(prompts) }));
+    assert.ok(
+      prompts[1]?.user.includes(
+        "## 区切り\n長い文章を 3 に分けた、2 番目の区切りです。ほかの区切りは別に調べるので、この区切りの条文についてだけ質問してください。",
+      ),
+    );
+  });
+});
+
+describe("askStep requests and ids", () => {
+  it("keeps the model's own question ids when the document is one section", async () => {
+    const own = { ...questionFor("第3条").questions[0], id: "q7" };
+    const generate = fakeGenerate({ questions: { questions: [own] } });
+    const state = await askStep(sourceText, emptyState("x"), deps({ generate }));
+    assert.deepEqual(
+      state.answers.map((answer) => answer.questionId),
+      ["q7"],
+    );
+  });
+
+  it("sends a repeated label's candidates with their own section", async () => {
+    const text = `第1条 ${"あ".repeat(SECTION_CHARS)}。\n第1条 速やかに送る。`;
+    const prompts: Prompt[] = [];
+    await askStep(text, emptyState("x"), deps({ generate: sectionGenerate(prompts) }));
+    assert.doesNotMatch(prompts[0]?.user ?? "", /速やかに」/);
+    assert.match(prompts[1]?.user ?? "", /（2つ目の第1条）「速やかに」/);
+  });
+
+  it("works without a save callback, as library callers used it", async () => {
+    const { save: __none, ...withoutSave } = deps({});
+    const state = await askStep("速やかに送る。", emptyState("x"), withoutSave);
+    assert.equal(state.progress, undefined);
+  });
+});
+
+describe("askStep switching between using the model and not", () => {
+  const stoppedMidway = async (): Promise<State> => {
+    const { saved, save } = recorder();
+    await askStep(longText, emptyState("x"), deps({ save, generate: sectionGenerate([]) }));
+    return saved[0] ?? emptyState("x");
+  };
+
+  it("starts over, without offering to continue, questions half made by the model", async () => {
+    const stopped = await stoppedMidway();
+    const io = fakeIo({ confirms: [true], inputs: [] });
+    const state = await askStep(longText, stopped, deps({ io, generate: null }));
+    assert.equal(
+      io.lines.some((line) => line.includes("答え済み")),
+      false,
+    );
+    assert.deepEqual(state.answers, []);
+  });
+
+  it("continues, without the model, questions the model had finished making", async () => {
+    const { saved, save } = recorder();
+    await askStep(longText, emptyState("x"), deps({ save, generate: sectionGenerate([]) }));
+    const answeredOne = saved[3] ?? emptyState("x");
+    const state = await askStep(longText, answeredOne, deps({ generate: null }));
+    assert.deepEqual(state.answers, saved[5]?.answers);
+  });
+
+  it("formalizeStep refuses questions stopped partway, before asking the model", async () => {
+    const stopped = await stoppedMidway();
+    const prompts: Prompt[] = [];
+    const generate = fakeGenerate({ formalizations: [formalizationOf([], [])] }, prompts);
+    await assert.rejects(
+      formalizeStep(longText, stopped, deps({ generate })),
+      /質問の途中で止まっています/,
+    );
+    assert.equal(prompts.length, 0);
   });
 });
 

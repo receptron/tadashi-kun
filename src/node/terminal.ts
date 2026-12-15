@@ -12,6 +12,9 @@ const parseChoice = (reply: string, options: string[]): number | null => {
 type Ask = (prompt: string) => Promise<string>;
 
 const INPUT_ENDED = "入力が終わったので止めました";
+const NO_OPTION_FOR_YES =
+  "答えの候補がない質問があり、--yes では答えられません。--yes を外して、答えを書いてください";
+const INTERRUPTED_EXIT_CODE = 130;
 
 // readline rejects with an English "Aborted with Ctrl+D" when the terminal closes its input.
 const askTerminal = async (readline: Interface, prompt: string): Promise<string> => {
@@ -58,14 +61,21 @@ export const createTerminalIo = (assumeYes: boolean): { io: Io; close: () => voi
   const readline = assumeYes
     ? null
     : createInterface({ input: process.stdin, output: process.stdout, terminal: isInteractive() });
+  // Without this, Ctrl+C while the model is thinking only closes the input and the work goes on.
+  readline?.on("SIGINT", () => {
+    process.stdout.write("\n");
+    process.exit(INTERRUPTED_EXIT_CODE);
+  });
   const ask = readline === null ? null : createAsk(readline);
   const print = (line: string) => process.stdout.write(`${line}\n`);
   const io: Io = {
     print,
     choose: async (__question, options) => {
       if (ask === null) {
-        print(`    → ${options[0]}（--yes のため最初の候補を選びました）`);
-        return options[0];
+        const [first] = options;
+        if (first === undefined) throw new Error(NO_OPTION_FOR_YES);
+        print(`    → ${first}（--yes のため最初の候補を選びました）`);
+        return first;
       }
       return chooseInteractively(ask, options);
     },

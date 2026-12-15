@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { COMMANDS, isCommand, isUnfinished, planSteps, type Command } from "../src/core/plan.js";
+import {
+  canContinue,
+  COMMANDS,
+  isCommand,
+  isUnfinished,
+  planSteps,
+  type Command,
+} from "../src/core/plan.js";
 import type { SourceStatus } from "../src/core/sourceChange.js";
 import { emptyState, type State } from "../src/core/state.js";
 import { loadExampleState } from "./helpers.js";
@@ -92,7 +99,7 @@ describe("planSteps with questions stopped partway", () => {
   const stopped: State = {
     ...empty,
     answers: answeredOnly.answers.slice(0, 1),
-    progress: { questions: [], sectionsRead: 1 },
+    progress: { questions: [], sectionsRead: 1, sectionCount: 2, byModel: true },
   };
 
   it("check and ask continue the questions without discarding the answers", () => {
@@ -106,6 +113,24 @@ describe("planSteps with questions stopped partway", () => {
     assert.deepEqual(planSteps("ask", stopped, "unknown").discards, []);
     assert.equal(isUnfinished(stopped), true);
     assert.equal(isUnfinished(answeredOnly), false);
+  });
+
+  it("names the answers it discards when the questions were half made the other way", () => {
+    const withoutModel = (command: Command) => planSteps(command, stopped, "unchanged", false);
+    assert.deepEqual(withoutModel("ask").discards, ["保存済みの答え 1 件"]);
+    assert.deepEqual(withoutModel("check").discards, ["保存済みの答え 1 件"]);
+    const madeAll: State = {
+      ...stopped,
+      progress: { questions: [], sectionsRead: 2, sectionCount: 2, byModel: true },
+    };
+    assert.deepEqual(planSteps("ask", madeAll, "unchanged", false).discards, []);
+    assert.equal(canContinue(madeAll, false), true);
+    assert.equal(canContinue(stopped, false), false);
+  });
+
+  it("makes the formula again when a saved one sits beside unfinished questions", () => {
+    const mixed: State = { ...stopped, formalization: full.formalization };
+    assert.equal(planSteps("check", mixed, "unchanged").formalize, true);
   });
 
   it("starts over, naming the answers it discards, once the text has changed", () => {

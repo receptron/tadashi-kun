@@ -1,6 +1,7 @@
 import { splitArticles, type Article } from "../core/articles.js";
 import { unformalizedArticles } from "../core/coverage.js";
-import { detectCandidates, type Tokenize } from "../core/detect.js";
+import { detectCandidatesByArticle, type Tokenize } from "../core/detect.js";
+import { canContinue, isUnfinished, UNFINISHED_MESSAGE } from "../core/plan.js";
 import { DOCUMENT_KIND_NAMES, guessDocumentKind, type DocumentKind } from "../core/documentKind.js";
 import { describeAnalysis, describeFormalization } from "../core/explain.js";
 import { generateLean } from "../core/lean.js";
@@ -32,7 +33,7 @@ export type Io = {
 
 export type Deps = {
   io: Io;
-  save: (state: State) => Promise<void>;
+  save?: (state: State) => Promise<void>;
   tokenize: Tokenize;
   generate: GenerateJson | null;
   runLean: ((source: string) => Promise<LeanRun>) | null;
@@ -46,17 +47,31 @@ const announceKind = (articles: Article[], io: Io): DocumentKind => {
   return kind;
 };
 
-const freshProgress = (): Progress => ({ questions: [], sectionsRead: 0 });
-
-// Continuing is only offered for the same document: answers to another text would be wrong.
-const startingProgress = async (state: State, digest: string, io: Io): Promise<State> => {
-  const fresh = { ...state, answers: [], progress: freshProgress() };
-  if (state.progress === undefined || state.sourceDigest !== digest) return fresh;
+// Continuing is offered only for the same document, made the same way; otherwise the answers
+// would not belong to the questions. A fresh start has no progress yet.
+const startingProgress = async (state: State, digest: string, deps: Deps): Promise<State> => {
+  const { progress: __old, ...fresh } = { ...state, answers: [] };
+  if (state.sourceDigest !== digest || !canContinue(state, deps.generate !== null)) return fresh;
   const answered = `答えた質問 ${state.answers.length} 問`;
-  return (await io.confirm(`前回の続きから始めますか？（${answered}）`)) ? state : fresh;
+  return (await deps.io.confirm(`前回の続きから始めますか？（${answered}）`)) ? state : fresh;
 };
 
-const progressOf = (state: State): Progress => state.progress ?? freshProgress();
+const EMPTY_PROGRESS: Progress = {
+  questions: [],
+  sectionsRead: 0,
+  sectionCount: 1,
+  byModel: false,
+};
+
+const progressOf = (state: State): Progress => state.progress ?? EMPTY_PROGRESS;
+
+const isCollected = (state: State): boolean =>
+  state.progress !== undefined && state.progress.sectionsRead >= state.progress.sectionCount;
+
+const saved = async (state: State, deps: Deps): Promise<State> => {
+  await deps.save?.(state);
+  return state;
+};
 
 const readSection = async (
   state: State,
@@ -64,11 +79,9 @@ const readSection = async (
   generate: GenerateJson,
   deps: Deps,
 ): Promise<State> => {
-  const { questions } = progressOf(state);
-  if (section.position.total > 1)
-    deps.io.print(
-      `区切り ${section.position.index + 1}/${section.position.total} の質問を作っています…`,
-    );
+  const progress = progressOf(state);
+  const { index, total } = section.position;
+  if (total > 1) deps.io.print(`区切り ${index + 1}/${total} の質問を作っています…`);
   const prompt = buildRefinePrompt(
     section.articles,
     section.candidates,
@@ -76,29 +89,38 @@ const readSection = async (
     section.position,
   );
   const found = (await generate(questionListSchema, prompt)).questions;
-  const progress = {
-    questions: [...questions, ...renumberQuestions(found, questions.length)],
-    sectionsRead: section.position.index + 1,
-  };
-  const next = { ...state, progress };
-  await deps.save(next);
-  return next;
+  // One request keeps the model's own ids, as before; several are numbered across the document.
+  const numbered = total > 1 ? renumberQuestions(found, progress.questions.length) : found;
+  const questions = [...progress.questions, ...numbered];
+  return saved({ ...state, progress: { ...progress, questions, sectionsRead: index + 1 } }, deps);
+};
+
+const collectByModel = (
+  state: State,
+  tasks: SectionTask[],
+  generate: GenerateJson,
+  deps: Deps,
+): Promise<State> => {
+  const { questions, sectionsRead } = progressOf(state);
+  const progress = { questions, sectionsRead, sectionCount: tasks.length, byModel: true };
+  return tasks
+    .slice(sectionsRead)
+    .reduce<Promise<State>>(
+      async (collected, task) => readSection(await collected, task, generate, deps),
+      Promise.resolve({ ...state, progress }),
+    );
 };
 
 const collectQuestions = async (state: State, articles: Article[], deps: Deps): Promise<State> => {
   const kind = announceKind(articles, deps.io);
-  const candidates = detectCandidates(articles, deps.tokenize);
+  if (isCollected(state)) return state;
+  const byArticle = detectCandidatesByArticle(articles, deps.tokenize);
   const { generate } = deps;
-  if (generate === null)
-    return {
-      ...state,
-      progress: { questions: candidatesToQuestions(candidates), sectionsRead: 1 },
-    };
-  const tasks = sectionTasks(articles, candidates, kind).slice(progressOf(state).sectionsRead);
-  return tasks.reduce<Promise<State>>(
-    async (collected, task) => readSection(await collected, task, generate, deps),
-    Promise.resolve(state),
-  );
+  if (generate !== null)
+    return collectByModel(state, sectionTasks(articles, byArticle, kind), generate, deps);
+  const questions = candidatesToQuestions(byArticle.flat());
+  const progress = { questions, sectionsRead: 1, sectionCount: 1, byModel: false };
+  return saved({ ...state, progress }, deps);
 };
 
 const askOne = async (question: Question, position: string, io: Io): Promise<Answer> => {
@@ -122,9 +144,7 @@ const askRemaining = async (state: State, deps: Deps): Promise<State> => {
     const current = await asked;
     const position = `（${current.answers.length + 1}/${questions.length}）`;
     const answer = await askOne(question, position, deps.io);
-    const next = { ...current, answers: [...current.answers, answer] };
-    await deps.save(next);
-    return next;
+    return saved({ ...current, answers: [...current.answers, answer] }, deps);
   }, Promise.resolve(state));
 };
 
@@ -132,7 +152,7 @@ const finished = ({ progress: __done, ...state }: State): State => state;
 
 export const askStep = async (text: string, state: State, deps: Deps): Promise<State> => {
   const digest = sourceDigest(text);
-  const started = await startingProgress(state, digest, deps.io);
+  const started = await startingProgress(state, digest, deps);
   const base = { ...started, sourceDigest: digest, formalization: null };
   const collected = await collectQuestions(base, splitArticles(text), deps);
   announceCount(collected, deps.io);
@@ -180,6 +200,7 @@ const formalizeRound = async (
 export const formalizeStep = async (text: string, state: State, deps: Deps): Promise<State> => {
   if (deps.generate === null)
     throw new Error("論理式に直すには言語モデルが要ります（--no-llm は使えません）");
+  if (isUnfinished(state)) throw new Error(UNFINISHED_MESSAGE);
   if (hasStaleAnswers(state, text)) throw new Error(STALE_ANSWERS_MESSAGE);
   const formalization = await formalizeRound(text, state, deps, deps.generate, [], 1);
   return { ...state, sourceDigest: sourceDigest(text), formalization };

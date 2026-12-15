@@ -62,33 +62,37 @@ describe(`splitSections (seed ${seed})`, () => {
 });
 
 describe(`candidatesBySection (seed ${seed})`, () => {
-  it("puts every candidate in exactly one section, the one holding its first article", () => {
+  it("puts every line's candidates, in order, in the section holding that line", () => {
     const random = createRandom(seed);
     Array.from({ length: RUNS }).forEach(() => {
       const articles = randomArticles(random);
       const sections = splitSections(articles, BUDGET_CHARS);
-      const labels = articles.map((article) => article.label);
-      const candidates = labels.map((label) => candidateFor([label, "どこにもない条文"]));
-      const assigned = candidatesBySection(candidates, sections);
+      const byArticle = articles.map((article) =>
+        Array.from({ length: Math.floor(random() * 3) }, (__, n) =>
+          candidateFor([article.label, String(n)]),
+        ),
+      );
+      const assigned = candidatesBySection(byArticle, sections);
       assert.equal(assigned.length, sections.length);
-      assert.deepEqual(assigned.flat(), candidates);
-      assigned.forEach((group, index) =>
-        group.forEach((candidate) =>
-          assert.ok(sections[index]?.some((article) => article.label === candidate.articles[0])),
+      assert.deepEqual(assigned.flat(), byArticle.flat());
+      sections.forEach((section, index) =>
+        assert.deepEqual(
+          assigned[index],
+          byArticle
+            .filter((__, line) => section.some((article) => article === articles[line]))
+            .flat(),
         ),
       );
     });
   });
 
-  it("keeps a candidate whose article is in no section, in the first section", () => {
-    const sections = [[{ label: "第1条", text: "a" }], [{ label: "第2条", text: "b" }]];
-    const stray = candidateFor(["第9条"]);
-    assert.deepEqual(candidatesBySection([stray], sections), [[stray], []]);
-  });
-
-  it("keeps the order of the candidates when there is one section", () => {
-    const sections = [[{ label: "第1条", text: "a" }]];
-    const candidates = [candidateFor(["第1条"]), candidateFor([]), candidateFor(["第1条", "x"])];
-    assert.deepEqual(candidatesBySection(candidates, sections), [candidates]);
+  it("keeps a repeated label's candidates with their own line", () => {
+    const first = { label: "第1条", text: "a" };
+    const second = { label: "第1条", text: "b" };
+    const fromSecond = candidateFor(["第1条", "2つ目"]);
+    assert.deepEqual(candidatesBySection([[], [fromSecond]], [[first], [second]]), [
+      [],
+      [fromSecond],
+    ]);
   });
 });

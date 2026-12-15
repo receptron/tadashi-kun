@@ -28,20 +28,19 @@ export const splitSections = (
     [[]],
   );
 
-const sectionOf = (candidate: Candidate, sections: readonly Article[][]): number => {
-  const first = candidate.articles[0];
-  const index = sections.findIndex((section) => section.some((article) => article.label === first));
-  return Math.max(index, 0);
-};
-
-// Each candidate goes to the section holding its first article, so every one is asked about once.
+// Each line's candidates go with that line's section, so every one is asked about once, and a
+// second line with the same label (two 第1条) keeps its own.
 export const candidatesBySection = (
-  candidates: readonly Candidate[],
+  candidatesByArticle: readonly Candidate[][],
   sections: readonly Article[][],
 ): Candidate[][] =>
-  sections.map((__section, index) =>
-    candidates.filter((candidate) => sectionOf(candidate, sections) === index),
-  );
+  sections.reduce<{ start: number; groups: Candidate[][] }>(
+    ({ start, groups }, section) => ({
+      start: start + section.length,
+      groups: [...groups, candidatesByArticle.slice(start, start + section.length).flat()],
+    }),
+    { start: 0, groups: [] },
+  ).groups;
 
 export type SectionTask = {
   articles: Article[];
@@ -52,11 +51,11 @@ export type SectionTask = {
 
 export const sectionTasks = (
   articles: readonly Article[],
-  candidates: readonly Candidate[],
+  candidatesByArticle: readonly Candidate[][],
   kind: DocumentKind,
 ): SectionTask[] => {
   const sections = splitSections(articles);
-  const assigned = candidatesBySection(candidates, sections);
+  const assigned = candidatesBySection(candidatesByArticle, sections);
   return sections.map((section, index) => ({
     articles: section,
     candidates: assigned[index] ?? [],

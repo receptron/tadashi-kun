@@ -23,20 +23,29 @@ export const isUnfinished = (state: State): boolean => state.progress !== undefi
 export const UNFINISHED_MESSAGE =
   "質問の途中で止まっています。答えが足りないまま式は作れないので、ask か check で続きを答えてください";
 
-const resumes = (state: State, source: SourceStatus): boolean =>
-  isUnfinished(state) && source !== "changed";
+// Questions half made one way cannot be finished the other way (with or without the model):
+// the two lists differ, so the saved answers would no longer line up with the questions.
+export const canContinue = (state: State, usesModel: boolean): boolean => {
+  const { progress } = state;
+  if (progress === undefined) return false;
+  return progress.sectionsRead >= progress.sectionCount || progress.byModel === usesModel;
+};
+
+const resumes = (state: State, source: SourceStatus, usesModel: boolean): boolean =>
+  canContinue(state, usesModel) && source !== "changed";
 
 export const planSteps = (
   command: Command,
   state: State,
   source: SourceStatus = "unknown",
+  usesModel = true,
 ): StepPlan => {
   if (command === "ask")
     return {
       ask: true,
       formalize: false,
       verify: false,
-      discards: resumes(state, source) ? [] : savedWork(state, true),
+      discards: resumes(state, source, usesModel) ? [] : savedWork(state, true),
     };
   if (command === "formalize")
     return { ask: false, formalize: true, verify: false, discards: savedWork(state, false) };
@@ -44,10 +53,11 @@ export const planSteps = (
   if (source === "changed")
     return { ask: true, formalize: true, verify: true, discards: savedWork(state, true) };
   const hasFormalization = state.formalization !== null;
+  const unfinished = isUnfinished(state);
   return {
-    ask: isUnfinished(state) || (!hasFormalization && state.answers.length === 0),
-    formalize: !hasFormalization,
+    ask: unfinished || (!hasFormalization && state.answers.length === 0),
+    formalize: unfinished || !hasFormalization,
     verify: true,
-    discards: [],
+    discards: unfinished && !resumes(state, source, usesModel) ? savedWork(state, true) : [],
   };
 };

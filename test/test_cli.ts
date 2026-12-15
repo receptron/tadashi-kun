@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
   copyFileSync,
+  readdirSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -111,6 +112,10 @@ describe("questions stopped partway", () => {
       const saved = stateSchema.parse(JSON.parse(readFileSync(state, "utf8")));
       assert.equal(saved.answers.length, 6);
       assert.equal(saved.progress, undefined);
+      assert.deepEqual(
+        readdirSync(dir).filter((name) => name.endsWith(".tmp")),
+        [],
+      );
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
