@@ -4,25 +4,42 @@ import type { Formalization, Rule } from "./schema.js";
 // A label without its line note: 1.（2行目） and 1.（5行目） both carry the item mark 1.
 const itemMark = (label: string): string => label.replace(/（[0-9]+行目）$/, "");
 
+// The lines, looked up by text, by number and text, and by item mark and text, built once so
+// each rule costs one lookup however many lines share a number.
+type LineIndex = {
+  byText: Map<string, Article[]>;
+  byLabel: Map<string, Article[]>;
+  byMark: Map<string, Article[]>;
+};
+
+const keyOf = (first: string, second: string): string => JSON.stringify([first, second]);
+
+const grouped = (articles: readonly Article[], key: (article: Article) => string) =>
+  articles.reduce(
+    (groups, article) => groups.set(key(article), [...(groups.get(key(article)) ?? []), article]),
+    new Map<string, Article[]>(),
+  );
+
+const indexLines = (articles: readonly Article[]): LineIndex => ({
+  byText: grouped(articles, (article) => article.text),
+  byLabel: grouped(articles, (article) => keyOf(article.label, article.text)),
+  byMark: grouped(articles, (article) => keyOf(itemMark(article.label), article.text)),
+});
+
 // The lines a source can be read as: the source as written, as some line's text; and, when it starts
 // with a number, the line with that number and the rest as its text. A rule with the wrong number,
 // or a source that reads as two different lines, confirms nothing.
-const readings = (rule: Rule, articles: readonly Article[]): Article[] => {
+const readings = (rule: Rule, lines: LineIndex): Article[] => {
   const raw = rule.source.trim();
-  const label = rule.article.trim();
   const read = splitArticles(raw);
   const numbered = read.length === 1 && read[0].text !== raw ? read[0] : undefined;
-  if (numbered === undefined)
-    return articles.filter((article) => article.label === label && article.text === raw);
-  const byNumber = articles.filter(
-    (article) =>
-      itemMark(article.label) === itemMark(numbered.label) && article.text === numbered.text,
-  );
-  return [...new Set([...articles.filter((article) => article.text === raw), ...byNumber])];
+  if (numbered === undefined) return lines.byLabel.get(keyOf(rule.article.trim(), raw)) ?? [];
+  const byNumber = lines.byMark.get(keyOf(itemMark(numbered.label), numbered.text)) ?? [];
+  return [...new Set([...(lines.byText.get(raw) ?? []), ...byNumber])];
 };
 
-const copiedLine = (rule: Rule, articles: readonly Article[]): Article | undefined => {
-  const found = readings(rule, articles);
+const copiedLine = (rule: Rule, lines: LineIndex): Article | undefined => {
+  const found = readings(rule, lines);
   return found.length === 1 && found[0].label === rule.article.trim() ? found[0] : undefined;
 };
 
@@ -31,6 +48,7 @@ export const unformalizedArticles = (
   articles: readonly Article[],
   formalization: Formalization,
 ): Article[] => {
-  const copied = new Set(formalization.rules.map((rule) => copiedLine(rule, articles)));
+  const lines = indexLines(articles);
+  const copied = new Set(formalization.rules.map((rule) => copiedLine(rule, lines)));
   return articles.filter((article) => !copied.has(article));
 };

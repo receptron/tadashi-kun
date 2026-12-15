@@ -272,24 +272,37 @@ const governsFinalAction = (tokens: Token[], index: number): boolean => {
 const quoteStep = (token: Token): number =>
   token.posDetail1 === "括弧開" ? 1 : token.posDetail1 === "括弧閉" ? -1 : 0;
 
-const isQuoted = (tokens: Token[], index: number): boolean => {
-  const before = tokens.slice(0, index);
-  const depth = before.reduce((sum, token) => sum + quoteStep(token), 0);
-  const straightQuotes = before.filter((token) => STRAIGHT_QUOTES.has(token.surface)).length;
-  return depth > 0 || straightQuotes % 2 === 1;
+// How many quotations are open, counted over the sentences before this one too: in
+// 「利用は自由。甲は無料」と表示する the second sentence starts inside the quotation.
+type QuoteState = { depth: number; straight: number };
+
+const NO_QUOTE: QuoteState = { depth: 0, straight: 0 };
+
+const quoteStateAfter = (tokens: Token[], start: QuoteState): QuoteState =>
+  tokens.reduce(
+    (state, token) => ({
+      depth: state.depth + quoteStep(token),
+      straight: state.straight + (STRAIGHT_QUOTES.has(token.surface) ? 1 : 0),
+    }),
+    start,
+  );
+
+const isQuoted = (tokens: Token[], index: number, start: QuoteState): boolean => {
+  const state = quoteStateAfter(tokens.slice(0, index), start);
+  return state.depth > 0 || state.straight % 2 === 1;
 };
 
 // Every rule here only narrows the one the regulation detector always used (an actor word right
 // before は or が), so no sentence goes quieter than it did there.
-const isSubjectMarker = (tokens: Token[], index: number): boolean => {
+const isSubjectMarker = (tokens: Token[], index: number, quote: QuoteState): boolean => {
   const token = tokens[index];
   if (token.pos !== "助詞" || !isActorNoun(tokens[index - 1])) return false;
-  if (token.surface === "は") return !isQuoted(tokens, index);
+  if (token.surface === "は") return !isQuoted(tokens, index, quote);
   return token.surface === "が" && governsFinalAction(tokens, index);
 };
 
-const hasSubject = (tokens: Token[]): boolean =>
-  tokens.some((__token, index) => isSubjectMarker(tokens, index));
+const hasSubject = (tokens: Token[], quote: QuoteState): boolean =>
+  tokens.some((__token, index) => isSubjectMarker(tokens, index, quote));
 
 const isActionNoun = (token: Token, next: Token | undefined): boolean =>
   token.posDetail1 === "サ変接続" && next !== undefined && next.basicForm === "する";
@@ -329,14 +342,13 @@ export const actorOptions = (text: string): string[] => {
 
 const sentenceCandidates = (
   article: Article,
-  sentence: string,
-  tokens: Token[],
+  { sentence, tokens, quote }: TokenizedSentence,
   actors: string[],
 ): Candidate[] => {
   const verb = mainVerb(tokens);
   const action = lastAction(tokens)?.verb ?? verb;
   const subject: Candidate[] =
-    verb && isActionVerb(verb) && !hasSubject(tokens)
+    verb && isActionVerb(verb) && !hasSubject(tokens, quote)
       ? [
           {
             articles: [article.label],
@@ -344,7 +356,7 @@ const sentenceCandidates = (
             excerpt: sentence,
             question: `「${action}」のは誰ですか？`,
             options: actors,
-            reason: "主語が書かれていない",
+            reason: "誰がするかを確かめられない",
           },
         ]
       : [];
@@ -363,7 +375,7 @@ const sentenceCandidates = (
   return [...subject, ...recipient];
 };
 
-type TokenizedSentence = { sentence: string; tokens: Token[] };
+type TokenizedSentence = { sentence: string; tokens: Token[]; quote: QuoteState };
 
 // A saved answer is keyed by its question, so two places in one article that would ask the same
 // question get the sentence quoted, and then a count if the sentence itself repeats.
@@ -398,28 +410,18 @@ const distinguishRepeats = (candidates: Candidate[]): Candidate[] => {
   );
 };
 
-// 「利用は自由。甲は無料」と表示する is one sentence: a 。 inside a quotation does not end it.
-const isOpenQuote = (text: string): boolean =>
-  (text.match(/[「『]/g) ?? []).length > (text.match(/[」』]/g) ?? []).length ||
-  (text.match(/["＂]/g) ?? []).length % 2 === 1;
-
-const keepQuotesTogether = (sentences: string[]): string[] =>
-  sentences.reduce<string[]>((joined, sentence) => {
-    const last = joined[joined.length - 1];
-    return last !== undefined && isOpenQuote(last)
-      ? [...joined.slice(0, -1), `${last}${sentence}`]
-      : [...joined, sentence];
+// Each sentence keeps its own questions; only whether it starts inside a quotation carries over.
+const tokenizeSentences = (text: string, tokenize: Tokenize): TokenizedSentence[] =>
+  splitSentences(text).reduce<TokenizedSentence[]>((done, sentence) => {
+    const last = done[done.length - 1];
+    const quote = last === undefined ? NO_QUOTE : quoteStateAfter(last.tokens, last.quote);
+    return [...done, { sentence, tokens: tokenize(sentence), quote }];
   }, []);
 
 const articleCandidates = (article: Article, tokenize: Tokenize, actors: string[]): Candidate[] => {
-  const sentences = keepQuotesTogether(splitSentences(article.text)).map((sentence) => ({
-    sentence,
-    tokens: tokenize(sentence),
-  }));
+  const sentences = tokenizeSentences(article.text, tokenize);
   return distinguishRepeats([
-    ...sentences.flatMap(({ sentence, tokens }) =>
-      sentenceCandidates(article, sentence, tokens, actors),
-    ),
+    ...sentences.flatMap((sentence) => sentenceCandidates(article, sentence, actors)),
     ...openListCandidates(article, sentences),
     ...textCandidates(article),
   ]);

@@ -191,6 +191,12 @@ describe("detectCandidates on every party and time word", () => {
     });
   });
 
+  it("offers a party only when it stands alone on both sides", () => {
+    assert.ok(!actorOptions("別紙甲は上長へ提出する。").includes("甲"));
+    assert.ok(!actorOptions("甲府へ出張する。").includes("甲"));
+    assert.ok(actorOptions("甲は乙に通知する。").includes("甲"));
+  });
+
   it("offers contract roles as answers for a missing subject", () => {
     assert.ok(actorOptions("委託者は受託者に委託する。").includes("委託者"));
     assert.ok(actorOptions("委託者は受託者に委託する。").includes("受託者"));

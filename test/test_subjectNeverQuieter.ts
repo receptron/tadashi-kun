@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { before, describe, it } from "node:test";
-import { splitArticles } from "../src/core/articles.js";
+import { splitArticles, splitSentences } from "../src/core/articles.js";
 import { detectCandidates, mainVerb, type Token, type Tokenize } from "../src/core/detect.js";
 import { createTokenizer } from "../src/node/tokenizer.js";
 
@@ -23,6 +23,20 @@ const mayStayQuiet = (tokens: Token[]): boolean => {
   );
 };
 
+const RECIPIENT_STEMS = ["申請", "提出", "報告", "届出", "届け出", "連絡", "相談", "通知"];
+const TIME_WORDS = ["事前", "事後", "前", "後", "当日", "速やか", "直ち", "期限", "同時"];
+
+const mayOmitRecipient = (tokens: Token[]): boolean => {
+  const verb = mainVerb(tokens);
+  if (verb === null || !RECIPIENT_STEMS.includes(verb.replace(/する$/, ""))) return true;
+  return tokens.some(
+    (token, at) =>
+      token.pos === "助詞" &&
+      ["に", "へ"].includes(token.surface) &&
+      !TIME_WORDS.includes(tokens[at - 1]?.surface ?? ""),
+  );
+};
+
 const ACTORS = ["社員", "甲", "顧客", "会社", "担当者", "お客様"];
 const MARKS = ["は", "が", "が、"];
 const MIDDLES = [
@@ -38,12 +52,19 @@ const MIDDLES = [
   "名簿から",
 ];
 const ENDS = ["申請する。", "提出しなければならない。", "持ち帰る。", "無効にする。", "表示する。"];
+const OPENERS = ["", "「", "『", '"', '14"の端末を使う。'];
 
 const sentences = ACTORS.flatMap((actor) =>
   MARKS.flatMap((mark) =>
     MIDDLES.flatMap((middle) => ENDS.map((end) => `${actor}${mark}${middle}${end}`)),
   ),
 );
+
+const articleOf = (opener: string, sentence: string): string =>
+  `${opener}${sentence}故障時は報告する。`;
+
+const asked = (questions: { kind: string; excerpt: string }[], kind: string, sentence: string) =>
+  questions.some((candidate) => candidate.kind === kind && candidate.excerpt === sentence);
 
 describe("the question about who acts", () => {
   const state: { tokenize: Tokenize } = { tokenize: () => [] };
@@ -59,5 +80,21 @@ describe("the question about who acts", () => {
     const unexplained = silent.filter((sentence) => !mayStayQuiet(state.tokenize(sentence)));
     assert.deepEqual(unexplained, []);
     assert.ok(silent.length > 0 && silent.length < sentences.length);
+  });
+
+  it("is asked for each sentence, and so is the recipient, even after an open quotation", () => {
+    const missed = OPENERS.flatMap((opener) =>
+      sentences.flatMap((sentence) => {
+        const text = articleOf(opener, sentence);
+        const found = detectCandidates(splitArticles(`第1条 ${text}`), state.tokenize);
+        return splitSentences(text).flatMap((part) => {
+          const tokens = state.tokenize(part);
+          const subject = mayStayQuiet(tokens) || asked(found, "missing_subject", part);
+          const recipient = mayOmitRecipient(tokens) || asked(found, "missing_recipient", part);
+          return subject && recipient ? [] : [`${text} / ${part}`];
+        });
+      }),
+    );
+    assert.deepEqual(missed, []);
   });
 });

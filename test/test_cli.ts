@@ -336,7 +336,7 @@ describe("saved work", () => {
     kind: "missing_subject",
     question: "誰が届け出ますか？",
     options: ["本人", "上司"],
-    reason: "主語が書かれていない",
+    reason: "誰がするかを確かめられない",
   };
 
   // The fake claude fails unless the prompt carries the edited article (and, when formalizing,
