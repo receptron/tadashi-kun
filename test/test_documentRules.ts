@@ -105,17 +105,18 @@ describe("readDocumentText on a web page with form values", () => {
 });
 
 describe("joinWrappedLines with circled numbers", () => {
-  it("keeps each circled item on its own line", () => {
+  it("joins a line that starts with a circled number, so a wrapped reference keeps its sentence", () => {
     const long = "① 申請はこの様式で行い、上長が内容を確かめてから総務部に回す";
-    assert.equal(joinWrappedLines(`${long}\n② 承認する`), `${long}\n② 承認する`);
-    assert.equal(joinWrappedLines(`${long}\n⑳ 終える`), `${long}\n⑳ 終える`);
-    const prose = "申請はこの様式で行い、上長が内容を確かめてから総務部に回す";
-    assert.equal(joinWrappedLines(`${prose}\n① 申請する`), `${prose}\n① 申請する`);
-    assert.equal(joinWrappedLines(`${prose}\n①申請する`), `${prose}\n①申請する`);
-    assert.equal(joinWrappedLines(`${prose}\n①を使用しない。`), `${prose}①を使用しない。`);
-    assert.equal(joinWrappedLines(`${prose}\n①には記入しない。`), `${prose}①には記入しない。`);
-    const wrapped = joinWrappedLines("第1条 社員は全員、別紙の様式\n①を使用しない。");
-    const kinds = detectCandidates(splitArticles(wrapped), () => []).map((c) => c.kind);
-    assert.ok(kinds.includes("negation_scope"), wrapped);
+    assert.equal(joinWrappedLines(`${long}\n② 承認する`), `${long}② 承認する`);
+    const short = "① 申請する。";
+    assert.equal(joinWrappedLines(`${long}。\n${short}`), `${long}。\n${short}`);
+    ["①を使用しない。", "①、②を使用しない。", "①及び②を使用しない。", "① を使用しない。"].forEach(
+      (next) => {
+        const wrapped = joinWrappedLines(`第1条 社員は全員、別紙の様式\n${next}`);
+        assert.equal(wrapped.split("\n").length, 1, wrapped);
+        const kinds = detectCandidates(splitArticles(wrapped), () => []).map((c) => c.kind);
+        assert.ok(kinds.includes("negation_scope"), wrapped);
+      },
+    );
   });
 });
