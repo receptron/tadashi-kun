@@ -34,13 +34,20 @@ import {
 
 type Script = { confirms: boolean[]; inputs: string[] };
 
-const fakeIo = (script: Script = { confirms: [], inputs: [] }): Io & { lines: string[] } => {
+const fakeIo = (
+  script: Script = { confirms: [], inputs: [] },
+): Io & { lines: string[]; confirmed: string[] } => {
   const lines: string[] = [];
+  const confirmed: string[] = [];
   return {
     lines,
+    confirmed,
     print: (line) => lines.push(line),
     choose: async (__question, options) => options[options.length - 1],
-    confirm: async () => script.confirms.shift() ?? true,
+    confirm: async (message) => {
+      confirmed.push(message);
+      return script.confirms.shift() ?? true;
+    },
     input: async () => script.inputs.shift() ?? "",
   };
 };
@@ -332,10 +339,7 @@ describe("askStep switching between using the model and not", () => {
     const stopped = await stoppedMidway();
     const io = fakeIo({ confirms: [true], inputs: [] });
     const state = await askStep(longText, stopped, deps({ io, generate: null }));
-    assert.equal(
-      io.lines.some((line) => line.includes("答え済み")),
-      false,
-    );
+    assert.deepEqual(io.confirmed, []);
     assert.deepEqual(state.answers, []);
   });
 
@@ -414,10 +418,7 @@ describe("askStep resuming a long document", () => {
     );
     assert.equal(edited.length, 4);
     assert.equal(fresh.answers.length, 4);
-    assert.equal(
-      changed.lines.some((line) => line.includes("答え済み")),
-      false,
-    );
+    assert.deepEqual(changed.confirmed, []);
   });
 });
 

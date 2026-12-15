@@ -23,6 +23,8 @@ const OWNER_ONLY = 0o600;
 const SHARED_WITH_ALL = 0o666;
 const ON_WINDOWS = process.platform === "win32";
 const READ_ONLY = 0o444;
+const READ_AND_ENTER = 0o555;
+const FULL_ACCESS = 0o755;
 const LONGEST_NAME = 255;
 // Root may write a read-only file anyway, and Windows does not use these permission bits.
 const CANNOT_DENY = ON_WINDOWS || process.getuid?.() === 0;
@@ -53,14 +55,6 @@ describe("replaceFile", () => {
     };
     await assert.rejects(replaceFile(file, "after", failing), /disk full/);
     assert.equal(readFileSync(file, "utf8"), "before");
-    assert.deepEqual(readdirSync(state.dir), ["r.tadashi.json"]);
-  });
-
-  it("is not blocked by a temp file a stopped run left behind", async () => {
-    const file = path.join(state.dir, "r.tadashi.json");
-    writeFileSync(path.join(state.dir, `.tadashi-${process.pid}.tmp`), "stale");
-    await replaceFile(file, "fresh");
-    assert.equal(readFileSync(file, "utf8"), "fresh");
     assert.deepEqual(readdirSync(state.dir), ["r.tadashi.json"]);
   });
 
@@ -151,5 +145,65 @@ describe("replaceFile on files that are not plain", () => {
     await replaceFile(link, "after");
     assert.equal(lstatSync(link).isSymbolicLink(), true);
     assert.equal(readFileSync(target, "utf8"), "after");
+  });
+});
+
+describe("replaceFile never touching a file that was already there", () => {
+  const state: { dir: string } = { dir: "" };
+  beforeEach(() => {
+    state.dir = mkdtempSync(path.join(os.tmpdir(), "tadashi-kun-state-"));
+  });
+  afterEach(() => rmSync(state.dir, { recursive: true, force: true }));
+  const namesFrom =
+    (names: string[]): (() => string) =>
+    () =>
+      names.shift() ?? "unused.tmp";
+
+  it("passes over a name another file has, and leaves that file as it was", async () => {
+    const file = path.join(state.dir, "r.tadashi.json");
+    const taken = path.join(state.dir, "taken.tmp");
+    writeFileSync(taken, "someone's document");
+    const ops = { ...nodeFileOps, uniqueName: namesFrom(["taken.tmp", "fresh.tmp"]) };
+    await replaceFile(file, "saved", ops);
+    assert.equal(readFileSync(taken, "utf8"), "someone's document");
+    assert.equal(readFileSync(file, "utf8"), "saved");
+  });
+
+  it("gives up, still leaving that file as it was, when every name is taken", async () => {
+    const file = path.join(state.dir, "r.tadashi.json");
+    const taken = path.join(state.dir, "taken.tmp");
+    writeFileSync(taken, "someone's document");
+    const ops = { ...nodeFileOps, uniqueName: () => "taken.tmp" };
+    await assert.rejects(replaceFile(file, "saved", ops), /EEXIST/);
+    assert.equal(readFileSync(taken, "utf8"), "someone's document");
+  });
+
+  it("writes in place when the new file would get another owner or group", async () => {
+    const file = path.join(state.dir, "r.tadashi.json");
+    writeFileSync(file, "before");
+    const ops: FileOps = {
+      ...nodeFileOps,
+      lstat: async (target) => {
+        const info = await nodeFileOps.lstat(target);
+        return target === file ? info : { ...info, isFile: () => true, gid: info.gid + 1 };
+      },
+    };
+    const before = statSync(file).ino;
+    await replaceFile(file, "after", ops);
+    assert.equal(readFileSync(file, "utf8"), "after");
+    assert.equal(statSync(file).ino, before);
+    assert.deepEqual(readdirSync(state.dir), ["r.tadashi.json"]);
+  });
+
+  it("writes in place when the folder takes no new file", { skip: CANNOT_DENY }, async () => {
+    const file = path.join(state.dir, "r.tadashi.json");
+    writeFileSync(file, "before");
+    chmodSync(state.dir, READ_AND_ENTER);
+    try {
+      await replaceFile(file, "after");
+      assert.equal(readFileSync(file, "utf8"), "after");
+    } finally {
+      chmodSync(state.dir, FULL_ACCESS);
+    }
   });
 });
