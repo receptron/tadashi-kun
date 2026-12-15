@@ -131,22 +131,31 @@ const textCandidates = (article: Article): Candidate[] =>
 // 等 is a word of its own in 売上等 or 交通費等, but part of the word in 平等 or 一等.
 const OPEN_LIST_WORDS = new Set(["等", "など"]);
 
-// Each list gets its own question, quoted with its sentence, so two lists never share an answer.
-const openListWords = (tokens: Token[]): string[] =>
-  tokens.filter((token) => OPEN_LIST_WORDS.has(token.surface)).map((token) => token.surface);
+// Each list gets its own question, quoted with its sentence; a repeat of the same sentence and
+// word in one article is numbered, so two lists never share a saved answer.
+type ListPlace = { sentence: string; word: string };
 
-const occurrenceNote = (words: string[], index: number): string =>
-  words.filter((word) => word === words[index]).length > 1
-    ? `（${words.slice(0, index + 1).filter((word) => word === words[index]).length}か所目）`
-    : "";
+const listPlaces = (sentences: TokenizedSentence[]): ListPlace[] =>
+  sentences.flatMap(({ sentence, tokens }) =>
+    tokens
+      .filter((token) => OPEN_LIST_WORDS.has(token.surface))
+      .map((token) => ({ sentence, word: token.surface })),
+  );
 
-const openListCandidates = (article: Article, sentence: string, tokens: Token[]): Candidate[] => {
-  const words = openListWords(tokens);
-  return words.map((word, index) => ({
+const occurrenceNote = (places: ListPlace[], index: number): string => {
+  const same = (place: ListPlace): boolean =>
+    place.sentence === places[index].sentence && place.word === places[index].word;
+  if (places.filter(same).length < 2) return "";
+  return `（${places.slice(0, index + 1).filter(same).length}か所目）`;
+};
+
+const openListCandidates = (article: Article, sentences: TokenizedSentence[]): Candidate[] => {
+  const places = listPlaces(sentences);
+  return places.map(({ sentence, word }, index) => ({
     articles: [article.label],
     kind: "open_list",
     excerpt: sentence,
-    question: `「${sentence}」の「${word}」${occurrenceNote(words, index)}には、挙げたもの以外も入りますか？`,
+    question: `「${sentence}」の「${word}」${occurrenceNote(places, index)}には、挙げたもの以外も入りますか？`,
     options: ["挙げたものだけ", "挙げたもの以外も入る（何が入るかを書き足す）"],
     reason: "挙げたものだけか、ほかも含むかが二通りに読める",
   }));
@@ -167,13 +176,22 @@ const isSubjectAt = (tokens: Token[], index: number): boolean => {
   return !PARTIES.includes(actor.surface) || !KANJI_END.test(tokens[index - 2]?.surface ?? "");
 };
 
+// In 顧客が指定した書類を, 顧客 belongs to the clause describing 書類, not to the sentence's action.
+// A clause ending before 場合 or とき still names who acts, so only ordinary nouns count.
+const MODIFIED_THING = new Set(["一般", "サ変接続", "固有名詞"]);
+
+const describesNoun = (tokens: Token[], index: number): boolean => {
+  const verbAt = tokens.findIndex((token, at) => at > index && token.pos === "動詞");
+  if (verbAt === -1) return false;
+  const after = tokens.slice(verbAt + 1).find((token) => token.pos !== "助動詞");
+  return after !== undefined && after.pos === "名詞" && MODIFIED_THING.has(after.posDetail1);
+};
+
 const isSubjectMarker = (tokens: Token[], index: number): boolean => {
   const token = tokens[index];
-  return (
-    token.pos === "助詞" &&
-    (token.surface === "が" || token.surface === "は") &&
-    isSubjectAt(tokens, index)
-  );
+  if (token.pos !== "助詞" || !isSubjectAt(tokens, index)) return false;
+  if (token.surface === "は") return true;
+  return token.surface === "が" && !describesNoun(tokens, index);
 };
 
 const hasSubject = (tokens: Token[]): boolean =>
@@ -247,15 +265,26 @@ const sentenceCandidates = (
         },
       ]
     : [];
-  return [...subject, ...recipient, ...openListCandidates(article, sentence, tokens)];
+  return [...subject, ...recipient];
+};
+
+type TokenizedSentence = { sentence: string; tokens: Token[] };
+
+const articleCandidates = (article: Article, tokenize: Tokenize, actors: string[]): Candidate[] => {
+  const sentences = splitSentences(article.text).map((sentence) => ({
+    sentence,
+    tokens: tokenize(sentence),
+  }));
+  return [
+    ...sentences.flatMap(({ sentence, tokens }) =>
+      sentenceCandidates(article, sentence, tokens, actors),
+    ),
+    ...openListCandidates(article, sentences),
+    ...textCandidates(article),
+  ];
 };
 
 export const detectCandidates = (articles: Article[], tokenize: Tokenize): Candidate[] => {
   const actors = actorOptions(articles.map((article) => article.text).join("\n"));
-  return articles.flatMap((article) => [
-    ...splitSentences(article.text).flatMap((sentence) =>
-      sentenceCandidates(article, sentence, tokenize(sentence), actors),
-    ),
-    ...textCandidates(article),
-  ]);
+  return articles.flatMap((article) => articleCandidates(article, tokenize, actors));
 };

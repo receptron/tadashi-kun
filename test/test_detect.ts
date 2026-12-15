@@ -189,6 +189,54 @@ describe("detectCandidates on every party and time word", () => {
   });
 });
 
+describe("detectCandidates on clauses, repeats and every wording", () => {
+  before(async () => {
+    state.tokenize = await createTokenizer();
+  });
+
+  it("does not take the subject of a clause describing a thing for the subject of the action", () => {
+    assert.ok(
+      kinds("第1条 顧客が指定した書類を上長へ提出する。").includes("第1条:missing_subject"),
+    );
+    assert.ok(kinds("第1条 甲が作成した書類を上長へ提出する。").includes("第1条:missing_subject"));
+    assert.deepEqual(kinds("第1条 甲が書類を上長へ提出する。"), []);
+    assert.deepEqual(kinds("第1条 社員が出張する場合は、上長へ申請する。"), []);
+    assert.deepEqual(kinds("第1条 社員が出張するときは上長へ申請する。"), []);
+  });
+
+  it("numbers a list that repeats with the same sentence in one article", () => {
+    const text =
+      "第1条 国内出張の場合。会社は旅費等を支給する。海外出張の場合。会社は旅費等を支給する。";
+    const questions = detectCandidates(splitArticles(text), state.tokenize)
+      .filter((candidate) => candidate.kind === "open_list")
+      .map((candidate) => candidate.question);
+    assert.equal(new Set(questions).size, 2);
+    assert.match(questions[1], /「等」（2か所目）には/);
+  });
+
+  it("asks about every vague amount word, and stays quiet after every listed unit", () => {
+    ["おおむね", "概ね", "若干", "多少", "相当数"].forEach((word) => {
+      assert.ok(
+        kinds(`第1条 会社は${word}の費用を負担する。`).includes("第1条:vague_quantity"),
+        word,
+      );
+    });
+    ["円", "ドル", "ポイント", "日分", "時間分", "か月分", "ヶ月分", "個", "点", "台"].forEach(
+      (unit) => {
+        const found = kinds(`第1条 会社は3${unit}相当の品を贈る。`);
+        assert.ok(!found.includes("第1条:vague_quantity"), unit);
+      },
+    );
+  });
+
+  it("offers every listed party as an answer when the text names it", () => {
+    ["顧客", "お客様", "買主", "売主", "貸主", "借主", "委託者", "受託者"].forEach((party) => {
+      assert.ok(actorOptions(`${party}は書類を送る。`).includes(party), party);
+    });
+    assert.ok(actorOptions("丙は書類を送る。").includes("丙"));
+  });
+});
+
 describe("actorOptions", () => {
   it("offers a contract party only when it stands alone", () => {
     assert.ok(actorOptions("甲は乙に払う。").includes("甲"));

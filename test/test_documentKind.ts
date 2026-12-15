@@ -35,6 +35,8 @@ describe("guessDocumentKind", () => {
     assert.equal(kindOf("契約の手順\n契約書を作る。\n手順を守る。"), "contract");
     assert.equal(kindOf("手順\nまず確認する。\n次に作業する。\n第1条 社員は守る。"), "procedure");
     assert.equal(kindOf("仕様\nシステムは止まる。\n手順を守る。\n作業する。"), "specification");
+    assert.equal(kindOf("第1条 甲は社員の規程を送る。"), "contract");
+    assert.equal(kindOf("第1条 社員は規程と規則を守る。甲"), "regulation");
   });
 
   it("names every kind and says what to look at for it", () => {

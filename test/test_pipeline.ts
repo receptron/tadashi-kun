@@ -16,7 +16,7 @@ import {
   type Deps,
   type Io,
 } from "../src/node/pipeline.js";
-import { examplePath, formalizationOf, loadExample, loadExampleState } from "./helpers.js";
+import { examplePath, formalizationOf, lit, loadExample, loadExampleState } from "./helpers.js";
 
 type Script = { confirms: boolean[]; inputs: string[] };
 
@@ -279,5 +279,11 @@ describe("verifyStep", () => {
       1,
     );
     await assert.rejects(verifyStep(emptyState("x"), deps({})), /まだ論理式がありません/);
+  });
+
+  it("refuses a saved formula whose assumption contradicts itself", async () => {
+    const broken = formalizationOf(["A"], [], [[lit("A"), lit("A", true)]]);
+    const saved = { ...emptyState("x"), formalization: broken };
+    await assert.rejects(verifyStep(saved, deps({})), /前提「assume1」が、同じ性質を/);
   });
 });
