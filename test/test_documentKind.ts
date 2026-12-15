@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { splitArticles } from "../src/core/articles.js";
 import {
+  type DocumentKind,
   ambiguityFocus,
   DOCUMENT_KIND_NAMES,
   DOCUMENT_KINDS,
@@ -45,5 +46,14 @@ describe("guessDocumentKind", () => {
       assert.ok(DOCUMENT_KIND_NAMES[kind].length > 0);
       assert.ok(ambiguityFocus(kind).length > 0);
     });
+    const expected: [DocumentKind, RegExp][] = [
+      ["regulation", /例外がどこまで及ぶか/],
+      ["contract", /どちらの当事者の義務か/],
+      ["procedure", /手順の順番/],
+      ["specification", /数値の範囲/],
+      ["notice", /対象になる人/],
+      ["other", /^誰が・いつ・どの場合に・何をするか$/],
+    ];
+    expected.forEach(([kind, focus]) => assert.match(ambiguityFocus(kind), focus, kind));
   });
 });

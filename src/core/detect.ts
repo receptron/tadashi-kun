@@ -131,8 +131,7 @@ const textCandidates = (article: Article): Candidate[] =>
 // 等 is a word of its own in 売上等 or 交通費等, but part of the word in 平等 or 一等.
 const OPEN_LIST_WORDS = new Set(["等", "など"]);
 
-// Each list gets its own question, quoted with its sentence; a repeat of the same sentence and
-// word in one article is numbered, so two lists never share a saved answer.
+// Each list gets its own question, quoted with its sentence.
 type ListPlace = { sentence: string; word: string };
 
 const listPlaces = (sentences: TokenizedSentence[]): ListPlace[] =>
@@ -142,24 +141,15 @@ const listPlaces = (sentences: TokenizedSentence[]): ListPlace[] =>
       .map((token) => ({ sentence, word: token.surface })),
   );
 
-const occurrenceNote = (places: ListPlace[], index: number): string => {
-  const same = (place: ListPlace): boolean =>
-    place.sentence === places[index].sentence && place.word === places[index].word;
-  if (places.filter(same).length < 2) return "";
-  return `（${places.slice(0, index + 1).filter(same).length}か所目）`;
-};
-
-const openListCandidates = (article: Article, sentences: TokenizedSentence[]): Candidate[] => {
-  const places = listPlaces(sentences);
-  return places.map(({ sentence, word }, index) => ({
+const openListCandidates = (article: Article, sentences: TokenizedSentence[]): Candidate[] =>
+  listPlaces(sentences).map(({ sentence, word }) => ({
     articles: [article.label],
     kind: "open_list",
     excerpt: sentence,
-    question: `「${sentence}」の「${word}」${occurrenceNote(places, index)}には、挙げたもの以外も入りますか？`,
+    question: `「${sentence}」の「${word}」には、挙げたもの以外も入りますか？`,
     options: ["挙げたものだけ", "挙げたもの以外も入る（何が入るかを書き足す）"],
     reason: "挙げたものだけか、ほかも含むかが二通りに読める",
   }));
-};
 
 const isActorNoun = (token: Token): boolean =>
   token.pos === "名詞" &&
@@ -176,8 +166,10 @@ const isSubjectAt = (tokens: Token[], index: number): boolean => {
   return !PARTIES.includes(actor.surface) || !KANJI_END.test(tokens[index - 2]?.surface ?? "");
 };
 
-// In 顧客が指定した書類を, 顧客 belongs to the clause describing 書類, not to the sentence's action.
-// A clause before one of these nouns sets a condition, and its subject still names who acts.
+// A が-marked actor counts as the subject only in these shapes: nothing that says something
+// (a verb, an adjective, 担当の) stands between it and the final action, or what stands there is
+// a condition such as 出張する場合. Any other clause may describe a noun (顧客が指定した書類を),
+// so the question is asked; this deliberately asks about some sentences that do name the actor.
 const CONDITION_NOUNS = new Set([
   "場合",
   "とき",
@@ -192,32 +184,30 @@ const CONDITION_NOUNS = new Set([
   "都度",
 ]);
 
-// て and いる in 指定している belong to the verb, so the noun after them is what the clause describes.
-const continuesVerb = (token: Token): boolean =>
-  token.pos === "助動詞" ||
-  (token.pos === "助詞" && token.posDetail1 === "接続助詞" && /^[てで]$/.test(token.surface)) ||
-  (token.pos === "動詞" && token.posDetail1 === "非自立");
+const saysSomething = (token: Token, next: Token | undefined): boolean =>
+  token.pos === "動詞" ||
+  token.pos === "形容詞" ||
+  (token.posDetail1 === "サ変接続" && next?.surface === "の");
 
-// In 社員が上長の承認した書類を, the clause has its own subject, so 社員 still acts.
-const hasOwnSubject = (tokens: Token[], from: number, to: number): boolean =>
-  tokens
-    .slice(from + 1, to)
-    .some(
-      (token, at, between) => isActorNoun(token) && /^[がの]$/.test(between[at + 1]?.surface ?? ""),
-    );
+const isFinalAction = (token: Token, next: Token | undefined): boolean =>
+  isActionNoun(token, next) ||
+  (token.pos === "動詞" && token.posDetail1 === "自立" && token.basicForm !== "する");
 
-const describesNoun = (tokens: Token[], index: number): boolean => {
-  const verbAt = tokens.findIndex((token, at) => at > index && token.pos === "動詞");
-  if (verbAt === -1 || hasOwnSubject(tokens, index, verbAt)) return false;
-  const after = tokens.slice(verbAt + 1).find((token) => !continuesVerb(token));
-  return after !== undefined && after.pos === "名詞" && !CONDITION_NOUNS.has(after.surface);
+const finalActionAt = (tokens: Token[]): number =>
+  tokens.reduce((last, token, at) => (isFinalAction(token, tokens[at + 1]) ? at : last), -1);
+
+const governsFinalAction = (tokens: Token[], index: number): boolean => {
+  const between = tokens.slice(index + 1, Math.max(index + 1, finalActionAt(tokens)));
+  if (between.some((token) => token.pos === "名詞" && CONDITION_NOUNS.has(token.surface)))
+    return true;
+  return !between.some((token, at) => saysSomething(token, between[at + 1]));
 };
 
 const isSubjectMarker = (tokens: Token[], index: number): boolean => {
   const token = tokens[index];
   if (token.pos !== "助詞" || !isSubjectAt(tokens, index)) return false;
   if (token.surface === "は") return true;
-  return token.surface === "が" && !describesNoun(tokens, index);
+  return token.surface === "が" && governsFinalAction(tokens, index);
 };
 
 const hasSubject = (tokens: Token[]): boolean =>
@@ -296,18 +286,42 @@ const sentenceCandidates = (
 
 type TokenizedSentence = { sentence: string; tokens: Token[] };
 
+// A saved answer is keyed by its question, so two places in one article that would ask the same
+// question get the sentence quoted, and then a count if the sentence itself repeats.
+const repeats = (candidates: Candidate[], candidate: Candidate): number =>
+  candidates.filter((other) => other.question === candidate.question).length;
+
+const withSentence = (candidate: Candidate): Candidate =>
+  candidate.question.startsWith(`「${candidate.excerpt}」`)
+    ? candidate
+    : { ...candidate, question: `「${candidate.excerpt}」で、${candidate.question}` };
+
+const withCount = (candidates: Candidate[], index: number): Candidate => {
+  const candidate = candidates[index];
+  if (repeats(candidates, candidate) < 2) return candidate;
+  const nth = repeats(candidates.slice(0, index + 1), candidate);
+  return { ...candidate, question: `${candidate.question}（${nth}か所目）` };
+};
+
+const distinguishRepeats = (candidates: Candidate[]): Candidate[] => {
+  const quoted = candidates.map((candidate) =>
+    repeats(candidates, candidate) > 1 ? withSentence(candidate) : candidate,
+  );
+  return quoted.map((__candidate, index) => withCount(quoted, index));
+};
+
 const articleCandidates = (article: Article, tokenize: Tokenize, actors: string[]): Candidate[] => {
   const sentences = splitSentences(article.text).map((sentence) => ({
     sentence,
     tokens: tokenize(sentence),
   }));
-  return [
+  return distinguishRepeats([
     ...sentences.flatMap(({ sentence, tokens }) =>
       sentenceCandidates(article, sentence, tokens, actors),
     ),
     ...openListCandidates(article, sentences),
     ...textCandidates(article),
-  ];
+  ]);
 };
 
 // Two lines can both be 第1条; their questions are told apart by which one they come from,

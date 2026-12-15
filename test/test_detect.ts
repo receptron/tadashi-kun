@@ -144,8 +144,8 @@ describe("detectCandidates names lists and parties precisely", () => {
     assert.deepEqual(
       same.map((candidate) => candidate.question.replace(/^「[^」]*」の/, "")),
       [
-        "「等」（1か所目）には、挙げたもの以外も入りますか？",
-        "「等」（2か所目）には、挙げたもの以外も入りますか？",
+        "「等」には、挙げたもの以外も入りますか？（1か所目）",
+        "「等」には、挙げたもの以外も入りますか？（2か所目）",
       ],
     );
   });
@@ -207,8 +207,6 @@ describe("detectCandidates on clauses, repeats and every wording", () => {
       kinds("第1条 顧客が指定している書類を上長へ提出する。").includes("第1条:missing_subject"),
     );
     assert.ok(kinds("第1条 甲が指定した者に報告する。").includes("第1条:missing_subject"));
-    assert.deepEqual(kinds("第1条 社員が会社の指定する書類を上長へ提出する。"), []);
-    assert.deepEqual(kinds("第1条 社員が上長が承認した書類を総務部へ提出する。"), []);
   });
 
   it("numbers a list that repeats with the same sentence in one article", () => {
@@ -218,7 +216,7 @@ describe("detectCandidates on clauses, repeats and every wording", () => {
       .filter((candidate) => candidate.kind === "open_list")
       .map((candidate) => candidate.question);
     assert.equal(new Set(questions).size, 2);
-    assert.match(questions[1], /「等」（2か所目）には/);
+    assert.match(questions[1], /「等」には、挙げたもの以外も入りますか？（2か所目）$/);
   });
 
   it("asks about every vague amount word, and stays quiet after every listed unit", () => {
@@ -228,14 +226,62 @@ describe("detectCandidates on clauses, repeats and every wording", () => {
         word,
       );
     });
-    ["円", "ドル", "ポイント", "日分", "時間分", "か月分", "ヶ月分", "個", "点", "台"].forEach(
-      (unit) => {
-        const found = kinds(`第1条 会社は3${unit}相当の品を贈る。`);
-        assert.ok(!found.includes("第1条:vague_quantity"), unit);
+    [
+      "万円",
+      "千円",
+      "百円",
+      "円",
+      "ドル",
+      "ポイント",
+      "日分",
+      "時間分",
+      "か月分",
+      "ヶ月分",
+      "個",
+      "点",
+      "台",
+    ].forEach((unit) => {
+      const found = kinds(`第1条 会社は3${unit}相当の品を贈る。`);
+      assert.ok(!found.includes("第1条:vague_quantity"), unit);
+    });
+  });
+});
+
+describe("detectCandidates on the actor of the final action and repeated questions", () => {
+  before(async () => {
+    state.tokenize = await createTokenizer();
+  });
+
+  it("asks whenever something stands between a が-marked actor and the action, except a condition", () => {
+    [
+      "第1条 顧客が会社の様式で作成した書類を上長へ提出する。",
+      "第1条 顧客が多い店舗を調査する。",
+      "第1条 甲が担当の案件を記録する。",
+      "第1条 甲が自ら作成して送った書類を保管する。",
+      "第1条 甲が署名し、乙が承認した書類を上長へ提出する。",
+      "第1条 社員が会社の指定する書類を上長へ提出する。",
+    ].forEach((text) => assert.ok(kinds(text).includes("第1条:missing_subject"), text));
+    ["場合", "とき", "時", "際", "前", "後", "うち", "間", "ため", "限り", "都度"].forEach(
+      (noun) => {
+        const found = kinds(`第1条 社員が出張する${noun}は上長へ報告する。`);
+        assert.ok(!found.includes("第1条:missing_subject"), noun);
       },
     );
   });
 
+  it("quotes the sentence when two sentences of one article would ask the same question", () => {
+    const text = "第1条 甲が作成した書類を上長へ提出する。乙が承認した書類を会社へ提出する。";
+    const questions = detectCandidates(splitArticles(text), state.tokenize)
+      .filter((candidate) => candidate.kind === "missing_subject")
+      .map((candidate) => candidate.question);
+    assert.deepEqual(questions, [
+      "「甲が作成した書類を上長へ提出する。」で、「提出する」のは誰ですか？",
+      "「乙が承認した書類を会社へ提出する。」で、「提出する」のは誰ですか？",
+    ]);
+  });
+});
+
+describe("actorOptions", () => {
   it("offers every listed party as an answer when the text names it", () => {
     ["顧客", "お客様", "買主", "売主", "貸主", "借主", "委託者", "受託者"].forEach((party) => {
       assert.ok(actorOptions(`${party}は書類を送る。`).includes(party), party);
@@ -244,9 +290,7 @@ describe("detectCandidates on clauses, repeats and every wording", () => {
     assert.ok(actorOptions("当社は書類を送る。").includes("当社"));
     assert.ok(actorOptions("甲は乙に払う。").includes("乙"));
   });
-});
 
-describe("actorOptions", () => {
   it("offers a contract party only when it stands alone", () => {
     assert.ok(actorOptions("甲は乙に払う。").includes("甲"));
     assert.ok(!actorOptions("甲府支店で申請する。").includes("甲"));

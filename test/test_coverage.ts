@@ -56,6 +56,22 @@ describe("unformalizedArticles", () => {
     assert.deepEqual(left("申請書を提出する。"), ["第1条申請書を提出する。"]);
   });
 
+  it("does not credit a line whose number a rule names when its source quotes another line", () => {
+    const text = "第１条 申請する。\n第1条 通知する。";
+    const only = [{ ...rule("r", [], "all", []), article: "第1条", source: "申請する。" }];
+    const left = unformalizedArticles(splitArticles(text), formalizationOf([], only));
+    assert.deepEqual(
+      left.map((a) => a.text),
+      ["申請する。", "通知する。"],
+    );
+    const right = [{ ...rule("r", [], "all", []), article: "第1条", source: "通知する。" }];
+    const covered = unformalizedArticles(splitArticles(text), formalizationOf([], right));
+    assert.deepEqual(
+      covered.map((a) => a.text),
+      ["申請する。"],
+    );
+  });
+
   it("does not count a near name or a rule for an article that is not there", () => {
     assert.deepEqual(labelsLeftOut("第1条 A。", ["第１条", "第9条"]), ["第1条"]);
     assert.deepEqual(labelsLeftOut("", ["第1条"]), []);

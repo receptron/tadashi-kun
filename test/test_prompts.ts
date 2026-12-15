@@ -38,6 +38,10 @@ describe("buildFormalizePrompt", () => {
     assert.match(prompt.system, /選んだ向き（例:「挙げたもの以外も入る」）は守り/);
     assert.match(prompt.system, /中身を推測して足さないでください/);
     assert.match(
+      buildRefinePrompt([], []).system,
+      /「（2か所目）」「（2つ目の第1条）」や引用した文が付いているときは、どこの話かが分かるよう、それを質問に残してください/,
+    );
+    assert.match(
       prompt.system,
       /式にしなかった部分は、どれも limitations に、条文の一覧の行頭の番号と、式にしなかった理由/,
     );
