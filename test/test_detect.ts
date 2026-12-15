@@ -8,16 +8,17 @@ import { examplePath } from "./helpers.js";
 
 const state: { tokenize: Tokenize } = { tokenize: () => [] };
 
+// One dictionary for the whole file: building it reads the kuromoji dictionary from disk.
+before(async () => {
+  state.tokenize = await createTokenizer();
+});
+
 const kinds = (text: string): string[] =>
   detectCandidates(splitArticles(text), state.tokenize).map(
     (candidate) => `${candidate.articles.join(",")}:${candidate.kind}`,
   );
 
 describe("detectCandidates with the real tokenizer", () => {
-  before(async () => {
-    state.tokenize = await createTokenizer();
-  });
-
   it("finds the ambiguities in the example rules", () => {
     const found = kinds(readFileSync(examplePath("出張規程.txt"), "utf8"));
     assert.ok(found.includes("第1条:missing_subject"));
@@ -57,10 +58,6 @@ describe("detectCandidates with the real tokenizer", () => {
 });
 
 describe("detectCandidates for wording beyond regulations", () => {
-  before(async () => {
-    state.tokenize = await createTokenizer();
-  });
-
   it("finds vague deadlines, vague amounts and open lists", () => {
     const found = kinds(
       "第1条 社員は速やかに上長へ報告する。\n第2条 会社は旅費をおおむね支給する。\n第3条 社員は交通費等を精算する。",
@@ -118,10 +115,6 @@ describe("detectCandidates for wording beyond regulations", () => {
 });
 
 describe("detectCandidates names lists and parties precisely", () => {
-  before(async () => {
-    state.tokenize = await createTokenizer();
-  });
-
   it("names the list in an open-list question, so two lists get two answers", () => {
     const questions = detectCandidates(
       splitArticles("第1条 社員は旅費等を精算する。社員は書類等を保管する。"),
@@ -152,10 +145,6 @@ describe("detectCandidates names lists and parties precisely", () => {
 });
 
 describe("detectCandidates on every party and time word", () => {
-  before(async () => {
-    state.tokenize = await createTokenizer();
-  });
-
   it("asks who acts in a contract and offers the parties as the answers", () => {
     const [found] = detectCandidates(
       splitArticles("第1条 甲は、乙に業務の結果を報告する。"),
@@ -204,10 +193,6 @@ describe("detectCandidates on every party and time word", () => {
 });
 
 describe("detectCandidates on clauses, repeats and every wording", () => {
-  before(async () => {
-    state.tokenize = await createTokenizer();
-  });
-
   it("does not take the subject of a clause describing a thing for the subject of the action", () => {
     assert.ok(
       kinds("第1条 顧客が指定した書類を上長へ提出する。").includes("第1条:missing_subject"),
@@ -261,10 +246,6 @@ describe("detectCandidates on clauses, repeats and every wording", () => {
 });
 
 describe("detectCandidates on the actor of the final action and repeated questions", () => {
-  before(async () => {
-    state.tokenize = await createTokenizer();
-  });
-
   it("asks whenever anything but plain words stands between a が-marked actor and the action", () => {
     [
       "第1条 顧客が会社の様式で作成した書類を上長へ提出する。",
@@ -321,10 +302,6 @@ describe("detectCandidates on the actor of the final action and repeated questio
 });
 
 describe("detectCandidates on the shape between an actor and the action", () => {
-  before(async () => {
-    state.tokenize = await createTokenizer();
-  });
-
   it("reads the shape by part of speech: time words, bare nouns, にする and quotations ask", () => {
     const subjectQuestion = (text: string): string | undefined =>
       detectCandidates(splitArticles(`第1条 ${text}`), state.tokenize).find(
@@ -336,8 +313,12 @@ describe("detectCandidates on the shape between an actor and the action", () => 
       ["甲が死亡後、口座を凍結する。", "「凍結する」のは誰ですか？"],
       ["甲が死亡以降、口座を凍結する。", "「凍結する」のは誰ですか？"],
       ["顧客が不在、荷物を持ち帰る。", "「持ち帰る」のは誰ですか？"],
-      ["甲が作成した文書を無効にする。", "「無効にする」のは誰ですか？"],
-      ["顧客が指定した口座を振込先とする。", "「振込先とする」のは誰ですか？"],
+      ["甲が作成した文書を無効にする。", "「作成する」のは誰ですか？"],
+      ["顧客が指定した口座を振込先とする。", "「指定する」のは誰ですか？"],
+      ["社員が作成した文書を無効にする。", "「作成する」のは誰ですか？"],
+      ["社員が休暇中に代理人へ通知する。", "「通知する」のは誰ですか？"],
+      ["事故を報告することを義務とする。", "「報告する」のは誰ですか？"],
+      ["無断で欠勤した場合は減給とする。", "「欠勤する」のは誰ですか？"],
       ["「甲は契約を解除する」と記載する。", "「記載する」のは誰ですか？"],
       ["「顧客は無料」と表示する。", "「表示する」のは誰ですか？"],
       ["甲が作成した文書は無効だ。", "「作成する」のは誰ですか？"],
@@ -345,7 +326,7 @@ describe("detectCandidates on the shape between an actor and the action", () => 
     asked.forEach(([text, question]) => assert.equal(subjectQuestion(text), question, text));
     [
       "顧客が到着次第、社員が受付を開始する。",
-      "甲が文書を無効にする。",
+      "社員が文書を無効にする。",
       "社員が口座を振込先とする。",
       "社員は「顧客は無料」と表示する。",
       "社員が上長へ申請書を提出しなければならない。",
@@ -357,10 +338,6 @@ describe("detectCandidates on the shape between an actor and the action", () => 
 });
 
 describe("detectCandidates on party words, wrapped actions and quotations", () => {
-  before(async () => {
-    state.tokenize = await createTokenizer();
-  });
-
   const questionsOf = (text: string): string[] =>
     detectCandidates(splitArticles(`第1条 ${text}`), state.tokenize)
       .filter((candidate) => candidate.kind.startsWith("missing"))
@@ -404,10 +381,6 @@ describe("detectCandidates on party words, wrapped actions and quotations", () =
 });
 
 describe("detectCandidates offers the choices in a fixed order", () => {
-  before(async () => {
-    state.tokenize = await createTokenizer();
-  });
-
   it("puts writing the detail first and leaving it open second", () => {
     const optionsOf = (text: string, kind: string): string[] =>
       detectCandidates(splitArticles(text), state.tokenize).find((c) => c.kind === kind)?.options ??

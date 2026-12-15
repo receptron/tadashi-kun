@@ -51,7 +51,15 @@ const MIDDLES = [
   "作成した文書を",
   "名簿から",
 ];
-const ENDS = ["申請する。", "提出しなければならない。", "持ち帰る。", "無効にする。", "表示する。"];
+const ENDS = [
+  "申請する。",
+  "提出しなければならない。",
+  "持ち帰る。",
+  "無効にする。",
+  "表示する。",
+  "報告することを義務とする。",
+  "減給とする。",
+];
 const OPENERS = ["", "「", "『", '"', '14"の端末を使う。'];
 
 const sentences = ACTORS.flatMap((actor) =>
@@ -63,8 +71,16 @@ const sentences = ACTORS.flatMap((actor) =>
 const articleOf = (opener: string, sentence: string): string =>
   `${opener}${sentence}故障時は報告する。`;
 
-const asked = (questions: { kind: string; excerpt: string }[], kind: string, sentence: string) =>
-  questions.some((candidate) => candidate.kind === kind && candidate.excerpt === sentence);
+type Found = { kind: string; excerpt: string; question: string };
+
+// The question has to name the same action as before, not just exist.
+const asked = (found: Found[], kind: string, sentence: string, about: string) =>
+  found.some(
+    (candidate) =>
+      candidate.kind === kind &&
+      candidate.excerpt === sentence &&
+      candidate.question.includes(about),
+  );
 
 describe("the question about who acts", () => {
   const state: { tokenize: Tokenize } = { tokenize: () => [] };
@@ -89,8 +105,10 @@ describe("the question about who acts", () => {
         const found = detectCandidates(splitArticles(`第1条 ${text}`), state.tokenize);
         return splitSentences(text).flatMap((part) => {
           const tokens = state.tokenize(part);
-          const subject = mayStayQuiet(tokens) || asked(found, "missing_subject", part);
-          const recipient = mayOmitRecipient(tokens) || asked(found, "missing_recipient", part);
+          const verb = `「${mainVerb(tokens) ?? ""}」`;
+          const subject = mayStayQuiet(tokens) || asked(found, "missing_subject", part, verb);
+          const recipient =
+            mayOmitRecipient(tokens) || asked(found, "missing_recipient", part, verb);
           return subject && recipient ? [] : [`${text} / ${part}`];
         });
       }),

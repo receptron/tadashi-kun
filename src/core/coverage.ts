@@ -14,11 +14,15 @@ type LineIndex = {
 
 const keyOf = (first: string, second: string): string => JSON.stringify([first, second]);
 
+// Two lines under one key already make it ambiguous, so a bucket never holds more than two.
+const AMBIGUOUS = 2;
+
 const grouped = (articles: readonly Article[], key: (article: Article) => string) =>
-  articles.reduce(
-    (groups, article) => groups.set(key(article), [...(groups.get(key(article)) ?? []), article]),
-    new Map<string, Article[]>(),
-  );
+  articles.reduce((groups, article) => {
+    const bucket = groups.get(key(article)) ?? [];
+    if (bucket.length < AMBIGUOUS) groups.set(key(article), [...bucket, article]);
+    return groups;
+  }, new Map<string, Article[]>());
 
 const indexLines = (articles: readonly Article[]): LineIndex => ({
   byText: grouped(articles, (article) => article.text),

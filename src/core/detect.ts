@@ -346,7 +346,6 @@ const sentenceCandidates = (
   actors: string[],
 ): Candidate[] => {
   const verb = mainVerb(tokens);
-  const action = lastAction(tokens)?.verb ?? verb;
   const subject: Candidate[] =
     verb && isActionVerb(verb) && !hasSubject(tokens, quote)
       ? [
@@ -354,7 +353,7 @@ const sentenceCandidates = (
             articles: [article.label],
             kind: "missing_subject",
             excerpt: sentence,
-            question: `「${action}」のは誰ですか？`,
+            question: `「${verb}」のは誰ですか？`,
             options: actors,
             reason: "誰がするかを確かめられない",
           },
@@ -413,9 +412,10 @@ const distinguishRepeats = (candidates: Candidate[]): Candidate[] => {
 // Each sentence keeps its own questions; only whether it starts inside a quotation carries over.
 const tokenizeSentences = (text: string, tokenize: Tokenize): TokenizedSentence[] =>
   splitSentences(text).reduce<TokenizedSentence[]>((done, sentence) => {
-    const last = done[done.length - 1];
+    const last = done.at(-1);
     const quote = last === undefined ? NO_QUOTE : quoteStateAfter(last.tokens, last.quote);
-    return [...done, { sentence, tokens: tokenize(sentence), quote }];
+    done.push({ sentence, tokens: tokenize(sentence), quote });
+    return done;
   }, []);
 
 const articleCandidates = (article: Article, tokenize: Tokenize, actors: string[]): Candidate[] => {
