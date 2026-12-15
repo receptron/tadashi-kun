@@ -604,7 +604,7 @@ describe("readDocumentText on Word styles and PDF additions", () => {
 
   it("refuses superscripts and subscripts set through a Word style", async () => {
     const styled = fixturePath("上付きのスタイル.docx");
-    await assert.rejects(readDocumentText(styled), /スタイルで付けた上付き/);
+    await assert.rejects(readDocumentText(styled), /スタイルの定義から上付き・下付きを外し/);
   });
 
   it("keeps each table column apart, empty cells included, in Word, HTML and Markdown", async () => {
@@ -622,7 +622,7 @@ describe("readDocumentText on Word styles and PDF additions", () => {
   it("refuses a Word file whose hidden text comes from a style", async () => {
     await assert.rejects(
       readDocumentText(fixturePath("スタイルの隠し文字.docx")),
-      /隠し文字を消すか/,
+      /スタイルの定義から隠し文字の設定を外し/,
     );
   });
 

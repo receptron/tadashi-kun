@@ -1,4 +1,5 @@
 import { Parser } from "htmlparser2";
+import { hides } from "./htmlVisibility.js";
 
 // A value saved in a form control is not page text, so changing it would go unnoticed.
 const NOT_A_VALUE = new Set(["hidden", "submit", "button", "reset", "image"]);
@@ -10,14 +11,31 @@ const holdsValue = (name: string, attributes: Record<string, string>): boolean =
   return (attributes.value ?? "") !== "" || "checked" in attributes;
 };
 
+type FormScan = { found: boolean; open: boolean[]; hiddenDepth: number };
+
+// A control nobody sees is not read as text either, so its value changes nothing.
+const onOpen = (scan: FormScan, name: string, attributes: Record<string, string>): void => {
+  const hidden = hides(name, attributes);
+  scan.open.push(hidden);
+  if (hidden) scan.hiddenDepth += 1;
+  if (scan.hiddenDepth === 0 && holdsValue(name, attributes)) scan.found = true;
+};
+
+const onClose = (scan: FormScan): void => {
+  if (scan.open.pop() === true) scan.hiddenDepth -= 1;
+};
+
 export const hasFormValues = (html: string): boolean => {
-  const found = { value: false };
+  const scan: FormScan = { found: false, open: [], hiddenDepth: 0 };
   const parser = new Parser(
-    { onopentag: (name, attributes) => (found.value ||= holdsValue(name, attributes)) },
+    {
+      onopentag: (name, attributes) => onOpen(scan, name, attributes),
+      onclosetag: () => onClose(scan),
+    },
     { lowerCaseTags: true, lowerCaseAttributeNames: true },
   );
   parser.end(html);
-  return found.value;
+  return scan.found;
 };
 
 export const FORM_VALUES_MESSAGE =

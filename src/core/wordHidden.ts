@@ -8,3 +8,7 @@ export const hasHiddenText = (xml: string): boolean =>
 
 export const HIDDEN_TEXT_MESSAGE =
   "Word で隠した文字（隠し文字）があります。画面に出ない文字が条文に混ざらないよう、隠し文字を消すか、PDF かテキストで保存し直してください";
+
+// Defining a style as hidden is enough, whether or not any text uses it, so deleting text does not help.
+export const HIDDEN_STYLE_MESSAGE =
+  "Word のスタイルに、文字を隠す設定（隠し文字）があります。使っていないスタイルでも止まります。スタイルの定義から隠し文字の設定を外して隠し文字を消すか、PDF かテキストで保存し直してください";

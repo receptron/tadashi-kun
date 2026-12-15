@@ -5,4 +5,4 @@ const SCRIPT_ALIGN = /<w:vertAlign\b[^>]*\bw:val\s*=\s*["'](?:superscript|subscr
 export const hasStyledScript = (stylesXml: string): boolean => SCRIPT_ALIGN.test(stylesXml);
 
 export const STYLED_SCRIPT_MESSAGE =
-  "Word のスタイルで付けた上付き・下付きの文字があります。上付き・下付きをスタイルではなく文字に直接付けるか、PDF かテキストで保存し直してください";
+  "Word のスタイルで付けた上付き・下付きの文字があります。使っていないスタイルでも、定義に上付き・下付きがあれば止まります。スタイルの定義から上付き・下付きを外して文字に直接付けるか、PDF かテキストで保存し直してください";

@@ -18,7 +18,7 @@ import {
   scannedPagesMessage,
   TEXT_BOX_MESSAGE,
 } from "../core/pdfText.js";
-import { HIDDEN_TEXT_MESSAGE, hasHiddenText } from "../core/wordHidden.js";
+import { HIDDEN_STYLE_MESSAGE, HIDDEN_TEXT_MESSAGE, hasHiddenText } from "../core/wordHidden.js";
 import { droppedElements, droppedElementsMessage } from "../core/wordMessages.js";
 import { hasStyledScript, STYLED_SCRIPT_MESSAGE } from "../core/wordStyles.js";
 
@@ -99,7 +99,8 @@ const webPageText = (html: string): string => {
 
 const docxText = async (bytes: Uint8Array): Promise<string> => {
   const [document = "", styles = ""] = await readFormattingParts(bytes);
-  if (hasHiddenText(document) || hasHiddenText(styles)) throw new Error(HIDDEN_TEXT_MESSAGE);
+  if (hasHiddenText(document)) throw new Error(HIDDEN_TEXT_MESSAGE);
+  if (hasHiddenText(styles)) throw new Error(HIDDEN_STYLE_MESSAGE);
   if (hasStyledScript(styles)) throw new Error(STYLED_SCRIPT_MESSAGE);
   const { value, messages } = await mammoth.convertToHtml(
     { buffer: Buffer.from(bytes) },
@@ -108,7 +109,7 @@ const docxText = async (bytes: Uint8Array): Promise<string> => {
   );
   const dropped = droppedElements(messages);
   if (dropped.length > 0) throw new Error(droppedElementsMessage(dropped));
-  return htmlToText(value, { lineBreak: "space" });
+  return htmlToText(value, { lineBreak: "space", checkboxes: "mark" });
 };
 
 const BINARY_NAMES: Partial<Record<DocumentFormat, string>> = { pdf: "PDF", docx: "Word" };

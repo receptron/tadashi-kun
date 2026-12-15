@@ -57,6 +57,16 @@ describe("htmlToText table cells", () => {
     assert.equal(htmlToText("<table><tr><td>a</td><td></td></tr></table>"), "a |");
     assert.equal(htmlToText("<table><tr><td hidden>x</td><td>b</td></tr></table>"), "b");
     assert.equal(htmlToText("<td>a</td><td>b</td>"), "a b");
+    const twoRows = "<table><tr><td>x</td></tr><tr><td>y</td></tr></table>";
+    assert.equal(
+      htmlToText(`<table><tr><td>a</td><td>${twoRows}</td><td>○</td></tr></table>`),
+      "a | x\ny | ○",
+    );
+    const nested = "<table><tr><td>x</td><td>y</td></tr></table>";
+    assert.equal(
+      htmlToText(`<table><tr><td>a</td><td><p>b</p>${nested}</td></tr></table>`),
+      "a | b\nx | y",
+    );
   });
 });
 
@@ -95,6 +105,8 @@ describe("readDocumentText on a web page with form values", () => {
     try {
       const page = path.join(folder, "規程.html");
       await writeFile(page, '<p>第1条 上限<input readonly value="100">円</p>');
+      await assert.rejects(readDocumentText(page), /入力欄や選択欄/);
+      await writeFile(page, "<p>第1条 区分は<select><option>許可</option></select>とする。</p>");
       await assert.rejects(readDocumentText(page), /入力欄や選択欄/);
       await writeFile(page, "<p>第1条 上限は100円とする。</p>");
       assert.equal(await readDocumentText(page), "第1条 上限は100円とする。");

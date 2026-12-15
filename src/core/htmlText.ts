@@ -1,4 +1,15 @@
 import { Parser } from "htmlparser2";
+import {
+  closeCell,
+  closeRow,
+  closeTable,
+  newTableState,
+  openCell,
+  openRow,
+  openTable,
+  type TableState,
+} from "./htmlTable.js";
+import { HIDDEN_TAGS, hides } from "./htmlVisibility.js";
 
 const BLOCK_TAGS = new Set([
   "address",
@@ -41,8 +52,6 @@ const BLOCK_TAGS = new Set([
   "ul",
 ]);
 const CELL_TAGS = new Set(["td", "th"]);
-// rt and rp hold a ruby reading, not the rule.
-const HIDDEN_TAGS = new Set(["script", "style", "template", "noscript", "title", "rt", "rp"]);
 // Everything else that may sit in <head>; any other element starts the body, tag or no tag.
 const HEAD_TAGS = new Set(["head", "html", "meta", "link", "base", ...HIDDEN_TAGS]);
 
@@ -59,9 +68,12 @@ type OpenScript = { index: number; visibleTextAt: number };
 export type HtmlTextOptions = {
   // Word writes a soft line break as <br>; it continues the same paragraph.
   lineBreak: "newline" | "space";
+  // Word writes its checkboxes as inputs, and whether one is ticked is part of the rule;
+  // a web page's own inputs are refused before reading instead.
+  checkboxes: "mark" | "skip";
 };
 
-const HTML_DEFAULTS: HtmlTextOptions = { lineBreak: "newline" };
+const HTML_DEFAULTS: HtmlTextOptions = { lineBreak: "newline", checkboxes: "skip" };
 
 type Collector = {
   options: HtmlTextOptions;
@@ -74,7 +86,7 @@ type Collector = {
   inHead: boolean;
   visibleText: number;
   scripts: OpenScript[];
-  rowCells: number[];
+  table: TableState;
 };
 
 const isHidden = (state: Collector): boolean => state.hiddenDepth > 0 || state.inHead;
@@ -90,9 +102,6 @@ const blockBreak = (state: Collector): string =>
 const breakFor = (state: Collector, name: string): string =>
   name === "br" && state.options.lineBreak === "space" ? " " : blockBreak(state);
 
-const hides = (name: string, attributes: Record<string, string>): boolean =>
-  HIDDEN_TAGS.has(name) || "hidden" in attributes || attributes["aria-hidden"] === "true";
-
 const onOpen = (state: Collector, name: string, attributes: Record<string, string>): void => {
   if (name === "head") state.inHead = true;
   else if (!HEAD_TAGS.has(name)) state.inHead = false;
@@ -101,23 +110,23 @@ const onOpen = (state: Collector, name: string, attributes: Record<string, strin
   if (hidden) state.hiddenDepth += 1;
   if (name === "pre") state.preDepth += 1;
   openScript(state, name);
-  if (name === "tr") state.rowCells.push(0);
+  markCheckbox(state, name, attributes);
+  if (name === "table") openTable(state.table);
+  if (name === "tr") openRow(state.table, isHidden(state));
   if (CELL_TAGS.has(name)) {
-    push(state, cellSeparator(state));
+    push(state, openCell(state.table, isHidden(state), attributes));
     state.cellDepth += 1;
     state.cellHasText = false;
   } else if (BLOCK_TAGS.has(name)) push(state, breakFor(state, name));
 };
 
-// Cells are kept apart, empty ones included, so a mark moved to the next column reads differently.
-const CELL_SEPARATOR = " | ";
+const CHECKED_MARK = "☑";
+const UNCHECKED_MARK = "☐";
 
-const cellSeparator = (state: Collector): string => {
-  const row = state.rowCells.length - 1;
-  const before = state.rowCells[row];
-  if (before === undefined || isHidden(state)) return " ";
-  state.rowCells[row] = before + 1;
-  return before > 0 ? CELL_SEPARATOR : " ";
+const markCheckbox = (state: Collector, name: string, attributes: Record<string, string>): void => {
+  if (name !== "input" || state.options.checkboxes !== "mark") return;
+  if ((attributes.type ?? "").toLowerCase() !== "checkbox") return;
+  onText(state, "checked" in attributes ? CHECKED_MARK : UNCHECKED_MARK);
 };
 
 const openScript = (state: Collector, name: string): void => {
@@ -137,10 +146,12 @@ const closeScript = (state: Collector, name: string): void => {
 const onClose = (state: Collector, name: string): void => {
   closeScript(state, name);
   if (name === "head") state.inHead = false;
+  if (CELL_TAGS.has(name)) push(state, closeCell(state.table));
+  if (name === "tr") push(state, closeRow(state.table));
+  if (name === "table") closeTable(state.table);
   const wasHidden = isHidden(state);
   if (state.open.pop() === true) state.hiddenDepth -= 1;
   if (name === "pre") state.preDepth = Math.max(0, state.preDepth - 1);
-  if (name === "tr") state.rowCells.pop();
   if (CELL_TAGS.has(name)) state.cellDepth = Math.max(0, state.cellDepth - 1);
   else if (BLOCK_TAGS.has(name) && name !== "br" && !wasHidden)
     push(state, state.cellDepth > 0 ? " " : "\n");
@@ -175,12 +186,12 @@ const newCollector = (options: HtmlTextOptions): Collector => ({
   inHead: false,
   visibleText: 0,
   scripts: [],
-  rowCells: [],
+  table: newTableState(),
 });
 
 // One line per block element, so each paragraph, heading, list item and table row stays apart.
-export const htmlToText = (html: string, options: HtmlTextOptions = HTML_DEFAULTS): string => {
-  const state = newCollector(options);
+export const htmlToText = (html: string, options: Partial<HtmlTextOptions> = {}): string => {
+  const state = newCollector({ ...HTML_DEFAULTS, ...options });
   const parser = new Parser(
     {
       onopentag: (name, attributes) => onOpen(state, name, attributes),
