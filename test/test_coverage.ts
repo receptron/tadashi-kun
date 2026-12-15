@@ -130,6 +130,8 @@ describe("unformalizedArticles with a number that is not the rule's own", () => 
       ["第1条 申請する。\n第2条 第1条 申請する。", "第1条", "第1条 申請する。"],
       ["第1条 2行目 署名する。\n署名する。", "第1条", "2行目 署名する。"],
       ["第1条 1.（2行目） 署名する。\n1. 署名する。", "第1条", "1.（2行目） 署名する。"],
+      ["第1条 2行目 署名する。\n署名する。", "2行目", "2行目 署名する。"],
+      ["第1条 1.（2行目） 署名する。\n1. 署名する。", "1.（2行目）", "1.（2行目） 署名する。"],
     ];
     cases.forEach(([text, article, source]) => {
       const rules = [{ ...rule("r", [], "all", []), article, source }];
@@ -143,6 +145,8 @@ describe("unformalizedArticles with a number that is not the rule's own", () => 
       ["第1条 申請する。\n第2条 承認する。", "第1条", "第1条 申請する。"],
       ["1. 申請する。\n2. 承認する。", "1.（1行目）", "1. 申請する。"],
       ["1. 申請する。\n1. 承認する。", "1.（2行目）", "1. 承認する。"],
+      ["第1条 申請する。\n署名する。", "2行目", "2行目 署名する。"],
+      ["1. 申請する。\n1. 署名する。", "1.（2行目）", "1.（2行目） 署名する。"],
     ];
     cases.forEach(([text, article, source]) => {
       const rules = [{ ...rule("r", [], "all", []), article, source }];

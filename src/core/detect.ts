@@ -216,8 +216,8 @@ const isPlainStep = (tokens: Token[], at: number): boolean => {
   return isNounLink(token, previous) || token.pos === "副詞";
 };
 
-// The last action and where its phrase starts and ends: 申請(する), 持ち帰る, or 無効(に)(する).
-type ActionSpan = { start: number; end: number; verb: string };
+// Where the last action phrase starts and ends: 申請(する), 持ち帰る, or 無効(に)(する).
+type ActionSpan = { start: number; end: number };
 
 const isComplement = (token: Token | undefined): boolean =>
   token !== undefined &&
@@ -240,16 +240,13 @@ const complementStart = (tokens: Token[], last: number): number =>
 
 const actionAt = (tokens: Token[], at: number): ActionSpan | null => {
   const token = tokens[at];
-  if (isActionNoun(token, tokens[at + 1]))
-    return { start: at, end: at + 1, verb: `${token.surface}する` };
+  if (isActionNoun(token, tokens[at + 1])) return { start: at, end: at + 1 };
   if (isComplementAction(tokens, at)) {
     const start = complementStart(tokens, at - 2);
-    if (isVerbPart(tokens[start - 1])) return null;
-    const words = tokens.slice(start, at).map((word) => word.surface);
-    return { start, end: at, verb: `${words.join("")}する` };
+    return isVerbPart(tokens[start - 1]) ? null : { start, end: at };
   }
   const isVerb = token.pos === "動詞" && token.posDetail1 === "自立" && token.basicForm !== "する";
-  return isVerb ? { start: at, end: at, verb: token.basicForm } : null;
+  return isVerb ? { start: at, end: at } : null;
 };
 
 export const lastAction = (tokens: Token[]): ActionSpan | null =>

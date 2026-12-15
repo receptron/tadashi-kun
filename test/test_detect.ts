@@ -2,7 +2,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { before, describe, it } from "node:test";
 import { splitArticles } from "../src/core/articles.js";
-import { actorOptions, detectCandidates, mainVerb, type Tokenize } from "../src/core/detect.js";
+import {
+  actorOptions,
+  detectCandidates,
+  lastAction,
+  mainVerb,
+  type Tokenize,
+} from "../src/core/detect.js";
 import { createTokenizer } from "../src/node/tokenizer.js";
 import { examplePath } from "./helpers.js";
 
@@ -424,5 +430,26 @@ describe("actorOptions", () => {
     assert.deepEqual(actorOptions("出張する。"), ["会社", "本人"]);
     assert.deepEqual(actorOptions("社員"), ["社員", "会社"]);
     assert.equal(actorOptions("社員 従業員 職員 上長 所属長 会社").length, 4);
+  });
+});
+
+describe("lastAction", () => {
+  it("spans the whole wrapped action, from its noun to する", () => {
+    const span = (text: string) => {
+      const tokens = state.tokenize(text);
+      const action = lastAction(tokens);
+      return (
+        action &&
+        tokens
+          .slice(action.start, action.end + 1)
+          .map((token) => token.surface)
+          .join("")
+      );
+    };
+    assert.equal(span("社員が文書を無効にする。"), "無効にする");
+    assert.equal(span("社員が口座を振込先とする。"), "振込先とする");
+    assert.equal(span("社員が申請する。"), "申請する");
+    assert.equal(span("社員が荷物を持ち帰る。"), "持ち帰る");
+    assert.equal(span("社員は上長に事故を報告する方針とする。"), "報告する");
   });
 });

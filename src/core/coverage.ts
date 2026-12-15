@@ -41,10 +41,12 @@ const readings = (rule: Rule, lines: LineIndex): Article[] => {
   const read = splitArticles(raw);
   const numbered = read.length === 1 && read[0].text !== raw ? read[0] : undefined;
   const asShown = lines.byRendered.get(raw) ?? [];
-  if (numbered === undefined)
-    return [
-      ...new Set([...(lines.byLabel.get(keyOf(rule.article.trim(), raw)) ?? []), ...asShown]),
-    ];
+  // A source that is some line as shown may also be another line's bare text, under any label.
+  const asText = asShown.length > 0 ? (lines.byText.get(raw) ?? []) : [];
+  if (numbered === undefined) {
+    const sameLabel = lines.byLabel.get(keyOf(rule.article.trim(), raw)) ?? [];
+    return [...new Set([...sameLabel, ...asShown, ...asText])];
+  }
   const byNumber = lines.byMark.get(keyOf(itemMark(numbered.label), numbered.text)) ?? [];
   return [...new Set([...(lines.byText.get(raw) ?? []), ...byNumber, ...asShown])];
 };
