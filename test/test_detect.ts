@@ -534,6 +534,10 @@ describe("numbered lines whose mark changes the first word", () => {
         ["報告する。", "誰に「報告する」のですか？"],
       ],
     );
+    ["①日前に報告する。", "①別に報告する。"].forEach((line) => {
+      const asked = detectCandidates(splitArticles(line), state.tokenize).map((c) => c.question);
+      assert.ok(asked.includes("誰に「報告する」のですか？"), line);
+    });
     const both = detectCandidates(splitArticles("①申請する。"), state.tokenize);
     assert.deepEqual(
       both.map((candidate) => candidate.kind),
