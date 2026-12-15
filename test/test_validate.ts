@@ -11,6 +11,8 @@ describe("validateFormalization", () => {
       "前提「assume1」が、同じ性質を満たすとも満たさないとも言っています",
     ]);
     assert.deepEqual(validateFormalization(formalizationOf(["A"], [], [[lit("A"), lit("A")]])), []);
+    const twoNames = formalizationOf(["A", "B"], [], [[lit("A"), lit("B", true)]]);
+    assert.deepEqual(validateFormalization(twoNames), []);
   });
 
   it("accepts the examples", () => {

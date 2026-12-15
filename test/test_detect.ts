@@ -41,6 +41,7 @@ describe("detectCandidates with the real tokenizer", () => {
 
   it("tells obligation apart from negation", () => {
     assert.deepEqual(kinds("第1条 従業員は全員、研修に参加しなければならない。"), []);
+    assert.deepEqual(kinds("第1条 従業員は全員、研修に参加しなくてはならない。"), []);
     assert.ok(kinds("第1条 社員は全員、休日に出勤しない。").includes("第1条:negation_scope"));
   });
 
@@ -103,6 +104,7 @@ describe("detectCandidates for wording beyond regulations", () => {
     assert.ok(kinds("第1条 会社は旅費を1万円程度支給する。").includes("第1条:vague_quantity"));
     assert.ok(kinds("第1条 会社は相当の費用を支給する。").includes("第1条:vague_quantity"));
     assert.ok(!kinds("第1条 会社は３万円相当の品を贈る。").includes("第1条:vague_quantity"));
+    assert.ok(kinds("第1条 会社は数万円相当の商品を贈る。").includes("第1条:vague_quantity"));
     assert.ok(
       kinds("第1条 社員は1件ごとに相当の費用を負担する。").includes("第1条:vague_quantity"),
     );
@@ -190,6 +192,7 @@ describe("detectCandidates on every party and time word", () => {
   it("offers a party only when it stands alone on both sides", () => {
     assert.ok(!actorOptions("別紙甲は上長へ提出する。").includes("甲"));
     assert.ok(!actorOptions("甲府へ出張する。").includes("甲"));
+    assert.ok(!actorOptions("乙々の書類を提出する。").includes("乙"));
     assert.ok(actorOptions("甲は乙に通知する。").includes("甲"));
   });
 
