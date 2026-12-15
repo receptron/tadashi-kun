@@ -162,6 +162,41 @@ describe("askStep numbering when sections give different numbers of questions", 
   });
 });
 
+describe("askStep waiting for its checkpoints", () => {
+  const TICKS = 50;
+  const settle = async (): Promise<void> => {
+    await Promise.all(
+      Array.from({ length: TICKS }, () => new Promise((resolve) => setImmediate(resolve))),
+    );
+  };
+
+  it("does not ask the model or the person anything more until a checkpoint is saved", async () => {
+    const requests: Prompt[] = [];
+    const held: State[] = [];
+    const gate: { release: () => void } = { release: () => undefined };
+    const opened = new Promise<void>((resolve) => {
+      gate.release = resolve;
+    });
+    const save = async (checkpoint: State): Promise<void> => {
+      held.push(checkpoint);
+      await opened;
+    };
+    const io = fakeIo();
+    const running = askStep(
+      longText,
+      emptyState("x"),
+      deps({ io, save, generate: sectionGenerate(requests) }),
+    );
+    await settle();
+    assert.equal(held.length, 1);
+    assert.equal(requests.length, 1);
+    assert.equal(io.asked.length, 0);
+    gate.release();
+    const state = await running;
+    assert.equal(state.answers.length, 3);
+  });
+});
+
 describe("askStep switching between using the model and not", () => {
   const stoppedMidway = async (): Promise<State> => {
     const { saved, save } = recorder();

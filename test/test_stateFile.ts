@@ -354,3 +354,48 @@ describe("replaceFile from a working folder near the path limit", () => {
     }
   });
 });
+
+describe("replaceFile in a folder whose name has a colon", () => {
+  const state: { dir: string } = { dir: "" };
+  beforeEach(() => {
+    state.dir = mkdtempSync(path.join(os.tmpdir(), "tadashi-kun-state-"));
+  });
+  afterEach(() => rmSync(state.dir, { recursive: true, force: true }));
+  const LONGEST_FOLDER_NAME = 255;
+
+  it(
+    "keeps the temp file inside that folder, first save and again",
+    { skip: ON_WINDOWS },
+    async () => {
+      const folder = path.join(state.dir, "private:");
+      mkdirSync(folder);
+      const file = path.join(folder, "r.tadashi.json");
+      const temps: string[] = [];
+      const ops: FileOps = {
+        ...nodeFileOps,
+        createExclusive: async (target, mode) => {
+          temps.push(target);
+          return nodeFileOps.createExclusive(target, mode);
+        },
+      };
+      await replaceFile(file, "first", ops);
+      await replaceFile(file, "second", ops);
+      assert.equal(temps.length, 2);
+      temps.forEach((temp) => assert.equal(path.dirname(temp), folder));
+      assert.deepEqual(readdirSync(state.dir), ["private:"]);
+    },
+  );
+
+  it(
+    "saves in a folder whose name is as long as allowed and ends in a colon",
+    { skip: ON_WINDOWS },
+    async () => {
+      const folder = path.join(state.dir, `${"d".repeat(LONGEST_FOLDER_NAME - 1)}:`);
+      mkdirSync(folder);
+      const file = path.join(folder, "r.tadashi.json");
+      await replaceFile(file, "first");
+      await replaceFile(file, "second");
+      assert.equal(readFileSync(file, "utf8"), "second");
+    },
+  );
+});

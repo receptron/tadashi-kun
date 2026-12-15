@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { access, chmod, lstat, open, rename, rm, writeFile } from "node:fs/promises";
-import path from "node:path";
+import { besidePath } from "./besidePath.js";
 
 type FileInfo = { mode: number; nlink: number; uid: number; gid: number; isFile: () => boolean };
 
@@ -80,15 +80,6 @@ const swappable = async (file: string, ops: FileOps): Promise<FileInfo | null | 
   const info = await existingInfo(file, ops);
   if (info === null) return null;
   return info.isFile() && info.nlink === 1 && (await ops.writable(file)) ? info : false;
-};
-
-// The folder is kept exactly as written: resolving it (realpath, or path.join folding link/..)
-// could lengthen it past the system's limit or point somewhere the system would not go, while
-// the same spelling sends the temp file and the answers file to the same real folder.
-const besidePath = (file: string, name: string): string => {
-  const directory = path.dirname(file);
-  const joined = directory.endsWith(path.sep) || directory.endsWith(":");
-  return `${directory}${joined ? "" : path.sep}${name}`;
 };
 
 // Created exclusively under a fresh name, so no file that was already there is ever touched.
