@@ -28,6 +28,8 @@ const ACTOR_NOUNS = [
   "総務部",
   "経理部",
   "人事部",
+  "委託者",
+  "受託者",
   "当社",
   "お客様",
   "顧客",
@@ -94,7 +96,7 @@ const TEXT_PATTERNS: TextPattern[] = [
   {
     kind: "vague_quantity",
     pattern:
-      /(?<!の)程度|おおむね|概ね|若干|多少|(?<![0-9０-９一二三四五六七八九十百千万][^、。\s]{0,4})相当の|相当数/g,
+      /(?<!の)程度|おおむね|概ね|若干|多少|(?<![0-9０-９][0-9０-９,，.．]*[\s\u3000]*(?:万|千|百)?(?:円|ドル|ポイント|日分|時間分|か月分|ヶ月分|個|点|台))相当の|相当数/g,
     question: (match) => `「${match}」は、どれだけを指しますか？`,
     options: ["数を書き足す", "数は決めない（目安でよい）"],
     reason: "量がはっきりせず、足りているかどうかを決められない",
@@ -129,31 +131,26 @@ const textCandidates = (article: Article): Candidate[] =>
 // 等 is a word of its own in 売上等 or 交通費等, but part of the word in 平等 or 一等.
 const OPEN_LIST_WORDS = new Set(["等", "など"]);
 
-// 旅費等 and 書類等 may need different answers, so the question names the list it is about.
-const listPhrase = (tokens: Token[], index: number): string => {
-  const nouns = tokens.slice(0, index).reverse();
-  const end = nouns.findIndex((token) => token.pos !== "名詞");
-  const before = (end === -1 ? nouns : nouns.slice(0, end)).reverse();
-  return [...before, tokens[index]].map((token) => token.surface).join("");
-};
+// Each list gets its own question, quoted with its sentence, so two lists never share an answer.
+const openListWords = (tokens: Token[]): string[] =>
+  tokens.filter((token) => OPEN_LIST_WORDS.has(token.surface)).map((token) => token.surface);
 
-const openListPhrases = (tokens: Token[]): string[] => [
-  ...new Set(
-    tokens.flatMap((token, index) =>
-      OPEN_LIST_WORDS.has(token.surface) ? [listPhrase(tokens, index)] : [],
-    ),
-  ),
-];
+const occurrenceNote = (words: string[], index: number): string =>
+  words.filter((word) => word === words[index]).length > 1
+    ? `（${words.slice(0, index + 1).filter((word) => word === words[index]).length}か所目）`
+    : "";
 
-const openListCandidates = (article: Article, sentence: string, tokens: Token[]): Candidate[] =>
-  openListPhrases(tokens).map((phrase) => ({
+const openListCandidates = (article: Article, sentence: string, tokens: Token[]): Candidate[] => {
+  const words = openListWords(tokens);
+  return words.map((word, index) => ({
     articles: [article.label],
     kind: "open_list",
     excerpt: sentence,
-    question: `「${phrase}」には、挙げたもの以外も入りますか？`,
+    question: `「${sentence}」の「${word}」${occurrenceNote(words, index)}には、挙げたもの以外も入りますか？`,
     options: ["挙げたものだけ", "挙げたもの以外も入る（何が入るかを書き足す）"],
     reason: "挙げたものだけか、ほかも含むかが二通りに読める",
   }));
+};
 
 const isActorNoun = (token: Token): boolean =>
   token.pos === "名詞" &&

@@ -1,15 +1,22 @@
 import type { Article } from "./articles.js";
 import type { Formalization, Rule } from "./schema.js";
 
-const withoutLabel = (source: string, label: string): string => {
+// The ways a source can quote one article: its text, or its text after the label.
+const quotes = (source: string, article: Article): boolean => {
   const trimmed = source.trim();
-  return trimmed.startsWith(label) ? trimmed.slice(label.length).trim() : trimmed;
+  return [article.text, `${article.label}${article.text}`, `${article.label} ${article.text}`]
+    .map((form) => form.trim())
+    .includes(trimmed);
 };
 
-// Two lines can share a number such as 第1条; then the rule's whole source tells which one it covers.
-const covers = (rule: Rule, article: Article, labelIsShared: boolean): boolean =>
-  rule.article.trim() === article.label &&
-  (!labelIsShared || withoutLabel(rule.source, article.label) === article.text);
+// For a number two lines share, a rule counts only when its source quotes exactly one of them;
+// a source that fits both, or neither, leaves both listed as not formalized.
+const covers = (rule: Rule, article: Article, group: readonly Article[]): boolean => {
+  if (rule.article.trim() !== article.label) return false;
+  if (group.length === 1) return true;
+  const quoted = group.filter((member) => quotes(rule.source, member));
+  return quoted.length === 1 && quoted[0] === article;
+};
 
 // An article no rule names was left out; say so rather than let it drop silently.
 export const unformalizedArticles = (
@@ -17,6 +24,6 @@ export const unformalizedArticles = (
   formalization: Formalization,
 ): Article[] =>
   articles.filter((article) => {
-    const shared = articles.filter((other) => other.label === article.label).length > 1;
-    return !formalization.rules.some((rule) => covers(rule, article, shared));
+    const group = articles.filter((other) => other.label === article.label);
+    return !formalization.rules.some((rule) => covers(rule, article, group));
   });

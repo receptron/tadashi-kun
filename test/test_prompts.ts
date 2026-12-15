@@ -35,7 +35,10 @@ describe("buildFormalizePrompt", () => {
     assert.match(prompt.system, /一字も変えずに/);
     assert.match(prompt.system, /決まりを述べていない条文は式にせず/);
     assert.match(prompt.system, /その決まりは条件を外して式にせず/);
-    assert.match(prompt.system, /直し方の選択なら、その曖昧さは決まっていません/);
+    assert.match(prompt.system, /選んだ向き（例:「挙げたもの以外も入る」）は守り/);
+    assert.match(prompt.system, /式にできる決まりは式にし、式にできない部分だけを limitations/);
+    assert.match(prompt.system, /source には番号を除いた条文の文章/);
+    assert.match(prompt.user, /契約書（特に見るところ: どちらの当事者の義務か/);
   });
 
   it("names an answer saved against a line by the item label the list uses now", () => {

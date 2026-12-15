@@ -42,6 +42,20 @@ describe("unformalizedArticles", () => {
     assert.deepEqual(left(""), ["社員は申請する。", "申請する。"]);
   });
 
+  it("lists both lines when a source could quote either of two lines with the same number", () => {
+    const text = "第1条 第1条申請書を提出する。\n第1条 申請書を提出する。";
+    const only = (source: string) => [{ ...rule("r", [], "all", []), article: "第1条", source }];
+    const left = (source: string) =>
+      unformalizedArticles(splitArticles(text), formalizationOf([], only(source))).map(
+        (a) => a.text,
+      );
+    assert.deepEqual(left("第1条申請書を提出する。"), [
+      "第1条申請書を提出する。",
+      "申請書を提出する。",
+    ]);
+    assert.deepEqual(left("申請書を提出する。"), ["第1条申請書を提出する。"]);
+  });
+
   it("does not count a near name or a rule for an article that is not there", () => {
     assert.deepEqual(labelsLeftOut("第1条 A。", ["第１条", "第9条"]), ["第1条"]);
     assert.deepEqual(labelsLeftOut("", ["第1条"]), []);

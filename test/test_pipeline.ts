@@ -57,17 +57,6 @@ const deps = (overrides: Partial<Deps>): Deps => ({
 const sourceText = readFileSync(examplePath("出張規程.txt"), "utf8");
 
 describe("askStep", () => {
-  it("shows the kind without a model, and gives it to the model with what to look at", async () => {
-    const contract = "第1条 甲は乙に業務を委託する。\n第2条 乙は速やかに甲に報告する。";
-    const plain = fakeIo();
-    await askStep(contract, emptyState("x"), deps({ io: plain }));
-    assert.equal(plain.lines[0], "文章の種類: 契約書（言葉の手がかりから判断しました）");
-    const prompts: Prompt[] = [];
-    const generate = fakeGenerate({ questions: { questions: [] } }, prompts);
-    await askStep(contract, emptyState("x"), deps({ generate }));
-    assert.match(prompts[0].user, /## 文章の種類\n契約書（特に見るところ/);
-  });
-
   it("asks the model's questions and records the chosen answers", async () => {
     const questions: QuestionList = {
       questions: [
@@ -107,6 +96,39 @@ describe("askStep", () => {
     const before = { ...emptyState("x"), sourceDigest: sourceDigest("第1条 古い文章。") };
     const after = await askStep(sourceText, before, deps({}));
     assert.equal(after.sourceDigest, sourceDigest(sourceText));
+  });
+});
+
+describe("askStep with the kind of document", () => {
+  it("gives the model the mechanical candidates, and keeps two deadlines as two answers", async () => {
+    const text = "第1条 社員は速やかに申請し、直ちに上長へ報告する。";
+    const prompts: Prompt[] = [];
+    await askStep(
+      text,
+      emptyState("x"),
+      deps({ generate: fakeGenerate({ questions: { questions: [] } }, prompts) }),
+    );
+    assert.match(
+      prompts[0].user,
+      /## 怪しい箇所の候補\n- \[第1条\] vague_deadline: 「速やかに」は/,
+    );
+    const state = await askStep(text, emptyState("x"), deps({}));
+    const asked = state.answers.filter((answer) => answer.question.includes("具体的にいつまで"));
+    assert.deepEqual(
+      asked.map((answer) => answer.question),
+      ["「速やかに」は、具体的にいつまでですか？", "「直ちに」は、具体的にいつまでですか？"],
+    );
+  });
+
+  it("shows the kind without a model, and gives it to the model with what to look at", async () => {
+    const contract = "第1条 甲は乙に業務を委託する。\n第2条 乙は速やかに甲に報告する。";
+    const plain = fakeIo();
+    await askStep(contract, emptyState("x"), deps({ io: plain }));
+    assert.equal(plain.lines[0], "文章の種類: 契約書（言葉の手がかりから判断しました）");
+    const prompts: Prompt[] = [];
+    const generate = fakeGenerate({ questions: { questions: [] } }, prompts);
+    await askStep(contract, emptyState("x"), deps({ generate }));
+    assert.match(prompts[0].user, /## 文章の種類\n契約書（特に見るところ/);
   });
 });
 

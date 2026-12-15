@@ -91,11 +91,17 @@ describe("detectCandidates for wording beyond regulations", () => {
 
   it("does not ask for a number where one is given or where 程度 means a degree", () => {
     const found = kinds(
-      "第1条 会社は1万円相当の商品を贈る。\n第2条 社員は被害の程度を上長へ報告する。\n第3条 会社は100ポイント相当の商品を贈る。\n第4条 会社は10日分相当の手当を支給する。",
+      "第1条 会社は1万円相当の商品を贈る。\n第2条 社員は被害の程度を上長へ報告する。\n第3条 会社は100ポイント相当の商品を贈る。\n第4条 会社は10日分相当の手当を支給する。\n第5条 社員は1,000 円相当の商品を受け取る。",
     );
     assert.ok(!found.some((kind) => kind.endsWith(":vague_quantity")));
     assert.ok(kinds("第1条 会社は旅費を1万円程度支給する。").includes("第1条:vague_quantity"));
     assert.ok(kinds("第1条 会社は相当の費用を支給する。").includes("第1条:vague_quantity"));
+    assert.ok(
+      kinds("第1条 社員は1件ごとに相当の費用を負担する。").includes("第1条:vague_quantity"),
+    );
+    assert.ok(
+      kinds("第1条 社員は一人につき相当の費用を負担する。").includes("第1条:vague_quantity"),
+    );
   });
 
   it("counts the parties of a contract and customers as subjects", () => {
@@ -128,13 +134,58 @@ describe("detectCandidates names lists and parties precisely", () => {
       .filter((candidate) => candidate.kind === "open_list")
       .map((candidate) => candidate.question);
     assert.deepEqual(questions, [
-      "「旅費等」には、挙げたもの以外も入りますか？",
-      "「書類等」には、挙げたもの以外も入りますか？",
+      "「社員は旅費等を精算する。」の「等」には、挙げたもの以外も入りますか？",
+      "「社員は書類等を保管する。」の「等」には、挙げたもの以外も入りますか？",
     ]);
+    const same = detectCandidates(
+      splitArticles("第1条 社員は国内の旅費等と海外の旅費等を精算する。"),
+      state.tokenize,
+    ).filter((candidate) => candidate.kind === "open_list");
+    assert.deepEqual(
+      same.map((candidate) => candidate.question.replace(/^「[^」]*」の/, "")),
+      [
+        "「等」（1か所目）には、挙げたもの以外も入りますか？",
+        "「等」（2か所目）には、挙げたもの以外も入りますか？",
+      ],
+    );
   });
 
   it("does not take 甲 after another word for a party", () => {
     assert.ok(kinds("第1条 別紙甲は上長へ提出する。").includes("第1条:missing_subject"));
+  });
+});
+
+describe("detectCandidates on every party and time word", () => {
+  before(async () => {
+    state.tokenize = await createTokenizer();
+  });
+
+  it("counts each listed party as a subject", () => {
+    ["丙", "買主", "売主", "貸主", "借主", "顧客", "委託者", "受託者", "お客様"].forEach(
+      (party) => {
+        assert.deepEqual(kinds(`第1条 ${party}は、会社に書類を提出する。`), [], party);
+      },
+    );
+  });
+
+  it("asks about every vague deadline word", () => {
+    [
+      "速やかに",
+      "遅滞なく",
+      "直ちに",
+      "ただちに",
+      "早急に",
+      "できるだけ早く",
+      "なるべく早く",
+    ].forEach((word) => {
+      const found = kinds(`第1条 社員は${word}上長へ報告する。`);
+      assert.ok(found.includes("第1条:vague_deadline"), word);
+    });
+  });
+
+  it("offers contract roles as answers for a missing subject", () => {
+    assert.ok(actorOptions("委託者は受託者に委託する。").includes("委託者"));
+    assert.ok(actorOptions("委託者は受託者に委託する。").includes("受託者"));
   });
 });
 
