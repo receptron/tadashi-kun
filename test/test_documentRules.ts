@@ -9,6 +9,8 @@ import {
   freeTextContents,
   joinWrappedLines,
 } from "../src/core/pdfText.js";
+import { splitArticles } from "../src/core/articles.js";
+import { detectCandidates } from "../src/core/detect.js";
 import { htmlToText } from "../src/core/htmlText.js";
 import { FORM_VALUES_MESSAGE, hasFormValues } from "../src/core/htmlForms.js";
 import { readDocumentText } from "../src/node/readDocument.js";
@@ -109,5 +111,11 @@ describe("joinWrappedLines with circled numbers", () => {
     assert.equal(joinWrappedLines(`${long}\n⑳ 終える`), `${long}\n⑳ 終える`);
     const prose = "申請はこの様式で行い、上長が内容を確かめてから総務部に回す";
     assert.equal(joinWrappedLines(`${prose}\n① 申請する`), `${prose}\n① 申請する`);
+    assert.equal(joinWrappedLines(`${prose}\n①申請する`), `${prose}\n①申請する`);
+    assert.equal(joinWrappedLines(`${prose}\n①を使用しない。`), `${prose}①を使用しない。`);
+    assert.equal(joinWrappedLines(`${prose}\n①には記入しない。`), `${prose}①には記入しない。`);
+    const wrapped = joinWrappedLines("第1条 社員は全員、別紙の様式\n①を使用しない。");
+    const kinds = detectCandidates(splitArticles(wrapped), () => []).map((c) => c.kind);
+    assert.ok(kinds.includes("negation_scope"), wrapped);
   });
 });
