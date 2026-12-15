@@ -207,3 +207,67 @@ describe("replaceFile never touching a file that was already there", () => {
     }
   });
 });
+
+describe("replaceFile when the disk fails", () => {
+  const state: { dir: string } = { dir: "" };
+  beforeEach(() => {
+    state.dir = mkdtempSync(path.join(os.tmpdir(), "tadashi-kun-state-"));
+  });
+  afterEach(() => rmSync(state.dir, { recursive: true, force: true }));
+  const failure = (code: string): Error => Object.assign(new Error(code), { code });
+  const neverInPlace = async (): Promise<void> => {
+    throw new Error("wrote in place after a failure");
+  };
+
+  it("keeps the last good save when the disk fills partway through the new one", async () => {
+    const file = path.join(state.dir, "r.tadashi.json");
+    writeFileSync(file, "before");
+    const ops: FileOps = {
+      ...nodeFileOps,
+      writeInPlace: neverInPlace,
+      createExclusive: async (target, mode) => {
+        const opened = await nodeFileOps.createExclusive(target, mode);
+        return {
+          write: async (text) => {
+            await opened.write(text.slice(0, 1));
+            throw failure("ENOSPC");
+          },
+          close: opened.close,
+        };
+      },
+    };
+    await assert.rejects(replaceFile(file, "after", ops), /ENOSPC/);
+    assert.equal(readFileSync(file, "utf8"), "before");
+    assert.deepEqual(readdirSync(state.dir), ["r.tadashi.json"]);
+  });
+
+  it("does not fall back to writing in place when the temp file fails for another reason", async () => {
+    const file = path.join(state.dir, "r.tadashi.json");
+    writeFileSync(file, "before");
+    const ops: FileOps = {
+      ...nodeFileOps,
+      writeInPlace: neverInPlace,
+      createExclusive: async () => {
+        throw failure("EIO");
+      },
+    };
+    await assert.rejects(replaceFile(file, "after", ops), /EIO/);
+    assert.equal(readFileSync(file, "utf8"), "before");
+  });
+
+  it("writes in place a file that may be written but not replaced", async () => {
+    const file = path.join(state.dir, "r.tadashi.json");
+    writeFileSync(file, "before");
+    const before = statSync(file).ino;
+    const ops: FileOps = {
+      ...nodeFileOps,
+      rename: async () => {
+        throw failure("EACCES");
+      },
+    };
+    await replaceFile(file, "after", ops);
+    assert.equal(readFileSync(file, "utf8"), "after");
+    assert.equal(statSync(file).ino, before);
+    assert.deepEqual(readdirSync(state.dir), ["r.tadashi.json"]);
+  });
+});

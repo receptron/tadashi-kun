@@ -1,15 +1,18 @@
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { access, chmod, lstat, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { access, chmod, lstat, open, realpath, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 type FileInfo = { mode: number; nlink: number; uid: number; gid: number; isFile: () => boolean };
+
+type OpenedFile = { write: (text: string) => Promise<void>; close: () => Promise<void> };
 
 export type FileOps = {
   lstat: (file: string) => Promise<FileInfo>;
   writable: (file: string) => Promise<boolean>;
   realpath: (file: string) => Promise<string>;
-  writeFile: (file: string, text: string, options: { flag: string; mode: number }) => Promise<void>;
+  createExclusive: (file: string, mode: number) => Promise<OpenedFile>;
+  writeInPlace: (file: string, text: string) => Promise<void>;
   chmod: (file: string, mode: number) => Promise<void>;
   rename: (from: string, to: string) => Promise<void>;
   rm: (file: string, options: { force: boolean }) => Promise<void>;
@@ -22,6 +25,9 @@ const PERMISSION_BITS = 0o777;
 // What writeFile gives a new file; the user's umask narrows it, as it did before.
 const DEFAULT_MODE = 0o666;
 const PRIVATE_MODE = 0o600;
+// Only these mean "this folder or file may not be swapped"; anything else (a full disk, an I/O
+// error) is a real failure, and writing in place then could destroy the last good save.
+const REFUSED = new Set(["EACCES", "EPERM", "EROFS"]);
 
 const isWritable = async (file: string): Promise<boolean> => {
   try {
@@ -32,11 +38,17 @@ const isWritable = async (file: string): Promise<boolean> => {
   }
 };
 
+const createExclusive = async (file: string, mode: number): Promise<OpenedFile> => {
+  const handle = await open(file, "wx", mode);
+  return { write: (text) => handle.writeFile(text, "utf8"), close: () => handle.close() };
+};
+
 export const nodeFileOps: FileOps = {
   lstat,
   writable: isWritable,
   realpath,
-  writeFile: (file, text, options) => writeFile(file, text, { ...options, encoding: "utf8" }),
+  createExclusive,
+  writeInPlace: (file, text) => writeFile(file, text, "utf8"),
   chmod,
   rename,
   rm,
@@ -46,8 +58,10 @@ export const nodeFileOps: FileOps = {
 const codeOf = (error: unknown): unknown =>
   error instanceof Error && "code" in error ? error.code : undefined;
 
-const writeInPlace = (file: string, text: string, ops: FileOps): Promise<void> =>
-  ops.writeFile(file, text, { flag: "w", mode: DEFAULT_MODE });
+const isRefused = (error: unknown): boolean => {
+  const code = codeOf(error);
+  return typeof code === "string" && REFUSED.has(code);
+};
 
 // Only a plain writable file with one name, or no file yet, may be swapped; a link, a read-only
 // file or a second name is written in place as before, so every name still sees the same file.
@@ -62,22 +76,28 @@ const swappable = async (file: string, ops: FileOps): Promise<FileInfo | null | 
 };
 
 // Created exclusively under a fresh name, so no file that was already there is ever touched.
-// null when the folder will not take a new file; the caller then writes in place.
-const createBeside = async (
+// null when the folder refuses a new file; the caller then writes in place, as before.
+const openBeside = async (
   directory: string,
-  text: string,
   mode: number,
   ops: FileOps,
   attempt = 1,
-): Promise<string | null> => {
+): Promise<{ partial: string; opened: OpenedFile } | null> => {
   const partial = path.join(directory, ops.uniqueName());
   try {
-    await ops.writeFile(partial, text, { flag: "wx", mode });
-    return partial;
+    return { partial, opened: await ops.createExclusive(partial, mode) };
   } catch (error) {
-    if (codeOf(error) !== "EEXIST") return null;
-    if (attempt >= NAME_ATTEMPTS) throw error;
-    return createBeside(directory, text, mode, ops, attempt + 1);
+    if (isRefused(error)) return null;
+    if (codeOf(error) !== "EEXIST" || attempt >= NAME_ATTEMPTS) throw error;
+    return openBeside(directory, mode, ops, attempt + 1);
+  }
+};
+
+const writeAll = async (opened: OpenedFile, text: string): Promise<void> => {
+  try {
+    await opened.write(text);
+  } finally {
+    await opened.close();
   }
 };
 
@@ -85,6 +105,7 @@ const sameOwner = (a: FileInfo, b: FileInfo): boolean => a.uid === b.uid && a.gi
 
 // The new file gets this process's owner and the folder's group, which may not be the old file's;
 // then the same permission bits would let different people read it, so it is written in place.
+// A file that may be written but not replaced (deletion denied) is written in place too.
 const finishSwap = async (
   partial: string,
   destination: string,
@@ -95,8 +116,13 @@ const finishSwap = async (
     if (!sameOwner(await ops.lstat(partial), existing)) return false;
     await ops.chmod(partial, existing.mode & PERMISSION_BITS);
   }
-  await ops.rename(partial, destination);
-  return true;
+  try {
+    await ops.rename(partial, destination);
+    return true;
+  } catch (error) {
+    if (existing !== null && isRefused(error)) return false;
+    throw error;
+  }
 };
 
 const swapIn = async (
@@ -107,16 +133,20 @@ const swapIn = async (
 ): Promise<boolean> => {
   // The real folder, so the temp file and the file it replaces are always side by side.
   const directory = await ops.realpath(path.dirname(file));
-  const mode = existing === null ? DEFAULT_MODE : PRIVATE_MODE;
-  const partial = await createBeside(directory, text, mode, ops);
-  if (partial === null) return false;
-  const destination = path.join(directory, path.basename(file));
+  const beside = await openBeside(directory, existing === null ? DEFAULT_MODE : PRIVATE_MODE, ops);
+  if (beside === null) return false;
   try {
-    const swapped = await finishSwap(partial, destination, existing, ops);
-    if (!swapped) await ops.rm(partial, { force: true });
+    await writeAll(beside.opened, text);
+    const swapped = await finishSwap(
+      beside.partial,
+      path.join(directory, path.basename(file)),
+      existing,
+      ops,
+    );
+    if (!swapped) await ops.rm(beside.partial, { force: true });
     return swapped;
   } catch (error) {
-    await ops.rm(partial, { force: true });
+    await ops.rm(beside.partial, { force: true });
     throw error;
   }
 };
@@ -130,5 +160,5 @@ export const replaceFile = async (
 ): Promise<void> => {
   const existing = await swappable(file, ops);
   if (existing !== false && (await swapIn(file, text, existing, ops))) return;
-  await writeInPlace(file, text, ops);
+  await ops.writeInPlace(file, text);
 };
