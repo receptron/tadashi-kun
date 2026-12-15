@@ -46,7 +46,7 @@ describe("htmlToText with merged cells", () => {
   });
 
   it("keeps the grid of a nested table apart from the table around it", () => {
-    const inner = table('<td rowspan="2">i</td><td>j</td>', "<td>k</td>");
+    const inner = table('<td rowspan="3">i</td><td>j</td>', "<td>k</td>");
     const html = table(`<td>a</td><td>${inner}</td><td>○</td>`, "<td>b</td><td></td><td>○</td>");
     assert.deepEqual(htmlToText(html).split("\n").at(-1), "b | | ○");
   });
