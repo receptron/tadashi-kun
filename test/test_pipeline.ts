@@ -2,10 +2,18 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import type { z } from "zod";
-import type { Prompt } from "../src/core/prompts.js";
+import { splitArticles } from "../src/core/articles.js";
+import { detectCandidates } from "../src/core/detect.js";
+import { buildRefinePrompt, type Prompt } from "../src/core/prompts.js";
+import { SECTION_CHARS } from "../src/core/sections.js";
 import { formalizationSchema, type Formalization } from "../src/core/schema.js";
 import { sourceDigest } from "../src/core/sourceChange.js";
-import { emptyState, questionListSchema, type QuestionList } from "../src/core/state.js";
+import {
+  emptyState,
+  questionListSchema,
+  type QuestionList,
+  type State,
+} from "../src/core/state.js";
 import type { GenerateJson } from "../src/node/llm.js";
 import {
   askStep,
@@ -55,6 +63,7 @@ const fakeGenerate = (
 
 const deps = (overrides: Partial<Deps>): Deps => ({
   io: fakeIo(),
+  save: async () => undefined,
   tokenize,
   generate: null,
   runLean: null,
@@ -175,6 +184,135 @@ describe("askStep with the kind of document", () => {
     const generate = fakeGenerate({ questions: { questions: [] } }, prompts);
     await askStep(contract, emptyState("x"), deps({ generate }));
     assert.match(prompts[0].user, /## 文章の種類\n契約書（特に見るところ/);
+  });
+});
+
+const longText = [1, 2, 3].map((n) => `第${n}条 ${"あ".repeat(SECTION_CHARS - 10)}。`).join("\n");
+
+const questionFor = (article: string): QuestionList => ({
+  questions: [
+    {
+      id: "x",
+      articles: [article],
+      kind: "k",
+      question: `${article}？`,
+      options: ["a", "b"],
+      reason: "r",
+    },
+  ],
+});
+
+// Answers each section's request with one question about that section's first article.
+const sectionGenerate = (prompts: Prompt[]): GenerateJson =>
+  (async <Schema extends z.ZodType>(schema: Schema, prompt: Prompt): Promise<z.infer<Schema>> => {
+    prompts.push(prompt);
+    const article = /^(第[0-9]+条) /m.exec(prompt.user)?.[1] ?? "";
+    return schema.parse(questionFor(article));
+  }) satisfies GenerateJson;
+
+const recorder = () => {
+  const saved: State[] = [];
+  return { saved, save: async (state: State) => void saved.push(state) };
+};
+
+describe("askStep on a long document", () => {
+  it("asks about every section, numbering the questions across the document", async () => {
+    const prompts: Prompt[] = [];
+    const io = fakeIo();
+    const { saved, save } = recorder();
+    const state = await askStep(
+      longText,
+      emptyState("x"),
+      deps({ io, save, generate: sectionGenerate(prompts) }),
+    );
+    assert.equal(prompts.length, 3);
+    prompts.forEach((prompt, index) =>
+      assert.ok(prompt.user.includes(`長い文章を 3 に分けた、${index + 1} 番目の区切りです。`)),
+    );
+    assert.deepEqual(
+      state.answers.map((answer) => [answer.questionId, answer.articles[0]]),
+      [
+        ["q1", "第1条"],
+        ["q2", "第2条"],
+        ["q3", "第3条"],
+      ],
+    );
+    assert.ok(io.lines.includes("区切り 2/3 の質問を作っています…"));
+    assert.ok(io.lines.some((line) => line.startsWith("（3/3） [第3条]")));
+    assert.equal(saved.length, 6);
+    assert.equal("progress" in state, false);
+  });
+
+  it("sends a short document the same request as before", async () => {
+    const prompts: Prompt[] = [];
+    const generate = fakeGenerate({ questions: { questions: [] } }, prompts);
+    await askStep(sourceText, emptyState("x"), deps({ generate }));
+    const articles = splitArticles(sourceText);
+    const expected = buildRefinePrompt(articles, detectCandidates(articles, tokenize));
+    assert.deepEqual(prompts, [expected]);
+    assert.doesNotMatch(prompts[0]?.user ?? "", /区切り/);
+  });
+});
+
+describe("askStep resuming a long document", () => {
+  it("continues where it stopped, without asking the model again for read sections", async () => {
+    const { saved, save } = recorder();
+    await askStep(longText, emptyState("x"), deps({ save, generate: sectionGenerate([]) }));
+    const stopped = saved[3];
+    assert.ok(stopped !== undefined && stopped.answers.length === 1);
+    const io = fakeIo({ confirms: [true], inputs: [] });
+    const prompts: Prompt[] = [];
+    const resumed = await askStep(
+      longText,
+      stopped,
+      deps({ io, generate: sectionGenerate(prompts) }),
+    );
+    assert.equal(prompts.length, 0);
+    assert.deepEqual(resumed.answers, saved[5]?.answers);
+    assert.ok(io.lines.includes("（1 問は答え済みです）"));
+    assert.ok(io.lines.some((line) => line.startsWith("（2/3）")));
+  });
+
+  it("asks the model only for the sections it had not read", async () => {
+    const { saved, save } = recorder();
+    await askStep(longText, emptyState("x"), deps({ save, generate: sectionGenerate([]) }));
+    const prompts: Prompt[] = [];
+    const resumed = await askStep(
+      longText,
+      saved[0] ?? emptyState("x"),
+      deps({ generate: sectionGenerate(prompts) }),
+    );
+    assert.deepEqual(
+      prompts.map((prompt) => /([0-9]) 番目の区切り/.exec(prompt.user)?.[1]),
+      ["2", "3"],
+    );
+    assert.deepEqual(
+      resumed.answers.map((answer) => answer.questionId),
+      ["q1", "q2", "q3"],
+    );
+  });
+
+  it("starts over when told not to continue, or when the text has changed", async () => {
+    const { saved, save } = recorder();
+    await askStep(longText, emptyState("x"), deps({ save, generate: sectionGenerate([]) }));
+    const stopped = saved[3] ?? emptyState("x");
+    const declined: Prompt[] = [];
+    const io = fakeIo({ confirms: [false], inputs: [] });
+    await askStep(longText, stopped, deps({ io, generate: sectionGenerate(declined) }));
+    assert.equal(declined.length, 3);
+    const edited: Prompt[] = [];
+    const changed = fakeIo({ confirms: [true], inputs: [] });
+    const fresh = await askStep(
+      `${longText}\n第4条 申請する。`,
+      stopped,
+      deps({ io: changed, generate: sectionGenerate(edited) }),
+    );
+    assert.equal(edited.length, 4);
+    assert.equal(fresh.answers.length, 4);
+    assert.equal(
+      changed.lines.some((line) => line.includes("答え済み")),
+      false,
+    );
   });
 });
 

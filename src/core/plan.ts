@@ -17,13 +17,27 @@ const savedWork = (state: State, includeAnswers: boolean): string[] => [
   ...(state.formalization !== null ? ["保存済みの論理式"] : []),
 ];
 
+// Questions stopped partway: the next ask or check offers to continue rather than starting over.
+export const isUnfinished = (state: State): boolean => state.progress !== undefined;
+
+export const UNFINISHED_MESSAGE =
+  "質問の途中で止まっています。答えが足りないまま式は作れないので、ask か check で続きを答えてください";
+
+const resumes = (state: State, source: SourceStatus): boolean =>
+  isUnfinished(state) && source !== "changed";
+
 export const planSteps = (
   command: Command,
   state: State,
   source: SourceStatus = "unknown",
 ): StepPlan => {
   if (command === "ask")
-    return { ask: true, formalize: false, verify: false, discards: savedWork(state, true) };
+    return {
+      ask: true,
+      formalize: false,
+      verify: false,
+      discards: resumes(state, source) ? [] : savedWork(state, true),
+    };
   if (command === "formalize")
     return { ask: false, formalize: true, verify: false, discards: savedWork(state, false) };
   if (command === "verify") return { ask: false, formalize: false, verify: true, discards: [] };
@@ -31,7 +45,7 @@ export const planSteps = (
     return { ask: true, formalize: true, verify: true, discards: savedWork(state, true) };
   const hasFormalization = state.formalization !== null;
   return {
-    ask: !hasFormalization && state.answers.length === 0,
+    ask: isUnfinished(state) || (!hasFormalization && state.answers.length === 0),
     formalize: !hasFormalization,
     verify: true,
     discards: [],

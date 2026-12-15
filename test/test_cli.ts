@@ -75,6 +75,48 @@ describe("tadashi-kun verify", () => {
   });
 });
 
+describe("questions stopped partway", () => {
+  const stopAfterOneAnswer = (): { dir: string; source: string; state: string } => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "tadashi-kun-test-"));
+    const source = path.join(dir, "r.txt");
+    copyFileSync(examplePath("出張規程.txt"), source);
+    const stopped = runCliWithInput("1\n", "ask", source, "--no-llm");
+    assert.equal(stopped.status, 2, stopped.stdout);
+    return { dir, source, state: path.join(dir, "r.tadashi.json") };
+  };
+
+  it("keeps the answers given so far, and formalize refuses until the rest are answered", () => {
+    const { dir, source, state } = stopAfterOneAnswer();
+    try {
+      const saved = stateSchema.parse(JSON.parse(readFileSync(state, "utf8")));
+      assert.equal(saved.answers.length, 1);
+      const before = readFileSync(state, "utf8");
+      const refused = runCli("formalize", source, "--no-llm");
+      assert.equal(refused.status, 2);
+      assert.match(refused.stderr, /質問の途中で止まっています/);
+      assert.equal(readFileSync(state, "utf8"), before);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("ask continues from the next question, and the saved file loses its progress at the end", () => {
+    const { dir, source, state } = stopAfterOneAnswer();
+    try {
+      const resumed = runCliWithInput(replies("y"), "ask", source, "--no-llm");
+      assert.equal(resumed.status, 0, resumed.stderr);
+      assert.match(resumed.stdout, /前回の続きから始めますか？（答えた質問 1 問）/);
+      assert.match(resumed.stdout, /（1 問は答え済みです）/);
+      assert.doesNotMatch(resumed.stdout, /捨てて/);
+      const saved = stateSchema.parse(JSON.parse(readFileSync(state, "utf8")));
+      assert.equal(saved.answers.length, 6);
+      assert.equal(saved.progress, undefined);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("saved work", () => {
   const copyExample = (): { dir: string; source: string; state: string } => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "tadashi-kun-test-"));

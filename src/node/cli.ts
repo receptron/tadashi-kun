@@ -4,7 +4,14 @@ import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
 import { chooseBackend, isBackendRequest } from "../core/backend.js";
-import { isCommand, planSteps, type Command, type StepPlan } from "../core/plan.js";
+import {
+  isCommand,
+  isUnfinished,
+  planSteps,
+  UNFINISHED_MESSAGE,
+  type Command,
+  type StepPlan,
+} from "../core/plan.js";
 import {
   compareSource,
   hasStaleAnswers,
@@ -216,14 +223,16 @@ const reportReuse = (plan: StepPlan, command: Command, state: State, io: Io): vo
 
 const refuseEarly = (plan: StepPlan, state: State, source: SourceRead, values: Options): void => {
   if (plan.ask || plan.formalize) requireText(source);
+  if (plan.formalize && !plan.ask && isUnfinished(state)) throw new Error(UNFINISHED_MESSAGE);
   if (plan.formalize && !plan.ask && hasStaleAnswers(state, source.text))
     throw new Error(STALE_ANSWERS_MESSAGE);
   if (plan.formalize && values["no-llm"])
     throw new Error("論理式に直すには言語モデルが要ります（--no-llm は使えません）");
 };
 
-const buildDeps = async (plan: StepPlan, values: Options, io: Io): Promise<Deps> => ({
+const buildDeps = async (plan: StepPlan, values: Options, io: Io, paths: Paths): Promise<Deps> => ({
   io,
+  save: (state) => saveState(paths, withSourceFile(paths, state)),
   tokenize: plan.ask ? await createTokenizer() : () => [],
   generate: plan.ask || plan.formalize ? createLlm(values) : null,
   runLean: plan.verify ? createLeanRunner(values, io.print) : null,
@@ -265,7 +274,7 @@ const runCommand = async (
     return command === "check" ? CANCELLED_CHECK_EXIT_CODE : 0;
   }
   reportReuse(plan, command, state, io);
-  return runSteps(plan, paths, source, state, await buildDeps(plan, values, io));
+  return runSteps(plan, paths, source, state, await buildDeps(plan, values, io, paths));
 };
 
 const main = async (): Promise<number> => {

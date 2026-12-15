@@ -1,16 +1,23 @@
 import { splitArticles, type Article } from "../core/articles.js";
 import { unformalizedArticles } from "../core/coverage.js";
 import { detectCandidates, type Tokenize } from "../core/detect.js";
-import { DOCUMENT_KIND_NAMES, guessDocumentKind } from "../core/documentKind.js";
+import { DOCUMENT_KIND_NAMES, guessDocumentKind, type DocumentKind } from "../core/documentKind.js";
 import { describeAnalysis, describeFormalization } from "../core/explain.js";
 import { generateLean } from "../core/lean.js";
 import { judgeLeanRun, type LeanRun, type LeanVerdict } from "../core/leanOutput.js";
 import { buildFormalizePrompt, buildRefinePrompt } from "../core/prompts.js";
-import { candidatesToQuestions, toAnswer } from "../core/questions.js";
+import { candidatesToQuestions, renumberQuestions, toAnswer } from "../core/questions.js";
+import { sectionTasks, type SectionTask } from "../core/sections.js";
 import { formalizationSchema, type Formalization } from "../core/schema.js";
 import { analyze, type Analysis } from "../core/solve.js";
 import { hasStaleAnswers, sourceDigest, STALE_ANSWERS_MESSAGE } from "../core/sourceChange.js";
-import { questionListSchema, type Answer, type Question, type State } from "../core/state.js";
+import {
+  questionListSchema,
+  type Answer,
+  type Progress,
+  type Question,
+  type State,
+} from "../core/state.js";
 import { validateFormalization } from "../core/validate.js";
 import type { GenerateJson } from "./llm.js";
 
@@ -25,6 +32,7 @@ export type Io = {
 
 export type Deps = {
   io: Io;
+  save: (state: State) => Promise<void>;
   tokenize: Tokenize;
   generate: GenerateJson | null;
   runLean: ((source: string) => Promise<LeanRun>) | null;
@@ -32,34 +40,103 @@ export type Deps = {
 
 export type VerifyResult = { analysis: Analysis; lean: LeanVerdict | null };
 
-const findQuestions = async (articles: Article[], deps: Deps): Promise<Question[]> => {
+const announceKind = (articles: Article[], io: Io): DocumentKind => {
   const kind = guessDocumentKind(articles);
-  deps.io.print(`文章の種類: ${DOCUMENT_KIND_NAMES[kind]}（言葉の手がかりから判断しました）`);
-  const candidates = detectCandidates(articles, deps.tokenize);
-  if (deps.generate === null) return candidatesToQuestions(candidates);
-  const prompt = buildRefinePrompt(articles, candidates, kind);
-  return (await deps.generate(questionListSchema, prompt)).questions;
+  io.print(`文章の種類: ${DOCUMENT_KIND_NAMES[kind]}（言葉の手がかりから判断しました）`);
+  return kind;
 };
 
-const askOne = async (question: Question, io: Io): Promise<Answer> => {
+const freshProgress = (): Progress => ({ questions: [], sectionsRead: 0 });
+
+// Continuing is only offered for the same document: answers to another text would be wrong.
+const startingProgress = async (state: State, digest: string, io: Io): Promise<State> => {
+  const fresh = { ...state, answers: [], progress: freshProgress() };
+  if (state.progress === undefined || state.sourceDigest !== digest) return fresh;
+  const answered = `答えた質問 ${state.answers.length} 問`;
+  return (await io.confirm(`前回の続きから始めますか？（${answered}）`)) ? state : fresh;
+};
+
+const progressOf = (state: State): Progress => state.progress ?? freshProgress();
+
+const readSection = async (
+  state: State,
+  section: SectionTask,
+  generate: GenerateJson,
+  deps: Deps,
+): Promise<State> => {
+  const { questions } = progressOf(state);
+  if (section.position.total > 1)
+    deps.io.print(
+      `区切り ${section.position.index + 1}/${section.position.total} の質問を作っています…`,
+    );
+  const prompt = buildRefinePrompt(
+    section.articles,
+    section.candidates,
+    section.kind,
+    section.position,
+  );
+  const found = (await generate(questionListSchema, prompt)).questions;
+  const progress = {
+    questions: [...questions, ...renumberQuestions(found, questions.length)],
+    sectionsRead: section.position.index + 1,
+  };
+  const next = { ...state, progress };
+  await deps.save(next);
+  return next;
+};
+
+const collectQuestions = async (state: State, articles: Article[], deps: Deps): Promise<State> => {
+  const kind = announceKind(articles, deps.io);
+  const candidates = detectCandidates(articles, deps.tokenize);
+  const { generate } = deps;
+  if (generate === null)
+    return {
+      ...state,
+      progress: { questions: candidatesToQuestions(candidates), sectionsRead: 1 },
+    };
+  const tasks = sectionTasks(articles, candidates, kind).slice(progressOf(state).sectionsRead);
+  return tasks.reduce<Promise<State>>(
+    async (collected, task) => readSection(await collected, task, generate, deps),
+    Promise.resolve(state),
+  );
+};
+
+const askOne = async (question: Question, position: string, io: Io): Promise<Answer> => {
   io.print("");
-  io.print(`[${question.articles.join("・")}] ${question.question}`);
+  io.print(`${position} [${question.articles.join("・")}] ${question.question}`);
   io.print(`  （${question.reason}）`);
   return toAnswer(question, await io.choose(question.question, question.options));
 };
 
+const announceCount = (state: State, io: Io): void => {
+  const total = progressOf(state).questions.length;
+  io.print(
+    total === 0 ? "曖昧な箇所は見つかりませんでした。" : `曖昧な箇所が ${total} つあります。`,
+  );
+  if (state.answers.length > 0) io.print(`（${state.answers.length} 問は答え済みです）`);
+};
+
+const askRemaining = async (state: State, deps: Deps): Promise<State> => {
+  const { questions } = progressOf(state);
+  return questions.slice(state.answers.length).reduce<Promise<State>>(async (asked, question) => {
+    const current = await asked;
+    const position = `（${current.answers.length + 1}/${questions.length}）`;
+    const answer = await askOne(question, position, deps.io);
+    const next = { ...current, answers: [...current.answers, answer] };
+    await deps.save(next);
+    return next;
+  }, Promise.resolve(state));
+};
+
+const finished = ({ progress: __done, ...state }: State): State => state;
+
 export const askStep = async (text: string, state: State, deps: Deps): Promise<State> => {
-  const questions = await findQuestions(splitArticles(text), deps);
-  deps.io.print(
-    questions.length === 0
-      ? "曖昧な箇所は見つかりませんでした。"
-      : `曖昧な箇所が ${questions.length} つあります。`,
-  );
-  const answers = await questions.reduce<Promise<Answer[]>>(
-    async (collected, question) => [...(await collected), await askOne(question, deps.io)],
-    Promise.resolve([]),
-  );
-  return { ...state, sourceDigest: sourceDigest(text), answers, formalization: null };
+  const digest = sourceDigest(text);
+  const started = await startingProgress(state, digest, deps.io);
+  const base = { ...started, sourceDigest: digest, formalization: null };
+  const collected = await collectQuestions(base, splitArticles(text), deps);
+  announceCount(collected, deps.io);
+  return finished(await askRemaining(collected, deps));
 };
 
 const printFormalization = (text: string, formalization: Formalization, io: Io): void => {

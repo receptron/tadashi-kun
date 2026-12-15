@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { COMMANDS, isCommand, planSteps, type Command } from "../src/core/plan.js";
+import { COMMANDS, isCommand, isUnfinished, planSteps, type Command } from "../src/core/plan.js";
 import type { SourceStatus } from "../src/core/sourceChange.js";
 import { emptyState, type State } from "../src/core/state.js";
 import { loadExampleState } from "./helpers.js";
@@ -85,6 +85,32 @@ describe("planSteps", () => {
       verify: true,
       discards: [],
     });
+  });
+});
+
+describe("planSteps with questions stopped partway", () => {
+  const stopped: State = {
+    ...empty,
+    answers: answeredOnly.answers.slice(0, 1),
+    progress: { questions: [], sectionsRead: 1 },
+  };
+
+  it("check and ask continue the questions without discarding the answers", () => {
+    assert.deepEqual(planSteps("check", stopped, "unchanged"), {
+      ask: true,
+      formalize: true,
+      verify: true,
+      discards: [],
+    });
+    assert.deepEqual(planSteps("ask", stopped, "unchanged").discards, []);
+    assert.deepEqual(planSteps("ask", stopped, "unknown").discards, []);
+    assert.equal(isUnfinished(stopped), true);
+    assert.equal(isUnfinished(answeredOnly), false);
+  });
+
+  it("starts over, naming the answers it discards, once the text has changed", () => {
+    assert.deepEqual(planSteps("ask", stopped, "changed").discards, ["保存済みの答え 1 件"]);
+    assert.deepEqual(planSteps("check", stopped, "changed").discards, ["保存済みの答え 1 件"]);
   });
 });
 
