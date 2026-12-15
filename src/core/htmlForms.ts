@@ -56,9 +56,6 @@ export const formProblem = (html: string): string | null => {
     {
       onopentag: (name, attributes) => onOpen(scan, name, attributes),
       onclosetag: (name, isImplied) => onClose(scan, name, isImplied),
-      ontext: () => {
-        scan.suggestionsJustEnded = false;
-      },
     },
     { lowerCaseTags: true, lowerCaseAttributeNames: true },
   );

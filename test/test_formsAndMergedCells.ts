@@ -94,6 +94,11 @@ describe("htmlToText with merged cells across rows and groups", () => {
     assert.equal(htmlToText(explicit), "A\nB");
     const omitted = '<table><thead><tr><th rowspan="3">A<th>x<tbody><tr><td>B<td>y</table>';
     assert.equal(htmlToText(omitted), "A | x\nB | y");
+    const bareAfter =
+      '<table><thead><tr><th rowspan="0">A</th></tr></thead><tr><td>B</td></tr></table>';
+    assert.equal(htmlToText(bareAfter), "A\nB");
+    const bareBefore = '<table><tr><td rowspan="0">A<td>x</tr><tbody><tr><td>B<td>y</table>';
+    assert.equal(htmlToText(bareBefore), "A | x\nB | y");
   });
 
   it("counts a hidden row as one the cell above covers", () => {
@@ -107,6 +112,8 @@ describe("htmlToText with merged cells across rows and groups", () => {
     const closed = htmlToText(table('<td colspan="2">A</td><th>B</th>'));
     assert.equal(closed, "A | | B");
     assert.equal(htmlToText('<table><tr><td colspan="2">A<th>B</tr></table>'), closed);
+    const hiddenInside = '<table><tr><td colspan="2">A<th hidden>x</th><th>B</th></tr></table>';
+    assert.equal(htmlToText(hiddenInside), closed);
   });
 
   it("counts wide spans in full, and stops when merged cells would add too many columns", () => {
