@@ -8,7 +8,7 @@ import type { Formalization } from "../src/core/schema.js";
 import { sourceDigest } from "../src/core/sourceChange.js";
 import { renderedLine, splitArticles } from "../src/core/articles.js";
 import { SECTION_CHARS } from "../src/core/sections.js";
-import { emptyState, type State } from "../src/core/state.js";
+import { emptyState, stateSchema, type State } from "../src/core/state.js";
 import type { GenerateJson } from "../src/node/llm.js";
 import { askStep, formalizeStep } from "../src/node/pipeline.js";
 import { examplePath, lit, loadExampleState } from "./helpers.js";
@@ -46,7 +46,17 @@ const readingFor = (number: string, entity = "出張"): Formalization => ({
 
 const SECTION_ARTICLE = /## 条文\n第([0-9]+)条 /;
 
-type Fake = { failIn?: string; entityOnce?: { section: string; entity: string } };
+type Fake = {
+  failIn?: string;
+  entityOnce?: { section: string; entity: string };
+  // Later sections use the shared predicate without listing it again, as the request allows.
+  inherit?: boolean;
+};
+
+const inherited = (reading: Formalization, number: string): Formalization =>
+  number === "1"
+    ? reading
+    : { ...reading, predicates: reading.predicates.filter((item) => item.id !== "Shared") };
 
 // Reads each section as one rule about that section's article, sharing one predicate across all.
 const formalizeGenerate = (prompts: Prompt[], fake: Fake = {}): GenerateJson =>
@@ -55,7 +65,8 @@ const formalizeGenerate = (prompts: Prompt[], fake: Fake = {}): GenerateJson =>
     const number = SECTION_ARTICLE.exec(prompt.user)?.[1] ?? "";
     if (number === fake.failIn) throw new Error("長すぎます");
     const wrong = fake.entityOnce?.section === number && !prompt.user.includes("前回の式");
-    return schema.parse(readingFor(number, wrong ? fake.entityOnce?.entity : undefined));
+    const reading = readingFor(number, wrong ? fake.entityOnce?.entity : undefined);
+    return schema.parse(fake.inherit === true ? inherited(reading, number) : reading);
   }) satisfies GenerateJson;
 
 const longState = (overrides: Partial<State> = {}): State => ({
@@ -63,6 +74,10 @@ const longState = (overrides: Partial<State> = {}): State => ({
   sourceDigest: sourceDigest(longText),
   ...overrides,
 });
+
+// What the next run reads back: the checkpoint as written to disk and decoded again.
+const reloaded = (state: State | undefined): State =>
+  stateSchema.parse(JSON.parse(JSON.stringify(state ?? longState())));
 
 const run = async (state: State, fake: Fake = {}, confirms: boolean[] = []) => {
   const prompts: Prompt[] = [];
@@ -127,6 +142,22 @@ describe("formalizeStep on a long document", () => {
   });
 });
 
+describe("formalizeStep correcting one section of a long document", () => {
+  it("reads that section again with the correction and shows it with earlier predicates", async () => {
+    const prompts: Prompt[] = [];
+    const io = fakeIo({ confirms: [true, false, true, true], inputs: ["二条は違う"] });
+    const generate = formalizeGenerate(prompts, { inherit: true });
+    await formalizeStep(longText, longState(), deps({ io, generate }));
+    assert.deepEqual(
+      prompts.map((prompt) => SECTION_ARTICLE.exec(prompt.user)?.[1]),
+      ["1", "2", "2", "3"],
+    );
+    assert.match(prompts[2]?.user ?? "", /## 前回の式への書いた人の指摘\n- 二条は違う/);
+    const shown = io.lines.slice(io.lines.indexOf("区切り 2/3 を式に直しています…"));
+    assert.ok(shown.some((line) => line.includes("共通の性質") && line.includes("性質2")));
+  });
+});
+
 describe("formalizeStep stopping partway through a long document", () => {
   it("says which section it stopped in and keeps the sections before it", async () => {
     const { saved, save } = recorder();
@@ -141,6 +172,23 @@ describe("formalizeStep stopping partway through a long document", () => {
     );
   });
 
+  it("says which section the questions stopped in", async () => {
+    const failing: GenerateJson = async (_schema, prompt) => {
+      if (SECTION_ARTICLE.exec(prompt.user)?.[1] === "2") throw new Error("長すぎます");
+      throw new Error("ここには来ません");
+    };
+    const prompts: Prompt[] = [];
+    const questions = sectionGenerate(prompts);
+    const generate: GenerateJson = async (schema, prompt) =>
+      SECTION_ARTICLE.exec(prompt.user)?.[1] === "2"
+        ? failing(schema, prompt)
+        : questions(schema, prompt);
+    await assert.rejects(
+      askStep(longText, emptyState("x"), deps({ generate })),
+      /質問を作るのが区切り 2\/3（第2条）で止まりました。それまでの区切りの分は保存してある.*理由: 長すぎます/,
+    );
+  });
+
   it("does not claim anything was kept when the first section fails", async () => {
     const generate = formalizeGenerate([], { failIn: "1" });
     await assert.rejects(
@@ -151,10 +199,12 @@ describe("formalizeStep stopping partway through a long document", () => {
       },
     );
   });
+});
 
+describe("formalizeStep continuing a long document", () => {
   it("continues from the next section when asked to", async () => {
     const first = await run(longState());
-    const { prompts, io, result } = await run(first.saved[0] ?? longState(), {}, [true]);
+    const { prompts, io, result } = await run(reloaded(first.saved[0]), {}, [true]);
     assert.match(io.confirmed[0] ?? "", /続きから始めますか？（3 区切りのうち 1 区切り/);
     assert.deepEqual(
       prompts.map((prompt) => SECTION_ARTICLE.exec(prompt.user)?.[1]),
@@ -168,13 +218,13 @@ describe("formalizeStep stopping partway through a long document", () => {
 
   it("starts over when continuing is declined", async () => {
     const first = await run(longState());
-    const { prompts } = await run(first.saved[1] ?? longState(), {}, [false]);
+    const { prompts } = await run(reloaded(first.saved[1]), {}, [false]);
     assert.equal(prompts.length, 3);
   });
 
   it("starts over without asking when the text is not the one it was made from", async () => {
     const first = await run(longState());
-    const partial = { ...(first.saved[0] ?? longState()), sourceDigest: sourceDigest("別の文章") };
+    const partial = { ...reloaded(first.saved[0]), sourceDigest: sourceDigest("別の文章") };
     const { prompts, io } = await run(partial);
     assert.equal(prompts.length, 3);
     assert.ok(!io.confirmed.some((message) => message.includes("続きから")));
@@ -182,7 +232,7 @@ describe("formalizeStep stopping partway through a long document", () => {
 
   it("drops a half-made formula when the questions are asked again", async () => {
     const first = await run(longState());
-    const asked = await askStep(longText, first.saved[0] ?? longState(), deps({}));
+    const asked = await askStep(longText, reloaded(first.saved[0]), deps({}));
     assert.equal(asked.formalizing, undefined);
   });
 });
@@ -196,8 +246,11 @@ describe("formalizeStep on a short document", () => {
       { formalizations: [example.formalization ?? readingFor("1")] },
       prompts,
     );
-    const result = await formalizeStep(text, example, deps({ generate }));
+    const { saved, save } = recorder();
+    const result = await formalizeStep(text, example, deps({ generate, save }));
     assert.equal(prompts.length, 1);
+    assert.equal(saved.length, 0);
+    assert.deepEqual(result, { ...example, sourceDigest: sourceDigest(text) });
     assert.equal(
       createHash("sha256").update(JSON.stringify(prompts[0])).digest("hex"),
       MAIN_FORMALIZE_SHA256,

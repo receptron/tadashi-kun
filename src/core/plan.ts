@@ -53,6 +53,10 @@ export const canContinue = (state: State, usesModel: boolean): boolean => {
 const resumes = (state: State, source: SourceStatus, usesModel: boolean): boolean =>
   canContinue(state, usesModel) && source === "unchanged";
 
+// A half-made formula continues only on the text it was made from; any other run replaces it.
+const unusableFormula = (state: State, source: SourceStatus): string[] =>
+  source === "unchanged" ? [] : madeFormulas(state);
+
 export const planSteps = (
   command: Command,
   state: State,
@@ -67,7 +71,12 @@ export const planSteps = (
       discards: resumes(state, source, usesModel) ? [] : savedWork(state, true),
     };
   if (command === "formalize")
-    return { ask: false, formalize: true, verify: false, discards: savedWork(state, false) };
+    return {
+      ask: false,
+      formalize: true,
+      verify: false,
+      discards: [...savedWork(state, false), ...unusableFormula(state, source)],
+    };
   if (command === "verify") return { ask: false, formalize: false, verify: true, discards: [] };
   if (source === "changed")
     return { ask: true, formalize: true, verify: true, discards: savedWork(state, true) };
@@ -80,6 +89,9 @@ export const planSteps = (
       (!hasFormalization && state.answers.length === 0 && state.formalizing === undefined),
     formalize: unfinished || !hasFormalization,
     verify: true,
-    discards: unfinished && !resumes(state, source, usesModel) ? savedWork(state, true) : [],
+    discards:
+      unfinished && !resumes(state, source, usesModel)
+        ? savedWork(state, true)
+        : unusableFormula(state, source),
   };
 };

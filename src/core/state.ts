@@ -36,6 +36,9 @@ export const formalizingSchema = z
     sectionsDone: z.number().int().min(1).describe("式に直し終えた区切りの数"),
     sectionCount: z.number().int().min(2).describe("区切りの数"),
   })
+  .refine((formalizing) => formalizing.sectionsDone <= formalizing.sectionCount, {
+    message: "式に直し終えた区切りの数が、区切りの数より多くなっています",
+  })
   .describe("長い文章を式に直し終えるまでだけある。途中で止めたとき、続きから始めるためのもの");
 
 export const stateSchema = z.object({

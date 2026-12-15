@@ -199,6 +199,13 @@ describe("planSteps with a formula stopped partway", () => {
     assert.deepEqual([plan.ask, plan.formalize, plan.discards], [false, true, []]);
   });
 
+  it("names it among what is discarded when the text is not known to be the same", () => {
+    (["changed", "unknown"] as const).forEach((source) => {
+      assert.ok(planSteps("formalize", halfFormalized, source).discards.includes(madeFormula));
+      assert.ok(planSteps("check", halfFormalized, source).discards.includes(madeFormula));
+    });
+  });
+
   it("leaves it to formalize to offer continuing", () => {
     assert.deepEqual(planSteps("formalize", halfFormalized, "unchanged").discards, []);
   });

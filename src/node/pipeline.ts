@@ -8,7 +8,7 @@ import { generateLean } from "../core/lean.js";
 import { judgeLeanRun, type LeanRun, type LeanVerdict } from "../core/leanOutput.js";
 import { mergeFormalizations, sectionProblems } from "../core/mergeFormalization.js";
 import {
-  answersAbout,
+  answersForSections,
   buildFormalizePrompt,
   buildRefinePrompt,
   type Prompt,
@@ -247,7 +247,7 @@ const sectionAttempt = (
   io: Io,
 ): Attempt => ({
   request: (feedback) =>
-    buildFormalizePrompt(section.articles, answersAbout(section.articles, answers), feedback, {
+    buildFormalizePrompt(section.articles, answers, feedback, {
       position: section.position,
       kind: section.kind,
       known,
@@ -266,6 +266,7 @@ const sectionAttempt = (
 const formalizeSection = async (
   state: State,
   section: SectionTask,
+  answers: Answer[],
   generate: GenerateJson,
   deps: Deps,
 ): Promise<State> => {
@@ -273,7 +274,7 @@ const formalizeSection = async (
   const { index, total } = section.position;
   deps.io.print("");
   deps.io.print(`区切り ${index + 1}/${total} を式に直しています…`);
-  const attempt = sectionAttempt(section, state.answers, known, deps.io);
+  const attempt = sectionAttempt(section, answers, known, deps.io);
   const read = await stopsIn(section, "式に直す", () =>
     formalizeRound(attempt, deps, generate, [], 1),
   );
@@ -281,6 +282,11 @@ const formalizeSection = async (
   const formalizing = { formalization, sectionsDone: index + 1, sectionCount: total };
   return saved({ ...state, formalization: null, formalizing }, deps);
 };
+
+// Only a version of this tool that cuts sections differently gets here; dropping the saved
+// sections unasked would lose confirmed work, so it stops and says how to start over.
+const OTHER_CUT_MESSAGE =
+  "作りかけの論理式は、区切り方の違う版のただし君で作られたので、続きからは作れません。作り直すには、答えのファイルを別の名前で写してから ask で質問からやり直してください";
 
 // Continuing is offered only for the same text cut the same way; the answers were checked already.
 const startingFormalizing = async (
@@ -291,7 +297,8 @@ const startingFormalizing = async (
 ): Promise<State> => {
   const { formalizing: partial, ...fresh } = state;
   if (partial === undefined) return state;
-  if (state.sourceDigest !== digest || partial.sectionCount !== sectionCount) return fresh;
+  if (state.sourceDigest !== digest) return fresh;
+  if (partial.sectionCount !== sectionCount) throw new Error(OTHER_CUT_MESSAGE);
   const done = `${partial.sectionCount} 区切りのうち ${partial.sectionsDone} 区切りを式に直し済み`;
   return (await deps.io.confirm(`式に直すのを、前回の続きから始めますか？（${done}）`))
     ? state
@@ -305,13 +312,24 @@ const formalizeSections = async (
   generate: GenerateJson,
   deps: Deps,
 ): Promise<Formalization> => {
+  const routed = answersForSections(
+    sections.map((section) => section.articles),
+    state.answers,
+  );
   const continued = await startingFormalizing(state, digest, sections.length, deps);
   const started = { ...continued, sourceDigest: digest };
   const done = started.formalizing?.sectionsDone ?? 0;
   const last = await sections
     .slice(done)
     .reduce<Promise<State>>(
-      async (current, section) => formalizeSection(await current, section, generate, deps),
+      async (current, section) =>
+        formalizeSection(
+          await current,
+          section,
+          routed[section.position.index] ?? [],
+          generate,
+          deps,
+        ),
       Promise.resolve(started),
     );
   if (last.formalizing === undefined) throw new Error("式に直した区切りがありません");

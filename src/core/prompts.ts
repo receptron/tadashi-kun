@@ -114,6 +114,19 @@ export const answersAbout = (articles: Article[], answers: Answer[]): Answer[] =
   return answers.filter((answer) => answer.articles.some((reference) => references.has(reference)));
 };
 
+// An answer naming no line of the document (a label the model spelled differently) goes to every
+// section, as the whole-document request would have carried it, rather than to none.
+export const answersForSections = (sections: Article[][], answers: Answer[]): Answer[][] => {
+  const placed = (articles: Article[], answer: Answer): boolean =>
+    answersAbout(articles, [answer]).length > 0;
+  const nowhere = answers.filter((answer) =>
+    sections.every((articles) => !placed(articles, answer)),
+  );
+  return sections.map((articles) =>
+    answers.filter((answer) => nowhere.includes(answer) || placed(articles, answer)),
+  );
+};
+
 export type FormalizeSection = {
   position: SectionPosition;
   kind: DocumentKind;
