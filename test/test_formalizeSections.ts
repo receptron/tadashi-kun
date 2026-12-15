@@ -94,15 +94,34 @@ const KNOWN_PREDICATES_NOTE =
 const USED_NAMES_NOTE =
   "使った名前（rules と assumptions の id には、これと違う名前を使ってください）: ";
 
-// The lines under the handoff heading, up to the next heading, so each line is checked in place.
+// The lines under the handoff heading, up to the next heading, so each line is checked in place;
+// the heading must come once, so a second, contradicting block is caught too.
 const knownBlock = (user: string): string[] => {
   const lines = user.split("\n");
+  assert.equal(lines.filter((line) => line === KNOWN_HEADING).length, 1);
   const start = lines.indexOf(KNOWN_HEADING);
   if (start === -1) return [];
   const rest = lines.slice(start + 1);
   const end = rest.findIndex((line) => line.startsWith("## "));
   return (end === -1 ? rest : rest.slice(0, end)).filter((line) => line !== "");
 };
+
+const SAME_ENTITY_NOTE = "対象: 出張（entity はこれと同じにしてください）";
+const SECOND_SECTION_KNOWN = [
+  SAME_ENTITY_NOTE,
+  KNOWN_PREDICATES_NOTE,
+  "- Shared: 共通の性質",
+  "- Own1: 性質1",
+  `${USED_NAMES_NOTE}rule1、a1`,
+];
+const THIRD_SECTION_KNOWN = [
+  SAME_ENTITY_NOTE,
+  KNOWN_PREDICATES_NOTE,
+  "- Shared: 共通の性質",
+  "- Own1: 性質1",
+  "- Own2: 性質2",
+  `${USED_NAMES_NOTE}rule1、rule2、a1、a2`,
+];
 
 describe("formalizeStep on a long document", () => {
   it("reads every section and merges them, sharing predicates", async () => {
@@ -131,21 +150,8 @@ describe("formalizeStep handing a long document's sections on", () => {
     const { prompts } = await run(longState());
     assert.match(prompts[0]?.user ?? "", /3 に分けた、1 番目の区切り/);
     assert.doesNotMatch(prompts[0]?.user ?? "", /先の区切りで決めたこと/);
-    assert.deepEqual(knownBlock(prompts[1]?.user ?? ""), [
-      "対象: 出張（entity はこれと同じにしてください）",
-      KNOWN_PREDICATES_NOTE,
-      "- Shared: 共通の性質",
-      "- Own1: 性質1",
-      `${USED_NAMES_NOTE}rule1、a1`,
-    ]);
-    assert.deepEqual(knownBlock(prompts[2]?.user ?? ""), [
-      "対象: 出張（entity はこれと同じにしてください）",
-      KNOWN_PREDICATES_NOTE,
-      "- Shared: 共通の性質",
-      "- Own1: 性質1",
-      "- Own2: 性質2",
-      `${USED_NAMES_NOTE}rule1、rule2、a1、a2`,
-    ]);
+    assert.deepEqual(knownBlock(prompts[1]?.user ?? ""), SECOND_SECTION_KNOWN);
+    assert.deepEqual(knownBlock(prompts[2]?.user ?? ""), THIRD_SECTION_KNOWN);
     prompts.forEach((prompt) => assert.match(prompt.user, /## 文章の種類\n規程/));
   });
 

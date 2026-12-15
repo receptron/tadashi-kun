@@ -28,8 +28,8 @@ describe("validateFormalization", () => {
     ]);
   });
 
-  it("names each repeated name once, in the order it first repeats", () => {
-    const rules = ["B", "A", "B", "A", "B"].map((id) => rule(id, [], "all", []));
+  it("names each repeated name once, in the order it first repeats, not the order it last appears", () => {
+    const rules = ["B", "A", "B", "A"].map((id) => rule(id, [], "all", []));
     assert.deepEqual(validateFormalization(formalizationOf(["A", "C", "C"], rules)), [
       "名前「C」が重複しています",
       "名前「A」が重複しています",
