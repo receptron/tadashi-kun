@@ -10,6 +10,7 @@ import {
   type Tokenize,
 } from "../src/core/detect.js";
 import { createTokenizer } from "../src/node/tokenizer.js";
+import { candidatesToQuestions } from "../src/core/questions.js";
 import { examplePath } from "./helpers.js";
 
 const state: { tokenize: Tokenize } = { tokenize: () => [] };
@@ -392,6 +393,10 @@ describe("detectCandidates on party words, wrapped actions and quotations", () =
       "社員が上長に業務の結果を報告する。",
       "社員が営業報告に署名する。",
       "社員が退職手続きに署名する。",
+      "本人は荷物を持ち帰る。",
+      "社員が東京へ荷物を持ち帰る。",
+      "社員がそれを持ち帰る。",
+      "社員が書類を三通作成する。",
       "「社外秘」。社員は上長へ報告する。",
       "「利用は自由。」社員は上長へ報告する。",
     ].forEach((text) => assert.deepEqual(questionsOf(text), [], text));
@@ -462,5 +467,32 @@ describe("lastAction", () => {
     assert.equal(span("社員が申請する。"), "申請する");
     assert.equal(span("社員が荷物を持ち帰る。"), "持ち帰る");
     assert.equal(span("社員は上長に事故を報告する方針とする。"), "報告する");
+    assert.equal(span("社員が指定した口座とする。"), "指定し");
+  });
+});
+
+describe("open lists after a verb", () => {
+  it("asks about each など that follows a verb, as its own question", () => {
+    const text = "第1条 社員が書類を提出するなどし、上長が確認するなどして対応する。";
+    const questions = candidatesToQuestions(detectCandidates(splitArticles(text), state.tokenize))
+      .filter((question) => question.kind === "open_list")
+      .map((question) => question.question);
+    assert.equal(questions.length, 2);
+    assert.ok(questions.every((question) => question.includes("「など」")));
+    assert.ok(questions[0].endsWith("（1か所目）") && questions[1].endsWith("（2か所目）"));
+  });
+});
+
+describe("quotations over several sentences, and padded answer choices", () => {
+  it("keeps a quotation open through every sentence until it closes", () => {
+    const text = "第1条 「利用は自由。顧客は無料。社員は対象外」と表示する。";
+    const asked = detectCandidates(splitArticles(text), state.tokenize)
+      .filter((candidate) => candidate.kind === "missing_subject")
+      .map((candidate) => candidate.excerpt);
+    assert.deepEqual(asked, ["社員は対象外」と表示する。"]);
+  });
+
+  it("pads the choices without repeating a word already found", () => {
+    assert.deepEqual(actorOptions("会社は申請する。"), ["会社", "本人"]);
   });
 });
