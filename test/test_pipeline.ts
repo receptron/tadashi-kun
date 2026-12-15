@@ -220,6 +220,27 @@ describe("formalizeStep", () => {
     ]);
   });
 
+  it("lists every article no rule covers, in order, before asking to confirm", async () => {
+    const text = "お知らせ\n① ご利用ありがとうございます。";
+    const shown: string[][] = [];
+    const io = fakeIo();
+    const confirming = {
+      ...io,
+      confirm: async () => {
+        shown.push(io.lines.filter((line) => line.includes("式にしなかった条文")));
+        return true;
+      },
+    };
+    const generate = fakeGenerate({ formalizations: [formalizationOf([], [])] });
+    await formalizeStep(text, emptyState("x"), deps({ io: confirming, generate }));
+    assert.deepEqual(shown, [
+      [
+        "  （式にしなかった条文）1行目 お知らせ",
+        "  （式にしなかった条文）①（2行目） ご利用ありがとうございます。",
+      ],
+    ]);
+  });
+
   it("records the text it read", async () => {
     const formalization = loadExample("出張規程.tadashi.json");
     const generate = fakeGenerate({ formalizations: [formalization] });
