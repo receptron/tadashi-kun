@@ -10,10 +10,19 @@ export const isCommand = (value: unknown): value is Command =>
 
 export type StepPlan = { ask: boolean; formalize: boolean; verify: boolean; discards: string[] };
 
+const madeQuestions = (state: State): string[] => {
+  const { progress } = state;
+  if (progress === undefined || progress.sectionsRead === 0) return [];
+  return [
+    `作りかけの質問（${progress.sectionCount} 区切りのうち ${progress.sectionsRead} 区切り分）`,
+  ];
+};
+
 const savedWork = (state: State, includeAnswers: boolean): string[] => [
   ...(includeAnswers && state.answers.length > 0
     ? [`保存済みの答え ${state.answers.length} 件`]
     : []),
+  ...(includeAnswers ? madeQuestions(state) : []),
   ...(state.formalization !== null ? ["保存済みの論理式"] : []),
 ];
 
@@ -31,8 +40,9 @@ export const canContinue = (state: State, usesModel: boolean): boolean => {
   return progress.sectionsRead >= progress.sectionCount || progress.byModel === usesModel;
 };
 
+// Only a text known to be the same continues: an unreadable or missing digest could be another one.
 const resumes = (state: State, source: SourceStatus, usesModel: boolean): boolean =>
-  canContinue(state, usesModel) && source !== "changed";
+  canContinue(state, usesModel) && source === "unchanged";
 
 export const planSteps = (
   command: Command,

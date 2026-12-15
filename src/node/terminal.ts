@@ -57,15 +57,22 @@ const confirmInteractively = async (ask: Ask, message: string): Promise<boolean>
   return confirmInteractively(ask, message);
 };
 
+// readline takes Ctrl+C as a key, so nothing stops: send it on as the terminal would have, to this
+// process and the model process it started (a process group of 0 is our own), then make sure.
+const interrupt = (): void => {
+  process.stdout.write("\n");
+  try {
+    process.kill(0, "SIGINT");
+  } finally {
+    process.exit(INTERRUPTED_EXIT_CODE);
+  }
+};
+
 export const createTerminalIo = (assumeYes: boolean): { io: Io; close: () => void } => {
   const readline = assumeYes
     ? null
     : createInterface({ input: process.stdin, output: process.stdout, terminal: isInteractive() });
-  // Without this, Ctrl+C while the model is thinking only closes the input and the work goes on.
-  readline?.on("SIGINT", () => {
-    process.stdout.write("\n");
-    process.exit(INTERRUPTED_EXIT_CODE);
-  });
+  readline?.on("SIGINT", interrupt);
   const ask = readline === null ? null : createAsk(readline);
   const print = (line: string) => process.stdout.write(`${line}\n`);
   const io: Io = {

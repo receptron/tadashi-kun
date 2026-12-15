@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
   copyFileSync,
-  readdirSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -13,35 +12,11 @@ import {
 } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, it } from "node:test";
 import { sourceDigest } from "../src/core/sourceChange.js";
 import { stateSchema } from "../src/core/state.js";
+import { childEnv, cli, ENOUGH_REPLIES, replies, runCli, runCliWithInput } from "./cliRun.js";
 import { examplePath, fixturePath, loadExample } from "./helpers.js";
-
-const cli = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "src", "node", "cli.ts");
-
-// No API credentials reach the child; tests that need a model put a fake `claude` first on PATH.
-const childEnv = Object.fromEntries(
-  Object.entries(process.env).filter(([name]) => !name.startsWith("ANTHROPIC_")),
-);
-
-const runCli = (...args: string[]) =>
-  spawnSync(process.execPath, ["--import", "tsx", cli, ...args], {
-    encoding: "utf8",
-    env: childEnv,
-  });
-
-const ENOUGH_REPLIES = 100;
-
-const runCliWithInput = (input: string, ...args: string[]) =>
-  spawnSync(process.execPath, ["--import", "tsx", cli, ...args], {
-    encoding: "utf8",
-    env: childEnv,
-    input,
-  });
-
-const replies = (first: string): string => `${first}\n${"1\n".repeat(ENOUGH_REPLIES)}`;
 
 describe("tadashi-kun verify", () => {
   it("exits 1 and names the conflict for the example", () => {
@@ -70,52 +45,6 @@ describe("tadashi-kun verify", () => {
       const result = runCli("ask", source, "--llm", "openai", "--yes");
       assert.equal(result.status, 2);
       assert.match(result.stderr, /--llm には/);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-});
-
-describe("questions stopped partway", () => {
-  const stopAfterOneAnswer = (): { dir: string; source: string; state: string } => {
-    const dir = mkdtempSync(path.join(os.tmpdir(), "tadashi-kun-test-"));
-    const source = path.join(dir, "r.txt");
-    copyFileSync(examplePath("出張規程.txt"), source);
-    const stopped = runCliWithInput("1\n", "ask", source, "--no-llm");
-    assert.equal(stopped.status, 2, stopped.stdout);
-    return { dir, source, state: path.join(dir, "r.tadashi.json") };
-  };
-
-  it("keeps the answers given so far, and formalize refuses until the rest are answered", () => {
-    const { dir, source, state } = stopAfterOneAnswer();
-    try {
-      const saved = stateSchema.parse(JSON.parse(readFileSync(state, "utf8")));
-      assert.equal(saved.answers.length, 1);
-      const before = readFileSync(state, "utf8");
-      const refused = runCli("formalize", source, "--no-llm");
-      assert.equal(refused.status, 2);
-      assert.match(refused.stderr, /質問の途中で止まっています/);
-      assert.equal(readFileSync(state, "utf8"), before);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  it("ask continues from the next question, and the saved file loses its progress at the end", () => {
-    const { dir, source, state } = stopAfterOneAnswer();
-    try {
-      const resumed = runCliWithInput(replies("y"), "ask", source, "--no-llm");
-      assert.equal(resumed.status, 0, resumed.stderr);
-      assert.match(resumed.stdout, /前回の続きから始めますか？（答えた質問 1 問）/);
-      assert.match(resumed.stdout, /（1 問は答え済みです）/);
-      assert.doesNotMatch(resumed.stdout, /捨てて/);
-      const saved = stateSchema.parse(JSON.parse(readFileSync(state, "utf8")));
-      assert.equal(saved.answers.length, 6);
-      assert.equal(saved.progress, undefined);
-      assert.deepEqual(
-        readdirSync(dir).filter((name) => name.endsWith(".tmp")),
-        [],
-      );
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

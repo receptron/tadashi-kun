@@ -292,6 +292,35 @@ describe("askStep requests and ids", () => {
   });
 });
 
+describe("askStep numbering when sections give different numbers of questions", () => {
+  // Questions made before the last section (3) differ from sections read (2), so numbering by
+  // section would collide.
+  const QUESTIONS_PER_SECTION = [3, 0, 1];
+  const unevenGenerate = (): GenerateJson =>
+    (async <Schema extends z.ZodType>(schema: Schema, prompt: Prompt): Promise<z.infer<Schema>> => {
+      const index = Number(/、([0-9]+) 番目の区切り/.exec(prompt.user)?.[1] ?? "1") - 1;
+      const [question] = questionFor(`第${index + 1}条`).questions;
+      const count = QUESTIONS_PER_SECTION[index] ?? 0;
+      return schema.parse({ questions: Array.from({ length: count }, () => question) });
+    }) satisfies GenerateJson;
+  const ids = (state: State): string[] => state.answers.map((answer) => answer.questionId);
+
+  it("numbers by the questions made so far, not by the section", async () => {
+    const state = await askStep(longText, emptyState("x"), deps({ generate: unevenGenerate() }));
+    assert.deepEqual(ids(state), ["q1", "q2", "q3", "q4"]);
+  });
+
+  it("keeps numbering right when continuing after a section that gave none", async () => {
+    const { saved, save } = recorder();
+    await askStep(longText, emptyState("x"), deps({ save, generate: unevenGenerate() }));
+    const afterEmpty = saved.find((state) => state.progress?.sectionsRead === 2);
+    assert.ok(afterEmpty);
+    const io = fakeIo({ confirms: [true], inputs: [] });
+    const state = await askStep(longText, afterEmpty, deps({ io, generate: unevenGenerate() }));
+    assert.deepEqual(ids(state), ["q1", "q2", "q3", "q4"]);
+  });
+});
+
 describe("askStep switching between using the model and not", () => {
   const stoppedMidway = async (): Promise<State> => {
     const { saved, save } = recorder();

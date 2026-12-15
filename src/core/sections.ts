@@ -9,38 +9,46 @@ export const SECTION_CHARS = 4000;
 
 const lengthOf = (article: Article): number => Array.from(renderedLine(article)).length;
 
-const sectionLength = (section: readonly Article[]): number =>
-  section.reduce((total, article) => total + lengthOf(article), 0);
+type Packing = { sections: Article[][]; lastLength: number };
+
+// Appends in place, so packing stays linear in the number of lines however many sections there are.
+const pack =
+  (budget_chars: number) =>
+  (packing: Packing, article: Article): Packing => {
+    const length = lengthOf(article);
+    const last = packing.sections.at(-1);
+    if (last === undefined || (last.length > 0 && packing.lastLength + length > budget_chars)) {
+      packing.sections.push([article]);
+      return { sections: packing.sections, lastLength: length };
+    }
+    last.push(article);
+    return { sections: packing.sections, lastLength: packing.lastLength + length };
+  };
 
 // Sections break only between lines, so a line longer than the budget is a section of its own.
 // There is always one section, so a short or empty document is read exactly as before.
 export const splitSections = (
   articles: readonly Article[],
   budget_chars: number = SECTION_CHARS,
-): Article[][] =>
-  articles.reduce<Article[][]>(
-    (sections, article) => {
-      const last = sections.at(-1) ?? [];
-      if (last.length > 0 && sectionLength(last) + lengthOf(article) > budget_chars)
-        return [...sections, [article]];
-      return [...sections.slice(0, -1), [...last, article]];
-    },
-    [[]],
-  );
+): Article[][] => articles.reduce(pack(budget_chars), { sections: [[]], lastLength: 0 }).sections;
 
 // Each line's candidates go with that line's section, so every one is asked about once, and a
 // second line with the same label (two 第1条) keeps its own.
 export const candidatesBySection = (
   candidatesByArticle: readonly Candidate[][],
   sections: readonly Article[][],
-): Candidate[][] =>
-  sections.reduce<{ start: number; groups: Candidate[][] }>(
-    ({ start, groups }, section) => ({
-      start: start + section.length,
-      groups: [...groups, candidatesByArticle.slice(start, start + section.length).flat()],
-    }),
-    { start: 0, groups: [] },
-  ).groups;
+): Candidate[][] => {
+  const starts = sections.reduce<number[]>(
+    (offsets, section) => {
+      offsets.push((offsets.at(-1) ?? 0) + section.length);
+      return offsets;
+    },
+    [0],
+  );
+  return sections.map((section, index) =>
+    candidatesByArticle.slice(starts[index], (starts[index] ?? 0) + section.length).flat(),
+  );
+};
 
 export type SectionTask = {
   articles: Article[];

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { statSync } from "node:fs";
-import { readFile, rename, rm, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
 import { chooseBackend, isBackendRequest } from "../core/backend.js";
@@ -22,6 +22,7 @@ import { emptyState, stateSchema, type State } from "../core/state.js";
 import { findLean, runLean } from "./lean.js";
 import { readDocumentText, UnreadableDocument } from "./readDocument.js";
 import { siblingSourcePath } from "./sourcePath.js";
+import { replaceFile } from "./stateFile.js";
 import { createGenerator, isClaudeAvailable, type GenerateJson } from "./llm.js";
 import { askStep, exitCodeFor, formalizeStep, verifyStep, type Deps, type Io } from "./pipeline.js";
 import { createTerminalIo } from "./terminal.js";
@@ -42,7 +43,7 @@ const USAGE = `使い方: tadashi-kun <コマンド> <ファイル> [オプシ�
 オプション:
   --llm auto|api|claude   使う言語モデル（既定: auto）
   --model <名前>          モデル名（api の既定: claude-opus-5-5）
-  --no-llm                言語モデルを使わない（ask は辞書の質問をそのまま出す）
+  --no-llm                言語モデルを使わない（ask は辞書の質問をそのまま出す。言語モデルで作り終えた質問の途中なら、その続きを聞く）
   --lean <パス>           lean コマンドの場所
   --no-lean               Lean での確認を省く
   --lean-out <ファイル>   作った Lean のファイルを保存する
@@ -99,18 +100,8 @@ const loadState = async (paths: Paths): Promise<State> => {
   return stateSchema.parse(JSON.parse(raw));
 };
 
-// Written beside the file and renamed over it, so a stop mid-write (Ctrl+C after an answer)
-// leaves the previous complete file rather than a cut-off one that can no longer be read.
-const saveState = async (paths: Paths, state: State): Promise<void> => {
-  const partial = `${paths.state}.${process.pid}.tmp`;
-  try {
-    await writeFile(partial, `${JSON.stringify(state, null, 2)}\n`, "utf8");
-    await rename(partial, paths.state);
-  } catch (error) {
-    await rm(partial, { force: true });
-    throw error;
-  }
-};
+const saveState = (paths: Paths, state: State): Promise<void> =>
+  replaceFile(paths.state, `${JSON.stringify(state, null, 2)}\n`);
 
 const sourcePath = (paths: Paths, state: State): string =>
   paths.source !== ""
