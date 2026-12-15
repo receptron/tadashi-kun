@@ -1,4 +1,3 @@
-import { Parser } from "htmlparser2";
 import {
   closeCell,
   closeRow,
@@ -10,6 +9,7 @@ import {
   openTable,
   type TableState,
 } from "./htmlTable.js";
+import { parseHtml } from "./htmlTableEnds.js";
 import { HIDDEN_TAGS, hides } from "./htmlVisibility.js";
 
 const BLOCK_TAGS = new Set([
@@ -54,6 +54,7 @@ const BLOCK_TAGS = new Set([
 ]);
 const CELL_TAGS = new Set(["td", "th"]);
 const ROW_GROUP_TAGS = new Set(["thead", "tbody", "tfoot"]);
+const TABLE_SCOPES = new Set(["table", "template"]);
 // Everything else that may sit in <head>; any other element starts the body, tag or no tag.
 const HEAD_TAGS = new Set(["head", "html", "meta", "link", "base", ...HIDDEN_TAGS]);
 
@@ -113,7 +114,8 @@ const onOpen = (state: Collector, name: string, attributes: Record<string, strin
   if (name === "pre") state.preDepth += 1;
   openScript(state, name);
   markCheckbox(state, name, attributes);
-  if (name === "table") openTable(state.table);
+  // A template's rows belong to no table on the page, so they get a table state of their own.
+  if (TABLE_SCOPES.has(name)) openTable(state.table);
   if (ROW_GROUP_TAGS.has(name)) endRowGroup(state.table);
   if (name === "tr") openRow(state.table, isHidden(state));
   if (CELL_TAGS.has(name)) {
@@ -152,7 +154,7 @@ const onClose = (state: Collector, name: string): void => {
   if (CELL_TAGS.has(name)) push(state, closeCell(state.table, isHidden(state)));
   if (ROW_GROUP_TAGS.has(name)) endRowGroup(state.table);
   if (name === "tr") push(state, closeRow(state.table));
-  if (name === "table") closeTable(state.table);
+  if (TABLE_SCOPES.has(name)) closeTable(state.table);
   const wasHidden = isHidden(state);
   if (state.open.pop() === true) state.hiddenDepth -= 1;
   if (name === "pre") state.preDepth = Math.max(0, state.preDepth - 1);
@@ -196,15 +198,10 @@ const newCollector = (options: HtmlTextOptions): Collector => ({
 // One line per block element, so each paragraph, heading, list item and table row stays apart.
 export const htmlToText = (html: string, options: Partial<HtmlTextOptions> = {}): string => {
   const state = newCollector({ ...HTML_DEFAULTS, ...options });
-  const parser = new Parser(
-    {
-      onopentag: (name, attributes) => onOpen(state, name, attributes),
-      onclosetag: (name) => onClose(state, name),
-      ontext: (text) => onText(state, text),
-    },
-    { decodeEntities: true, lowerCaseTags: true, lowerCaseAttributeNames: true },
-  );
-  parser.write(html);
-  parser.end();
+  parseHtml(html, {
+    onOpen: (name, attributes) => onOpen(state, name, attributes),
+    onClose: (name) => onClose(state, name),
+    onText: (text) => onText(state, text),
+  });
   return collapseLines(state.parts.join(""));
 };

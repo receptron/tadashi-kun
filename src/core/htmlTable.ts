@@ -6,18 +6,24 @@ const CELL_SEPARATOR = " | ";
 const MAX_COLSPAN = 1000;
 const MAX_ROWSPAN = 65534;
 const REST_OF_GROUP = Number.POSITIVE_INFINITY;
-// Columns added for merged cells, over the whole document; a few spans must not grow the text
-// past what a rule document could hold.
-const MAX_ADDED_COLUMNS = 100_000;
+// Work spent on merged cells over the whole document: columns added, and spans carried into
+// each row. A few spans must not cost more than a rule document could ever need.
+const MAX_MERGED_WORK = 1_000_000;
 
 export const TOO_MANY_MERGED_MESSAGE =
-  "表の結合したマスが多すぎて読めません。結合を外すか、表を分けてから使ってください";
+  "結合したマスが文書全体で多すぎて読めません。結合を外すか、表をいくつかのファイルに分けてから使ってください";
 
-type Grid = { rowsLeft: number[] };
-type Row = { grid: Grid; column: number; slots: number; taken: boolean[]; pending: number };
-export type TableState = { grids: Grid[]; rows: Row[]; addedColumns: number };
+// Only columns a cell above still reaches into are kept, so a narrow row costs little.
+type Grid = { rowsLeft: Map<number, number> };
+type Row = { grid: Grid; column: number; slots: number; taken: Set<number>; pending: number };
+export type TableState = { grids: Grid[]; rows: Row[]; mergedWork: number };
 
-export const newTableState = (): TableState => ({ grids: [], rows: [], addedColumns: 0 });
+export const newTableState = (): TableState => ({ grids: [], rows: [], mergedWork: 0 });
+
+const spend = (table: TableState, work: number): void => {
+  table.mergedWork += work;
+  if (table.mergedWork > MAX_MERGED_WORK) throw new Error(TOO_MANY_MERGED_MESSAGE);
+};
 
 const nextSlot = (row: Row): string => {
   const separator = row.slots > 0 ? CELL_SEPARATOR : " ";
@@ -27,8 +33,7 @@ const nextSlot = (row: Row): string => {
 
 const addedSlots = (table: TableState, row: Row, count: number): string => {
   if (count <= 0) return "";
-  table.addedColumns += count;
-  if (table.addedColumns > MAX_ADDED_COLUMNS) throw new Error(TOO_MANY_MERGED_MESSAGE);
+  spend(table, count);
   return Array.from({ length: count }, () => nextSlot(row)).join("");
 };
 
@@ -49,7 +54,7 @@ const rowSpanOf = (value: string | undefined): number =>
   integerOf(value) === 0 ? REST_OF_GROUP : spanOf(value, MAX_ROWSPAN);
 
 export const openTable = (table: TableState): void => {
-  table.grids.push({ rowsLeft: [] });
+  table.grids.push({ rowsLeft: new Map() });
 };
 
 export const closeTable = (table: TableState): void => {
@@ -59,14 +64,19 @@ export const closeTable = (table: TableState): void => {
 // A cell reaches down only within its thead, tbody or tfoot.
 export const endRowGroup = (table: TableState): void => {
   const grid = table.grids.at(-1);
-  if (grid !== undefined) grid.rowsLeft = [];
+  if (grid !== undefined) grid.rowsLeft = new Map();
 };
 
 // A hidden row is still a row the cell above covers, though its own cells are not counted.
 export const openRow = (table: TableState, hidden: boolean): void => {
-  const grid = table.grids.at(-1) ?? { rowsLeft: [] };
-  const taken = hidden ? [] : grid.rowsLeft.map((left) => left > 0);
-  grid.rowsLeft = grid.rowsLeft.map((left) => Math.max(0, left - 1));
+  const grid = table.grids.at(-1) ?? { rowsLeft: new Map() };
+  spend(table, grid.rowsLeft.size);
+  const taken = new Set<number>(hidden ? [] : grid.rowsLeft.keys());
+  grid.rowsLeft = new Map(
+    [...grid.rowsLeft].flatMap(([column, left]): [number, number][] =>
+      left > 1 ? [[column, left - 1]] : [],
+    ),
+  );
   table.rows.push({ grid, column: 0, slots: 0, taken, pending: 0 });
 };
 
@@ -74,22 +84,24 @@ export const openRow = (table: TableState, hidden: boolean): void => {
 export const closeRow = (table: TableState): string => {
   const row = table.rows.pop();
   if (row === undefined) return "";
-  const covered = row.taken.lastIndexOf(true) + 1 - row.column;
+  const lastCovered = [...row.taken].reduce((last, column) => Math.max(last, column), -1);
+  const covered = lastCovered + 1 - row.column;
   return addedSlots(table, row, row.pending) + addedSlots(table, row, covered);
 };
 
 const claim = (row: Row, columns: number, rows: number): void => {
-  Array.from({ length: columns }, (_, offset) => row.column + offset).forEach((column) => {
-    while (row.grid.rowsLeft.length <= column) row.grid.rowsLeft.push(0);
-    row.grid.rowsLeft[column] = Math.max(row.grid.rowsLeft[column] ?? 0, rows - 1);
-  });
+  if (rows > 1) {
+    Array.from({ length: columns }, (_, offset) => row.column + offset).forEach((column) => {
+      row.grid.rowsLeft.set(column, Math.max(row.grid.rowsLeft.get(column) ?? 0, rows - 1));
+    });
+  }
   row.column += columns;
   row.pending = columns - 1;
 };
 
 const skipCovered = (table: TableState, row: Row): string => {
   const start = row.column;
-  while (row.taken[row.column] === true) row.column += 1;
+  while (row.taken.has(row.column)) row.column += 1;
   return addedSlots(table, row, row.column - start);
 };
 

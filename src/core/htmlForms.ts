@@ -1,4 +1,4 @@
-import { Parser } from "htmlparser2";
+import { parseHtml } from "./htmlTableEnds.js";
 import { hides } from "./htmlVisibility.js";
 
 // A value saved in a form control is not page text, so changing it would go unnoticed.
@@ -41,7 +41,7 @@ export const FORM_VALUES_MESSAGE =
   "入力欄や選択欄に入っている値は読めません。値を本文の文字に書き直してから使ってください";
 
 export const SUGGESTION_CONTROLS_MESSAGE =
-  "入力欄の候補の一覧（datalist）の中に、入力欄や選択欄、ボタンがあります。どこまでが候補か分からないので読めません。候補の一覧を消すか、本文の文字に書き直してから使ってください";
+  "入力欄の候補の一覧（datalist）の中に、別の入力欄やボタンなどが直接書かれていて、候補の一覧がどこで終わるか分からないので読めません。候補の一覧を消すか、その入力欄やボタンを候補の一覧の外に出してから使ってください";
 
 // The reason a web page cannot be read as it is, or null when it can.
 export const formProblem = (html: string): string | null => {
@@ -52,14 +52,11 @@ export const formProblem = (html: string): string | null => {
     open: [],
     hiddenDepth: 0,
   };
-  const parser = new Parser(
-    {
-      onopentag: (name, attributes) => onOpen(scan, name, attributes),
-      onclosetag: (name, isImplied) => onClose(scan, name, isImplied),
-    },
-    { lowerCaseTags: true, lowerCaseAttributeNames: true },
-  );
-  parser.end(html);
+  parseHtml(html, {
+    onOpen: (name, attributes) => onOpen(scan, name, attributes),
+    onClose: (name, isImplied) => onClose(scan, name, isImplied),
+    onText: () => undefined,
+  });
   if (scan.controlInSuggestions) return SUGGESTION_CONTROLS_MESSAGE;
   return scan.holdsValue ? FORM_VALUES_MESSAGE : null;
 };

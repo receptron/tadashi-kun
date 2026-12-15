@@ -18,7 +18,7 @@ import {
   scannedPagesMessage,
   TEXT_BOX_MESSAGE,
 } from "../core/pdfText.js";
-import { normalizeCheckboxValues } from "../core/wordCheckboxes.js";
+import { CHECKBOX_VALUE_MESSAGE, hasUnreadableCheckbox } from "../core/wordCheckboxes.js";
 import { HIDDEN_STYLE_MESSAGE, HIDDEN_TEXT_MESSAGE, hasHiddenText } from "../core/wordHidden.js";
 import { droppedElements, droppedElementsMessage } from "../core/wordMessages.js";
 import { hasStyledScript, STYLED_SCRIPT_MESSAGE } from "../core/wordStyles.js";
@@ -93,12 +93,15 @@ const readFormattingParts = async (bytes: Uint8Array): Promise<WordParts> => {
   return { zip, document, styles };
 };
 
-// The file is rewritten only when a checkbox value mammoth would misread is present.
-const bytesForMammoth = async (bytes: Uint8Array, parts: WordParts): Promise<Uint8Array> => {
-  const normalized = normalizeCheckboxValues(parts.document);
-  if (normalized === parts.document) return bytes;
-  parts.zip.file("word/document.xml", normalized);
-  return parts.zip.generateAsync({ type: "uint8array" });
+// Footnotes, endnotes and comments are read as well as the body, so every Word part is checked.
+const WORD_XML_PART = /^word\/[^/]+\.xml$/;
+// An element name cannot hide behind an entity, so a part without the word holds no checkbox.
+const MAY_HOLD_CHECKBOX = /checkbox/i;
+
+const hasUnreadableCheckboxIn = async (zip: JSZip): Promise<boolean> => {
+  const parts = zip.file(WORD_XML_PART);
+  const texts = await Promise.all(parts.map((part) => part.async("string")));
+  return texts.some((xml) => MAY_HOLD_CHECKBOX.test(xml) && hasUnreadableCheckbox(xml));
 };
 
 // A page or column break separates words as much as a line break does.
@@ -115,8 +118,9 @@ const docxText = async (bytes: Uint8Array): Promise<string> => {
   if (hasHiddenText(parts.document)) throw new Error(HIDDEN_TEXT_MESSAGE);
   if (hasHiddenText(parts.styles)) throw new Error(HIDDEN_STYLE_MESSAGE);
   if (hasStyledScript(parts.styles)) throw new Error(STYLED_SCRIPT_MESSAGE);
+  if (await hasUnreadableCheckboxIn(parts.zip)) throw new Error(CHECKBOX_VALUE_MESSAGE);
   const { value, messages } = await mammoth.convertToHtml(
-    { buffer: Buffer.from(await bytesForMammoth(bytes, parts)) },
+    { buffer: Buffer.from(bytes) },
     // A style map embedded in the file could map words to nothing; read the text as written.
     { convertImage: skipImage, includeEmbeddedStyleMap: false, styleMap: WORD_STYLE_MAP },
   );

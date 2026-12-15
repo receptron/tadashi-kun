@@ -10,6 +10,7 @@ import {
   SUGGESTION_CONTROLS_MESSAGE,
 } from "../src/core/htmlForms.js";
 import { TOO_MANY_MERGED_MESSAGE } from "../src/core/htmlTable.js";
+import { CHECKBOX_VALUE_MESSAGE } from "../src/core/wordCheckboxes.js";
 import { htmlToText } from "../src/core/htmlText.js";
 import { readDocumentText } from "../src/node/readDocument.js";
 import { fixturePath } from "./helpers.js";
@@ -115,13 +116,37 @@ describe("htmlToText with merged cells across rows and groups", () => {
     const hiddenInside = '<table><tr><td colspan="2">A<th hidden>x</th><th>B</th></tr></table>';
     assert.equal(htmlToText(hiddenInside), closed);
   });
+});
 
+describe("htmlToText with a limit on merged cells", () => {
   it("counts wide spans in full, and stops when merged cells would add too many columns", () => {
     assert.equal(htmlToText(table('<td colspan="3">a</td><td>b</td>')), "a | | | b");
     const wide = (count: number): string =>
       table(...Array.from({ length: count }, () => '<td colspan="5000">a</td>'));
-    assert.equal(htmlToText(wide(100)).split("\n").length, 100);
-    assert.throws(() => htmlToText(wide(101)), { message: TOO_MANY_MERGED_MESSAGE });
+    assert.equal(htmlToText(wide(1001)).split("\n").length, 1001);
+    assert.throws(() => htmlToText(wide(1002)), { message: TOO_MANY_MERGED_MESSAGE });
+    const half = wide(501);
+    assert.doesNotThrow(() => htmlToText(half));
+    assert.throws(() => htmlToText(half + half), { message: TOO_MANY_MERGED_MESSAGE });
+  });
+
+  it("counts the spans carried into every row, hidden rows too", () => {
+    const hiddenRows = (count: number): string =>
+      '<table><tr><td colspan="1000" rowspan="0">A</td></tr>' +
+      "<tr hidden><td>x</td></tr>".repeat(count) +
+      "</table>";
+    assert.equal(htmlToText(hiddenRows(999)), htmlToText(hiddenRows(0)));
+    assert.throws(() => htmlToText(hiddenRows(1000)), { message: TOO_MANY_MERGED_MESSAGE });
+  });
+
+  it("covers every column of a cell merged both ways, and stops a rowspan at 65534 rows", () => {
+    assert.equal(
+      htmlToText(table('<td rowspan="2" colspan="2">A<td>B', "<td>C")),
+      "A | | B\n| | C",
+    );
+    const rows = Array.from({ length: 65534 }, () => "<td>b</td>");
+    const lines = htmlToText(table('<td rowspan="70000">a</td>', ...rows)).split("\n");
+    assert.deepEqual(lines.slice(-2), ["| b", "b"]);
   });
 
   it("reads a span only after ASCII spaces, as HTML does", () => {
@@ -169,7 +194,20 @@ describe("formProblem with controls nobody sees", () => {
   });
 });
 
-const W14 = 'xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"';
+const MAIN = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+const WORD_2010 = "http://schemas.microsoft.com/office/word/2010/wordml";
+const W14 = `xmlns:w14="${WORD_2010}"`;
+
+const cell = (text: string, properties = ""): string =>
+  `<w:tc>${properties === "" ? "" : `<w:tcPr>${properties}</w:tcPr>`}<w:p>${text === "" ? "" : `<w:r><w:t>${text}</w:t></w:r>`}</w:p></w:tc>`;
+
+const MERGED_TABLE = [
+  "<w:tbl><w:tblGrid><w:gridCol/><w:gridCol/><w:gridCol/></w:tblGrid>",
+  `<w:tr>${cell("出張", '<w:gridSpan w:val="2"/>')}${cell("○")}</w:tr>`,
+  `<w:tr>${cell("A", '<w:vMerge w:val="restart"/>')}${cell("")}${cell("B")}</w:tr>`,
+  `<w:tr>${cell("", "<w:vMerge/>")}${cell("")}${cell("C")}</w:tr>`,
+  "</w:tbl>",
+].join("");
 
 const contentControl = (checked: boolean): string =>
   `<w:sdt><w:sdtPr><w14:checkbox><w14:checked w14:val="${checked ? 1 : 0}"/></w14:checkbox></w:sdtPr>` +
@@ -182,40 +220,82 @@ const formCheckbox = (checked: boolean): string =>
     '<w:r><w:fldChar w:fldCharType="end"/></w:r>',
   ].join("");
 
-// A real Word file with its body swapped, so only the checkbox differs between runs.
-const wordWith = async (folder: string, checkbox: string): Promise<string> => {
+const paragraphWith = (checkbox: string): string =>
+  `<w:p>${checkbox}<w:r><w:t>出張を許可する</w:t></w:r></w:p>`;
+
+// A real Word file with its body swapped, so only what is under test differs between runs.
+const wordWith = async (
+  folder: string,
+  body: string,
+  extraParts: Record<string, string> = {},
+): Promise<string> => {
   const zip = await JSZip.loadAsync(await readFile(fixturePath("出張規程.docx")));
   const document = await zip.file("word/document.xml")?.async("string");
   if (document === undefined) throw new Error("出張規程.docx に本文がありません");
-  const body = `<w:body><w:p>${checkbox}<w:r><w:t>出張を許可する</w:t></w:r></w:p></w:body>`;
   const replaced = document
-    .replace(/<w:body>[\s\S]*<\/w:body>/, body)
+    .replace(/<w:body>[\s\S]*<\/w:body>/, `<w:body>${body}</w:body>`)
     .replace("<w:document ", `<w:document ${W14} `);
   zip.file("word/document.xml", replaced);
+  Object.entries(extraParts).forEach(([name, xml]) => zip.file(name, xml));
   const file = path.join(folder, `${Math.random().toString(16).slice(2)}.docx`);
   await writeFile(file, await zip.generateAsync({ type: "uint8array" }));
   return file;
 };
 
+const inFolder = async (use: (folder: string) => Promise<void>): Promise<void> => {
+  const folder = await mkdtemp(path.join(tmpdir(), "tadashi-word-"));
+  try {
+    await use(folder);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+};
+
+const UNREADABLE_VALUES = [
+  contentControl(true).replace('w14:val="1"', 'w14:val="off"'),
+  formCheckbox(true).replace("</w:checkBox>", '<w:checked w:val="OFF"/></w:checkBox>'),
+  contentControl(true)
+    .replaceAll("w14:", "x:")
+    .replace("<x:checkbox>", `<x:checkbox xmlns:x="${WORD_2010}">`)
+    .replace('x:val="1"', 'x:val="o&#102;f"'),
+  contentControl(true)
+    .replace('w14:val="1"', 'w14:val="off"')
+    .replace("</w14:checkbox>", "</w14:checkbox >"),
+];
+
 describe("readDocumentText on a Word file with checkboxes", () => {
-  it("reads whether each kind of Word checkbox is ticked", async () => {
-    const folder = await mkdtemp(path.join(tmpdir(), "tadashi-checkbox-"));
-    try {
+  it("reads whether each kind of Word checkbox is ticked", () =>
+    inFolder(async (folder) => {
       const read = async (checkbox: string): Promise<string> =>
-        readDocumentText(await wordWith(folder, checkbox));
+        readDocumentText(await wordWith(folder, paragraphWith(checkbox)));
       assert.equal(await read(contentControl(true)), "☑出張を許可する");
       assert.equal(await read(contentControl(false)), "☐出張を許可する");
       assert.equal(await read(formCheckbox(true)), "☑出張を許可する");
       assert.equal(await read(formCheckbox(false)), "☐出張を許可する");
-      const offs = [contentControl(true).replace('w14:val="1"', 'w14:val="off"')];
-      offs.push(
-        formCheckbox(true).replace("</w:checkBox>", '<w:checked w:val="OFF"/></w:checkBox>'),
+      const spelledFalse = formCheckbox(true).replace('w:val="1"', 'w:val="false"');
+      assert.equal(await read(spelledFalse), "☐出張を許可する");
+    }));
+
+  it("stops at a checkbox value mammoth would read differently from Word, in any part", () =>
+    inFolder(async (folder) => {
+      const files = await Promise.all(
+        UNREADABLE_VALUES.map((checkbox) => wordWith(folder, paragraphWith(checkbox))),
       );
-      offs.push(formCheckbox(true).replace('w:val="1"', 'w:val="false"'));
-      const results = await Promise.all(offs.map(read));
-      results.forEach((text) => assert.equal(text, "☐出張を許可する"));
-    } finally {
-      await rm(folder, { recursive: true, force: true });
-    }
-  });
+      const footnote = `<w:footnotes xmlns:w="${MAIN}" ${W14}>${paragraphWith(UNREADABLE_VALUES[0] ?? "")}</w:footnotes>`;
+      files.push(await wordWith(folder, paragraphWith(""), { "word/footnotes.xml": footnote }));
+      const refusals = files.map((file) =>
+        assert.rejects(
+          readDocumentText(file),
+          (error: unknown) =>
+            error instanceof Error && error.message.includes(CHECKBOX_VALUE_MESSAGE),
+        ),
+      );
+      await Promise.all(refusals);
+    }));
+
+  it("reads a merged Word table with each covered column counted", () =>
+    inFolder(async (folder) => {
+      const text = await readDocumentText(await wordWith(folder, MERGED_TABLE));
+      assert.equal(text, "出張 | | ○\nA | | B\n| | C");
+    }));
 });

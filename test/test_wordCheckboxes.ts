@@ -1,0 +1,45 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { hasUnreadableCheckbox } from "../src/core/wordCheckboxes.js";
+
+const MAIN = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+const WORD_2010 = "http://schemas.microsoft.com/office/word/2010/wordml";
+const part = (body: string): string =>
+  `<w:document xmlns:w="${MAIN}" xmlns:w14="${WORD_2010}"><w:body>${body}</w:body></w:document>`;
+const box = (value: string): string =>
+  `<w14:checkbox><w14:checked w14:val="${value}"/></w14:checkbox>`;
+const legacy = (state: string): string => `<w:ffData><w:checkBox>${state}</w:checkBox></w:ffData>`;
+
+describe("hasUnreadableCheckbox", () => {
+  it("passes the values Word and mammoth read alike", () => {
+    ["0", "1", "true", "false", "on"].forEach((value) => {
+      assert.equal(hasUnreadableCheckbox(part(box(value))), false, value);
+      assert.equal(hasUnreadableCheckbox(part(legacy(`<w:default w:val="${value}"/>`))), false);
+    });
+    assert.equal(hasUnreadableCheckbox(part(legacy("<w:checked/>"))), false);
+  });
+
+  it("finds any other value, however the name or the value is spelled", () => {
+    [
+      part(box("off")),
+      part(box("OFF")),
+      part(box("o&#102;f")),
+      part(legacy('<w:checked w:val="off"/>')),
+      part(legacy('<w:default w:val="no"/>')),
+      part(box("off").replace("</w14:checkbox>", "</w14:checkbox >")),
+      part(`<x:checkbox xmlns:x="${WORD_2010}"><x:checked x:val="off"/></x:checkbox>`),
+      part(`<checkBox xmlns="${MAIN}"><w:checked w:val="off"/></checkBox>`),
+    ].forEach((xml) => assert.equal(hasUnreadableCheckbox(xml), true, xml));
+  });
+
+  it("leaves values that are not a checkbox's state alone", () => {
+    [
+      part('<w:rStyle w:val="off"/>'),
+      part('<w:checkBox/><w:rStyle w:val="off"/><w:checkBox></w:checkBox>'),
+      part('<w:ffData><w:ddList><w:default w:val="2"/></w:ddList></w:ffData>'),
+      part('<w14:checked w14:val="off"/>'),
+      part('<w14:checkbox><w14:checked val="off" xmlns:o="urn:other" o:val="off"/></w14:checkbox>'),
+      part('<w14:checkbox><w:checked w14:val="off"/></w14:checkbox>'),
+    ].forEach((xml) => assert.equal(hasUnreadableCheckbox(xml), false, xml));
+  });
+});

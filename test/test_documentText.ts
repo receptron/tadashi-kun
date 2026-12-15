@@ -626,6 +626,12 @@ describe("readDocumentText on Word styles and PDF additions", () => {
     assert.equal(markdownToText(markdown).split("\n")[1], "出張 | ○ |");
   });
 
+  it("says in each style message that an unused style stops the read too", () => {
+    [HIDDEN_STYLE_MESSAGE, STYLED_SCRIPT_MESSAGE].forEach((message) =>
+      assert.match(message, /使っていないスタイルでも止まります。スタイルの定義から/),
+    );
+  });
+
   it("refuses a Word file whose hidden text comes from a style", async () => {
     await assert.rejects(
       readDocumentText(fixturePath("スタイルの隠し文字.docx")),
