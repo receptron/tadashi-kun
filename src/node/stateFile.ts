@@ -29,12 +29,22 @@ const PRIVATE_MODE = 0o600;
 // error) is a real failure, and writing in place then could destroy the last good save.
 const REFUSED = new Set(["EACCES", "EPERM", "EROFS"]);
 
+const codeOf = (error: unknown): unknown =>
+  error instanceof Error && "code" in error ? error.code : undefined;
+
+const isRefused = (error: unknown): boolean => {
+  const code = codeOf(error);
+  return typeof code === "string" && REFUSED.has(code);
+};
+
+// Only a refusal means "not writable"; any other error is a real failure and is passed on.
 const isWritable = async (file: string): Promise<boolean> => {
   try {
     await access(file, constants.W_OK);
     return true;
-  } catch {
-    return false;
+  } catch (error) {
+    if (isRefused(error)) return false;
+    throw error;
   }
 };
 
@@ -55,24 +65,21 @@ export const nodeFileOps: FileOps = {
   uniqueName: () => `.tadashi-${randomUUID().slice(0, UNIQUE_CHARS)}.tmp`,
 };
 
-const codeOf = (error: unknown): unknown =>
-  error instanceof Error && "code" in error ? error.code : undefined;
-
-const isRefused = (error: unknown): boolean => {
-  const code = codeOf(error);
-  return typeof code === "string" && REFUSED.has(code);
-};
-
 // Only a plain writable file with one name, or no file yet, may be swapped; a link, a read-only
 // file or a second name is written in place as before, so every name still sees the same file.
-const swappable = async (file: string, ops: FileOps): Promise<FileInfo | null | false> => {
+const existingInfo = async (file: string, ops: FileOps): Promise<FileInfo | null> => {
   try {
-    const info = await ops.lstat(file);
-    return info.isFile() && info.nlink === 1 && (await ops.writable(file)) ? info : false;
+    return await ops.lstat(file);
   } catch (error) {
     if (codeOf(error) === "ENOENT") return null;
     throw error;
   }
+};
+
+const swappable = async (file: string, ops: FileOps): Promise<FileInfo | null | false> => {
+  const info = await existingInfo(file, ops);
+  if (info === null) return null;
+  return info.isFile() && info.nlink === 1 && (await ops.writable(file)) ? info : false;
 };
 
 // Created exclusively under a fresh name, so no file that was already there is ever touched.

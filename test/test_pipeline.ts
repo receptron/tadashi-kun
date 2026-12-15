@@ -317,6 +317,23 @@ describe("askStep numbering when sections give different numbers of questions", 
     assert.deepEqual(ids(state), ["q1", "q2", "q3", "q4"]);
   });
 
+  it("asks every question of a long document, past the per-request limit", async () => {
+    const MANY_PER_SECTION = 4;
+    const many = (async <Schema extends z.ZodType>(schema: Schema): Promise<z.infer<Schema>> => {
+      const [question] = questionFor("第1条").questions;
+      return schema.parse({ questions: Array.from({ length: MANY_PER_SECTION }, () => question) });
+    }) satisfies GenerateJson;
+    const { saved, save } = recorder();
+    const state = await askStep(longText, emptyState("x"), deps({ save, generate: many }));
+    assert.equal(ids(state).at(-1), "q12");
+    const resumed = await askStep(
+      longText,
+      saved.find((checkpoint) => checkpoint.answers.length === 9) ?? emptyState("x"),
+      deps({ generate: many }),
+    );
+    assert.deepEqual(ids(resumed), ids(state));
+  });
+
   it("keeps numbering right when continuing after a section that gave none", async () => {
     const { saved, save } = recorder();
     await askStep(longText, emptyState("x"), deps({ save, generate: unevenGenerate() }));

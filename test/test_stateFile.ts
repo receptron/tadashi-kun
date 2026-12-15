@@ -22,6 +22,11 @@ const OWNER_ONLY = 0o600;
 // Wider than a usual umask (022) lets a new file be, so only copying the mode keeps it.
 const SHARED_WITH_ALL = 0o666;
 const ON_WINDOWS = process.platform === "win32";
+
+const failure = (code: string): Error => Object.assign(new Error(code), { code });
+const neverInPlace = async (): Promise<void> => {
+  throw new Error("wrote in place after a failure");
+};
 const READ_ONLY = 0o444;
 const READ_AND_ENTER = 0o555;
 const FULL_ACCESS = 0o755;
@@ -214,10 +219,6 @@ describe("replaceFile when the disk fails", () => {
     state.dir = mkdtempSync(path.join(os.tmpdir(), "tadashi-kun-state-"));
   });
   afterEach(() => rmSync(state.dir, { recursive: true, force: true }));
-  const failure = (code: string): Error => Object.assign(new Error(code), { code });
-  const neverInPlace = async (): Promise<void> => {
-    throw new Error("wrote in place after a failure");
-  };
 
   it("keeps the last good save when the disk fills partway through the new one", async () => {
     const file = path.join(state.dir, "r.tadashi.json");
@@ -254,6 +255,40 @@ describe("replaceFile when the disk fails", () => {
     await assert.rejects(replaceFile(file, "after", ops), /EIO/);
     assert.equal(readFileSync(file, "utf8"), "before");
   });
+});
+
+describe("replaceFile when checking the file fails", () => {
+  const state: { dir: string } = { dir: "" };
+  beforeEach(() => {
+    state.dir = mkdtempSync(path.join(os.tmpdir(), "tadashi-kun-state-"));
+  });
+  afterEach(() => rmSync(state.dir, { recursive: true, force: true }));
+
+  it("stops, writing nothing, when checking whether the file is writable fails", async () => {
+    const file = path.join(state.dir, "r.tadashi.json");
+    writeFileSync(file, "before");
+    const ops: FileOps = {
+      ...nodeFileOps,
+      writeInPlace: neverInPlace,
+      writable: async () => {
+        throw failure("EIO");
+      },
+    };
+    await assert.rejects(replaceFile(file, "after", ops), /EIO/);
+    assert.equal(readFileSync(file, "utf8"), "before");
+  });
+
+  it(
+    "calls only a refusal not writable, and passes any other error on",
+    { skip: CANNOT_DENY },
+    async () => {
+      const file = path.join(state.dir, "r.tadashi.json");
+      writeFileSync(file, "before");
+      chmodSync(file, READ_ONLY);
+      assert.equal(await nodeFileOps.writable(file), false);
+      await assert.rejects(nodeFileOps.writable(path.join(state.dir, "missing.json")), /ENOENT/);
+    },
+  );
 
   it("writes in place a file that may be written but not replaced", async () => {
     const file = path.join(state.dir, "r.tadashi.json");
