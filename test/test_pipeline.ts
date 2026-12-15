@@ -16,7 +16,14 @@ import {
   type Deps,
   type Io,
 } from "../src/node/pipeline.js";
-import { examplePath, formalizationOf, lit, loadExample, loadExampleState } from "./helpers.js";
+import {
+  examplePath,
+  formalizationOf,
+  lit,
+  loadExample,
+  loadExampleState,
+  rule,
+} from "./helpers.js";
 
 type Script = { confirms: boolean[]; inputs: string[] };
 
@@ -168,6 +175,33 @@ describe("askStep with the kind of document", () => {
     const generate = fakeGenerate({ questions: { questions: [] } }, prompts);
     await askStep(contract, emptyState("x"), deps({ generate }));
     assert.match(prompts[0].user, /## 文章の種類\n契約書（特に見るところ/);
+  });
+});
+
+describe("askStep and formalizeStep on numbered items", () => {
+  it("name each item by the same label when saving, prompting and listing", async () => {
+    const text = "1. 速やかに送る。\n② 保管する。";
+    const io = { ...fakeIo(), choose: async (__q: string, options: string[]) => options[0] };
+    const asked = await askStep(text, emptyState("x"), deps({ io }));
+    assert.deepEqual(
+      asked.answers.map((answer) => answer.articles),
+      [["1.（1行目）"]],
+    );
+    const first = {
+      ...rule("r", [], "all", [lit("A")]),
+      article: "1.（1行目）",
+      source: "速やかに送る。",
+    };
+    const prompts: Prompt[] = [];
+    const listed = fakeIo();
+    const generate = fakeGenerate({ formalizations: [formalizationOf(["A"], [first])] }, prompts);
+    await formalizeStep(text, asked, deps({ io: listed, generate }));
+    assert.ok(prompts[0].user.includes("1.（1行目） 速やかに送る。\n②（2行目） 保管する。"));
+    assert.ok(prompts[0].user.includes("- [1.（1行目）] "));
+    assert.deepEqual(
+      listed.lines.filter((line) => line.includes("式にしなかった条文")),
+      ["  （式にしなかった条文）②（2行目） 保管する。"],
+    );
   });
 });
 
