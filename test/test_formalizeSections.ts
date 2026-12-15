@@ -117,6 +117,7 @@ describe("formalizeStep on a long document", () => {
     assert.match(prompts[1]?.user ?? "", /- Shared: 共通の性質\n- Own1: 性質1\n/);
     assert.match(prompts[1]?.user ?? "", /使った名前.*: rule1、a1$/m);
     assert.match(prompts[2]?.user ?? "", /- Own2: 性質2/);
+    prompts.forEach((prompt) => assert.match(prompt.user, /## 文章の種類\n規程/));
   });
 
   it("gives a section only the answers about its own lines", async () => {
@@ -294,6 +295,21 @@ describe("requests for sections of several lines", () => {
 });
 
 describe("formalizeStep resuming at the edges", () => {
+  it("keeps the answers across a restart and still routes them", async () => {
+    const answer = {
+      questionId: "q1",
+      articles: ["第2条"],
+      question: "二条の質問",
+      answer: "はい",
+    };
+    const first = await run(longState({ answers: [answer] }));
+    const { prompts, result } = await run(reloaded(first.saved[0]), {}, [true]);
+    assert.match(prompts[0]?.user ?? "", /二条の質問 → はい/);
+    assert.doesNotMatch(prompts[1]?.user ?? "", /二条の質問/);
+    assert.deepEqual(prompts, first.prompts.slice(1));
+    assert.deepEqual(result.answers, [answer]);
+  });
+
   it("continues a run that started without any saved digest", async () => {
     const first = await run(emptyState("x"));
     const { prompts } = await run(reloaded(first.saved[0]), {}, [true]);
@@ -313,7 +329,9 @@ describe("formalizeStep resuming at the edges", () => {
     );
     assert.equal(result.formalizing, undefined);
   });
+});
 
+describe("formalizeStep refusing what it cannot continue", () => {
   it("stops before asking the model when the saved sections were cut differently", async () => {
     const first = await run(longState());
     const shortText = "第1条 あ。";

@@ -293,12 +293,7 @@ const OTHER_CUT_MESSAGE =
   "作りかけの論理式は、区切り方の違う版のただし君で作られたので、続きからは作れません。作り直すには、答えのファイルを別の名前で写してから ask で質問からやり直してください";
 
 // Continuing is offered only for the same text cut the same way; the answers were checked already.
-const startingFormalizing = async (
-  state: State,
-  digest: string,
-  sectionCount: number,
-  deps: Deps,
-): Promise<State> => {
+const startingFormalizing = async (state: State, digest: string, deps: Deps): Promise<State> => {
   const { formalizing: partial, ...fresh } = state;
   if (partial === undefined) return state;
   if (state.sourceDigest !== digest) return fresh;
@@ -319,7 +314,7 @@ const formalizeSections = async (
     sections.map((section) => section.articles),
     state.answers,
   );
-  const continued = await startingFormalizing(state, digest, sections.length, deps);
+  const continued = await startingFormalizing(state, digest, deps);
   const started = { ...continued, sourceDigest: digest };
   const done = started.formalizing?.sectionsDone ?? 0;
   const last = await sections
