@@ -6,6 +6,7 @@ import {
   guessDocumentKind,
   type DocumentKind,
 } from "./documentKind.js";
+import type { Formalization } from "./schema.js";
 import type { Answer } from "./state.js";
 
 export const MAX_QUESTIONS = 8;
@@ -107,13 +108,70 @@ export const buildRefinePrompt = (
   ].join("\n\n"),
 });
 
+// The names an answer may use for a line: its label, or the line number an older answer named.
+const referencesOf = (articles: Article[]): Set<string> =>
+  new Set([...currentLabels(articles).keys(), ...articles.map((article) => article.label)]);
+
+const names = (answer: Answer, references: Set<string>): boolean =>
+  answer.articles.some((reference) => references.has(reference));
+
+// An answer goes with every section holding a line it names (two 第1条 both get it); one naming
+// no line of the document (a label spelled otherwise) goes to every section rather than to none.
+export const answersForSections = (sections: Article[][], answers: Answer[]): Answer[][] => {
+  const references = sections.map(referencesOf);
+  const nowhere = new Set(
+    answers.filter((answer) => references.every((section) => !names(answer, section))),
+  );
+  return references.map((section) =>
+    answers.filter((answer) => nowhere.has(answer) || names(answer, section)),
+  );
+};
+
+export type FormalizeSection = {
+  position: SectionPosition;
+  kind: DocumentKind;
+  known: Formalization | null;
+};
+
+const formalizeSectionLines = ({ index, total }: SectionPosition): string =>
+  `## 区切り\n長い文章を ${total} に分けた、${index + 1} 番目の区切りです。この区切りの条文だけを式にしてください。ほかの区切りの条文は別に式にします。`;
+
+const knownPredicateLines = (known: Formalization): string =>
+  known.predicates.length === 0
+    ? "（まだありません）"
+    : known.predicates.map((predicate) => `- ${predicate.id}: ${predicate.label}`).join("\n");
+
+const knownLines = (known: Formalization | null): string[] => {
+  if (known === null) return [];
+  const used = [...known.rules, ...known.assumptions].map((item) => item.id);
+  return [
+    [
+      "## 先の区切りで決めたこと",
+      `対象: ${known.entity}（entity はこれと同じにしてください）`,
+      "述語（同じ性質には同じ id を使ってください。ここにある述語は predicates に入れ直さなくてかまいません。literals の predicate には、この区切りの predicates の id と、ここにある id のどちらも使えます）:",
+      knownPredicateLines(known),
+      `使った名前（rules と assumptions の id には、これと違う名前を使ってください）: ${used.join("、") || "（まだありません）"}`,
+    ].join("\n"),
+  ];
+};
+
+const formalizeHead = (articles: Article[], section: FormalizeSection | undefined): string[] =>
+  section === undefined
+    ? [kindLines(guessDocumentKind(articles))]
+    : [
+        kindLines(section.kind),
+        formalizeSectionLines(section.position),
+        ...knownLines(section.known),
+      ];
+
 export const buildFormalizePrompt = (
   articles: Article[],
   answers: Answer[],
   feedback: string[] = [],
+  section?: FormalizeSection,
 ): Prompt => {
   const sections = [
-    kindLines(guessDocumentKind(articles)),
+    ...formalizeHead(articles, section),
     `## 条文\n${articleLines(articles)}`,
     `## 書いた人の答え\n${answerLines(articles, answers)}`,
   ];

@@ -18,11 +18,20 @@ const madeQuestions = (state: State): string[] => {
   ];
 };
 
+// Made from the saved answers, so it goes when they go; formalize alone offers to continue it.
+const madeFormulas = (state: State): string[] => {
+  const { formalizing } = state;
+  if (formalizing === undefined) return [];
+  return [
+    `作りかけの論理式（${formalizing.sectionCount} 区切りのうち ${formalizing.sectionsDone} 区切り分）`,
+  ];
+};
+
 const savedWork = (state: State, includeAnswers: boolean): string[] => [
   ...(includeAnswers && state.answers.length > 0
     ? [`保存済みの答え ${state.answers.length} 件`]
     : []),
-  ...(includeAnswers ? madeQuestions(state) : []),
+  ...(includeAnswers ? [...madeQuestions(state), ...madeFormulas(state)] : []),
   ...(state.formalization !== null ? ["保存済みの論理式"] : []),
 ];
 
@@ -44,6 +53,10 @@ export const canContinue = (state: State, usesModel: boolean): boolean => {
 const resumes = (state: State, source: SourceStatus, usesModel: boolean): boolean =>
   canContinue(state, usesModel) && source === "unchanged";
 
+// A half-made formula continues only on the text it was made from; any other run replaces it.
+const unusableFormula = (state: State, source: SourceStatus): string[] =>
+  source === "unchanged" ? [] : madeFormulas(state);
+
 export const planSteps = (
   command: Command,
   state: State,
@@ -58,16 +71,27 @@ export const planSteps = (
       discards: resumes(state, source, usesModel) ? [] : savedWork(state, true),
     };
   if (command === "formalize")
-    return { ask: false, formalize: true, verify: false, discards: savedWork(state, false) };
+    return {
+      ask: false,
+      formalize: true,
+      verify: false,
+      discards: [...savedWork(state, false), ...unusableFormula(state, source)],
+    };
   if (command === "verify") return { ask: false, formalize: false, verify: true, discards: [] };
   if (source === "changed")
     return { ask: true, formalize: true, verify: true, discards: savedWork(state, true) };
   const hasFormalization = state.formalization !== null;
   const unfinished = isUnfinished(state);
   return {
-    ask: unfinished || (!hasFormalization && state.answers.length === 0),
+    // A half-made formula means the questions were finished, even when there were none to answer.
+    ask:
+      unfinished ||
+      (!hasFormalization && state.answers.length === 0 && state.formalizing === undefined),
     formalize: unfinished || !hasFormalization,
     verify: true,
-    discards: unfinished && !resumes(state, source, usesModel) ? savedWork(state, true) : [],
+    discards:
+      unfinished && !resumes(state, source, usesModel)
+        ? savedWork(state, true)
+        : unusableFormula(state, source),
   };
 };

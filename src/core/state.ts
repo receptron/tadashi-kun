@@ -30,6 +30,17 @@ export const progressSchema = z
   })
   .describe("たずね終わるまでだけある。途中で止めたとき、続きから始めるためのもの");
 
+export const formalizingSchema = z
+  .object({
+    formalization: formalizationSchema.describe("式に直し終えた区切りの論理式をまとめたもの"),
+    sectionsDone: z.number().int().min(1).describe("式に直し終えた区切りの数"),
+    sectionCount: z.number().int().min(2).describe("区切りの数"),
+  })
+  .refine((formalizing) => formalizing.sectionsDone <= formalizing.sectionCount, {
+    message: "式に直し終えた区切りの数が、区切りの数より多くなっています",
+  })
+  .describe("長い文章を式に直し終えるまでだけある。途中で止めたとき、続きから始めるためのもの");
+
 export const stateSchema = z.object({
   version: z.literal(STATE_VERSION),
   sourceFile: z.string(),
@@ -42,12 +53,14 @@ export const stateSchema = z.object({
   answers: z.array(answerSchema),
   progress: progressSchema.optional(),
   formalization: formalizationSchema.nullable(),
+  formalizing: formalizingSchema.optional(),
 });
 
 export type Question = z.infer<typeof questionSchema>;
 export type QuestionList = z.infer<typeof questionListSchema>;
 export type Answer = z.infer<typeof answerSchema>;
 export type Progress = z.infer<typeof progressSchema>;
+export type Formalizing = z.infer<typeof formalizingSchema>;
 export type State = z.infer<typeof stateSchema>;
 
 export const emptyState = (sourceFile: string): State => ({

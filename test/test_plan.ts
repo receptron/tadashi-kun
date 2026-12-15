@@ -15,6 +15,13 @@ import { loadExampleState } from "./helpers.js";
 const empty = emptyState("x.txt");
 const full = loadExampleState("出張規程.tadashi.json");
 const answeredOnly: State = { ...full, formalization: null };
+const formalizationOfNothing = {
+  entity: "x",
+  predicates: [],
+  rules: [],
+  assumptions: [],
+  limitations: [],
+};
 
 describe("planSteps", () => {
   it("runs every step of check on a new file", () => {
@@ -167,6 +174,48 @@ describe("planSteps discarding questions stopped partway", () => {
     const discarded = ["保存済みの答え 1 件", "作りかけの質問（2 区切りのうち 1 区切り分）"];
     assert.deepEqual(planSteps("ask", stopped, "changed").discards, discarded);
     assert.deepEqual(planSteps("check", stopped, "changed").discards, discarded);
+  });
+});
+
+describe("planSteps with a formula stopped partway", () => {
+  const halfFormalized: State = {
+    ...answeredOnly,
+    formalizing: {
+      formalization: full.formalization ?? formalizationOfNothing,
+      sectionsDone: 1,
+      sectionCount: 3,
+    },
+  };
+  const madeFormula = "作りかけの論理式（3 区切りのうち 1 区切り分）";
+
+  it("continues it on check without asking again", () => {
+    const plan = planSteps("check", halfFormalized, "unchanged");
+    assert.deepEqual([plan.ask, plan.formalize, plan.discards], [false, true, []]);
+  });
+
+  it("continues it on check even when there were no questions to answer", () => {
+    const noAnswers: State = { ...halfFormalized, answers: [] };
+    const plan = planSteps("check", noAnswers, "unchanged");
+    assert.deepEqual([plan.ask, plan.formalize, plan.discards], [false, true, []]);
+  });
+
+  it("names it among what is discarded when the text is not known to be the same", () => {
+    (["changed", "unknown"] as const).forEach((source) => {
+      assert.ok(planSteps("formalize", halfFormalized, source).discards.includes(madeFormula));
+      assert.ok(planSteps("check", halfFormalized, source).discards.includes(madeFormula));
+    });
+  });
+
+  it("leaves it to formalize to offer continuing", () => {
+    assert.deepEqual(planSteps("formalize", halfFormalized, "unchanged").discards, []);
+  });
+
+  it("names it among what asking again discards", () => {
+    assert.deepEqual(planSteps("ask", halfFormalized, "unchanged").discards, [
+      "保存済みの答え 3 件",
+      madeFormula,
+    ]);
+    assert.ok(planSteps("check", halfFormalized, "changed").discards.includes(madeFormula));
   });
 });
 

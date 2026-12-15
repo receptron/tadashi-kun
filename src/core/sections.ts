@@ -71,3 +71,11 @@ export const sectionTasks = (
     position: { index, total: sections.length },
   }));
 };
+
+// How a section is named to the person: where it sits, and the first and last line it holds.
+export const sectionName = (task: SectionTask): string => {
+  const { index, total } = task.position;
+  const first = task.articles[0]?.label ?? "";
+  const last = task.articles.at(-1)?.label ?? "";
+  return `区切り ${index + 1}/${total}（${first === last ? first : `${first}〜${last}`}）`;
+};
