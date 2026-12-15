@@ -57,6 +57,7 @@ describe("askStep on a long document", () => {
     const prompts: Prompt[] = [];
     const generate = fakeGenerate({ questions: { questions: [] } }, prompts);
     await askStep(sourceText, emptyState("x"), deps({ generate }));
+    assert.equal(prompts.length, 1);
     const fingerprint = createHash("sha256").update(JSON.stringify(prompts[0])).digest("hex");
     assert.equal(fingerprint, MAIN_REQUEST_SHA256);
     assert.doesNotMatch(prompts[0]?.user ?? "", /区切り/);

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import {
   chmodSync,
   mkdtempSync,
@@ -14,6 +15,7 @@ import {
 } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { nodeFileOps, replaceFile, type FileOps } from "../src/node/stateFile.js";
 
@@ -22,6 +24,14 @@ const OWNER_ONLY = 0o600;
 // Wider than a usual umask (022) lets a new file be, so only copying the mode keeps it.
 const SHARED_WITH_ALL = 0o666;
 const ON_WINDOWS = process.platform === "win32";
+const SEGMENT = "d".repeat(100);
+const stateFilePath = path.join(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "..",
+  "src",
+  "node",
+  "stateFile.ts",
+);
 
 const failure = (code: string): Error => Object.assign(new Error(code), { code });
 const neverInPlace = async (): Promise<void> => {
@@ -304,5 +314,43 @@ describe("replaceFile when checking the file fails", () => {
     assert.equal(readFileSync(file, "utf8"), "after");
     assert.equal(statSync(file).ino, before);
     assert.deepEqual(readdirSync(state.dir), ["r.tadashi.json"]);
+  });
+});
+
+// The longest path the system accepts; a working folder this deep still takes a short relative name.
+const PATH_LIMIT: Partial<Record<NodeJS.Platform, number>> = { darwin: 1024, linux: 4096 };
+const HEADROOM = 10;
+const RELATIVE_NAME = "r.tadashi.json";
+
+describe("replaceFile from a working folder near the path limit", () => {
+  const limit = PATH_LIMIT[process.platform];
+  it("saves a relative name, first time and again", { skip: limit === undefined }, () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), "tadashi-kun-deep-"));
+    try {
+      const deep = [root];
+      const length = (): number => Buffer.byteLength(deep.join(path.sep));
+      const target = (limit ?? 0) - HEADROOM;
+      while (length() + SEGMENT.length + 1 < target) deep.push(SEGMENT);
+      deep.push("d".repeat(target - length() - 1));
+      const cwd = deep.join(path.sep);
+      mkdirSync(cwd, { recursive: true });
+      const writer = path.join(root, "write.mts");
+      writeFileSync(
+        writer,
+        [
+          `import { replaceFile } from ${JSON.stringify(stateFilePath)};`,
+          `await replaceFile(${JSON.stringify(RELATIVE_NAME)}, "first");`,
+          `await replaceFile(${JSON.stringify(RELATIVE_NAME)}, "second");`,
+        ].join("\n"),
+      );
+      const result = spawnSync(process.execPath, ["--import", import.meta.resolve("tsx"), writer], {
+        cwd,
+        encoding: "utf8",
+      });
+      assert.equal(result.status, 0, result.stderr);
+      assert.deepEqual(readdirSync(cwd), [RELATIVE_NAME]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

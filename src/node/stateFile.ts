@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { access, chmod, lstat, open, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { access, chmod, lstat, open, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 type FileInfo = { mode: number; nlink: number; uid: number; gid: number; isFile: () => boolean };
@@ -10,7 +10,6 @@ type OpenedFile = { write: (text: string) => Promise<void>; close: () => Promise
 export type FileOps = {
   lstat: (file: string) => Promise<FileInfo>;
   writable: (file: string) => Promise<boolean>;
-  realpath: (file: string) => Promise<string>;
   createExclusive: (file: string, mode: number) => Promise<OpenedFile>;
   writeInPlace: (file: string, text: string) => Promise<void>;
   chmod: (file: string, mode: number) => Promise<void>;
@@ -58,7 +57,6 @@ const createExclusive = async (file: string, mode: number): Promise<OpenedFile> 
 export const nodeFileOps: FileOps = {
   lstat,
   writable: isWritable,
-  realpath,
   createExclusive,
   writeInPlace: (file, text) => writeFile(file, text, "utf8"),
   chmod,
@@ -84,21 +82,30 @@ const swappable = async (file: string, ops: FileOps): Promise<FileInfo | null | 
   return info.isFile() && info.nlink === 1 && (await ops.writable(file)) ? info : false;
 };
 
+// The folder is kept exactly as written: resolving it (realpath, or path.join folding link/..)
+// could lengthen it past the system's limit or point somewhere the system would not go, while
+// the same spelling sends the temp file and the answers file to the same real folder.
+const besidePath = (file: string, name: string): string => {
+  const directory = path.dirname(file);
+  const joined = directory.endsWith(path.sep) || directory.endsWith(":");
+  return `${directory}${joined ? "" : path.sep}${name}`;
+};
+
 // Created exclusively under a fresh name, so no file that was already there is ever touched.
 // null when the folder refuses a new file; the caller then writes in place, as before.
 const openBeside = async (
-  directory: string,
+  file: string,
   mode: number,
   ops: FileOps,
   attempt = 1,
 ): Promise<{ partial: string; opened: OpenedFile } | null> => {
-  const partial = path.join(directory, ops.uniqueName());
+  const partial = besidePath(file, ops.uniqueName());
   try {
     return { partial, opened: await ops.createExclusive(partial, mode) };
   } catch (error) {
     if (isRefused(error)) return null;
     if (codeOf(error) !== "EEXIST" || attempt >= NAME_ATTEMPTS) throw error;
-    return openBeside(directory, mode, ops, attempt + 1);
+    return openBeside(file, mode, ops, attempt + 1);
   }
 };
 
@@ -140,18 +147,11 @@ const swapIn = async (
   existing: FileInfo | null,
   ops: FileOps,
 ): Promise<boolean> => {
-  // The real folder, so the temp file and the file it replaces are always side by side.
-  const directory = await ops.realpath(path.dirname(file));
-  const beside = await openBeside(directory, existing === null ? DEFAULT_MODE : PRIVATE_MODE, ops);
+  const beside = await openBeside(file, existing === null ? DEFAULT_MODE : PRIVATE_MODE, ops);
   if (beside === null) return false;
   try {
     await writeAll(beside.opened, text);
-    const swapped = await finishSwap(
-      beside.partial,
-      path.join(directory, path.basename(file)),
-      existing,
-      ops,
-    );
+    const swapped = await finishSwap(beside.partial, file, existing, ops);
     if (!swapped) await ops.rm(beside.partial, { force: true });
     return swapped;
   } catch (error) {
