@@ -135,16 +135,19 @@ describe("the question about who acts", () => {
     assert.deepEqual(missed, []);
   });
 
-  it("is asked for a numbered line wherever the line read with its mark would ask", () => {
-    const missed = itemLines.filter((line) => {
-      const tokens = state.tokenize(splitSentences(line)[0] ?? "");
-      const verb = `「${mainVerb(tokens) ?? ""}」`;
+  it("is asked for a numbered line wherever the line, with or without its mark, would ask", () => {
+    const missed = itemLines.flatMap((line) => {
       const found = detectCandidates(splitArticles(line), state.tokenize);
-      const has = (kind: string) =>
-        found.some((candidate) => candidate.kind === kind && candidate.question.includes(verb));
-      const subject = mayStayQuiet(tokens) || has("missing_subject");
-      const recipient = mayOmitRecipient(tokens) || has("missing_recipient");
-      return !(subject && recipient);
+      const bare = splitArticles(line)[0]?.text ?? "";
+      return [line, bare].filter((reading) => {
+        const tokens = state.tokenize(splitSentences(reading)[0] ?? "");
+        const verb = `「${mainVerb(tokens) ?? ""}」`;
+        const has = (kind: string) =>
+          found.some((candidate) => candidate.kind === kind && candidate.question.includes(verb));
+        const subject = mayStayQuiet(tokens) || has("missing_subject");
+        const recipient = mayOmitRecipient(tokens) || has("missing_recipient");
+        return !(subject && recipient);
+      });
     });
     assert.deepEqual(missed, []);
   });

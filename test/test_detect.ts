@@ -512,6 +512,11 @@ describe("numbered lines whose mark changes the first word", () => {
     );
     const spaced = detectCandidates(splitArticles("① 行ってください。"), state.tokenize);
     assert.ok(spaced.some((candidate) => candidate.question === "「行う」のは誰ですか？"));
+    const twoReadings = detectCandidates(splitArticles("（10）行ってください。"), state.tokenize);
+    assert.deepEqual(
+      twoReadings.map((candidate) => candidate.question),
+      ["「行く」のは誰ですか？", "「行う」のは誰ですか？"],
+    );
     const both = detectCandidates(splitArticles("①申請する。"), state.tokenize);
     assert.deepEqual(
       both.map((candidate) => candidate.kind),
