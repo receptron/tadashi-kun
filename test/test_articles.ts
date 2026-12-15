@@ -22,11 +22,11 @@ describe("splitArticles", () => {
     const text = "手順\n1. 申請する。\n（２）承認する。\n① 届け出る。\n1) 戻す。\n10．終える。";
     assert.deepEqual(splitArticles(text), [
       { label: "1行目", text: "手順" },
-      { label: "1.（2行目）", text: "申請する。" },
-      { label: "（２）（3行目）", text: "承認する。" },
-      { label: "①（4行目）", text: "届け出る。" },
-      { label: "1)（5行目）", text: "戻す。" },
-      { label: "10．（6行目）", text: "終える。" },
+      { label: "1.（2行目）", text: "申請する。", line: "1. 申請する。" },
+      { label: "（２）（3行目）", text: "承認する。", line: "（２）承認する。" },
+      { label: "①（4行目）", text: "届け出る。", line: "① 届け出る。" },
+      { label: "1)（5行目）", text: "戻す。", line: "1) 戻す。" },
+      { label: "10．（6行目）", text: "終える。", line: "10．終える。" },
     ]);
   });
 
@@ -36,7 +36,7 @@ describe("splitArticles", () => {
       ["1)（1行目）", "(2)（2行目）", "（３）（3行目）"],
     );
     assert.deepEqual(splitArticles("(10) 申請する。"), [
-      { label: "(10)（1行目）", text: "申請する。" },
+      { label: "(10)（1行目）", text: "申請する。", line: "(10) 申請する。" },
     ]);
     assert.deepEqual(
       splitArticles("１．準備する。\n２）確かめる。\n１．５倍を払う。\n② 送る。\n⑳ 終える。").map(

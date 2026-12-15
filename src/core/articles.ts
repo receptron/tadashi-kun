@@ -1,4 +1,6 @@
-export type Article = { label: string; text: string };
+// An item keeps the line as written (with its number) in `line`: the number can change how the
+// first word is read, and the regulation detector read it that way.
+export type Article = { label: string; text: string; line?: string };
 
 // Spaces inside the number are allowed because PDFs print 「第 1 条」; the label drops them.
 const ARTICLE_HEAD =
@@ -27,7 +29,9 @@ export const splitArticleLines = (text: string): Article[] =>
 // Item numbers repeat from section to section, so the line keeps the label unique.
 const withItemNumber = (article: Article): Article => {
   const match = LINE_LABEL.test(article.label) ? ITEM_HEAD.exec(article.text) : null;
-  return match ? { label: `${match[1]}（${article.label}）`, text: match[2] } : article;
+  return match
+    ? { label: `${match[1]}（${article.label}）`, text: match[2], line: article.text }
+    : article;
 };
 
 export const splitArticles = (text: string): Article[] =>

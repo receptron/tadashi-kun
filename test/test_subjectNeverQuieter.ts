@@ -84,8 +84,9 @@ const asked = (found: Found[], kind: string, sentence: string, about: string) =>
 
 // A numbered line used to be read with its mark in front, which can change the first word: ①来る
 // is a verb, 来る alone is not.
-const ITEM_MARKS = ["①", "1.", "1)", "（10）"];
-const ITEM_SEPARATORS = ["", " ", "\u3000"];
+const ITEM_MARKS = ["①", "1.", "１．", "1)", "（10）"];
+// Every space a line may use between the number and the text, since each can change the reading.
+const ITEM_SEPARATORS = ["", " ", "\u3000", "\t", "\u2003", "\u2009", "  "];
 const ITEM_STARTS = ["来る", "去る", "社員は", "顧客が", "書類を", ""];
 const ITEM_ENDS = [
   "ようにする。",

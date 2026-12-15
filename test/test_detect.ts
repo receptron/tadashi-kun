@@ -517,6 +517,11 @@ describe("numbered lines whose mark changes the first word", () => {
       twoReadings.map((candidate) => candidate.question),
       ["「行く」のは誰ですか？", "「行う」のは誰ですか？"],
     );
+    const thinSpace = detectCandidates(
+      splitArticles("１．\u2009来る場合は入館証が必要です。"),
+      state.tokenize,
+    );
+    assert.ok(thinSpace.some((candidate) => candidate.question === "「来る」のは誰ですか？"));
     const both = detectCandidates(splitArticles("①申請する。"), state.tokenize);
     assert.deepEqual(
       both.map((candidate) => candidate.kind),

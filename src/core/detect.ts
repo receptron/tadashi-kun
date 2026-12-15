@@ -415,24 +415,15 @@ const tokenizeSentences = (text: string, tokenize: Tokenize): TokenizedSentence[
     return done;
   }, []);
 
-// The regulation detector read an item with its mark in front, which can change how the first word
-// is read: in ①来る, 来る is a verb; alone it reads as 来る (coming). The first sentence is also read
-// that way, with each separator a line may have used, so no question that reading asked is lost.
-const ITEM_MARK = /^(.+)（[0-9]+行目）$/;
-const ITEM_SEPARATORS = ["", " ", "\u3000"];
-
-const withMarkReadings = (
+// An item's first sentence is also read as the line was written, number included: in ①来る, 来る is a
+// verb, alone it is not, and the regulation detector asked about it. Any question either asks stays.
+const withLineReading = (
   article: Article,
   first: TokenizedSentence,
   tokenize: Tokenize,
 ): TokenizedSentence[] => {
-  const mark = ITEM_MARK.exec(article.label)?.[1];
-  if (mark === undefined) return [first];
-  const marked = ITEM_SEPARATORS.map((separator) => ({
-    ...first,
-    tokens: tokenize(`${mark}${separator}${first.sentence}`),
-  }));
-  return [first, ...marked];
+  const written = article.line === undefined ? undefined : splitSentences(article.line)[0];
+  return written === undefined ? [first] : [first, { ...first, tokens: tokenize(written) }];
 };
 
 const uniqueQuestions = (candidates: Candidate[]): Candidate[] =>
@@ -451,7 +442,7 @@ const sentencesCandidates = (
 ): Candidate[] => {
   const [first, ...rest] = sentences;
   if (first === undefined) return [];
-  const readings = withMarkReadings(article, first, tokenize);
+  const readings = withLineReading(article, first, tokenize);
   const fromFirst = readings.flatMap((reading) => sentenceCandidates(article, reading, actors));
   return [
     ...uniqueQuestions(fromFirst),
