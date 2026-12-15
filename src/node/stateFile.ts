@@ -19,6 +19,8 @@ export type FileOps = {
   uniqueName: () => string;
 };
 
+// No longer than the shortest answers file name (x.tadashi.json), so a folder deep enough to hold
+// the answers file can hold the temp file beside it.
 const UNIQUE_CHARS = 12;
 const NAME_ATTEMPTS = 5;
 const PERMISSION_BITS = 0o777;
@@ -62,7 +64,7 @@ export const nodeFileOps: FileOps = {
   chmod,
   rename,
   rm,
-  uniqueName: () => `.tadashi-${randomUUID().slice(0, UNIQUE_CHARS)}.tmp`,
+  uniqueName: () => `.${randomUUID().replaceAll("-", "").slice(0, UNIQUE_CHARS)}`,
 };
 
 // Only a plain writable file with one name, or no file yet, may be swapped; a link, a read-only

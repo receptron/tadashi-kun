@@ -50,10 +50,7 @@ describe("questions stopped partway", () => {
       const saved = stateSchema.parse(JSON.parse(readFileSync(state, "utf8")));
       assert.equal(saved.answers.length, 6);
       assert.equal(saved.progress, undefined);
-      assert.deepEqual(
-        readdirSync(dir).filter((name) => name.endsWith(".tmp")),
-        [],
-      );
+      assert.deepEqual(readdirSync(dir).sort(), ["r.tadashi.json", "r.txt"]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
