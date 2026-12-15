@@ -93,6 +93,7 @@ const ITEM_ENDS = [
   "申請する。",
   "持ち帰る。",
   "する。",
+  "行ってください。",
 ];
 const itemLines = ITEM_MARKS.flatMap((mark) =>
   ITEM_SEPARATORS.flatMap((separator) =>
@@ -137,11 +138,13 @@ describe("the question about who acts", () => {
   it("is asked for a numbered line wherever the line read with its mark would ask", () => {
     const missed = itemLines.filter((line) => {
       const tokens = state.tokenize(splitSentences(line)[0] ?? "");
-      if (mayStayQuiet(tokens)) return false;
       const verb = `「${mainVerb(tokens) ?? ""}」`;
-      return !detectCandidates(splitArticles(line), state.tokenize).some(
-        (candidate) => candidate.kind === "missing_subject" && candidate.question.includes(verb),
-      );
+      const found = detectCandidates(splitArticles(line), state.tokenize);
+      const has = (kind: string) =>
+        found.some((candidate) => candidate.kind === kind && candidate.question.includes(verb));
+      const subject = mayStayQuiet(tokens) || has("missing_subject");
+      const recipient = mayOmitRecipient(tokens) || has("missing_recipient");
+      return !(subject && recipient);
     });
     assert.deepEqual(missed, []);
   });

@@ -510,5 +510,12 @@ describe("numbered lines whose mark changes the first word", () => {
         assert.deepEqual(questions, ["「来る」のは誰ですか？"], line);
       },
     );
+    const spaced = detectCandidates(splitArticles("① 行ってください。"), state.tokenize);
+    assert.ok(spaced.some((candidate) => candidate.question === "「行う」のは誰ですか？"));
+    const both = detectCandidates(splitArticles("①申請する。"), state.tokenize);
+    assert.deepEqual(
+      both.map((candidate) => candidate.kind),
+      ["missing_subject", "missing_recipient"],
+    );
   });
 });
