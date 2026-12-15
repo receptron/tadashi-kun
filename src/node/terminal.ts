@@ -12,6 +12,9 @@ const parseChoice = (reply: string, options: string[]): number | null => {
 type Ask = (prompt: string) => Promise<string>;
 
 const INPUT_ENDED = "入力が終わったので止めました";
+const NO_OPTION_FOR_YES =
+  "答えの候補がない質問があり、--yes では答えられません。--yes を外して、答えを書いてください";
+const INTERRUPTED_EXIT_CODE = 130;
 
 // readline rejects with an English "Aborted with Ctrl+D" when the terminal closes its input.
 const askTerminal = async (readline: Interface, prompt: string): Promise<string> => {
@@ -54,18 +57,34 @@ const confirmInteractively = async (ask: Ask, message: string): Promise<boolean>
   return confirmInteractively(ask, message);
 };
 
+// readline takes Ctrl+C as a key, so nothing stops: send it on as the terminal would have, to this
+// process and the model process it started (a process group of 0 is our own), then make sure.
+// On Windows the console already sends Ctrl+C to every process in it, and kill(0) would end this
+// one with code 1 (which means "contradiction found"), so only POSIX passes it on.
+const interrupt = (): void => {
+  process.stdout.write("\n");
+  try {
+    if (process.platform !== "win32") process.kill(0, "SIGINT");
+  } finally {
+    process.exit(INTERRUPTED_EXIT_CODE);
+  }
+};
+
 export const createTerminalIo = (assumeYes: boolean): { io: Io; close: () => void } => {
   const readline = assumeYes
     ? null
     : createInterface({ input: process.stdin, output: process.stdout, terminal: isInteractive() });
+  readline?.on("SIGINT", interrupt);
   const ask = readline === null ? null : createAsk(readline);
   const print = (line: string) => process.stdout.write(`${line}\n`);
   const io: Io = {
     print,
     choose: async (__question, options) => {
       if (ask === null) {
-        print(`    → ${options[0]}（--yes のため最初の候補を選びました）`);
-        return options[0];
+        const [first] = options;
+        if (first === undefined) throw new Error(NO_OPTION_FOR_YES);
+        print(`    → ${first}（--yes のため最初の候補を選びました）`);
+        return first;
       }
       return chooseInteractively(ask, options);
     },

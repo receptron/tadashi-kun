@@ -19,6 +19,10 @@ export const candidatesToQuestions = (candidates: Candidate[]): Question[] => {
   }));
 };
 
+// Questions come from several requests, so they are numbered again across the whole document.
+export const renumberQuestions = (questions: readonly Question[], offset: number): Question[] =>
+  questions.map((question, index) => ({ ...question, id: `q${offset + index + 1}` }));
+
 export const toAnswer = (question: Question, answer: string): Answer => ({
   questionId: question.id,
   articles: question.articles,

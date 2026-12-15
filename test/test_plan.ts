@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { COMMANDS, isCommand, planSteps, type Command } from "../src/core/plan.js";
+import {
+  canContinue,
+  COMMANDS,
+  isCommand,
+  isUnfinished,
+  planSteps,
+  type Command,
+} from "../src/core/plan.js";
 import type { SourceStatus } from "../src/core/sourceChange.js";
 import { emptyState, type State } from "../src/core/state.js";
 import { loadExampleState } from "./helpers.js";
@@ -85,6 +92,81 @@ describe("planSteps", () => {
       verify: true,
       discards: [],
     });
+  });
+});
+
+describe("planSteps with questions stopped partway", () => {
+  const stopped: State = {
+    ...empty,
+    answers: answeredOnly.answers.slice(0, 1),
+    progress: { questions: [], sectionsRead: 1, sectionCount: 2, byModel: true },
+  };
+
+  it("check and ask continue the questions without discarding the answers", () => {
+    assert.deepEqual(planSteps("check", stopped, "unchanged"), {
+      ask: true,
+      formalize: true,
+      verify: true,
+      discards: [],
+    });
+    assert.deepEqual(planSteps("ask", stopped, "unchanged").discards, []);
+    assert.deepEqual(planSteps("ask", stopped, "unknown").discards, [
+      "保存済みの答え 1 件",
+      "作りかけの質問（2 区切りのうち 1 区切り分）",
+    ]);
+    assert.equal(isUnfinished(stopped), true);
+    assert.equal(isUnfinished(answeredOnly), false);
+  });
+});
+
+describe("planSteps discarding questions stopped partway", () => {
+  const stopped: State = {
+    ...empty,
+    answers: answeredOnly.answers.slice(0, 1),
+    progress: { questions: [], sectionsRead: 1, sectionCount: 2, byModel: true },
+  };
+
+  it("names the answers it discards when the questions were half made the other way", () => {
+    const withoutModel = (command: Command) => planSteps(command, stopped, "unchanged", false);
+    assert.deepEqual(withoutModel("ask").discards, [
+      "保存済みの答え 1 件",
+      "作りかけの質問（2 区切りのうち 1 区切り分）",
+    ]);
+    assert.deepEqual(withoutModel("check").discards, [
+      "保存済みの答え 1 件",
+      "作りかけの質問（2 区切りのうち 1 区切り分）",
+    ]);
+    const madeAll: State = {
+      ...stopped,
+      progress: { questions: [], sectionsRead: 2, sectionCount: 2, byModel: true },
+    };
+    assert.deepEqual(planSteps("ask", madeAll, "unchanged", false).discards, []);
+    assert.equal(canContinue(madeAll, false), true);
+    assert.equal(canContinue(stopped, false), false);
+  });
+
+  it("names half-made questions it discards even before any answer was given", () => {
+    const firstSave: State = { ...stopped, answers: [] };
+    const withoutModel = (command: Command) => planSteps(command, firstSave, "unchanged", false);
+    assert.deepEqual(withoutModel("ask").discards, ["作りかけの質問（2 区切りのうち 1 区切り分）"]);
+    assert.deepEqual(withoutModel("check").discards, [
+      "作りかけの質問（2 区切りのうち 1 区切り分）",
+    ]);
+    assert.deepEqual(planSteps("check", firstSave, "unknown").discards, [
+      "作りかけの質問（2 区切りのうち 1 区切り分）",
+    ]);
+    assert.deepEqual(planSteps("ask", firstSave, "unchanged").discards, []);
+  });
+
+  it("makes the formula again when a saved one sits beside unfinished questions", () => {
+    const mixed: State = { ...stopped, formalization: full.formalization };
+    assert.equal(planSteps("check", mixed, "unchanged").formalize, true);
+  });
+
+  it("starts over, naming the answers it discards, once the text has changed", () => {
+    const discarded = ["保存済みの答え 1 件", "作りかけの質問（2 区切りのうち 1 区切り分）"];
+    assert.deepEqual(planSteps("ask", stopped, "changed").discards, discarded);
+    assert.deepEqual(planSteps("check", stopped, "changed").discards, discarded);
   });
 });
 

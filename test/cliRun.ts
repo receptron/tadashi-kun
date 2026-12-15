@@ -1,0 +1,33 @@
+import { spawnSync } from "node:child_process";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+export const cli = path.join(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "..",
+  "src",
+  "node",
+  "cli.ts",
+);
+
+// No API credentials reach the child; tests that need a model put a fake `claude` first on PATH.
+export const childEnv = Object.fromEntries(
+  Object.entries(process.env).filter(([name]) => !name.startsWith("ANTHROPIC_")),
+);
+
+export const runCli = (...args: string[]) =>
+  spawnSync(process.execPath, ["--import", "tsx", cli, ...args], {
+    encoding: "utf8",
+    env: childEnv,
+  });
+
+export const ENOUGH_REPLIES = 100;
+
+export const runCliWithInput = (input: string, ...args: string[]) =>
+  spawnSync(process.execPath, ["--import", "tsx", cli, ...args], {
+    encoding: "utf8",
+    env: childEnv,
+    input,
+  });
+
+export const replies = (first: string): string => `${first}\n${"1\n".repeat(ENOUGH_REPLIES)}`;

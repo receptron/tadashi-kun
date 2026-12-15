@@ -12,35 +12,11 @@ import {
 } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, it } from "node:test";
 import { sourceDigest } from "../src/core/sourceChange.js";
 import { stateSchema } from "../src/core/state.js";
+import { childEnv, cli, ENOUGH_REPLIES, replies, runCli, runCliWithInput } from "./cliRun.js";
 import { examplePath, fixturePath, loadExample } from "./helpers.js";
-
-const cli = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "src", "node", "cli.ts");
-
-// No API credentials reach the child; tests that need a model put a fake `claude` first on PATH.
-const childEnv = Object.fromEntries(
-  Object.entries(process.env).filter(([name]) => !name.startsWith("ANTHROPIC_")),
-);
-
-const runCli = (...args: string[]) =>
-  spawnSync(process.execPath, ["--import", "tsx", cli, ...args], {
-    encoding: "utf8",
-    env: childEnv,
-  });
-
-const ENOUGH_REPLIES = 100;
-
-const runCliWithInput = (input: string, ...args: string[]) =>
-  spawnSync(process.execPath, ["--import", "tsx", cli, ...args], {
-    encoding: "utf8",
-    env: childEnv,
-    input,
-  });
-
-const replies = (first: string): string => `${first}\n${"1\n".repeat(ENOUGH_REPLIES)}`;
 
 describe("tadashi-kun verify", () => {
   it("exits 1 and names the conflict for the example", () => {

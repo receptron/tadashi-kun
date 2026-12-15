@@ -472,10 +472,14 @@ const sameLabelNotes = (articles: Article[]): string[] => {
   });
 };
 
-export const detectCandidates = (articles: Article[], tokenize: Tokenize): Candidate[] => {
+// One list per line, in the lines' order, so a caller can tell two lines with one label apart.
+export const detectCandidatesByArticle = (
+  articles: Article[],
+  tokenize: Tokenize,
+): Candidate[][] => {
   const actors = actorOptions(articles.map((article) => article.text).join("\n"));
   const notes = sameLabelNotes(articles);
-  return articles.flatMap((article, index) => {
+  return articles.map((article, index) => {
     const note = notes[index];
     return articleCandidates(article, tokenize, actors).map((candidate) => ({
       ...candidate,
@@ -483,3 +487,6 @@ export const detectCandidates = (articles: Article[], tokenize: Tokenize): Candi
     }));
   });
 };
+
+export const detectCandidates = (articles: Article[], tokenize: Tokenize): Candidate[] =>
+  detectCandidatesByArticle(articles, tokenize).flat();

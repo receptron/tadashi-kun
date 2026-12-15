@@ -1,10 +1,17 @@
 #!/usr/bin/env node
 import { statSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
 import { chooseBackend, isBackendRequest } from "../core/backend.js";
-import { isCommand, planSteps, type Command, type StepPlan } from "../core/plan.js";
+import {
+  isCommand,
+  isUnfinished,
+  planSteps,
+  UNFINISHED_MESSAGE,
+  type Command,
+  type StepPlan,
+} from "../core/plan.js";
 import {
   compareSource,
   hasStaleAnswers,
@@ -15,6 +22,7 @@ import { emptyState, stateSchema, type State } from "../core/state.js";
 import { findLean, runLean } from "./lean.js";
 import { readDocumentText, UnreadableDocument } from "./readDocument.js";
 import { siblingSourcePath } from "./sourcePath.js";
+import { replaceFile } from "./stateFile.js";
 import { createGenerator, isClaudeAvailable, type GenerateJson } from "./llm.js";
 import { askStep, exitCodeFor, formalizeStep, verifyStep, type Deps, type Io } from "./pipeline.js";
 import { createTerminalIo } from "./terminal.js";
@@ -35,7 +43,7 @@ const USAGE = `使い方: tadashi-kun <コマンド> <ファイル> [オプシ�
 オプション:
   --llm auto|api|claude   使う言語モデル（既定: auto）
   --model <名前>          モデル名（api の既定: claude-opus-5-5）
-  --no-llm                言語モデルを使わない（ask は辞書の質問をそのまま出す）
+  --no-llm                言語モデルを使わない（ask は辞書の質問をそのまま出す。言語モデルで作り終えた質問の途中なら、その続きを聞く）
   --lean <パス>           lean コマンドの場所
   --no-lean               Lean での確認を省く
   --lean-out <ファイル>   作った Lean のファイルを保存する
@@ -92,9 +100,8 @@ const loadState = async (paths: Paths): Promise<State> => {
   return stateSchema.parse(JSON.parse(raw));
 };
 
-const saveState = async (paths: Paths, state: State): Promise<void> => {
-  await writeFile(paths.state, `${JSON.stringify(state, null, 2)}\n`, "utf8");
-};
+const saveState = (paths: Paths, state: State): Promise<void> =>
+  replaceFile(paths.state, `${JSON.stringify(state, null, 2)}\n`);
 
 const sourcePath = (paths: Paths, state: State): string =>
   paths.source !== ""
@@ -216,14 +223,16 @@ const reportReuse = (plan: StepPlan, command: Command, state: State, io: Io): vo
 
 const refuseEarly = (plan: StepPlan, state: State, source: SourceRead, values: Options): void => {
   if (plan.ask || plan.formalize) requireText(source);
+  if (plan.formalize && !plan.ask && isUnfinished(state)) throw new Error(UNFINISHED_MESSAGE);
   if (plan.formalize && !plan.ask && hasStaleAnswers(state, source.text))
     throw new Error(STALE_ANSWERS_MESSAGE);
   if (plan.formalize && values["no-llm"])
     throw new Error("論理式に直すには言語モデルが要ります（--no-llm は使えません）");
 };
 
-const buildDeps = async (plan: StepPlan, values: Options, io: Io): Promise<Deps> => ({
+const buildDeps = async (plan: StepPlan, values: Options, io: Io, paths: Paths): Promise<Deps> => ({
   io,
+  save: (state) => saveState(paths, withSourceFile(paths, state)),
   tokenize: plan.ask ? await createTokenizer() : () => [],
   generate: plan.ask || plan.formalize ? createLlm(values) : null,
   runLean: plan.verify ? createLeanRunner(values, io.print) : null,
@@ -255,7 +264,7 @@ const runCommand = async (
   const state = await loadState(paths);
   const source = await readSource(sourcePath(paths, state));
   const status = compareSource(state.sourceDigest, source.text);
-  const plan = planSteps(command, state, status);
+  const plan = planSteps(command, state, status, !values["no-llm"]);
   refuseUnreadableCheck(command, source);
   reportUnreadable(source, io);
   reportSourceChange(status, command, state, io);
@@ -265,7 +274,7 @@ const runCommand = async (
     return command === "check" ? CANCELLED_CHECK_EXIT_CODE : 0;
   }
   reportReuse(plan, command, state, io);
-  return runSteps(plan, paths, source, state, await buildDeps(plan, values, io));
+  return runSteps(plan, paths, source, state, await buildDeps(plan, values, io, paths));
 };
 
 const main = async (): Promise<number> => {

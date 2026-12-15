@@ -83,14 +83,25 @@ const answerLines = (articles: Article[], answers: Answer[]): string => {
 const kindLines = (kind: DocumentKind): string =>
   `## 文章の種類\n${DOCUMENT_KIND_NAMES[kind]}（特に見るところ: ${ambiguityFocus(kind)}）`;
 
+export type SectionPosition = { index: number; total: number };
+
+const sectionLines = (position: SectionPosition): string[] =>
+  position.total > 1
+    ? [
+        `## 区切り\n長い文章を ${position.total} に分けた、${position.index + 1} 番目の区切りです。ほかの区切りは別に調べるので、この区切りの条文についてだけ質問してください。`,
+      ]
+    : [];
+
 export const buildRefinePrompt = (
   articles: Article[],
   candidates: Candidate[],
   kind: DocumentKind = guessDocumentKind(articles),
+  position: SectionPosition = { index: 0, total: 1 },
 ): Prompt => ({
   system: REFINE_SYSTEM,
   user: [
     kindLines(kind),
+    ...sectionLines(position),
     `## 条文\n${articleLines(articles)}`,
     `## 怪しい箇所の候補\n${candidateLines(candidates)}`,
   ].join("\n\n"),

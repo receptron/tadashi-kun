@@ -1,20 +1,16 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
-import type { z } from "zod";
 import type { Prompt } from "../src/core/prompts.js";
-import { formalizationSchema, type Formalization } from "../src/core/schema.js";
+import { formalizationSchema } from "../src/core/schema.js";
 import { sourceDigest } from "../src/core/sourceChange.js";
-import { emptyState, questionListSchema, type QuestionList } from "../src/core/state.js";
-import type { GenerateJson } from "../src/node/llm.js";
+import { emptyState, type QuestionList } from "../src/core/state.js";
 import {
   askStep,
   exitCodeFor,
   formalizeStep,
   MAX_REVISIONS,
   verifyStep,
-  type Deps,
-  type Io,
 } from "../src/node/pipeline.js";
 import {
   examplePath,
@@ -24,42 +20,7 @@ import {
   loadExampleState,
   rule,
 } from "./helpers.js";
-
-type Script = { confirms: boolean[]; inputs: string[] };
-
-const fakeIo = (script: Script = { confirms: [], inputs: [] }): Io & { lines: string[] } => {
-  const lines: string[] = [];
-  return {
-    lines,
-    print: (line) => lines.push(line),
-    choose: async (__question, options) => options[options.length - 1],
-    confirm: async () => script.confirms.shift() ?? true,
-    input: async () => script.inputs.shift() ?? "",
-  };
-};
-
-const tokenize = () => [];
-
-const fakeGenerate = (
-  answers: { questions?: QuestionList; formalizations?: Formalization[] },
-  prompts: Prompt[] = [],
-): GenerateJson =>
-  (async <Schema extends z.ZodType>(schema: Schema, prompt: Prompt): Promise<z.infer<Schema>> => {
-    prompts.push(prompt);
-    const value = Object.is(schema, questionListSchema)
-      ? answers.questions
-      : answers.formalizations?.shift();
-    if (value === undefined) throw new Error("偽の言語モデルに答えが用意されていません");
-    return schema.parse(value);
-  }) satisfies GenerateJson;
-
-const deps = (overrides: Partial<Deps>): Deps => ({
-  io: fakeIo(),
-  tokenize,
-  generate: null,
-  runLean: null,
-  ...overrides,
-});
+import { deps, fakeGenerate, fakeIo } from "./pipelineFakes.js";
 
 const sourceText = readFileSync(examplePath("出張規程.txt"), "utf8");
 
