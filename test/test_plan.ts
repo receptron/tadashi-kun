@@ -193,6 +193,12 @@ describe("planSteps with a formula stopped partway", () => {
     assert.deepEqual([plan.ask, plan.formalize, plan.discards], [false, true, []]);
   });
 
+  it("continues it on check even when there were no questions to answer", () => {
+    const noAnswers: State = { ...halfFormalized, answers: [] };
+    const plan = planSteps("check", noAnswers, "unchanged");
+    assert.deepEqual([plan.ask, plan.formalize, plan.discards], [false, true, []]);
+  });
+
   it("leaves it to formalize to offer continuing", () => {
     assert.deepEqual(planSteps("formalize", halfFormalized, "unchanged").discards, []);
   });

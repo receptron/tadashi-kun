@@ -74,7 +74,10 @@ export const planSteps = (
   const hasFormalization = state.formalization !== null;
   const unfinished = isUnfinished(state);
   return {
-    ask: unfinished || (!hasFormalization && state.answers.length === 0),
+    // A half-made formula means the questions were finished, even when there were none to answer.
+    ask:
+      unfinished ||
+      (!hasFormalization && state.answers.length === 0 && state.formalizing === undefined),
     formalize: unfinished || !hasFormalization,
     verify: true,
     discards: unfinished && !resumes(state, source, usesModel) ? savedWork(state, true) : [],
