@@ -18,11 +18,20 @@ const madeQuestions = (state: State): string[] => {
   ];
 };
 
+// Made from the saved answers, so it goes when they go; formalize alone offers to continue it.
+const madeFormulas = (state: State): string[] => {
+  const { formalizing } = state;
+  if (formalizing === undefined) return [];
+  return [
+    `作りかけの論理式（${formalizing.sectionCount} 区切りのうち ${formalizing.sectionsDone} 区切り分）`,
+  ];
+};
+
 const savedWork = (state: State, includeAnswers: boolean): string[] => [
   ...(includeAnswers && state.answers.length > 0
     ? [`保存済みの答え ${state.answers.length} 件`]
     : []),
-  ...(includeAnswers ? madeQuestions(state) : []),
+  ...(includeAnswers ? [...madeQuestions(state), ...madeFormulas(state)] : []),
   ...(state.formalization !== null ? ["保存済みの論理式"] : []),
 ];
 

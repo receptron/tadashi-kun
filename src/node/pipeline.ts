@@ -6,9 +6,15 @@ import { DOCUMENT_KIND_NAMES, guessDocumentKind, type DocumentKind } from "../co
 import { describeAnalysis, describeFormalization } from "../core/explain.js";
 import { generateLean } from "../core/lean.js";
 import { judgeLeanRun, type LeanRun, type LeanVerdict } from "../core/leanOutput.js";
-import { buildFormalizePrompt, buildRefinePrompt } from "../core/prompts.js";
+import { mergeFormalizations, sectionProblems } from "../core/mergeFormalization.js";
+import {
+  answersAbout,
+  buildFormalizePrompt,
+  buildRefinePrompt,
+  type Prompt,
+} from "../core/prompts.js";
 import { candidatesToQuestions, renumberQuestions, toAnswer } from "../core/questions.js";
-import { sectionTasks, type SectionTask } from "../core/sections.js";
+import { sectionName, sectionTasks, type SectionTask } from "../core/sections.js";
 import { formalizationSchema, type Formalization } from "../core/schema.js";
 import { analyze, type Analysis } from "../core/solve.js";
 import { hasStaleAnswers, sourceDigest, STALE_ANSWERS_MESSAGE } from "../core/sourceChange.js";
@@ -74,6 +80,32 @@ const saved = async (state: State, deps: Deps): Promise<State> => {
   return state;
 };
 
+const errorText = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
+
+// A long document says where it stopped; what came before is already saved, so a rerun continues.
+const stopsIn = async <Result>(
+  section: SectionTask,
+  stage: string,
+  work: () => Promise<Result>,
+): Promise<Result> => {
+  try {
+    return await work();
+  } catch (error) {
+    if (section.position.total === 1) throw error;
+    const kept =
+      section.position.index > 0
+        ? "それまでの区切りの分は保存してあるので、もう一度実行すると続きから始められます。"
+        : "";
+    throw new Error(
+      `${stage}のが${sectionName(section)}で止まりました。${kept}理由: ${errorText(error)}`,
+      {
+        cause: error,
+      },
+    );
+  }
+};
+
 const readSection = async (
   state: State,
   section: SectionTask,
@@ -89,7 +121,8 @@ const readSection = async (
     section.kind,
     section.position,
   );
-  const found = (await generate(questionListSchema, prompt)).questions;
+  const found = (await stopsIn(section, "質問を作る", () => generate(questionListSchema, prompt)))
+    .questions;
   // One request keeps the model's own ids, as before; several are numbered across the document.
   const numbered = total > 1 ? renumberQuestions(found, progress.questions.length) : found;
   const questions = [...progress.questions, ...numbered];
@@ -153,34 +186,36 @@ const finished = ({ progress: __done, ...state }: State): State => state;
 
 export const askStep = async (text: string, state: State, deps: Deps): Promise<State> => {
   const digest = sourceDigest(text);
-  const started = await startingProgress(state, digest, deps);
+  const { formalizing: __madeFromOldAnswers, ...started } = await startingProgress(
+    state,
+    digest,
+    deps,
+  );
   const base = { ...started, sourceDigest: digest, formalization: null };
   const collected = await collectQuestions(base, splitArticles(text), deps);
   announceCount(collected, deps.io);
   return finished(await askRemaining(collected, deps));
 };
 
-const printFormalization = (text: string, formalization: Formalization, io: Io): void => {
+const printFormalization = (articles: Article[], formalization: Formalization, io: Io): void => {
   io.print("");
   io.print("条文を次のように読みました:");
   describeFormalization(formalization).forEach((line) => io.print(`  ${line}`));
   formalization.limitations.forEach((line) => io.print(`  （式に入れていないこと）${line}`));
-  unformalizedArticles(splitArticles(text), formalization).forEach((article) =>
+  unformalizedArticles(articles, formalization).forEach((article) =>
     io.print(`  （式にしなかった条文）${article.label} ${article.text}`),
   );
 };
 
-const reviseOnce = async (
-  text: string,
-  state: State,
-  generate: GenerateJson,
-  feedback: string[],
-): Promise<Formalization> =>
-  generate(formalizationSchema, buildFormalizePrompt(splitArticles(text), state.answers, feedback));
+// One reading to settle: how to ask for it, what must be fixed in it, and how to show it.
+type Attempt = {
+  request: (feedback: string[]) => Prompt;
+  problems: (formalization: Formalization) => string[];
+  show: (formalization: Formalization) => void;
+};
 
 const formalizeRound = async (
-  text: string,
-  state: State,
+  attempt: Attempt,
   deps: Deps,
   generate: GenerateJson,
   feedback: string[],
@@ -188,14 +223,112 @@ const formalizeRound = async (
 ): Promise<Formalization> => {
   if (round > MAX_REVISIONS)
     throw new Error(`${MAX_REVISIONS} 回作り直しても読み方が決まりませんでした`);
-  const formalization = await reviseOnce(text, state, generate, feedback);
-  const problems = validateFormalization(formalization);
+  const formalization = await generate(formalizationSchema, attempt.request(feedback));
+  const problems = attempt.problems(formalization);
   if (problems.length > 0)
-    return formalizeRound(text, state, deps, generate, [...feedback, ...problems], round + 1);
-  printFormalization(text, formalization, deps.io);
+    return formalizeRound(attempt, deps, generate, [...feedback, ...problems], round + 1);
+  attempt.show(formalization);
   if (await deps.io.confirm("この読み方で合っていますか？")) return formalization;
   const correction = await deps.io.input("どこが違いますか？");
-  return formalizeRound(text, state, deps, generate, [...feedback, correction], round + 1);
+  return formalizeRound(attempt, deps, generate, [...feedback, correction], round + 1);
+};
+
+const wholeAttempt = (articles: Article[], answers: Answer[], io: Io): Attempt => ({
+  request: (feedback) => buildFormalizePrompt(articles, answers, feedback),
+  problems: validateFormalization,
+  show: (formalization) => printFormalization(articles, formalization, io),
+});
+
+// A section's rules may use predicates named in earlier sections, so it is shown with all of them.
+const sectionAttempt = (
+  section: SectionTask,
+  answers: Answer[],
+  known: Formalization | null,
+  io: Io,
+): Attempt => ({
+  request: (feedback) =>
+    buildFormalizePrompt(section.articles, answersAbout(section.articles, answers), feedback, {
+      position: section.position,
+      kind: section.kind,
+      known,
+    }),
+  problems: (formalization) => sectionProblems(known, formalization),
+  show: (formalization) =>
+    printFormalization(
+      section.articles,
+      known === null
+        ? formalization
+        : { ...formalization, predicates: mergeFormalizations(known, formalization).predicates },
+      io,
+    ),
+});
+
+const formalizeSection = async (
+  state: State,
+  section: SectionTask,
+  generate: GenerateJson,
+  deps: Deps,
+): Promise<State> => {
+  const known = state.formalizing?.formalization ?? null;
+  const { index, total } = section.position;
+  deps.io.print("");
+  deps.io.print(`区切り ${index + 1}/${total} を式に直しています…`);
+  const attempt = sectionAttempt(section, state.answers, known, deps.io);
+  const read = await stopsIn(section, "式に直す", () =>
+    formalizeRound(attempt, deps, generate, [], 1),
+  );
+  const formalization = known === null ? read : mergeFormalizations(known, read);
+  const formalizing = { formalization, sectionsDone: index + 1, sectionCount: total };
+  return saved({ ...state, formalization: null, formalizing }, deps);
+};
+
+// Continuing is offered only for the same text cut the same way; the answers were checked already.
+const startingFormalizing = async (
+  state: State,
+  digest: string,
+  sectionCount: number,
+  deps: Deps,
+): Promise<State> => {
+  const { formalizing: partial, ...fresh } = state;
+  if (partial === undefined) return state;
+  if (state.sourceDigest !== digest || partial.sectionCount !== sectionCount) return fresh;
+  const done = `${partial.sectionCount} 区切りのうち ${partial.sectionsDone} 区切りを式に直し済み`;
+  return (await deps.io.confirm(`式に直すのを、前回の続きから始めますか？（${done}）`))
+    ? state
+    : fresh;
+};
+
+const formalizeSections = async (
+  state: State,
+  digest: string,
+  sections: SectionTask[],
+  generate: GenerateJson,
+  deps: Deps,
+): Promise<Formalization> => {
+  const continued = await startingFormalizing(state, digest, sections.length, deps);
+  const started = { ...continued, sourceDigest: digest };
+  const done = started.formalizing?.sectionsDone ?? 0;
+  const last = await sections
+    .slice(done)
+    .reduce<Promise<State>>(
+      async (current, section) => formalizeSection(await current, section, generate, deps),
+      Promise.resolve(started),
+    );
+  if (last.formalizing === undefined) throw new Error("式に直した区切りがありません");
+  return last.formalizing.formalization;
+};
+
+const readingOf = (
+  text: string,
+  state: State,
+  generate: GenerateJson,
+  deps: Deps,
+): Promise<Formalization> => {
+  const articles = splitArticles(text);
+  const sections = sectionTasks(articles, [], guessDocumentKind(articles));
+  return sections.length === 1
+    ? formalizeRound(wholeAttempt(articles, state.answers, deps.io), deps, generate, [], 1)
+    : formalizeSections(state, sourceDigest(text), sections, generate, deps);
 };
 
 export const formalizeStep = async (text: string, state: State, deps: Deps): Promise<State> => {
@@ -203,8 +336,9 @@ export const formalizeStep = async (text: string, state: State, deps: Deps): Pro
     throw new Error("論理式に直すには言語モデルが要ります（--no-llm は使えません）");
   if (isUnfinished(state)) throw new Error(UNFINISHED_MESSAGE);
   if (hasStaleAnswers(state, text)) throw new Error(STALE_ANSWERS_MESSAGE);
-  const formalization = await formalizeRound(text, state, deps, deps.generate, [], 1);
-  return { ...state, sourceDigest: sourceDigest(text), formalization };
+  const formalization = await readingOf(text, state, deps.generate, deps);
+  const { formalizing: __finished, ...rest } = state;
+  return { ...rest, sourceDigest: sourceDigest(text), formalization };
 };
 
 const printLeanVerdict = (verdict: LeanVerdict, io: Io): void => {

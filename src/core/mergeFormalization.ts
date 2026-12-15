@@ -1,0 +1,49 @@
+import type { Formalization, Predicate } from "./schema.js";
+import { validateFormalization } from "./validate.js";
+
+const samePredicate = (left: Predicate, right: Predicate): boolean =>
+  left.id === right.id && left.label === right.label;
+
+// A section may repeat a predicate it was handed, so an identical one is kept once; any other
+// repeat stays in, where validateFormalization reports the name used twice.
+export const mergeFormalizations = (known: Formalization, next: Formalization): Formalization => ({
+  entity: known.entity,
+  predicates: [
+    ...known.predicates,
+    ...next.predicates.filter(
+      (predicate) => !known.predicates.some((k) => samePredicate(k, predicate)),
+    ),
+  ],
+  rules: [...known.rules, ...next.rules],
+  assumptions: [...known.assumptions, ...next.assumptions],
+  limitations: [...known.limitations, ...next.limitations],
+});
+
+const relabeled = (known: Formalization, next: Formalization): string[] =>
+  next.predicates.flatMap((predicate) => {
+    const earlier = known.predicates.find(
+      (k) => k.id === predicate.id && k.label !== predicate.label,
+    );
+    return earlier === undefined
+      ? []
+      : [
+          `述語「${predicate.id}」は先の区切りで「${earlier.label}」としています。同じ性質なら同じ意味のまま使い、違う性質なら別の名前にしてください`,
+        ];
+  });
+
+const otherEntity = (known: Formalization, next: Formalization): string[] =>
+  next.entity === known.entity
+    ? []
+    : [
+        `対象は先の区切りと同じ「${known.entity}」にしてください（「${next.entity}」になっています）`,
+      ];
+
+// What a section's reading must fix before it is added to the sections read before it.
+export const sectionProblems = (known: Formalization | null, next: Formalization): string[] =>
+  known === null
+    ? validateFormalization(next)
+    : [
+        ...otherEntity(known, next),
+        ...relabeled(known, next),
+        ...validateFormalization(mergeFormalizations(known, next)),
+      ];
