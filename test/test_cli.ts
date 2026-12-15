@@ -15,7 +15,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, it } from "node:test";
 import { sourceDigest } from "../src/core/sourceChange.js";
-import { examplePath, loadExample } from "./helpers.js";
+import { stateSchema } from "../src/core/state.js";
+import { examplePath, fixturePath, loadExample } from "./helpers.js";
 
 const cli = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "src", "node", "cli.ts");
 
@@ -242,6 +243,64 @@ describe("saved work", () => {
       const result = runCli("verify", state, "--no-lean");
       assert.equal(result.status, 1, result.stderr);
       assert.doesNotMatch(result.stdout, /変わっています/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("reads a Word file as the same articles as the plain text", () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "tadashi-kun-test-"));
+    try {
+      const source = path.join(dir, "rules.docx");
+      copyFileSync(fixturePath("出張規程.docx"), source);
+      const result = runCli("ask", source, "--no-llm", "--yes");
+      assert.equal(result.status, 0, result.stderr);
+      const saved = stateSchema.parse(
+        JSON.parse(readFileSync(path.join(dir, "rules.tadashi.json"), "utf8")),
+      );
+      assert.equal(saved.sourceDigest, sourceDigest(originalText));
+      assert.equal(saved.sourceFile, "rules.docx");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses an old Word file and says how to save it instead", () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "tadashi-kun-test-"));
+    try {
+      const source = path.join(dir, "rules.doc");
+      writeFileSync(source, "not really a document");
+      const result = runCli("ask", source, "--no-llm", "--yes");
+      assert.equal(result.status, 2);
+      assert.match(
+        result.stderr,
+        /^エラー: 古い形式の Word のファイル（\.doc）は読めません。.*\.docx/m,
+      );
+      assert.equal(existsSync(path.join(dir, "rules.tadashi.json")), false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("check stops on a document it cannot read instead of reusing saved work", () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "tadashi-kun-test-"));
+    try {
+      copyFileSync(
+        examplePath("出張規程-修正版.tadashi.json"),
+        path.join(dir, "rules.tadashi.json"),
+      );
+      const before = readFileSync(path.join(dir, "rules.tadashi.json"), "utf8");
+      ["rules.doc", "rules.pdf"].forEach((name) => {
+        writeFileSync(path.join(dir, name), "not really a document");
+        const result = runCli("check", path.join(dir, name), "--no-llm", "--no-lean", "--yes");
+        assert.equal(result.status, 2, name);
+        assert.match(result.stderr, /^エラー: .*読めません/m, name);
+        assert.doesNotMatch(result.stdout, /矛盾/, name);
+        const verified = runCli("verify", path.join(dir, name), "--no-lean");
+        assert.equal(verified.status, 0, name);
+        assert.match(verified.stdout, /注意: .*読めません.*確かめていません/, name);
+      });
+      assert.equal(readFileSync(path.join(dir, "rules.tadashi.json"), "utf8"), before);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

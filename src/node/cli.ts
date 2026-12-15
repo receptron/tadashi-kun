@@ -13,6 +13,7 @@ import {
 } from "../core/sourceChange.js";
 import { emptyState, stateSchema, type State } from "../core/state.js";
 import { findLean, runLean } from "./lean.js";
+import { readDocumentText, UnreadableDocument } from "./readDocument.js";
 import { siblingSourcePath } from "./sourcePath.js";
 import { createGenerator, isClaudeAvailable, type GenerateJson } from "./llm.js";
 import { askStep, exitCodeFor, formalizeStep, verifyStep, type Deps, type Io } from "./pipeline.js";
@@ -106,8 +107,10 @@ const readSource = async (file: string): Promise<SourceRead> => {
   try {
     if (!statSync(file).isFile())
       return { file, text: null, problem: `文章のファイルではありません: ${file}`, missing: false };
-    return { file, text: await readFile(file, "utf8"), problem: null, missing: false };
+    return { file, text: await readDocumentText(file), problem: null, missing: false };
   } catch (error) {
+    if (error instanceof UnreadableDocument)
+      return { file, text: null, problem: error.message, missing: false };
     if (isMissing(error))
       return {
         file,
@@ -119,6 +122,13 @@ const readSource = async (file: string): Promise<SourceRead> => {
     const problem = `文章のファイルを読み込めません: ${file}（${reason}）`;
     return { file, text: null, problem, missing: false };
   }
+};
+
+// check would otherwise reuse saved work for a document it could not read, and report on it
+// as if it were current; verify only ever reports on the saved formula, so it just warns.
+const refuseUnreadableCheck = (command: Command, source: SourceRead): void => {
+  if (command === "check" && source.problem !== null && !source.missing)
+    throw new Error(source.problem);
 };
 
 // A missing source is the ordinary "cannot tell"; any other read failure deserves a word.
@@ -246,6 +256,7 @@ const runCommand = async (
   const source = await readSource(sourcePath(paths, state));
   const status = compareSource(state.sourceDigest, source.text);
   const plan = planSteps(command, state, status);
+  refuseUnreadableCheck(command, source);
   reportUnreadable(source, io);
   reportSourceChange(status, command, state, io);
   refuseEarly(plan, state, source, values);
