@@ -3,7 +3,12 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { filledFieldNames, filledFieldsMessage, freeTextContents } from "../src/core/pdfText.js";
+import {
+  filledFieldNames,
+  filledFieldsMessage,
+  freeTextContents,
+  joinWrappedLines,
+} from "../src/core/pdfText.js";
 import { htmlToText } from "../src/core/htmlText.js";
 import { FORM_VALUES_MESSAGE, hasFormValues } from "../src/core/htmlForms.js";
 import { readDocumentText } from "../src/node/readDocument.js";
@@ -94,5 +99,12 @@ describe("readDocumentText on a web page with form values", () => {
     } finally {
       await rm(folder, { recursive: true, force: true });
     }
+  });
+});
+
+describe("joinWrappedLines with circled numbers", () => {
+  it("keeps each circled item on its own line", () => {
+    const long = "① 申請はこの様式で行い、上長が内容を確かめてから総務部に回す";
+    assert.equal(joinWrappedLines(`${long}\n② 承認する`), `${long}\n② 承認する`);
   });
 });

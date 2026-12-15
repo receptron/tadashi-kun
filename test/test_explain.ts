@@ -68,5 +68,15 @@ describe("describeAnalysis", () => {
   it("says there is nothing to check when no rule was formalized", () => {
     const empty = formalizationOf([], []);
     assert.deepEqual(describeAnalysis(empty, analyze(empty)), [NO_RULES_MESSAGE]);
+    assert.match(NO_RULES_MESSAGE, /^式にした規則が一つもないので、矛盾を調べるものがありません。/);
+  });
+
+  it("says a conflict needs every formalized rule when it does", () => {
+    const both = formalizationOf(
+      ["A"],
+      [rule("r1", [], "all", [lit("A")]), rule("r2", [], "all", [lit("A", true)])],
+    );
+    const lines = describeAnalysis(both, analyze(both));
+    assert.equal(lines.at(-1), "  この矛盾を示すには、式にした全部の規則が要ります。");
   });
 });

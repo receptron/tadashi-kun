@@ -58,6 +58,18 @@ const allIds = (formalization: Formalization): string[] => [
   ...formalization.assumptions.map((assumption) => assumption.id),
 ];
 
+// An assumption with A and not-A is false by itself; no article could be blamed for it.
+const selfContradictory = (formalization: Formalization): string[] =>
+  formalization.assumptions
+    .filter((assumption) =>
+      assumption.literals.some((literal) =>
+        assumption.literals.some(
+          (other) => other.predicate === literal.predicate && other.negated !== literal.negated,
+        ),
+      ),
+    )
+    .map((assumption) => assumption.id);
+
 export const validateFormalization = (formalization: Formalization): string[] => {
   const ids = allIds(formalization);
   const predicateIds = new Set(formalization.predicates.map((predicate) => predicate.id));
@@ -68,5 +80,8 @@ export const validateFormalization = (formalization: Formalization): string[] =>
     ...findDuplicates(ids).map((id) => `名前「${id}」が重複しています`),
     ...ids.filter((id) => RESERVED_NAMES.has(id)).map((id) => `名前「${id}」は使えません`),
     ...unknown.map((id) => `述語「${id}」が predicates にありません`),
+    ...selfContradictory(formalization).map(
+      (id) => `前提「${id}」が、同じ性質を満たすとも満たさないとも言っています`,
+    ),
   ];
 };

@@ -19,13 +19,22 @@ describe("buildRefinePrompt", () => {
   });
 });
 
+describe("article lines in both prompts", () => {
+  it("lists each article with the exact label a rule must copy", () => {
+    const articles = splitArticles("手順\n1. 申請する。\n第2条 承認する。");
+    const lines = "## 条文\n1行目 手順\n1.（2行目） 申請する。\n第2条 承認する。";
+    assert.ok(buildRefinePrompt(articles, []).user.includes(lines));
+    assert.ok(buildFormalizePrompt(articles, []).user.includes(lines));
+  });
+});
+
 describe("buildFormalizePrompt", () => {
   it("tells the model the kind, the exact labels, what to leave out and what is still open", () => {
     const prompt = buildFormalizePrompt(contract, []);
     assert.match(prompt.user, /## 文章の種類\n契約書/);
     assert.match(prompt.system, /一字も変えずに/);
     assert.match(prompt.system, /決まりを述べていない条文は式にせず/);
-    assert.match(prompt.system, /条件を黙って外さず/);
+    assert.match(prompt.system, /その決まりは条件を外して式にせず/);
     assert.match(prompt.system, /直し方の選択なら、その曖昧さは決まっていません/);
   });
 

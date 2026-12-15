@@ -30,6 +30,18 @@ describe("unformalizedArticles", () => {
     assert.deepEqual(left, [{ label: "第1条", text: "申請しない。" }]);
   });
 
+  it("needs the whole text, not a part of it, to tell shared numbers apart", () => {
+    const text = "第1条 社員は申請する。\n第1条 申請する。";
+    const only = (source: string) => [{ ...rule("r", [], "all", []), article: "第1条", source }];
+    const left = (source: string) =>
+      unformalizedArticles(splitArticles(text), formalizationOf([], only(source))).map(
+        (a) => a.text,
+      );
+    assert.deepEqual(left("社員は申請する。"), ["申請する。"]);
+    assert.deepEqual(left("第1条 申請する。"), ["社員は申請する。"]);
+    assert.deepEqual(left(""), ["社員は申請する。", "申請する。"]);
+  });
+
   it("does not count a near name or a rule for an article that is not there", () => {
     assert.deepEqual(labelsLeftOut("第1条 A。", ["第１条", "第9条"]), ["第1条"]);
     assert.deepEqual(labelsLeftOut("", ["第1条"]), []);

@@ -93,7 +93,8 @@ const TEXT_PATTERNS: TextPattern[] = [
   },
   {
     kind: "vague_quantity",
-    pattern: /(?<!の)程度|おおむね|概ね|若干|多少|(?<![0-9０-９円万千百])相当の|相当数/g,
+    pattern:
+      /(?<!の)程度|おおむね|概ね|若干|多少|(?<![0-9０-９一二三四五六七八九十百千万][^、。\s]{0,4})相当の|相当数/g,
     question: (match) => `「${match}」は、どれだけを指しますか？`,
     options: ["数を書き足す", "数は決めない（目安でよい）"],
     reason: "量がはっきりせず、足りているかどうかを決められない",
@@ -128,14 +129,28 @@ const textCandidates = (article: Article): Candidate[] =>
 // 等 is a word of its own in 売上等 or 交通費等, but part of the word in 平等 or 一等.
 const OPEN_LIST_WORDS = new Set(["等", "など"]);
 
+// 旅費等 and 書類等 may need different answers, so the question names the list it is about.
+const listPhrase = (tokens: Token[], index: number): string => {
+  const nouns = tokens.slice(0, index).reverse();
+  const end = nouns.findIndex((token) => token.pos !== "名詞");
+  const before = (end === -1 ? nouns : nouns.slice(0, end)).reverse();
+  return [...before, tokens[index]].map((token) => token.surface).join("");
+};
+
+const openListPhrases = (tokens: Token[]): string[] => [
+  ...new Set(
+    tokens.flatMap((token, index) =>
+      OPEN_LIST_WORDS.has(token.surface) ? [listPhrase(tokens, index)] : [],
+    ),
+  ),
+];
+
 const openListCandidates = (article: Article, sentence: string, tokens: Token[]): Candidate[] =>
-  [
-    ...new Set(tokens.filter((token) => OPEN_LIST_WORDS.has(token.surface)).map((t) => t.surface)),
-  ].map((word) => ({
+  openListPhrases(tokens).map((phrase) => ({
     articles: [article.label],
     kind: "open_list",
     excerpt: sentence,
-    question: `「${word}」には、挙げたもの以外も入りますか？`,
+    question: `「${phrase}」には、挙げたもの以外も入りますか？`,
     options: ["挙げたものだけ", "挙げたもの以外も入る（何が入るかを書き足す）"],
     reason: "挙げたものだけか、ほかも含むかが二通りに読める",
   }));
@@ -146,14 +161,26 @@ const isActorNoun = (token: Token): boolean =>
     PARTIES.includes(token.surface) ||
     ACTOR_SUFFIX.test(token.surface));
 
-const isSubjectMarker = (token: Token, previous: Token | undefined): boolean =>
-  token.pos === "助詞" &&
-  (token.surface === "が" || token.surface === "は") &&
-  previous !== undefined &&
-  isActorNoun(previous);
+// 甲 after 別紙 names a document, not a party.
+const KANJI_END = /[\u4e00-\u9fff々]$/;
+
+const isSubjectAt = (tokens: Token[], index: number): boolean => {
+  const actor = tokens[index - 1];
+  if (actor === undefined || !isActorNoun(actor)) return false;
+  return !PARTIES.includes(actor.surface) || !KANJI_END.test(tokens[index - 2]?.surface ?? "");
+};
+
+const isSubjectMarker = (tokens: Token[], index: number): boolean => {
+  const token = tokens[index];
+  return (
+    token.pos === "助詞" &&
+    (token.surface === "が" || token.surface === "は") &&
+    isSubjectAt(tokens, index)
+  );
+};
 
 const hasSubject = (tokens: Token[]): boolean =>
-  tokens.some((token, index) => isSubjectMarker(token, tokens[index - 1]));
+  tokens.some((__token, index) => isSubjectMarker(tokens, index));
 
 const isActionNoun = (token: Token, next: Token | undefined): boolean =>
   token.posDetail1 === "サ変接続" && next !== undefined && next.basicForm === "する";

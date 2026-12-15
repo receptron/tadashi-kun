@@ -82,15 +82,20 @@ describe("detectCandidates for wording beyond regulations", () => {
   it("asks once per distinct vague wording in an article", () => {
     const found = kinds("第1条 社員は速やかに申請し、直ちに上長へ報告する。");
     assert.equal(found.filter((kind) => kind === "第1条:vague_deadline").length, 2);
+    const repeated = kinds("第1条 社員は速やかに申請し、速やかに上長へ報告する。");
+    assert.equal(repeated.filter((kind) => kind === "第1条:vague_deadline").length, 1);
+    const amounts = kinds("第1条 会社は旅費をおおむね支給し、日当を若干支給する。");
+    assert.equal(amounts.filter((kind) => kind === "第1条:vague_quantity").length, 2);
     assert.ok(kinds("第1条 社員は遅滞なく上長へ届け出る。").includes("第1条:vague_deadline"));
   });
 
   it("does not ask for a number where one is given or where 程度 means a degree", () => {
     const found = kinds(
-      "第1条 会社は1万円相当の商品を贈る。\n第2条 社員は被害の程度を上長へ報告する。",
+      "第1条 会社は1万円相当の商品を贈る。\n第2条 社員は被害の程度を上長へ報告する。\n第3条 会社は100ポイント相当の商品を贈る。\n第4条 会社は10日分相当の手当を支給する。",
     );
     assert.ok(!found.some((kind) => kind.endsWith(":vague_quantity")));
     assert.ok(kinds("第1条 会社は旅費を1万円程度支給する。").includes("第1条:vague_quantity"));
+    assert.ok(kinds("第1条 会社は相当の費用を支給する。").includes("第1条:vague_quantity"));
   });
 
   it("counts the parties of a contract and customers as subjects", () => {
@@ -107,6 +112,29 @@ describe("detectCandidates for wording beyond regulations", () => {
   it("asks for the recipient after an adverb of time", () => {
     assert.ok(kinds("第1条 社員は早急に報告する。").includes("第1条:missing_recipient"));
     assert.ok(!kinds("第1条 社員は早急に上長へ報告する。").includes("第1条:missing_recipient"));
+  });
+});
+
+describe("detectCandidates names lists and parties precisely", () => {
+  before(async () => {
+    state.tokenize = await createTokenizer();
+  });
+
+  it("names the list in an open-list question, so two lists get two answers", () => {
+    const questions = detectCandidates(
+      splitArticles("第1条 社員は旅費等を精算する。社員は書類等を保管する。"),
+      state.tokenize,
+    )
+      .filter((candidate) => candidate.kind === "open_list")
+      .map((candidate) => candidate.question);
+    assert.deepEqual(questions, [
+      "「旅費等」には、挙げたもの以外も入りますか？",
+      "「書類等」には、挙げたもの以外も入りますか？",
+    ]);
+  });
+
+  it("does not take 甲 after another word for a party", () => {
+    assert.ok(kinds("第1条 別紙甲は上長へ提出する。").includes("第1条:missing_subject"));
   });
 });
 
