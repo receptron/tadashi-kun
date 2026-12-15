@@ -59,15 +59,11 @@ const isInTable = (stack: OpenElement[], index: number): boolean => {
   return scope?.name === "table";
 };
 
-// Only a cell holds other elements; anything else open above a row or a group was placed there
-// by the parser, and a browser moves it out of the table rather than ending it.
-const holdsNothingOpen = (stack: OpenElement[], index: number): boolean =>
-  !stack.slice(index + 1).some(isOpen);
-
+// Anything else open above the part ends with it: a browser closes what a cell holds, and moves
+// an element left between rows out of the table, so the next row is not inside it.
 const endsHere = (stack: OpenElement[], index: number, ends: Set<string>): boolean => {
   const part = stack[index];
-  if (part === undefined || !ends.has(part.name) || !isInTable(stack, index)) return false;
-  return CELLS.includes(part.name) || holdsNothingOpen(stack, index);
+  return part !== undefined && ends.has(part.name) && isInTable(stack, index);
 };
 
 // A row ends the open cell and then its row, so this repeats until the next part stays open.

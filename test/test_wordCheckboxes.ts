@@ -17,6 +17,7 @@ describe("hasUnreadableCheckbox", () => {
       assert.equal(hasUnreadableCheckbox(part(legacy(`<w:default w:val="${value}"/>`))), false);
     });
     assert.equal(hasUnreadableCheckbox(part(legacy("<w:checked/>"))), false);
+    assert.equal(hasUnreadableCheckbox(part(box("&#48;"))), false);
   });
 
   it("finds any other value, however the name or the value is spelled", () => {

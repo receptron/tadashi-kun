@@ -36,6 +36,16 @@ describe("htmlToText and formProblem with table end tags left out", () => {
     assert.equal(htmlToText(hiddenGroup), "y");
   });
 
+  it("ends nothing outside a table, or from inside a template", () => {
+    assert.equal(htmlToText("<td><div hidden><td>x</td></div>"), "");
+    const template = "<table><tr><td>A<template><td>x</td></template>B</td></tr></table>";
+    assert.equal(htmlToText(template), "AB");
+  });
+
+  it("does not put the next row inside an element left between rows", () => {
+    assert.equal(htmlToText("<table><tr><div hidden>A<tr><td>B</table>"), "B");
+  });
+
   it("leaves the cells of a table nested in a cell to that table", () => {
     const nested = "<table><tr><td>A<table><tr><td>x<td>y</table><td>B</table>";
     assert.equal(htmlToText(nested), "A\nx | y | B");
