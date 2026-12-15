@@ -47,7 +47,7 @@ yarn install && yarn build
 yarn link   # tadashi-kun コマンドとして使う場合
 ```
 
-Lean 4 は [elan](https://lean-lang.org/install/) で入れます（Mathlib は要りません）。`~/.elan/bin/lean`、環境変数 `TADASHI_LEAN`、`PATH` 上の `lean` の順に探します。
+Lean 4 は [elan](https://lean-lang.org/install/) で入れます（Mathlib は要りません）。`--lean` で指定したパス、環境変数 `TADASHI_LEAN`、`~/.elan/bin/lean`、`PATH` 上の `lean` の順に探します。
 
 ## 言語モデル
 
