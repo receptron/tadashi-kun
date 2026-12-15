@@ -1,0 +1,241 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { describe, it } from "node:test";
+import type { z } from "zod";
+import type { Prompt } from "../src/core/prompts.js";
+import type { Formalization } from "../src/core/schema.js";
+import { sourceDigest } from "../src/core/sourceChange.js";
+import { renderedLine, splitArticles } from "../src/core/articles.js";
+import { SECTION_CHARS } from "../src/core/sections.js";
+import { emptyState, type State } from "../src/core/state.js";
+import type { GenerateJson } from "../src/node/llm.js";
+import { askStep, formalizeStep } from "../src/node/pipeline.js";
+import { examplePath, lit, loadExampleState } from "./helpers.js";
+import {
+  deps,
+  fakeGenerate,
+  fakeIo,
+  longText,
+  recorder,
+  sectionGenerate,
+} from "./pipelineFakes.js";
+
+// The formalize request main sent for 出張規程.txt with its saved answers; a short document must
+// still send exactly this.
+const MAIN_FORMALIZE_SHA256 = "806132fa7e261ad2438f8279ff7c98379a1811c688d0e5e9472c75a6199b1c85";
+
+const readingFor = (number: string, entity = "出張"): Formalization => ({
+  entity,
+  predicates: [
+    { id: "Shared", label: "共通の性質" },
+    { id: `Own${number}`, label: `性質${number}` },
+  ],
+  rules: [
+    {
+      id: `rule${number}`,
+      article: `第${number}条`,
+      source: "あ",
+      when: [],
+      then: { kind: "all", literals: [lit(`Own${number}`), lit("Shared")] },
+    },
+  ],
+  assumptions: [{ id: `a${number}`, description: "d", literals: [] }],
+  limitations: [],
+});
+
+const SECTION_ARTICLE = /## 条文\n第([0-9]+)条 /;
+
+type Fake = { failIn?: string; entityOnce?: { section: string; entity: string } };
+
+// Reads each section as one rule about that section's article, sharing one predicate across all.
+const formalizeGenerate = (prompts: Prompt[], fake: Fake = {}): GenerateJson =>
+  (async <Schema extends z.ZodType>(schema: Schema, prompt: Prompt): Promise<z.infer<Schema>> => {
+    prompts.push(prompt);
+    const number = SECTION_ARTICLE.exec(prompt.user)?.[1] ?? "";
+    if (number === fake.failIn) throw new Error("長すぎます");
+    const wrong = fake.entityOnce?.section === number && !prompt.user.includes("前回の式");
+    return schema.parse(readingFor(number, wrong ? fake.entityOnce?.entity : undefined));
+  }) satisfies GenerateJson;
+
+const longState = (overrides: Partial<State> = {}): State => ({
+  ...emptyState("x"),
+  sourceDigest: sourceDigest(longText),
+  ...overrides,
+});
+
+const run = async (state: State, fake: Fake = {}, confirms: boolean[] = []) => {
+  const prompts: Prompt[] = [];
+  const { saved, save } = recorder();
+  const io = fakeIo({ confirms, inputs: [] });
+  const generate = formalizeGenerate(prompts, fake);
+  const result = await formalizeStep(longText, state, deps({ io, save, generate }));
+  return { prompts, saved, io, result };
+};
+
+describe("formalizeStep on a long document", () => {
+  it("reads every section and merges them, sharing predicates", async () => {
+    const { prompts, saved, io, result } = await run(longState());
+    assert.equal(prompts.length, 3);
+    assert.deepEqual(
+      result.formalization?.rules.map((item) => item.id),
+      ["rule1", "rule2", "rule3"],
+    );
+    assert.deepEqual(
+      result.formalization?.predicates.map((item) => item.id),
+      ["Shared", "Own1", "Own2", "Own3"],
+    );
+    assert.equal(result.formalizing, undefined);
+    assert.deepEqual(
+      saved.map((state) => state.formalizing?.sectionsDone),
+      [1, 2, 3],
+    );
+    assert.ok(saved.every((state) => state.formalization === null));
+    assert.ok(io.lines.includes("区切り 2/3 を式に直しています…"));
+  });
+
+  it("hands each section what the sections before it decided", async () => {
+    const { prompts } = await run(longState());
+    assert.match(prompts[0]?.user ?? "", /3 に分けた、1 番目の区切り/);
+    assert.doesNotMatch(prompts[0]?.user ?? "", /先の区切りで決めたこと/);
+    assert.match(prompts[1]?.user ?? "", /対象: 出張/);
+    assert.match(prompts[1]?.user ?? "", /- Shared: 共通の性質\n- Own1: 性質1\n/);
+    assert.match(prompts[1]?.user ?? "", /使った名前.*: rule1、a1$/m);
+    assert.match(prompts[2]?.user ?? "", /- Own2: 性質2/);
+  });
+
+  it("gives a section only the answers about its own lines", async () => {
+    const answer = {
+      questionId: "q1",
+      articles: ["第2条"],
+      question: "二条の質問",
+      answer: "はい",
+    };
+    const { prompts } = await run(longState({ answers: [answer] }));
+    assert.match(prompts[0]?.user ?? "", /## 書いた人の答え\n（答えなし）/);
+    assert.match(prompts[1]?.user ?? "", /二条の質問 → はい/);
+    assert.match(prompts[2]?.user ?? "", /## 書いた人の答え\n（答えなし）/);
+  });
+
+  it("asks again with what to fix when a section names another entity", async () => {
+    const { prompts, result } = await run(longState(), {
+      entityOnce: { section: "2", entity: "旅行" },
+    });
+    assert.equal(prompts.length, 4);
+    assert.match(prompts[2]?.user ?? "", /「出張」にしてください（「旅行」/);
+    assert.equal(result.formalization?.entity, "出張");
+  });
+});
+
+describe("formalizeStep stopping partway through a long document", () => {
+  it("says which section it stopped in and keeps the sections before it", async () => {
+    const { saved, save } = recorder();
+    const generate = formalizeGenerate([], { failIn: "2" });
+    await assert.rejects(
+      formalizeStep(longText, longState(), deps({ save, generate })),
+      /式に直すのが区切り 2\/3（第2条）で止まりました。それまでの区切りの分は保存してある.*理由: 長すぎます/,
+    );
+    assert.deepEqual(
+      saved.map((state) => state.formalizing?.sectionsDone),
+      [1],
+    );
+  });
+
+  it("does not claim anything was kept when the first section fails", async () => {
+    const generate = formalizeGenerate([], { failIn: "1" });
+    await assert.rejects(
+      formalizeStep(longText, longState(), deps({ generate })),
+      (error: Error) => {
+        assert.match(error.message, /区切り 1\/3（第1条）で止まりました。理由/);
+        return true;
+      },
+    );
+  });
+
+  it("continues from the next section when asked to", async () => {
+    const first = await run(longState());
+    const { prompts, io, result } = await run(first.saved[0] ?? longState(), {}, [true]);
+    assert.match(io.confirmed[0] ?? "", /続きから始めますか？（3 区切りのうち 1 区切り/);
+    assert.deepEqual(
+      prompts.map((prompt) => SECTION_ARTICLE.exec(prompt.user)?.[1]),
+      ["2", "3"],
+    );
+    assert.deepEqual(
+      result.formalization?.rules.map((item) => item.id),
+      ["rule1", "rule2", "rule3"],
+    );
+  });
+
+  it("starts over when continuing is declined", async () => {
+    const first = await run(longState());
+    const { prompts } = await run(first.saved[1] ?? longState(), {}, [false]);
+    assert.equal(prompts.length, 3);
+  });
+
+  it("starts over without asking when the text is not the one it was made from", async () => {
+    const first = await run(longState());
+    const partial = { ...(first.saved[0] ?? longState()), sourceDigest: sourceDigest("別の文章") };
+    const { prompts, io } = await run(partial);
+    assert.equal(prompts.length, 3);
+    assert.ok(!io.confirmed.some((message) => message.includes("続きから")));
+  });
+
+  it("drops a half-made formula when the questions are asked again", async () => {
+    const first = await run(longState());
+    const asked = await askStep(longText, first.saved[0] ?? longState(), deps({}));
+    assert.equal(asked.formalizing, undefined);
+  });
+});
+
+describe("formalizeStep on a short document", () => {
+  it("sends the same single request as before", async () => {
+    const prompts: Prompt[] = [];
+    const example = loadExampleState("出張規程.tadashi.json");
+    const text = readFileSync(examplePath("出張規程.txt"), "utf8");
+    const generate = fakeGenerate(
+      { formalizations: [example.formalization ?? readingFor("1")] },
+      prompts,
+    );
+    const result = await formalizeStep(text, example, deps({ generate }));
+    assert.equal(prompts.length, 1);
+    assert.equal(
+      createHash("sha256").update(JSON.stringify(prompts[0])).digest("hex"),
+      MAIN_FORMALIZE_SHA256,
+    );
+    assert.equal(result.formalizing, undefined);
+  });
+});
+
+// Lines a little over a third of a section, so each section holds exactly two of them.
+const LINES_PER_SECTION = 2;
+const pairedText = [1, 2, 3, 4]
+  .map((n) => `第${n}条 ${"い".repeat(Math.floor(SECTION_CHARS / (LINES_PER_SECTION + 1)))}。`)
+  .join("\n");
+
+const sectionBlocks = (): string[] => {
+  const lines = splitArticles(pairedText).map(renderedLine);
+  return [lines.slice(0, LINES_PER_SECTION), lines.slice(LINES_PER_SECTION)].map((block) =>
+    block.join("\n"),
+  );
+};
+
+describe("requests for sections of several lines", () => {
+  it("send every line of the section and no other, when asking", async () => {
+    const prompts: Prompt[] = [];
+    await askStep(pairedText, emptyState("x"), deps({ generate: sectionGenerate(prompts) }));
+    assert.equal(prompts.length, LINES_PER_SECTION);
+    sectionBlocks().forEach((block, index) =>
+      assert.ok((prompts[index]?.user ?? "").includes(`## 条文\n${block}\n\n## 怪しい箇所の候補`)),
+    );
+  });
+
+  it("send every line of the section and no other, when formalizing", async () => {
+    const prompts: Prompt[] = [];
+    const state = { ...emptyState("x"), sourceDigest: sourceDigest(pairedText) };
+    await formalizeStep(pairedText, state, deps({ generate: formalizeGenerate(prompts) }));
+    assert.equal(prompts.length, LINES_PER_SECTION);
+    sectionBlocks().forEach((block, index) =>
+      assert.ok((prompts[index]?.user ?? "").includes(`## 条文\n${block}\n\n## 書いた人の答え`)),
+    );
+  });
+});
