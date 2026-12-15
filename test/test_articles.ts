@@ -30,6 +30,13 @@ describe("splitArticles", () => {
     ]);
   });
 
+  it("reads an item number written right before a number", () => {
+    assert.deepEqual(
+      splitArticles("1)3日以内に出す。\n(2)5日。\n（３）６日。").map((article) => article.label),
+      ["1)（1行目）", "(2)（2行目）", "（３）（3行目）"],
+    );
+  });
+
   it("does not read a number, a bare item mark or an article as an item", () => {
     assert.deepEqual(
       splitArticles("1.5倍とする。\n1.\n第1条 1. 申請する。\n2024年に改める。").map(

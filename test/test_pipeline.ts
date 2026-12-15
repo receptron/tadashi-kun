@@ -57,6 +57,17 @@ const deps = (overrides: Partial<Deps>): Deps => ({
 const sourceText = readFileSync(examplePath("出張規程.txt"), "utf8");
 
 describe("askStep", () => {
+  it("shows the kind without a model, and gives it to the model with what to look at", async () => {
+    const contract = "第1条 甲は乙に業務を委託する。\n第2条 乙は速やかに甲に報告する。";
+    const plain = fakeIo();
+    await askStep(contract, emptyState("x"), deps({ io: plain }));
+    assert.equal(plain.lines[0], "文章の種類: 契約書（言葉の手がかりから判断しました）");
+    const prompts: Prompt[] = [];
+    const generate = fakeGenerate({ questions: { questions: [] } }, prompts);
+    await askStep(contract, emptyState("x"), deps({ generate }));
+    assert.match(prompts[0].user, /## 文章の種類\n契約書（特に見るところ/);
+  });
+
   it("asks the model's questions and records the chosen answers", async () => {
     const questions: QuestionList = {
       questions: [

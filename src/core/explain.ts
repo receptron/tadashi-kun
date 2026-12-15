@@ -62,14 +62,18 @@ const describeConflicts = (formalization: Formalization, analysis: Analysis): st
       ),
       unused.length > 0
         ? `  この矛盾を示すのに、${unused.map((rule) => `${rule.article}（${rule.id}）`).join("・")}は要りません。`
-        : "  この矛盾を示すには、全部の条文が要ります。",
+        : "  この矛盾を示すには、式にした全部の規則が要ります。",
     ];
   });
 
+export const NO_RULES_MESSAGE =
+  "式にした規則が一つもないので、矛盾を調べるものがありません。式にしなかった条文と、式に入れていないことを確かめてください。";
+
 export const describeAnalysis = (formalization: Formalization, analysis: Analysis): string[] => {
   if (analysis.conflicts.length > 0) return describeConflicts(formalization, analysis);
+  if (formalization.rules.length === 0) return [NO_RULES_MESSAGE];
   return [
-    "矛盾は見つかりませんでした。全部の条文と前提を同時に満たす例:",
+    "矛盾は見つかりませんでした。式にした規則と前提を全部同時に満たす例:",
     ...(analysis.model ?? []).map(
       (assignment, index) =>
         `  ${formalization.entity} ${index + 1}: ${describeAssignment(formalization, assignment)}`,

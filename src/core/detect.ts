@@ -1,5 +1,6 @@
 import type { Article } from "./articles.js";
 import { splitSentences } from "./articles.js";
+import { PARTY } from "./documentKind.js";
 
 export type Token = { surface: string; pos: string; posDetail1: string; basicForm: string };
 
@@ -27,9 +28,6 @@ const ACTOR_NOUNS = [
   "総務部",
   "経理部",
   "人事部",
-  "甲",
-  "乙",
-  "丙",
   "当社",
   "お客様",
   "顧客",
@@ -38,10 +36,21 @@ const ACTOR_NOUNS = [
   "貸主",
   "借主",
 ];
-const ACTOR_SUFFIX = /(者|長|部|課|員|社|様)$/;
+const ACTOR_SUFFIX = /(者|長|部|課|員|社)$/;
 const RECIPIENT_VERBS = new Set(["申請", "提出", "報告", "届出", "届け出", "連絡", "相談", "通知"]);
 const NON_ACTION_VERBS = new Set(["要する", "ある", "なる", "いる", "できる", "おる"]);
-const TIME_NOUNS = new Set(["事前", "事後", "前", "後", "当日", "速やか", "直ち", "期限", "同時"]);
+const TIME_NOUNS = new Set([
+  "事前",
+  "事後",
+  "前",
+  "後",
+  "当日",
+  "速やか",
+  "直ち",
+  "早急",
+  "期限",
+  "同時",
+]);
 const MIN_OPTIONS = 2;
 const MAX_OPTIONS = 4;
 
@@ -77,24 +86,17 @@ const TEXT_PATTERNS: TextPattern[] = [
   },
   {
     kind: "vague_deadline",
-    pattern: /速やかに|遅滞なく|直ちに|ただちに|早急に|できるだけ早く|なるべく早く/,
+    pattern: /速やかに|遅滞なく|直ちに|ただちに|早急に|できるだけ早く|なるべく早く/g,
     question: (match) => `「${match}」は、具体的にいつまでですか？`,
     options: ["期限を書き足す（例: 3営業日以内）", "期限は決めない（目安でよい）"],
     reason: "期限がはっきりせず、守ったかどうかを決められない",
   },
   {
     kind: "vague_quantity",
-    pattern: /程度|おおむね|概ね|若干|多少|相当の|相当数/,
+    pattern: /(?<!の)程度|おおむね|概ね|若干|多少|(?<![0-9０-９円万千百])相当の|相当数/g,
     question: (match) => `「${match}」は、どれだけを指しますか？`,
     options: ["数を書き足す", "数は決めない（目安でよい）"],
     reason: "量がはっきりせず、足りているかどうかを決められない",
-  },
-  {
-    kind: "open_list",
-    pattern: /など|(?<![平同対均上高優劣初中])等(?=[をにがはのでと、。もへ])/,
-    question: (match) => `「${match}」には、挙げたもの以外も入りますか？`,
-    options: ["挙げたものだけ", "挙げたもの以外も入る（何が入るかを書き足す）"],
-    reason: "挙げたものだけか、ほかも含むかが二通りに読める",
   },
   {
     kind: "negation_scope",
@@ -105,25 +107,44 @@ const TEXT_PATTERNS: TextPattern[] = [
   },
 ];
 
+// Each distinct wording gets its own question: 「速やかに」 and 「直ちに」 may need different answers.
+const distinctMatches = (pattern: RegExp, text: string): string[] =>
+  pattern.global
+    ? [...new Set(Array.from(text.matchAll(pattern), (match) => match[0]))]
+    : [pattern.exec(text)?.[0] ?? ""].filter((match) => match !== "");
+
 const textCandidates = (article: Article): Candidate[] =>
-  TEXT_PATTERNS.flatMap((entry) => {
-    const match = entry.pattern.exec(article.text);
-    if (!match) return [];
-    const { kind, options, reason } = entry;
-    return [
-      {
-        articles: [article.label],
-        kind,
-        excerpt: match[0],
-        question: entry.question(match[0]),
-        options,
-        reason,
-      },
-    ];
-  });
+  TEXT_PATTERNS.flatMap((entry) =>
+    distinctMatches(entry.pattern, article.text).map((match) => ({
+      articles: [article.label],
+      kind: entry.kind,
+      excerpt: match,
+      question: entry.question(match),
+      options: entry.options,
+      reason: entry.reason,
+    })),
+  );
+
+// 等 is a word of its own in 売上等 or 交通費等, but part of the word in 平等 or 一等.
+const OPEN_LIST_WORDS = new Set(["等", "など"]);
+
+const openListCandidates = (article: Article, sentence: string, tokens: Token[]): Candidate[] =>
+  [
+    ...new Set(tokens.filter((token) => OPEN_LIST_WORDS.has(token.surface)).map((t) => t.surface)),
+  ].map((word) => ({
+    articles: [article.label],
+    kind: "open_list",
+    excerpt: sentence,
+    question: `「${word}」には、挙げたもの以外も入りますか？`,
+    options: ["挙げたものだけ", "挙げたもの以外も入る（何が入るかを書き足す）"],
+    reason: "挙げたものだけか、ほかも含むかが二通りに読める",
+  }));
 
 const isActorNoun = (token: Token): boolean =>
-  token.pos === "名詞" && (ACTOR_NOUNS.includes(token.surface) || ACTOR_SUFFIX.test(token.surface));
+  token.pos === "名詞" &&
+  (ACTOR_NOUNS.includes(token.surface) ||
+    PARTIES.includes(token.surface) ||
+    ACTOR_SUFFIX.test(token.surface));
 
 const isSubjectMarker = (token: Token, previous: Token | undefined): boolean =>
   token.pos === "助詞" &&
@@ -159,8 +180,13 @@ const hasRecipient = (tokens: Token[]): boolean =>
 const needsRecipient = (verb: string | null, tokens: Token[]): boolean =>
   verb !== null && RECIPIENT_VERBS.has(verb.replace(/する$/, "")) && !hasRecipient(tokens);
 
+const PARTIES = ["甲", "乙", "丙"];
+
+const namedParties = (text: string): string[] =>
+  PARTIES.filter((party) => new RegExp(PARTY.source.replace("[甲乙丙]", party)).test(text));
+
 export const actorOptions = (text: string): string[] => {
-  const found = ACTOR_NOUNS.filter((noun) => text.includes(noun));
+  const found = [...ACTOR_NOUNS.filter((noun) => text.includes(noun)), ...namedParties(text)];
   const padded = [...found, ...["会社", "本人"].filter((noun) => !found.includes(noun))];
   return padded.slice(0, Math.max(MIN_OPTIONS, Math.min(MAX_OPTIONS, found.length)));
 };
@@ -197,7 +223,7 @@ const sentenceCandidates = (
         },
       ]
     : [];
-  return [...subject, ...recipient];
+  return [...subject, ...recipient, ...openListCandidates(article, sentence, tokens)];
 };
 
 export const detectCandidates = (articles: Article[], tokenize: Tokenize): Candidate[] => {

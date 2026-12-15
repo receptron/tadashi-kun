@@ -19,6 +19,11 @@ describe("guessDocumentKind", () => {
     assert.equal(kindOf("社員各位\n健康診断のお知らせ\n期限までに受けてください。"), "notice");
   });
 
+  it("does not take 甲 or 乙 inside another word for a contract party", () => {
+    assert.equal(kindOf("甲府支店で申請する。\n乙女座の社員。"), "other");
+    assert.equal(kindOf("大乙に頼む。\n大乙の担当。"), "other");
+  });
+
   it("calls a text with fewer than two clues another kind of document", () => {
     assert.equal(kindOf(""), "other");
     assert.equal(kindOf("今日は晴れ。"), "other");

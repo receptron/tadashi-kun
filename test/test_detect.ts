@@ -44,25 +44,6 @@ describe("detectCandidates with the real tokenizer", () => {
     assert.ok(found.includes("第2条:exception"));
   });
 
-  it("finds vague deadlines, vague amounts and open lists", () => {
-    const found = kinds(
-      "第1条 社員は速やかに上長へ報告する。\n第2条 会社は旅費をおおむね支給する。\n第3条 社員は交通費等を精算する。",
-    );
-    assert.ok(found.includes("第1条:vague_deadline"));
-    assert.ok(found.includes("第2条:vague_quantity"));
-    assert.ok(found.includes("第3条:open_list"));
-  });
-
-  it("does not read 等 inside a word as an open list", () => {
-    const found = kinds("第1条 会社は社員を平等に扱う。\n第2条 会社は同等の手当を払う。");
-    assert.ok(!found.some((kind) => kind.endsWith(":open_list")));
-  });
-
-  it("counts the parties of a contract as subjects", () => {
-    assert.deepEqual(kinds("第1条 甲は、乙に業務の結果を報告する。"), []);
-    assert.ok(kinds("第1条 業務の結果を報告する。").includes("第1条:missing_subject"));
-  });
-
   it("returns nothing for empty text, text without verbs, and text in another language", () => {
     assert.deepEqual(kinds(""), []);
     assert.deepEqual(kinds("第1条 旅費規程。"), []);
@@ -75,7 +56,66 @@ describe("detectCandidates with the real tokenizer", () => {
   });
 });
 
+describe("detectCandidates for wording beyond regulations", () => {
+  before(async () => {
+    state.tokenize = await createTokenizer();
+  });
+
+  it("finds vague deadlines, vague amounts and open lists", () => {
+    const found = kinds(
+      "第1条 社員は速やかに上長へ報告する。\n第2条 会社は旅費をおおむね支給する。\n第3条 社員は交通費等を精算する。",
+    );
+    assert.ok(found.includes("第1条:vague_deadline"));
+    assert.ok(found.includes("第2条:vague_quantity"));
+    assert.ok(found.includes("第3条:open_list"));
+  });
+
+  it("does not read 等 inside a word as an open list", () => {
+    const found = kinds(
+      "第1条 会社は社員を平等に扱う。\n第2条 会社は同等の手当を払う。\n第3条 社員は一等に乗車する。",
+    );
+    assert.ok(!found.some((kind) => kind.endsWith(":open_list")));
+    assert.ok(kinds("第1条 社員は売上等を報告する。").includes("第1条:open_list"));
+    assert.ok(kinds("第1条 社員は旅費などを精算する。").includes("第1条:open_list"));
+  });
+
+  it("asks once per distinct vague wording in an article", () => {
+    const found = kinds("第1条 社員は速やかに申請し、直ちに上長へ報告する。");
+    assert.equal(found.filter((kind) => kind === "第1条:vague_deadline").length, 2);
+    assert.ok(kinds("第1条 社員は遅滞なく上長へ届け出る。").includes("第1条:vague_deadline"));
+  });
+
+  it("does not ask for a number where one is given or where 程度 means a degree", () => {
+    const found = kinds(
+      "第1条 会社は1万円相当の商品を贈る。\n第2条 社員は被害の程度を上長へ報告する。",
+    );
+    assert.ok(!found.some((kind) => kind.endsWith(":vague_quantity")));
+    assert.ok(kinds("第1条 会社は旅費を1万円程度支給する。").includes("第1条:vague_quantity"));
+  });
+
+  it("counts the parties of a contract and customers as subjects", () => {
+    assert.deepEqual(kinds("第1条 甲は、乙に業務の結果を報告する。"), []);
+    assert.deepEqual(kinds("第1条 乙は、甲に業務の結果を報告する。"), []);
+    assert.deepEqual(kinds("第1条 お客様は、当社に返品を申請する。"), []);
+    assert.ok(kinds("第1条 業務の結果を報告する。").includes("第1条:missing_subject"));
+  });
+
+  it("still asks who acts when the only noun is a thing ending like a title", () => {
+    assert.ok(kinds("第1条 仕様は別途定める。").includes("第1条:missing_subject"));
+  });
+
+  it("asks for the recipient after an adverb of time", () => {
+    assert.ok(kinds("第1条 社員は早急に報告する。").includes("第1条:missing_recipient"));
+    assert.ok(!kinds("第1条 社員は早急に上長へ報告する。").includes("第1条:missing_recipient"));
+  });
+});
+
 describe("actorOptions", () => {
+  it("offers a contract party only when it stands alone", () => {
+    assert.ok(actorOptions("甲は乙に払う。").includes("甲"));
+    assert.ok(!actorOptions("甲府支店で申請する。").includes("甲"));
+  });
+
   it("offers the actors named in the text, two to four of them", () => {
     assert.deepEqual(actorOptions("社員は上長へ申請する。"), ["社員", "上長"]);
     assert.deepEqual(actorOptions("出張する。"), ["会社", "本人"]);

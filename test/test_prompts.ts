@@ -1,0 +1,43 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { splitArticles } from "../src/core/articles.js";
+import { buildFormalizePrompt, buildRefinePrompt } from "../src/core/prompts.js";
+
+const contract = splitArticles("第1条 甲は乙に業務を委託する。\n第2条 乙は速やかに甲に報告する。");
+
+describe("buildRefinePrompt", () => {
+  it("guesses the kind when the caller does not give one, and tells the model what to look at", () => {
+    const prompt = buildRefinePrompt(contract, []);
+    assert.match(prompt.user, /## 文章の種類\n契約書（特に見るところ: どちらの当事者の義務か/);
+    assert.match(buildRefinePrompt(contract, [], "procedure").user, /## 文章の種類\n手順書/);
+  });
+
+  it("asks for exact labels and for terms that name one thing two ways", () => {
+    const { system } = buildRefinePrompt(contract, []);
+    assert.match(system, /行頭にある番号をそのまま/);
+    assert.match(system, /違う言葉で呼んで/);
+  });
+});
+
+describe("buildFormalizePrompt", () => {
+  it("tells the model the kind, the exact labels, what to leave out and what is still open", () => {
+    const prompt = buildFormalizePrompt(contract, []);
+    assert.match(prompt.user, /## 文章の種類\n契約書/);
+    assert.match(prompt.system, /一字も変えずに/);
+    assert.match(prompt.system, /決まりを述べていない条文は式にせず/);
+    assert.match(prompt.system, /条件を黙って外さず/);
+    assert.match(prompt.system, /直し方の選択なら、その曖昧さは決まっていません/);
+  });
+
+  it("names an answer saved against a line by the item label the list uses now", () => {
+    const articles = splitArticles("手順\n1. 速やかに申請する。");
+    const answer = {
+      questionId: "q1",
+      articles: ["2行目", "第9条"],
+      question: "いつ？",
+      answer: "3日",
+    };
+    const prompt = buildFormalizePrompt(articles, [answer]);
+    assert.match(prompt.user, /- \[1\.（2行目）・第9条\] いつ？ → 3日/);
+  });
+});

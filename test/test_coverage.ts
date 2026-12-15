@@ -23,6 +23,13 @@ describe("unformalizedArticles", () => {
     assert.deepEqual(labelsLeftOut("第1条 A。", [" 第1条 "]), []);
   });
 
+  it("tells two lines with the same number apart by the rule's source", () => {
+    const text = "第1条 申請する。\n第1条 申請しない。";
+    const rules = [{ ...rule("r", [], "all", []), article: "第1条", source: "申請する。" }];
+    const left = unformalizedArticles(splitArticles(text), formalizationOf([], rules));
+    assert.deepEqual(left, [{ label: "第1条", text: "申請しない。" }]);
+  });
+
   it("does not count a near name or a rule for an article that is not there", () => {
     assert.deepEqual(labelsLeftOut("第1条 A。", ["第１条", "第9条"]), ["第1条"]);
     assert.deepEqual(labelsLeftOut("", ["第1条"]), []);

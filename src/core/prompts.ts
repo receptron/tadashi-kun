@@ -40,7 +40,9 @@ const FORMALIZE_SYSTEM = [
   "- 書いた人の答えがあれば、答えに合う読み方を必ず選びます。",
   "- 「してもよい」「しなくてよい」（許可）は条件を足さないので、式にしないで limitations に書きます。",
   "- 条文の文面にない条件を足さないでください。矛盾があっても直さず、そのまま式にしてください。矛盾を見つけるのは後の段階の仕事です。",
-  "- 見出し、あいさつ、説明だけの文など、決まりを述べていない条文は式にしません。式にできない決まり（二者の関係、数の比較など）も式にしません。どちらも、limitations に条文の番号と理由を書いてください。",
+  "- 見出し、あいさつ、説明だけの文など、決まりを述べていない条文は式にせず、limitations に条文の番号と理由を書いてください。",
+  "- 一つの条文に、式にできる決まりと式にできない部分（二者の関係、数の比較など）が混ざっているときは、式にできる決まりは式にし、式にできない部分だけを limitations に書きます。ただし、式にできない部分が決まりの効く場合を変える条件なら、その条件を黙って外さず、limitations にそう書いてください。",
+  "- 答えが「書き足す」「決めない（目安でよい）」のような直し方の選択なら、その曖昧さは決まっていません。条文の文面のとおりに式にし、決まっていないことを limitations に書いてください。",
 ].join("\n");
 
 const articleLines = (articles: Article[]): string =>
@@ -56,11 +58,18 @@ const candidateLines = (candidates: Candidate[]): string =>
         )
         .join("\n");
 
-const answerLines = (answers: Answer[]): string =>
+// Answers saved before items were numbered name 「3行目」; show the label the list uses now.
+const currentLabel = (articles: Article[], reference: string): string =>
+  articles.find((article) => article.label.endsWith(`（${reference}）`))?.label ?? reference;
+
+const answerLines = (articles: Article[], answers: Answer[]): string =>
   answers.length === 0
     ? "（答えなし）"
     : answers
-        .map((answer) => `- [${answer.articles.join("・")}] ${answer.question} → ${answer.answer}`)
+        .map((answer) => {
+          const labels = answer.articles.map((reference) => currentLabel(articles, reference));
+          return `- [${labels.join("・")}] ${answer.question} → ${answer.answer}`;
+        })
         .join("\n");
 
 const kindLines = (kind: DocumentKind): string =>
@@ -69,7 +78,7 @@ const kindLines = (kind: DocumentKind): string =>
 export const buildRefinePrompt = (
   articles: Article[],
   candidates: Candidate[],
-  kind: DocumentKind,
+  kind: DocumentKind = guessDocumentKind(articles),
 ): Prompt => ({
   system: REFINE_SYSTEM,
   user: [
@@ -87,7 +96,7 @@ export const buildFormalizePrompt = (
   const sections = [
     kindLines(guessDocumentKind(articles)),
     `## 条文\n${articleLines(articles)}`,
-    `## 書いた人の答え\n${answerLines(answers)}`,
+    `## 書いた人の答え\n${answerLines(articles, answers)}`,
   ];
   const correction =
     feedback.length > 0
