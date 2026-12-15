@@ -1,7 +1,14 @@
 import type { Article } from "./articles.js";
 import { splitSentences } from "./articles.js";
+import { PARTY } from "./documentKind.js";
 
-export type Token = { surface: string; pos: string; posDetail1: string; basicForm: string };
+export type Token = {
+  surface: string;
+  pos: string;
+  posDetail1: string;
+  posDetail2?: string;
+  basicForm: string;
+};
 
 export type Tokenize = (text: string) => Token[];
 
@@ -14,7 +21,8 @@ export type Candidate = {
   reason: string;
 };
 
-const ACTOR_NOUNS = [
+// Words that mark who acts when followed by は or が.
+const SUBJECT_NOUNS = [
   "社員",
   "従業員",
   "職員",
@@ -28,10 +36,35 @@ const ACTOR_NOUNS = [
   "経理部",
   "人事部",
 ];
+// Customers and contract parties are offered as answers but never silence a question: a sentence
+// is often about them rather than done by them (死亡した顧客は名簿から削除する).
+const ACTOR_NOUNS = [
+  ...SUBJECT_NOUNS,
+  "委託者",
+  "受託者",
+  "当社",
+  "お客様",
+  "顧客",
+  "買主",
+  "売主",
+  "貸主",
+  "借主",
+];
 const ACTOR_SUFFIX = /(者|長|部|課|員|社)$/;
 const RECIPIENT_VERBS = new Set(["申請", "提出", "報告", "届出", "届け出", "連絡", "相談", "通知"]);
 const NON_ACTION_VERBS = new Set(["要する", "ある", "なる", "いる", "できる", "おる"]);
-const TIME_NOUNS = new Set(["事前", "事後", "前", "後", "当日", "速やか", "直ち", "期限", "同時"]);
+const TIME_NOUNS = new Set([
+  "事前",
+  "事後",
+  "前",
+  "後",
+  "当日",
+  "速やか",
+  "直ち",
+  "早急",
+  "期限",
+  "同時",
+]);
 const MIN_OPTIONS = 2;
 const MAX_OPTIONS = 4;
 
@@ -66,6 +99,21 @@ const TEXT_PATTERNS: TextPattern[] = [
     reason: "例外がどこまで許されるかが決まっていない",
   },
   {
+    kind: "vague_deadline",
+    pattern: /速やかに|遅滞なく|直ちに|ただちに|早急に|できるだけ早く|なるべく早く/g,
+    question: (match) => `「${match}」は、具体的にいつまでですか？`,
+    options: ["期限を書き足す（例: 3営業日以内）", "期限は決めない（目安でよい）"],
+    reason: "期限がはっきりせず、守ったかどうかを決められない",
+  },
+  {
+    kind: "vague_quantity",
+    pattern:
+      /(?<!の)程度|おおむね|概ね|若干|多少|(?<![0-9０-９][0-9０-９,，.．]*[\s\u3000]*(?:万|千|百)?(?:円|ドル|ポイント|日分|時間分|か月分|ヶ月分|個|点|台))相当の|相当数/g,
+    question: (match) => `「${match}」は、どれだけを指しますか？`,
+    options: ["数を書き足す", "数は決めない（目安でよい）"],
+    reason: "量がはっきりせず、足りているかどうかを決められない",
+  },
+  {
     kind: "negation_scope",
     pattern: /(全員|すべて|全て|いずれも)[^。]*(?<!なければなら|なくてはなら)(ない|ません)/,
     question: () => "否定はどこまでかかりますか？",
@@ -74,34 +122,184 @@ const TEXT_PATTERNS: TextPattern[] = [
   },
 ];
 
+// Each distinct wording gets its own question: 「速やかに」 and 「直ちに」 may need different answers.
+const distinctMatches = (pattern: RegExp, text: string): string[] =>
+  pattern.global
+    ? [...new Set(Array.from(text.matchAll(pattern), (match) => match[0]))]
+    : [pattern.exec(text)?.[0] ?? ""].filter((match) => match !== "");
+
 const textCandidates = (article: Article): Candidate[] =>
-  TEXT_PATTERNS.flatMap((entry) => {
-    const match = entry.pattern.exec(article.text);
-    if (!match) return [];
-    const { kind, options, reason } = entry;
-    return [
-      {
-        articles: [article.label],
-        kind,
-        excerpt: match[0],
-        question: entry.question(match[0]),
-        options,
-        reason,
-      },
-    ];
-  });
+  TEXT_PATTERNS.flatMap((entry) =>
+    distinctMatches(entry.pattern, article.text).map((match) => ({
+      articles: [article.label],
+      kind: entry.kind,
+      excerpt: match,
+      question: entry.question(match),
+      options: entry.options,
+      reason: entry.reason,
+    })),
+  );
 
-const isActorNoun = (token: Token): boolean =>
-  token.pos === "名詞" && (ACTOR_NOUNS.includes(token.surface) || ACTOR_SUFFIX.test(token.surface));
+// 等 is a word of its own in 売上等 or 交通費等, but part of the word in 平等 or 一等.
+const OPEN_LIST_WORDS = new Set(["等", "など"]);
 
-const isSubjectMarker = (token: Token, previous: Token | undefined): boolean =>
-  token.pos === "助詞" &&
-  (token.surface === "が" || token.surface === "は") &&
-  previous !== undefined &&
-  isActorNoun(previous);
+// Each list gets its own question, quoted with its sentence.
+type ListPlace = { sentence: string; word: string };
 
-const hasSubject = (tokens: Token[]): boolean =>
-  tokens.some((token, index) => isSubjectMarker(token, tokens[index - 1]));
+const listPlaces = (sentences: TokenizedSentence[]): ListPlace[] =>
+  sentences.flatMap(({ sentence, tokens }) =>
+    tokens
+      .filter((token) => OPEN_LIST_WORDS.has(token.surface))
+      .map((token) => ({ sentence, word: token.surface })),
+  );
+
+const openListCandidates = (article: Article, sentences: TokenizedSentence[]): Candidate[] =>
+  listPlaces(sentences).map(({ sentence, word }) => ({
+    articles: [article.label],
+    kind: "open_list",
+    excerpt: sentence,
+    question: `「${sentence}」の「${word}」には、挙げたもの以外も入りますか？`,
+    options: ["挙げたものだけ", "挙げたもの以外も入る（何が入るかを書き足す）"],
+    reason: "挙げたものだけか、ほかも含むかが二通りに読める",
+  }));
+
+const isActorNoun = (token: Token | undefined): boolean =>
+  token?.pos === "名詞" &&
+  (SUBJECT_NOUNS.includes(token.surface) || ACTOR_SUFFIX.test(token.surface));
+
+// A が-marked actor counts as the subject of the final action only in one permitted shape, read
+// from parts of speech rather than word lists: between them stand only noun phrases that end in a
+// case particle (旅費を, 上長へ), adverbs, and commas after a particle; and after the action come
+// only endings (しなければならない, してください). Anything else may be a clause with its own actor
+// — 到着次第、 死亡直後に 不在、 作成した文書を — and asks. This deliberately asks about some
+// sentences that do name the actor, such as 社員が出張する場合は申請する.
+const STRAIGHT_QUOTES = new Set(['"', "＂"]);
+const CASE_PARTICLES = new Set(["を", "に", "へ", "から", "まで", "より"]);
+const PLAIN_NOUNS = new Set(["一般", "固有名詞", "サ変接続", "代名詞", "数"]);
+
+const isPlainNoun = (token: Token | undefined): boolean =>
+  token?.pos === "名詞" && PLAIN_NOUNS.has(token.posDetail1);
+
+// 総務部へ and 申請書を name a place or a thing; 入院中に, 不在時、 and 到着次第 set a time, and the
+// dictionary marks those time words as usable like adverbs (副詞可能).
+const isPlainSuffix = (token: Token): boolean =>
+  token.pos === "名詞" && token.posDetail1 === "接尾" && token.posDetail2 !== "副詞可能";
+
+const isCaseParticle = (token: Token | undefined): boolean =>
+  token?.pos === "助詞" && CASE_PARTICLES.has(token.surface);
+
+// 来店直前に, 到着寸前まで and 来店直前から set a time around an event, though the dictionary tags
+// 直前 as plain; an object (…を) is not a time.
+const isAroundEvent = (token: Token, previous: Token, beforePrevious: Token | undefined): boolean =>
+  token.surface !== "を" &&
+  beforePrevious?.posDetail1 === "サ変接続" &&
+  previous.posDetail1 !== "サ変接続";
+
+// 結果を and 内容を are objects even though the dictionary also lets 結果 stand as an adverb.
+const isObjectNoun = (token: Token, next: Token | undefined): boolean =>
+  token.pos === "名詞" && token.posDetail1 === "副詞可能" && next?.surface === "を";
+
+// 業務の結果を is one noun phrase. After an event noun it is a clause of its own (担当の案件,
+// 甲 being in charge), and 不在のため asks anyway because ため is not a plain noun.
+const isNounLink = (token: Token, previous: Token | undefined): boolean =>
+  token.surface === "の" &&
+  token.posDetail1 === "連体化" &&
+  isPlainNoun(previous) &&
+  previous?.posDetail1 !== "サ変接続";
+
+const isPlainStep = (tokens: Token[], at: number): boolean => {
+  const [token, previous, next] = [tokens[at], tokens[at - 1], tokens[at + 1]];
+  if (isPlainNoun(token) || isPlainSuffix(token) || isObjectNoun(token, next)) return true;
+  if (isCaseParticle(token))
+    return previous?.pos === "名詞" && !isAroundEvent(token, previous, tokens[at - 2]);
+  if (token.pos === "記号" && token.posDetail1 === "読点") return previous?.pos !== "名詞";
+  return isNounLink(token, previous) || token.pos === "副詞";
+};
+
+// Where the last action phrase starts and ends: 申請(する), 持ち帰る, or 無効(に)(する).
+type ActionSpan = { start: number; end: number };
+
+const isComplement = (token: Token | undefined): boolean =>
+  token !== undefined &&
+  (isPlainNoun(token) || isPlainSuffix(token) || token.posDetail1 === "形容動詞語幹");
+
+const isComplementAction = (tokens: Token[], at: number): boolean =>
+  tokens[at].pos === "動詞" &&
+  tokens[at].basicForm === "する" &&
+  tokens[at - 1]?.pos === "助詞" &&
+  (tokens[at - 1].surface === "に" || tokens[at - 1].surface === "と") &&
+  isComplement(tokens[at - 2]);
+
+// 報告する方針とする wraps the real action 報告する, which keeps its recipient question.
+const isVerbPart = (token: Token | undefined): boolean =>
+  token?.pos === "動詞" || token?.pos === "助動詞";
+
+// 振込先とする names the whole noun run 振込先, not just its suffix 先.
+const complementStart = (tokens: Token[], last: number): number =>
+  last > 0 && isComplement(tokens[last - 1]) ? complementStart(tokens, last - 1) : last;
+
+const actionAt = (tokens: Token[], at: number): ActionSpan | null => {
+  const token = tokens[at];
+  if (isActionNoun(token, tokens[at + 1])) return { start: at, end: at + 1 };
+  if (isComplementAction(tokens, at)) {
+    const start = complementStart(tokens, at - 2);
+    return isVerbPart(tokens[start - 1]) ? null : { start, end: at };
+  }
+  const isVerb = token.pos === "動詞" && token.posDetail1 === "自立" && token.basicForm !== "する";
+  return isVerb ? { start: at, end: at } : null;
+};
+
+export const lastAction = (tokens: Token[]): ActionSpan | null =>
+  tokens.reduce<ActionSpan | null>((last, __token, at) => actionAt(tokens, at) ?? last, null);
+
+const isEnding = (token: Token): boolean =>
+  ["動詞", "助動詞", "記号"].includes(token.pos) ||
+  (token.pos === "助詞" && (token.posDetail1 === "接続助詞" || token.surface === "と")) ||
+  (token.pos === "名詞" && token.posDetail1 === "非自立");
+
+const governsFinalAction = (tokens: Token[], index: number): boolean => {
+  const action = lastAction(tokens);
+  if (action === null || action.start <= index) return false;
+  const between = tokens.slice(index + 1, action.start);
+  const plain = between.every((__token, at) => isPlainStep(tokens, index + 1 + at));
+  return plain && tokens.slice(action.end + 1).every(isEnding);
+};
+
+// 「甲は契約を解除する」と記載する: a topic inside a quotation is not the one who writes it.
+const quoteStep = (token: Token): number =>
+  token.posDetail1 === "括弧開" ? 1 : token.posDetail1 === "括弧閉" ? -1 : 0;
+
+// How many quotations are open, counted over the sentences before this one too: in
+// 「利用は自由。甲は無料」と表示する the second sentence starts inside the quotation.
+type QuoteState = { depth: number; straight: number };
+
+const NO_QUOTE: QuoteState = { depth: 0, straight: 0 };
+
+const quoteStateAfter = (tokens: Token[], start: QuoteState): QuoteState =>
+  tokens.reduce(
+    (state, token) => ({
+      depth: state.depth + quoteStep(token),
+      straight: state.straight + (STRAIGHT_QUOTES.has(token.surface) ? 1 : 0),
+    }),
+    start,
+  );
+
+const isQuoted = (tokens: Token[], index: number, start: QuoteState): boolean => {
+  const state = quoteStateAfter(tokens.slice(0, index), start);
+  return state.depth > 0 || state.straight % 2 === 1;
+};
+
+// Every rule here only narrows the one the regulation detector always used (an actor word right
+// before は or が), so no sentence goes quieter than it did there.
+const isSubjectMarker = (tokens: Token[], index: number, quote: QuoteState): boolean => {
+  const token = tokens[index];
+  if (token.pos !== "助詞" || !isActorNoun(tokens[index - 1])) return false;
+  if (token.surface === "は") return !isQuoted(tokens, index, quote);
+  return token.surface === "が" && governsFinalAction(tokens, index);
+};
+
+const hasSubject = (tokens: Token[], quote: QuoteState): boolean =>
+  tokens.some((__token, index) => isSubjectMarker(tokens, index, quote));
 
 const isActionNoun = (token: Token, next: Token | undefined): boolean =>
   token.posDetail1 === "サ変接続" && next !== undefined && next.basicForm === "する";
@@ -128,21 +326,25 @@ const hasRecipient = (tokens: Token[]): boolean =>
 const needsRecipient = (verb: string | null, tokens: Token[]): boolean =>
   verb !== null && RECIPIENT_VERBS.has(verb.replace(/する$/, "")) && !hasRecipient(tokens);
 
+const PARTIES = ["甲", "乙", "丙"];
+
+const namedParties = (text: string): string[] =>
+  PARTIES.filter((party) => new RegExp(PARTY.source.replace("[甲乙丙]", party)).test(text));
+
 export const actorOptions = (text: string): string[] => {
-  const found = ACTOR_NOUNS.filter((noun) => text.includes(noun));
+  const found = [...ACTOR_NOUNS.filter((noun) => text.includes(noun)), ...namedParties(text)];
   const padded = [...found, ...["会社", "本人"].filter((noun) => !found.includes(noun))];
   return padded.slice(0, Math.max(MIN_OPTIONS, Math.min(MAX_OPTIONS, found.length)));
 };
 
 const sentenceCandidates = (
   article: Article,
-  sentence: string,
-  tokens: Token[],
+  { sentence, tokens, quote }: TokenizedSentence,
   actors: string[],
 ): Candidate[] => {
   const verb = mainVerb(tokens);
   const subject: Candidate[] =
-    verb && isActionVerb(verb) && !hasSubject(tokens)
+    verb && isActionVerb(verb) && !hasSubject(tokens, quote)
       ? [
           {
             articles: [article.label],
@@ -150,7 +352,7 @@ const sentenceCandidates = (
             excerpt: sentence,
             question: `「${verb}」のは誰ですか？`,
             options: actors,
-            reason: "主語が書かれていない",
+            reason: "誰がするかを確かめられない",
           },
         ]
       : [];
@@ -169,12 +371,115 @@ const sentenceCandidates = (
   return [...subject, ...recipient];
 };
 
-export const detectCandidates = (articles: Article[], tokenize: Tokenize): Candidate[] => {
-  const actors = actorOptions(articles.map((article) => article.text).join("\n"));
-  return articles.flatMap((article) => [
-    ...splitSentences(article.text).flatMap((sentence) =>
-      sentenceCandidates(article, sentence, tokenize(sentence), actors),
+type TokenizedSentence = { sentence: string; tokens: Token[]; quote: QuoteState };
+
+// A saved answer is keyed by its question, so two places in one article that would ask the same
+// question get the sentence quoted, and then a count if the sentence itself repeats.
+const questionCounts = (candidates: Candidate[]): Map<string, number> =>
+  candidates.reduce(
+    (counts, { question }) => counts.set(question, (counts.get(question) ?? 0) + 1),
+    new Map<string, number>(),
+  );
+
+const withSentence = (candidate: Candidate): Candidate =>
+  candidate.question.startsWith(`「${candidate.excerpt}」`)
+    ? candidate
+    : { ...candidate, question: `「${candidate.excerpt}」で、${candidate.question}` };
+
+const withCounts = (candidates: Candidate[]): Candidate[] => {
+  const totals = questionCounts(candidates);
+  const seen = new Map<string, number>();
+  return candidates.map((candidate) => {
+    const nth = (seen.get(candidate.question) ?? 0) + 1;
+    seen.set(candidate.question, nth);
+    if ((totals.get(candidate.question) ?? 0) < 2) return candidate;
+    return { ...candidate, question: `${candidate.question}（${nth}か所目）` };
+  });
+};
+
+const distinguishRepeats = (candidates: Candidate[]): Candidate[] => {
+  const totals = questionCounts(candidates);
+  return withCounts(
+    candidates.map((candidate) =>
+      (totals.get(candidate.question) ?? 0) > 1 ? withSentence(candidate) : candidate,
     ),
+  );
+};
+
+// Each sentence keeps its own questions; only whether it starts inside a quotation carries over.
+const tokenizeSentences = (text: string, tokenize: Tokenize): TokenizedSentence[] =>
+  splitSentences(text).reduce<TokenizedSentence[]>((done, sentence) => {
+    const last = done.at(-1);
+    const quote = last === undefined ? NO_QUOTE : quoteStateAfter(last.tokens, last.quote);
+    done.push({ sentence, tokens: tokenize(sentence), quote });
+    return done;
+  }, []);
+
+// An item's first sentence is also read as the line was written, number included: in ①来る, 来る is a
+// verb, alone it is not, and the regulation detector asked about it. Any question either asks stays.
+const withLineReading = (
+  article: Article,
+  first: TokenizedSentence,
+  tokenize: Tokenize,
+): TokenizedSentence[] => {
+  const written = article.line === undefined ? undefined : splitSentences(article.line)[0];
+  return written === undefined ? [first] : [first, { ...first, tokens: tokenize(written) }];
+};
+
+const uniqueQuestions = (candidates: Candidate[]): Candidate[] =>
+  candidates.filter(
+    (candidate, at) =>
+      candidates.findIndex(
+        (other) => other.kind === candidate.kind && other.question === candidate.question,
+      ) === at,
+  );
+
+const sentencesCandidates = (
+  article: Article,
+  sentences: TokenizedSentence[],
+  tokenize: Tokenize,
+  actors: string[],
+): Candidate[] => {
+  const [first, ...rest] = sentences;
+  if (first === undefined) return [];
+  const readings = withLineReading(article, first, tokenize);
+  const fromFirst = readings.flatMap((reading) => sentenceCandidates(article, reading, actors));
+  return [
+    ...uniqueQuestions(fromFirst),
+    ...rest.flatMap((sentence) => sentenceCandidates(article, sentence, actors)),
+  ];
+};
+
+const articleCandidates = (article: Article, tokenize: Tokenize, actors: string[]): Candidate[] => {
+  const sentences = tokenizeSentences(article.text, tokenize);
+  return distinguishRepeats([
+    ...sentencesCandidates(article, sentences, tokenize, actors),
+    ...openListCandidates(article, sentences),
     ...textCandidates(article),
   ]);
+};
+
+// Two lines can both be 第1条; their questions are told apart by which one they come from,
+// or the two would share one saved answer. Counted in one pass, so long texts stay fast.
+const sameLabelNotes = (articles: Article[]): string[] => {
+  const totals = new Map<string, number>();
+  articles.forEach((article) => totals.set(article.label, (totals.get(article.label) ?? 0) + 1));
+  const seen = new Map<string, number>();
+  return articles.map(({ label }) => {
+    const nth = (seen.get(label) ?? 0) + 1;
+    seen.set(label, nth);
+    return (totals.get(label) ?? 0) > 1 ? `（${nth}つ目の${label}）` : "";
+  });
+};
+
+export const detectCandidates = (articles: Article[], tokenize: Tokenize): Candidate[] => {
+  const actors = actorOptions(articles.map((article) => article.text).join("\n"));
+  const notes = sameLabelNotes(articles);
+  return articles.flatMap((article, index) => {
+    const note = notes[index];
+    return articleCandidates(article, tokenize, actors).map((candidate) => ({
+      ...candidate,
+      question: `${note}${candidate.question}`,
+    }));
+  });
 };

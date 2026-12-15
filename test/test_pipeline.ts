@@ -16,7 +16,14 @@ import {
   type Deps,
   type Io,
 } from "../src/node/pipeline.js";
-import { examplePath, formalizationOf, loadExample, loadExampleState } from "./helpers.js";
+import {
+  examplePath,
+  formalizationOf,
+  lit,
+  loadExample,
+  loadExampleState,
+  rule,
+} from "./helpers.js";
 
 type Script = { confirms: boolean[]; inputs: string[] };
 
@@ -79,7 +86,10 @@ describe("askStep", () => {
     assert.deepEqual(state.answers, [
       { questionId: "q1", articles: ["第3条"], question: "どちら？", answer: "してもよい" },
     ]);
-    assert.equal(io.lines[0], "曖昧な箇所が 1 つあります。");
+    assert.deepEqual(io.lines.slice(0, 2), [
+      "文章の種類: 規程（言葉の手がかりから判断しました）",
+      "曖昧な箇所が 1 つあります。",
+    ]);
   });
 
   it("clears an old formalization, since the answers changed", async () => {
@@ -96,7 +106,141 @@ describe("askStep", () => {
   });
 });
 
+describe("askStep on vague amounts", () => {
+  it("saves each amount question with its wording and options", async () => {
+    const text = "第1条 会社は旅費をおおむね支給し、日当を若干支給する。";
+    const io = { ...fakeIo(), choose: async (__q: string, options: string[]) => options[0] };
+    const state = await askStep(text, emptyState("x"), deps({ io }));
+    const amounts = state.answers.filter((answer) => answer.question.includes("どれだけ"));
+    assert.deepEqual(
+      amounts.map((answer) => [answer.question, answer.answer]),
+      [
+        ["「おおむね」は、どれだけを指しますか？", "数を書き足す"],
+        ["「若干」は、どれだけを指しますか？", "数を書き足す"],
+      ],
+    );
+  });
+});
+
+describe("askStep with two lines of the same number", () => {
+  it("keeps a separate answer for each line, so the two can be answered differently", async () => {
+    const text = "第1条 社員は速やかに上長へ報告する。\n第1条 会社は速やかに本人に通知する。";
+    const picks = ["期限を書き足す（例: 3営業日以内）", "期限は決めない（目安でよい）"];
+    const io = { ...fakeIo(), choose: async () => picks.shift() ?? "" };
+    const state = await askStep(text, emptyState("x"), deps({ io }));
+    const deadlines = state.answers.filter((answer) => answer.question.includes("いつまで"));
+    assert.deepEqual(
+      deadlines.map((answer) => [answer.question, answer.answer]),
+      [
+        [
+          "（1つ目の第1条）「速やかに」は、具体的にいつまでですか？",
+          "期限を書き足す（例: 3営業日以内）",
+        ],
+        [
+          "（2つ目の第1条）「速やかに」は、具体的にいつまでですか？",
+          "期限は決めない（目安でよい）",
+        ],
+      ],
+    );
+  });
+});
+
+describe("askStep with the kind of document", () => {
+  it("gives the model the mechanical candidates, and keeps two deadlines as two answers", async () => {
+    const text = "第1条 社員は速やかに申請し、直ちに上長へ報告する。";
+    const prompts: Prompt[] = [];
+    await askStep(
+      text,
+      emptyState("x"),
+      deps({ generate: fakeGenerate({ questions: { questions: [] } }, prompts) }),
+    );
+    assert.match(
+      prompts[0].user,
+      /## 怪しい箇所の候補\n- \[第1条\] vague_deadline: 「速やかに」は/,
+    );
+    const state = await askStep(text, emptyState("x"), deps({}));
+    const asked = state.answers.filter((answer) => answer.question.includes("具体的にいつまで"));
+    assert.deepEqual(
+      asked.map((answer) => answer.question),
+      ["「速やかに」は、具体的にいつまでですか？", "「直ちに」は、具体的にいつまでですか？"],
+    );
+  });
+
+  it("shows the kind without a model, and gives it to the model with what to look at", async () => {
+    const contract = "第1条 甲は乙に業務を委託する。\n第2条 乙は速やかに甲に報告する。";
+    const plain = fakeIo();
+    await askStep(contract, emptyState("x"), deps({ io: plain }));
+    assert.equal(plain.lines[0], "文章の種類: 契約書（言葉の手がかりから判断しました）");
+    const prompts: Prompt[] = [];
+    const generate = fakeGenerate({ questions: { questions: [] } }, prompts);
+    await askStep(contract, emptyState("x"), deps({ generate }));
+    assert.match(prompts[0].user, /## 文章の種類\n契約書（特に見るところ/);
+  });
+});
+
+describe("askStep and formalizeStep on numbered items", () => {
+  it("name each item by the same label when saving, prompting and listing", async () => {
+    const text = "1. 速やかに送る。\n② 保管する。";
+    const io = { ...fakeIo(), choose: async (__q: string, options: string[]) => options[0] };
+    const asked = await askStep(text, emptyState("x"), deps({ io }));
+    assert.deepEqual(
+      asked.answers.map((answer) => answer.articles),
+      [["1.（1行目）"]],
+    );
+    const first = {
+      ...rule("r", [], "all", [lit("A")]),
+      article: "1.（1行目）",
+      source: "速やかに送る。",
+    };
+    const prompts: Prompt[] = [];
+    const listed = fakeIo();
+    const generate = fakeGenerate({ formalizations: [formalizationOf(["A"], [first])] }, prompts);
+    await formalizeStep(text, asked, deps({ io: listed, generate }));
+    assert.ok(prompts[0].user.includes("1.（1行目） 速やかに送る。\n②（2行目） 保管する。"));
+    assert.ok(prompts[0].user.includes("- [1.（1行目）] "));
+    assert.deepEqual(
+      listed.lines.filter((line) => line.includes("式にしなかった条文")),
+      ["  （式にしなかった条文）②（2行目） 保管する。"],
+    );
+  });
+});
+
 describe("formalizeStep", () => {
+  it("tells the model the kind of document, and names the articles no rule covers", async () => {
+    const formalization = loadExample("出張規程.tadashi.json");
+    const partial = { ...formalization, rules: formalization.rules.slice(1) };
+    const prompts: Prompt[] = [];
+    const io = fakeIo();
+    const generate = fakeGenerate({ formalizations: [partial] }, prompts);
+    await formalizeStep(sourceText, emptyState("x"), deps({ io, generate }));
+    assert.match(prompts[0].user, /## 文章の種類\n規程/);
+    const leftOut = io.lines.filter((line) => line.includes("式にしなかった条文"));
+    assert.deepEqual(leftOut, [
+      `  （式にしなかった条文）${formalization.rules[0].article} ${formalization.rules[0].source}`,
+    ]);
+  });
+
+  it("lists every article no rule covers, in order, before asking to confirm", async () => {
+    const text = "お知らせ\n① ご利用ありがとうございます。";
+    const shown: string[][] = [];
+    const io = fakeIo();
+    const confirming = {
+      ...io,
+      confirm: async () => {
+        shown.push(io.lines.filter((line) => line.includes("式にしなかった条文")));
+        return true;
+      },
+    };
+    const generate = fakeGenerate({ formalizations: [formalizationOf([], [])] });
+    await formalizeStep(text, emptyState("x"), deps({ io: confirming, generate }));
+    assert.deepEqual(shown, [
+      [
+        "  （式にしなかった条文）1行目 お知らせ",
+        "  （式にしなかった条文）①（2行目） ご利用ありがとうございます。",
+      ],
+    ]);
+  });
+
   it("records the text it read", async () => {
     const formalization = loadExample("出張規程.tadashi.json");
     const generate = fakeGenerate({ formalizations: [formalization] });
@@ -229,5 +373,11 @@ describe("verifyStep", () => {
       1,
     );
     await assert.rejects(verifyStep(emptyState("x"), deps({})), /まだ論理式がありません/);
+  });
+
+  it("refuses a saved formula whose assumption contradicts itself", async () => {
+    const broken = formalizationOf(["A"], [], [[lit("A"), lit("A", true)]]);
+    const saved = { ...emptyState("x"), formalization: broken };
+    await assert.rejects(verifyStep(saved, deps({})), /前提「assume1」が、同じ性質を/);
   });
 });

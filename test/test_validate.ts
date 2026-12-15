@@ -5,6 +5,16 @@ import { validateFormalization } from "../src/core/validate.js";
 import { formalizationOf, lit, loadExample, rule } from "./helpers.js";
 
 describe("validateFormalization", () => {
+  it("rejects an assumption that says a property both holds and does not", () => {
+    const broken = formalizationOf(["A", "B"], [], [[lit("A"), lit("B"), lit("A", true)]]);
+    assert.deepEqual(validateFormalization(broken), [
+      "前提「assume1」が、同じ性質を満たすとも満たさないとも言っています",
+    ]);
+    assert.deepEqual(validateFormalization(formalizationOf(["A"], [], [[lit("A"), lit("A")]])), []);
+    const twoNames = formalizationOf(["A", "B"], [], [[lit("A"), lit("B", true)]]);
+    assert.deepEqual(validateFormalization(twoNames), []);
+  });
+
   it("accepts the examples", () => {
     assert.deepEqual(validateFormalization(loadExample("出張規程.tadashi.json")), []);
   });

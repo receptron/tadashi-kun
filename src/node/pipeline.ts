@@ -1,5 +1,7 @@
 import { splitArticles, type Article } from "../core/articles.js";
+import { unformalizedArticles } from "../core/coverage.js";
 import { detectCandidates, type Tokenize } from "../core/detect.js";
+import { DOCUMENT_KIND_NAMES, guessDocumentKind } from "../core/documentKind.js";
 import { describeAnalysis, describeFormalization } from "../core/explain.js";
 import { generateLean } from "../core/lean.js";
 import { judgeLeanRun, type LeanRun, type LeanVerdict } from "../core/leanOutput.js";
@@ -31,10 +33,12 @@ export type Deps = {
 export type VerifyResult = { analysis: Analysis; lean: LeanVerdict | null };
 
 const findQuestions = async (articles: Article[], deps: Deps): Promise<Question[]> => {
+  const kind = guessDocumentKind(articles);
+  deps.io.print(`文章の種類: ${DOCUMENT_KIND_NAMES[kind]}（言葉の手がかりから判断しました）`);
   const candidates = detectCandidates(articles, deps.tokenize);
   if (deps.generate === null) return candidatesToQuestions(candidates);
-  const refined = await deps.generate(questionListSchema, buildRefinePrompt(articles, candidates));
-  return refined.questions;
+  const prompt = buildRefinePrompt(articles, candidates, kind);
+  return (await deps.generate(questionListSchema, prompt)).questions;
 };
 
 const askOne = async (question: Question, io: Io): Promise<Answer> => {
@@ -58,11 +62,14 @@ export const askStep = async (text: string, state: State, deps: Deps): Promise<S
   return { ...state, sourceDigest: sourceDigest(text), answers, formalization: null };
 };
 
-const printFormalization = (formalization: Formalization, io: Io): void => {
+const printFormalization = (text: string, formalization: Formalization, io: Io): void => {
   io.print("");
   io.print("条文を次のように読みました:");
   describeFormalization(formalization).forEach((line) => io.print(`  ${line}`));
   formalization.limitations.forEach((line) => io.print(`  （式に入れていないこと）${line}`));
+  unformalizedArticles(splitArticles(text), formalization).forEach((article) =>
+    io.print(`  （式にしなかった条文）${article.label} ${article.text}`),
+  );
 };
 
 const reviseOnce = async (
@@ -87,7 +94,7 @@ const formalizeRound = async (
   const problems = validateFormalization(formalization);
   if (problems.length > 0)
     return formalizeRound(text, state, deps, generate, [...feedback, ...problems], round + 1);
-  printFormalization(formalization, deps.io);
+  printFormalization(text, formalization, deps.io);
   if (await deps.io.confirm("この読み方で合っていますか？")) return formalization;
   const correction = await deps.io.input("どこが違いますか？");
   return formalizeRound(text, state, deps, generate, [...feedback, correction], round + 1);

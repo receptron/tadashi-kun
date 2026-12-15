@@ -1,4 +1,4 @@
-import { splitArticles } from "./articles.js";
+import { splitArticleLines } from "./articles.js";
 
 export type SourceStatus = "unknown" | "unchanged" | "changed";
 
@@ -31,7 +31,7 @@ const cyrb53 = (text: string): number => {
 };
 
 export const sourceDigest = (text: string): string =>
-  `${DIGEST_PREFIX}${cyrb53(JSON.stringify(splitArticles(text))).toString(HEX_RADIX)}`;
+  `${DIGEST_PREFIX}${cyrb53(JSON.stringify(splitArticleLines(text))).toString(HEX_RADIX)}`;
 
 export const compareSource = (
   savedDigest: string | undefined,

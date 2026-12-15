@@ -3,7 +3,14 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { filledFieldNames, filledFieldsMessage, freeTextContents } from "../src/core/pdfText.js";
+import {
+  filledFieldNames,
+  filledFieldsMessage,
+  freeTextContents,
+  joinWrappedLines,
+} from "../src/core/pdfText.js";
+import { splitArticles } from "../src/core/articles.js";
+import { detectCandidates } from "../src/core/detect.js";
 import { htmlToText } from "../src/core/htmlText.js";
 import { FORM_VALUES_MESSAGE, hasFormValues } from "../src/core/htmlForms.js";
 import { readDocumentText } from "../src/node/readDocument.js";
@@ -94,5 +101,22 @@ describe("readDocumentText on a web page with form values", () => {
     } finally {
       await rm(folder, { recursive: true, force: true });
     }
+  });
+});
+
+describe("joinWrappedLines with circled numbers", () => {
+  it("joins a line that starts with a circled number, so a wrapped reference keeps its sentence", () => {
+    const long = "① 申請はこの様式で行い、上長が内容を確かめてから総務部に回す";
+    assert.equal(joinWrappedLines(`${long}\n② 承認する`), `${long}② 承認する`);
+    const short = "① 申請する。";
+    assert.equal(joinWrappedLines(`${long}。\n${short}`), `${long}。\n${short}`);
+    ["①を使用しない。", "①、②を使用しない。", "①及び②を使用しない。", "① を使用しない。"].forEach(
+      (next) => {
+        const wrapped = joinWrappedLines(`第1条 社員は全員、別紙の様式\n${next}`);
+        assert.equal(wrapped.split("\n").length, 1, wrapped);
+        const kinds = detectCandidates(splitArticles(wrapped), () => []).map((c) => c.kind);
+        assert.ok(kinds.includes("negation_scope"), wrapped);
+      },
+    );
   });
 });

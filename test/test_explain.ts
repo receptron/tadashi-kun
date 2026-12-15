@@ -5,6 +5,7 @@ import {
   describeAssumption,
   describeFormalization,
   describeRule,
+  NO_RULES_MESSAGE,
 } from "../src/core/explain.js";
 import { analyze } from "../src/core/solve.js";
 import { formalizationOf, lit, loadExample, rule } from "./helpers.js";
@@ -60,7 +61,22 @@ describe("describeAnalysis", () => {
   it("shows the model when there is no conflict", () => {
     const formalization = loadExample("出張規程-修正版.tadashi.json");
     const lines = describeAnalysis(formalization, analyze(formalization));
-    assert.equal(lines[0], "矛盾は見つかりませんでした。全部の条文と前提を同時に満たす例:");
+    assert.equal(lines[0], "矛盾は見つかりませんでした。式にした規則と前提を全部同時に満たす例:");
     assert.equal(lines.length, 3);
+  });
+
+  it("says there is nothing to check when no rule was formalized", () => {
+    const empty = formalizationOf([], []);
+    assert.deepEqual(describeAnalysis(empty, analyze(empty)), [NO_RULES_MESSAGE]);
+    assert.match(NO_RULES_MESSAGE, /^式にした規則が一つもないので、矛盾を調べるものがありません。/);
+  });
+
+  it("says a conflict needs every formalized rule when it does", () => {
+    const both = formalizationOf(
+      ["A"],
+      [rule("r1", [], "all", [lit("A")]), rule("r2", [], "all", [lit("A", true)])],
+    );
+    const lines = describeAnalysis(both, analyze(both));
+    assert.equal(lines.at(-1), "  この矛盾を示すには、式にした全部の規則が要ります。");
   });
 });

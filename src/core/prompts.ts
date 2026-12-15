@@ -1,5 +1,11 @@
-import type { Article } from "./articles.js";
+import { renderedLine, type Article } from "./articles.js";
 import type { Candidate } from "./detect.js";
+import {
+  ambiguityFocus,
+  DOCUMENT_KIND_NAMES,
+  guessDocumentKind,
+  type DocumentKind,
+} from "./documentKind.js";
 import type { Answer } from "./state.js";
 
 export const MAX_QUESTIONS = 8;
@@ -7,24 +13,27 @@ export const MAX_QUESTIONS = 8;
 export type Prompt = { system: string; user: string };
 
 const REFINE_SYSTEM = [
-  "あなたは日本語の社内規程を読み、論理として二通りに読める箇所を見つける校閲者です。",
-  "入力は条文の一覧と、機械的に拾った「怪しい箇所」の候補です。",
+  "あなたは日本語の文章（社内規程・契約書・手順書・仕様書・お知らせなど）を読み、論理として二通りに読める箇所を見つける校閲者です。",
+  "入力は文章の種類と、特に見るところ、条文（段落や項目）の一覧、機械的に拾った「怪しい箇所」の候補です。",
   "候補のうち、読み方によって条文の論理（誰が・いつ・どの場合に・何をする／しない）が変わるものだけを、書いた人への質問にしてください。",
   "読み方が一つに決まるもの、論理に関係しない言い回しの問題は捨ててください。",
   "候補にない曖昧さでも、条文どうしの関係（ある条文が別の条文の例外か、範囲が重なっていないか）が二通りに読めるなら、質問を足してください。",
+  "同じものを条文ごとに違う言葉で呼んでいて、同じものか別のものかで論理が変わるときも、質問を足してください。",
+  "articles には、条文の一覧の行頭にある番号をそのまま書いてください。",
+  "候補の質問に「（2か所目）」「（2つ目の第1条）」や引用した文が付いているときは、どこの話かが分かるよう、それを質問に残してください。",
   `質問は多くても ${MAX_QUESTIONS} 個、選択肢は 2〜4 個、平易な日本語で書いてください。`,
   "id は q1, q2, ... と順に振ってください。",
 ].join("\n");
 
 const FORMALIZE_SYSTEM = [
-  "あなたは日本語の規程を、決まった形の論理式のデータに直す担当者です。",
+  "あなたは日本語の文章（社内規程・契約書・手順書・仕様書・お知らせなど）を、決まった形の論理式のデータに直す担当者です。",
   "",
   "データの意味:",
   "- entity: 条文が語っている対象（例: 出張）。対象は一種類だけです。",
   "- predicates: 対象一つについての性質。id は英字で始まる英語（例: DayTrip）、label は日本語の文（例: 日帰りである）。",
   "- rules: 条文ごとの式。「すべての対象 t について、when のリテラルを全部満たすなら、then のリテラルを all なら全部、any なら一つ以上満たす」。",
   "  when が空なら常に効きます。禁止（〜しない）は then に negated: true のリテラルを置きます。",
-  "  一つの条文が二つの式になるときは rule3a, rule3b のように id を分けます。article と source には、もとの条文の番号と文章をそのまま入れます。",
+  "  一つの条文が二つの式になるときは rule3a, rule3b のように id を分けます。article には条文の一覧の行頭の番号（例: 第3条、1.（4行目）、2行目）を一字も変えずに入れ、source には番号を除いた条文の文章をそのまま入れます。",
   "- assumptions: 「このような対象が少なくとも一つある」という前提。条文が特別扱いしている場合（例: 日帰りの出張）と、その反対の場合（例: 泊まりの出張）について、それぞれ足してください。",
   "- limitations: 式に表せなかったこと（数や日付の比較、時間の前後、対象どうしの関係、義務と許可の区別など）。",
   "",
@@ -32,10 +41,13 @@ const FORMALIZE_SYSTEM = [
   "- 書いた人の答えがあれば、答えに合う読み方を必ず選びます。",
   "- 「してもよい」「しなくてよい」（許可）は条件を足さないので、式にしないで limitations に書きます。",
   "- 条文の文面にない条件を足さないでください。矛盾があっても直さず、そのまま式にしてください。矛盾を見つけるのは後の段階の仕事です。",
+  "- 見出し、あいさつ、説明だけの文など、決まりを述べていない条文は式にせず、limitations に条文の番号と理由を書いてください。",
+  "- 式にしなかった決まりや、式にしなかった部分は、どれも limitations に、条文の一覧の行頭の番号と、式にしなかった理由を書いてください。",
+  "- 一つの条文に、式にできる決まりと式にできない部分（二者の関係、数の比較など）が混ざっているときは、それぞれ単独で求められている決まりのうち、式にできるものは式にし、式にできない部分だけを limitations に書きます。「AするかBする」のような選び方の一方が式にできないときは、式にできる側だけを残すと義務が強くなりすぎるので、その決まり全体を式にせず limitations に書いてください。ただし、式にできない部分が決まりの効く場合を変える条件（例:「金額が1万円以上なら承認を要する」の金額の比較）なら、その決まりは条件を外して式にせず、式にしなかったことと理由を limitations に書いてください。条件を外すと、決まりが広く効きすぎるためです。",
+  "- 答えが「書き足す」「決めない（目安でよい）」のような直し方の選択なら、選んだ向き（例:「挙げたもの以外も入る」）は守り、まだ書かれていない中身（例: 何が入るか、何日以内か）だけを決まっていないこととして limitations に書いてください。中身を推測して足さないでください。",
 ].join("\n");
 
-const articleLines = (articles: Article[]): string =>
-  articles.map((article) => `${article.label} ${article.text}`).join("\n");
+const articleLines = (articles: Article[]): string => articles.map(renderedLine).join("\n");
 
 const candidateLines = (candidates: Candidate[]): string =>
   candidates.length === 0
@@ -47,16 +59,41 @@ const candidateLines = (candidates: Candidate[]): string =>
         )
         .join("\n");
 
-const answerLines = (answers: Answer[]): string =>
-  answers.length === 0
+// Answers saved before items were numbered name 「3行目」; show the label the list uses now.
+const LINE_NOTE = /（([0-9]+行目)）$/;
+
+const currentLabels = (articles: Article[]): Map<string, string> =>
+  articles.reduce((labels, article) => {
+    const note = LINE_NOTE.exec(article.label)?.[1];
+    return note === undefined || labels.has(note) ? labels : labels.set(note, article.label);
+  }, new Map<string, string>());
+
+const answerLines = (articles: Article[], answers: Answer[]): string => {
+  const current = currentLabels(articles);
+  return answers.length === 0
     ? "（答えなし）"
     : answers
-        .map((answer) => `- [${answer.articles.join("・")}] ${answer.question} → ${answer.answer}`)
+        .map((answer) => {
+          const labels = answer.articles.map((reference) => current.get(reference) ?? reference);
+          return `- [${labels.join("・")}] ${answer.question} → ${answer.answer}`;
+        })
         .join("\n");
+};
 
-export const buildRefinePrompt = (articles: Article[], candidates: Candidate[]): Prompt => ({
+const kindLines = (kind: DocumentKind): string =>
+  `## 文章の種類\n${DOCUMENT_KIND_NAMES[kind]}（特に見るところ: ${ambiguityFocus(kind)}）`;
+
+export const buildRefinePrompt = (
+  articles: Article[],
+  candidates: Candidate[],
+  kind: DocumentKind = guessDocumentKind(articles),
+): Prompt => ({
   system: REFINE_SYSTEM,
-  user: `## 条文\n${articleLines(articles)}\n\n## 怪しい箇所の候補\n${candidateLines(candidates)}`,
+  user: [
+    kindLines(kind),
+    `## 条文\n${articleLines(articles)}`,
+    `## 怪しい箇所の候補\n${candidateLines(candidates)}`,
+  ].join("\n\n"),
 });
 
 export const buildFormalizePrompt = (
@@ -65,8 +102,9 @@ export const buildFormalizePrompt = (
   feedback: string[] = [],
 ): Prompt => {
   const sections = [
+    kindLines(guessDocumentKind(articles)),
     `## 条文\n${articleLines(articles)}`,
-    `## 書いた人の答え\n${answerLines(answers)}`,
+    `## 書いた人の答え\n${answerLines(articles, answers)}`,
   ];
   const correction =
     feedback.length > 0

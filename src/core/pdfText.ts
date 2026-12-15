@@ -2,6 +2,8 @@
 // break after it is the page layout rather than the author's.
 const WRAP_RATIO = 0.8;
 const SENTENCE_END = /[。．.！？!?：:）)」』]$/;
+// A circled number does not start a block: as often as an item, it is a reference that wrapped
+// (様式\n①、②を使用しない), and splitting there loses questions; joining keeps every word.
 const BLOCK_START =
   /^(第\s*[0-9０-９一二三四五六七八九十百千]+\s*条|[0-9０-９]+[.．、)）]|[(（][0-9０-９一二三四五六七八九十]+[)）]|[・•\-－*])/;
 const LATIN_END = /[A-Za-z0-9,;]$/;

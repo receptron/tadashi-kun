@@ -1,0 +1,68 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { splitArticles } from "../src/core/articles.js";
+import { buildFormalizePrompt, buildRefinePrompt } from "../src/core/prompts.js";
+
+const contract = splitArticles("第1条 甲は乙に業務を委託する。\n第2条 乙は速やかに甲に報告する。");
+
+describe("buildRefinePrompt", () => {
+  it("guesses the kind when the caller does not give one, and tells the model what to look at", () => {
+    const prompt = buildRefinePrompt(contract, []);
+    assert.match(prompt.user, /## 文章の種類\n契約書（特に見るところ: どちらの当事者の義務か/);
+    assert.match(buildRefinePrompt(contract, [], "procedure").user, /## 文章の種類\n手順書/);
+  });
+
+  it("asks for exact labels and for terms that name one thing two ways", () => {
+    const { system } = buildRefinePrompt(contract, []);
+    assert.match(system, /行頭にある番号をそのまま/);
+    assert.match(system, /違う言葉で呼んで/);
+  });
+});
+
+describe("article lines in both prompts", () => {
+  it("lists each article with the exact label a rule must copy", () => {
+    const articles = splitArticles("手順\n1. 申請する。\n第2条 承認する。");
+    const lines = "## 条文\n1行目 手順\n1.（2行目） 申請する。\n第2条 承認する。";
+    assert.ok(buildRefinePrompt(articles, []).user.includes(lines));
+    assert.ok(buildFormalizePrompt(articles, []).user.includes(lines));
+  });
+});
+
+describe("buildFormalizePrompt", () => {
+  it("tells the model the kind, the exact labels, what to leave out and what is still open", () => {
+    const prompt = buildFormalizePrompt(contract, []);
+    assert.match(prompt.user, /## 文章の種類\n契約書/);
+    assert.match(prompt.system, /一字も変えずに/);
+    assert.match(prompt.system, /決まりを述べていない条文は式にせず/);
+    assert.match(prompt.system, /その決まりは条件を外して式にせず/);
+    assert.match(prompt.system, /選んだ向き（例:「挙げたもの以外も入る」）は守り/);
+    assert.match(prompt.system, /中身を推測して足さないでください/);
+    assert.match(
+      buildRefinePrompt([], []).system,
+      /「（2か所目）」「（2つ目の第1条）」や引用した文が付いているときは、どこの話かが分かるよう、それを質問に残してください/,
+    );
+    assert.match(
+      prompt.system,
+      /式にしなかった部分は、どれも limitations に、条文の一覧の行頭の番号と、式にしなかった理由/,
+    );
+    assert.match(
+      prompt.system,
+      /単独で求められている決まりのうち、式にできるものは式にし、式にできない部分だけを limitations/,
+    );
+    assert.match(prompt.system, /選び方の一方が式にできないときは、[^。]*その決まり全体を式にせず/);
+    assert.match(prompt.system, /source には番号を除いた条文の文章をそのまま入れます/);
+    assert.match(prompt.user, /契約書（特に見るところ: どちらの当事者の義務か/);
+  });
+
+  it("names an answer saved against a line by the item label the list uses now", () => {
+    const articles = splitArticles("手順\n1. 速やかに申請する。");
+    const answer = {
+      questionId: "q1",
+      articles: ["2行目", "第9条"],
+      question: "いつ？",
+      answer: "3日",
+    };
+    const prompt = buildFormalizePrompt(articles, [answer]);
+    assert.match(prompt.user, /- \[1\.（2行目）・第9条\] いつ？ → 3日/);
+  });
+});
