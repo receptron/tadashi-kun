@@ -308,6 +308,42 @@ describe("detectCandidates on the actor of the final action and repeated questio
   });
 });
 
+describe("detectCandidates on the shape between an actor and the action", () => {
+  before(async () => {
+    state.tokenize = await createTokenizer();
+  });
+
+  it("reads the shape by part of speech: time words, bare nouns, にする and quotations ask", () => {
+    const subjectQuestion = (text: string): string | undefined =>
+      detectCandidates(splitArticles(`第1条 ${text}`), state.tokenize).find(
+        (candidate) => candidate.kind === "missing_subject",
+      )?.question;
+    const asked: [string, string][] = [
+      ["顧客が到着次第、受付を開始する。", "「開始する」のは誰ですか？"],
+      ["甲が死亡直後に口座を凍結する。", "「凍結する」のは誰ですか？"],
+      ["甲が死亡後、口座を凍結する。", "「凍結する」のは誰ですか？"],
+      ["甲が死亡以降、口座を凍結する。", "「凍結する」のは誰ですか？"],
+      ["顧客が不在、荷物を持ち帰る。", "「持ち帰る」のは誰ですか？"],
+      ["甲が作成した文書を無効にする。", "「無効にする」のは誰ですか？"],
+      ["顧客が指定した口座を振込先とする。", "「振込先とする」のは誰ですか？"],
+      ["「甲は契約を解除する」と記載する。", "「記載する」のは誰ですか？"],
+      ["「顧客は無料」と表示する。", "「表示する」のは誰ですか？"],
+      ["甲が作成した文書は無効だ。", "「作成する」のは誰ですか？"],
+    ];
+    asked.forEach(([text, question]) => assert.equal(subjectQuestion(text), question, text));
+    [
+      "顧客が到着次第、社員が受付を開始する。",
+      "甲が文書を無効にする。",
+      "社員が口座を振込先とする。",
+      "社員は「顧客は無料」と表示する。",
+      "社員が上長へ申請書を提出しなければならない。",
+      "社員が旅費を精算してください。",
+      "会社が社員に旅費を支給する。",
+      "社員が報告することとする。",
+    ].forEach((text) => assert.equal(subjectQuestion(text), undefined, text));
+  });
+});
+
 describe("detectCandidates offers the choices in a fixed order", () => {
   before(async () => {
     state.tokenize = await createTokenizer();

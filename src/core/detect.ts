@@ -2,7 +2,13 @@ import type { Article } from "./articles.js";
 import { splitSentences } from "./articles.js";
 import { PARTY } from "./documentKind.js";
 
-export type Token = { surface: string; pos: string; posDetail1: string; basicForm: string };
+export type Token = {
+  surface: string;
+  pos: string;
+  posDetail1: string;
+  posDetail2?: string;
+  basicForm: string;
+};
 
 export type Tokenize = (text: string) => Token[];
 
@@ -166,48 +172,94 @@ const isSubjectAt = (tokens: Token[], index: number): boolean => {
   return !PARTIES.includes(actor.surface) || !KANJI_END.test(tokens[index - 2]?.surface ?? "");
 };
 
-// A が-marked actor counts as the subject only when plain words alone (nouns, the case particles
-// below, commas, adverbs) stand between it and the final action. Anything else may be a clause of
-// its own: 顧客が指定した書類を describes a noun, 甲が死亡した場合は sets a condition whose actor is
-// not the one who acts, 顧客が不在時は starts a new topic. Those ask; this deliberately asks about
-// some sentences that do name the actor, such as 社員が出張する場合は申請する.
+// A が-marked actor counts as the subject of the final action only in one permitted shape, read
+// from parts of speech rather than word lists: between them stand only noun phrases that end in a
+// case particle (旅費を, 上長へ), adverbs, and commas after a particle; and after the action come
+// only endings (しなければならない, してください). Anything else may be a clause with its own actor
+// — 到着次第、 死亡直後に 不在、 作成した文書を — and asks. This deliberately asks about some
+// sentences that do name the actor, such as 社員が出張する場合は申請する.
 const CASE_PARTICLES = new Set(["を", "に", "へ", "から", "まで", "より"]);
+const PLAIN_NOUNS = new Set(["一般", "固有名詞", "サ変接続", "代名詞", "数"]);
 
-// 不在時に and 入院中に set a time whose actor need not be the one who acts.
-const TIME_WORDS = new Set([
-  "時",
-  "中",
-  "前",
-  "後",
-  "際",
-  "間",
-  "以前",
-  "以後",
-  "以降",
-  "頃",
-  "うち",
-]);
+const isPlainNoun = (token: Token | undefined): boolean =>
+  token?.pos === "名詞" && PLAIN_NOUNS.has(token.posDetail1);
 
-const isPlain = (token: Token): boolean =>
-  (token.pos === "名詞" && !TIME_WORDS.has(token.surface)) ||
-  (token.pos === "助詞" && CASE_PARTICLES.has(token.surface)) ||
-  (token.pos === "記号" && token.posDetail1 === "読点") ||
-  token.pos === "副詞";
+// 総務部へ and 申請書を name a place or a thing; 入院中に, 不在時、 and 到着次第 set a time, and the
+// dictionary marks those time words as usable like adverbs (副詞可能).
+const isPlainSuffix = (token: Token): boolean =>
+  token.pos === "名詞" && token.posDetail1 === "接尾" && token.posDetail2 !== "副詞可能";
 
-const isFinalAction = (token: Token, next: Token | undefined): boolean =>
-  isActionNoun(token, next) ||
-  (token.pos === "動詞" && token.posDetail1 === "自立" && token.basicForm !== "する");
+const isCaseParticle = (token: Token | undefined): boolean =>
+  token?.pos === "助詞" && CASE_PARTICLES.has(token.surface);
 
-const finalActionAt = (tokens: Token[]): number =>
-  tokens.reduce((last, token, at) => (isFinalAction(token, tokens[at + 1]) ? at : last), -1);
+const isPlainStep = (token: Token, previous: Token | undefined): boolean => {
+  if (isPlainNoun(token) || isPlainSuffix(token)) return true;
+  if (isCaseParticle(token)) return previous?.pos === "名詞";
+  if (token.pos === "記号" && token.posDetail1 === "読点") return previous?.pos !== "名詞";
+  return token.pos === "副詞";
+};
 
-const governsFinalAction = (tokens: Token[], index: number): boolean =>
-  tokens.slice(index + 1, Math.max(index + 1, finalActionAt(tokens))).every(isPlain);
+// The last action and where its phrase starts and ends: 申請(する), 持ち帰る, or 無効(に)(する).
+type ActionSpan = { start: number; end: number; verb: string };
+
+const isComplement = (token: Token | undefined): boolean =>
+  token !== undefined &&
+  (isPlainNoun(token) || isPlainSuffix(token) || token.posDetail1 === "形容動詞語幹");
+
+const isComplementAction = (tokens: Token[], at: number): boolean =>
+  tokens[at].pos === "動詞" &&
+  tokens[at].basicForm === "する" &&
+  tokens[at - 1]?.pos === "助詞" &&
+  (tokens[at - 1].surface === "に" || tokens[at - 1].surface === "と") &&
+  isComplement(tokens[at - 2]);
+
+// 振込先とする names the whole noun run 振込先, not just its suffix 先.
+const complementStart = (tokens: Token[], last: number): number =>
+  last > 0 && isComplement(tokens[last - 1]) ? complementStart(tokens, last - 1) : last;
+
+const actionAt = (tokens: Token[], at: number): ActionSpan | null => {
+  const token = tokens[at];
+  if (isActionNoun(token, tokens[at + 1]))
+    return { start: at, end: at + 1, verb: `${token.surface}する` };
+  if (isComplementAction(tokens, at)) {
+    const start = complementStart(tokens, at - 2);
+    const words = tokens.slice(start, at).map((word) => word.surface);
+    return { start, end: at, verb: `${words.join("")}する` };
+  }
+  const isVerb = token.pos === "動詞" && token.posDetail1 === "自立" && token.basicForm !== "する";
+  return isVerb ? { start: at, end: at, verb: token.basicForm } : null;
+};
+
+export const lastAction = (tokens: Token[]): ActionSpan | null =>
+  tokens.reduce<ActionSpan | null>((last, __token, at) => actionAt(tokens, at) ?? last, null);
+
+const isEnding = (token: Token): boolean =>
+  ["動詞", "助動詞", "記号"].includes(token.pos) ||
+  (token.pos === "助詞" && (token.posDetail1 === "接続助詞" || token.surface === "と")) ||
+  (token.pos === "名詞" && token.posDetail1 === "非自立");
+
+const governsFinalAction = (tokens: Token[], index: number): boolean => {
+  const action = lastAction(tokens);
+  if (action === null || action.start <= index) return false;
+  const between = tokens.slice(index + 1, action.start);
+  const plain = between.every((token, at) => isPlainStep(token, tokens[index + at]));
+  return plain && tokens.slice(action.end + 1).every(isEnding);
+};
+
+// 「甲は契約を解除する」と記載する: a topic inside a quotation is not the one who writes it.
+const isQuoted = (tokens: Token[], index: number): boolean =>
+  tokens
+    .slice(0, index)
+    .reduce(
+      (depth, token) =>
+        depth + (token.posDetail1 === "括弧開" ? 1 : token.posDetail1 === "括弧閉" ? -1 : 0),
+      0,
+    ) > 0;
 
 const isSubjectMarker = (tokens: Token[], index: number): boolean => {
   const token = tokens[index];
   if (token.pos !== "助詞" || !isSubjectAt(tokens, index)) return false;
-  if (token.surface === "は") return true;
+  if (token.surface === "は") return !isQuoted(tokens, index);
   return token.surface === "が" && governsFinalAction(tokens, index);
 };
 
@@ -217,14 +269,7 @@ const hasSubject = (tokens: Token[]): boolean =>
 const isActionNoun = (token: Token, next: Token | undefined): boolean =>
   token.posDetail1 === "サ変接続" && next !== undefined && next.basicForm === "する";
 
-export const mainVerb = (tokens: Token[]): string | null => {
-  const verbs = tokens.flatMap((token, index) => {
-    if (isActionNoun(token, tokens[index + 1])) return [`${token.surface}する`];
-    const isVerb = token.pos === "動詞" && token.posDetail1 === "自立";
-    return isVerb && token.basicForm !== "する" ? [token.basicForm] : [];
-  });
-  return verbs.length > 0 ? verbs[verbs.length - 1] : null;
-};
+export const mainVerb = (tokens: Token[]): string | null => lastAction(tokens)?.verb ?? null;
 
 const isActionVerb = (verb: string): boolean => !NON_ACTION_VERBS.has(verb);
 

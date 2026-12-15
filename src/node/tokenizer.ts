@@ -24,6 +24,7 @@ export const createTokenizer = async (): Promise<Tokenize> => {
       surface: feature.surface_form,
       pos: feature.pos,
       posDetail1: feature.pos_detail_1,
+      posDetail2: feature.pos_detail_2,
       basicForm: feature.basic_form,
     }));
 };

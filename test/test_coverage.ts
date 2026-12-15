@@ -168,4 +168,15 @@ describe("unformalizedArticles with identical lines", () => {
     const left = unformalizedArticles(splitArticles(text), formalizationOf([], rules));
     assert.equal(left.length, 2);
   });
+
+  it("tells two identical numbered items apart only by the line the rule names", () => {
+    const articles = splitArticles("1. 申請する。\n1. 申請する。");
+    const leftFor = (source: string): string[] =>
+      unformalizedArticles(
+        articles,
+        formalizationOf([], [{ ...rule("r", [], "all", []), article: "1.（1行目）", source }]),
+      ).map((article) => article.label);
+    assert.deepEqual(leftFor("申請する。"), ["1.（2行目）"]);
+    assert.deepEqual(leftFor("1. 申請する。"), ["1.（1行目）", "1.（2行目）"]);
+  });
 });
