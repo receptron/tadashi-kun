@@ -173,8 +173,23 @@ const isSubjectAt = (tokens: Token[], index: number): boolean => {
 // some sentences that do name the actor, such as 社員が出張する場合は申請する.
 const CASE_PARTICLES = new Set(["を", "に", "へ", "から", "まで", "より"]);
 
+// 不在時に and 入院中に set a time whose actor need not be the one who acts.
+const TIME_WORDS = new Set([
+  "時",
+  "中",
+  "前",
+  "後",
+  "際",
+  "間",
+  "以前",
+  "以後",
+  "以降",
+  "頃",
+  "うち",
+]);
+
 const isPlain = (token: Token): boolean =>
-  token.pos === "名詞" ||
+  (token.pos === "名詞" && !TIME_WORDS.has(token.surface)) ||
   (token.pos === "助詞" && CASE_PARTICLES.has(token.surface)) ||
   (token.pos === "記号" && token.posDetail1 === "読点") ||
   token.pos === "副詞";

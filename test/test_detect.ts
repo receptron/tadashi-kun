@@ -283,11 +283,16 @@ describe("detectCandidates on the actor of the final action and repeated questio
       "第1条 顧客が不在時は荷物を持ち帰る。",
       "第1条 社員が出張する場合は、上長へ申請する。",
       "第1条 社員が出張した際は上長へ報告する。",
+      "第1条 顧客が不在時に荷物を持ち帰る。",
+      "第1条 顧客が不在時、荷物を持ち帰る。",
+      "第1条 甲が入院中に家族へ通知する。",
     ].forEach((text) => assert.ok(kinds(text).includes("第1条:missing_subject"), text));
+    assert.deepEqual(kinds("第1条 顧客が不在時に社員が荷物を持ち帰る。"), []);
     [
       "社員が事前に上長へ申請する。",
       "社員が、必ず総務部へ申請する。",
       "社員が本社から支店まで書類を届ける。",
+      "社員が本社より書類を送る。",
     ].forEach((text) => assert.ok(!kinds(`第1条 ${text}`).includes("第1条:missing_subject"), text));
   });
 
