@@ -4,17 +4,34 @@ export type Article = { label: string; text: string };
 const ARTICLE_HEAD =
   /^(第[\s\u3000]*[0-9０-９一二三四五六七八九十百千]+[\s\u3000]*条(?:の[0-9０-９一二三四五六七八九十]+|[\s\u3000]*の[\s\u3000]*[0-9０-９一二三四五六七八九十]+(?=[\s\u3000]|$))?)[\s\u3000]*(.*)$/;
 
-export const splitArticles = (text: string): Article[] =>
+const LINE_LABEL = /^[0-9]+行目$/;
+// 「1.」「(1)」「①」; 「1.5倍」 is a number, not an item.
+const ITEM_HEAD =
+  /^((?:[0-9０-９]+[.．)）](?![0-9０-９])|[(（][0-9０-９]+[)）]|[\u2460-\u2473]))[\s\u3000]*(.+)$/;
+
+const byArticleNumber = (line: string, index: number): Article => {
+  const match = ARTICLE_HEAD.exec(line);
+  return match
+    ? { label: match[1].replace(/[\s\u3000]/g, ""), text: match[2] }
+    : { label: `${index + 1}行目`, text: line };
+};
+
+// The source digest is built from this form, so reading item numbers does not mark saved work as changed.
+export const splitArticleLines = (text: string): Article[] =>
   text
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter((line) => line.length > 0)
-    .map((line, index) => {
-      const match = ARTICLE_HEAD.exec(line);
-      return match
-        ? { label: match[1].replace(/[\s\u3000]/g, ""), text: match[2] }
-        : { label: `${index + 1}行目`, text: line };
-    });
+    .map(byArticleNumber);
+
+// Item numbers repeat from section to section, so the line keeps the label unique.
+const withItemNumber = (article: Article): Article => {
+  const match = LINE_LABEL.test(article.label) ? ITEM_HEAD.exec(article.text) : null;
+  return match ? { label: `${match[1]}（${article.label}）`, text: match[2] } : article;
+};
+
+export const splitArticles = (text: string): Article[] =>
+  splitArticleLines(text).map(withItemNumber);
 
 export const splitSentences = (text: string): string[] =>
   text

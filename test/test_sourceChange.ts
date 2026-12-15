@@ -82,4 +82,13 @@ describe("compareSource against digests already saved", () => {
     assert.equal(compareSource(saved, text), "unchanged");
     assert.equal(compareSource(saved, text.replace("事前に", "事後に")), "changed");
   });
+
+  it("keeps the digests of item-numbered texts as they were before items were read", () => {
+    const saved = [
+      ["1. 申請する。\n(1) 承認する。\n① 届け出る。", "articles-cyrb53-v2:b87e2c21a01af"],
+      ["第1条 出張する。\n1. 申請する。", "articles-cyrb53-v2:110fb2c67ef15b"],
+      ["手順\n１．準備する。\n（２）片付ける。", "articles-cyrb53-v2:1b730b0143d952"],
+    ];
+    saved.forEach(([text, digest]) => assert.equal(compareSource(digest, text), "unchanged"));
+  });
 });

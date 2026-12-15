@@ -44,6 +44,25 @@ describe("detectCandidates with the real tokenizer", () => {
     assert.ok(found.includes("第2条:exception"));
   });
 
+  it("finds vague deadlines, vague amounts and open lists", () => {
+    const found = kinds(
+      "第1条 社員は速やかに上長へ報告する。\n第2条 会社は旅費をおおむね支給する。\n第3条 社員は交通費等を精算する。",
+    );
+    assert.ok(found.includes("第1条:vague_deadline"));
+    assert.ok(found.includes("第2条:vague_quantity"));
+    assert.ok(found.includes("第3条:open_list"));
+  });
+
+  it("does not read 等 inside a word as an open list", () => {
+    const found = kinds("第1条 会社は社員を平等に扱う。\n第2条 会社は同等の手当を払う。");
+    assert.ok(!found.some((kind) => kind.endsWith(":open_list")));
+  });
+
+  it("counts the parties of a contract as subjects", () => {
+    assert.deepEqual(kinds("第1条 甲は、乙に業務の結果を報告する。"), []);
+    assert.ok(kinds("第1条 業務の結果を報告する。").includes("第1条:missing_subject"));
+  });
+
   it("returns nothing for empty text, text without verbs, and text in another language", () => {
     assert.deepEqual(kinds(""), []);
     assert.deepEqual(kinds("第1条 旅費規程。"), []);

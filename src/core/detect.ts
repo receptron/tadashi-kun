@@ -27,8 +27,18 @@ const ACTOR_NOUNS = [
   "総務部",
   "経理部",
   "人事部",
+  "甲",
+  "乙",
+  "丙",
+  "当社",
+  "お客様",
+  "顧客",
+  "買主",
+  "売主",
+  "貸主",
+  "借主",
 ];
-const ACTOR_SUFFIX = /(者|長|部|課|員|社)$/;
+const ACTOR_SUFFIX = /(者|長|部|課|員|社|様)$/;
 const RECIPIENT_VERBS = new Set(["申請", "提出", "報告", "届出", "届け出", "連絡", "相談", "通知"]);
 const NON_ACTION_VERBS = new Set(["要する", "ある", "なる", "いる", "できる", "おる"]);
 const TIME_NOUNS = new Set(["事前", "事後", "前", "後", "当日", "速やか", "直ち", "期限", "同時"]);
@@ -64,6 +74,27 @@ const TEXT_PATTERNS: TextPattern[] = [
     question: (match) => `「${match}」の例外は、どんな場合ですか？`,
     options: ["例外を条文に書き足す", "例外はない（いつも成り立つ）"],
     reason: "例外がどこまで許されるかが決まっていない",
+  },
+  {
+    kind: "vague_deadline",
+    pattern: /速やかに|遅滞なく|直ちに|ただちに|早急に|できるだけ早く|なるべく早く/,
+    question: (match) => `「${match}」は、具体的にいつまでですか？`,
+    options: ["期限を書き足す（例: 3営業日以内）", "期限は決めない（目安でよい）"],
+    reason: "期限がはっきりせず、守ったかどうかを決められない",
+  },
+  {
+    kind: "vague_quantity",
+    pattern: /程度|おおむね|概ね|若干|多少|相当の|相当数/,
+    question: (match) => `「${match}」は、どれだけを指しますか？`,
+    options: ["数を書き足す", "数は決めない（目安でよい）"],
+    reason: "量がはっきりせず、足りているかどうかを決められない",
+  },
+  {
+    kind: "open_list",
+    pattern: /など|(?<![平同対均上高優劣初中])等(?=[をにがはのでと、。もへ])/,
+    question: (match) => `「${match}」には、挙げたもの以外も入りますか？`,
+    options: ["挙げたものだけ", "挙げたもの以外も入る（何が入るかを書き足す）"],
+    reason: "挙げたものだけか、ほかも含むかが二通りに読める",
   },
   {
     kind: "negation_scope",

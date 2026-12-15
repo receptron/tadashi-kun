@@ -79,7 +79,10 @@ describe("askStep", () => {
     assert.deepEqual(state.answers, [
       { questionId: "q1", articles: ["第3条"], question: "どちら？", answer: "してもよい" },
     ]);
-    assert.equal(io.lines[0], "曖昧な箇所が 1 つあります。");
+    assert.deepEqual(io.lines.slice(0, 2), [
+      "文章の種類: 規程（言葉の手がかりから判断しました）",
+      "曖昧な箇所が 1 つあります。",
+    ]);
   });
 
   it("clears an old formalization, since the answers changed", async () => {
@@ -97,6 +100,20 @@ describe("askStep", () => {
 });
 
 describe("formalizeStep", () => {
+  it("tells the model the kind of document, and names the articles no rule covers", async () => {
+    const formalization = loadExample("出張規程.tadashi.json");
+    const partial = { ...formalization, rules: formalization.rules.slice(1) };
+    const prompts: Prompt[] = [];
+    const io = fakeIo();
+    const generate = fakeGenerate({ formalizations: [partial] }, prompts);
+    await formalizeStep(sourceText, emptyState("x"), deps({ io, generate }));
+    assert.match(prompts[0].user, /## 文章の種類\n規程/);
+    const leftOut = io.lines.filter((line) => line.includes("式にしなかった条文"));
+    assert.deepEqual(leftOut, [
+      `  （式にしなかった条文）${formalization.rules[0].article} ${formalization.rules[0].source}`,
+    ]);
+  });
+
   it("records the text it read", async () => {
     const formalization = loadExample("出張規程.tadashi.json");
     const generate = fakeGenerate({ formalizations: [formalization] });

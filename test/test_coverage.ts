@@ -1,0 +1,30 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { splitArticles } from "../src/core/articles.js";
+import { unformalizedArticles } from "../src/core/coverage.js";
+import { formalizationOf, rule } from "./helpers.js";
+
+const labelsLeftOut = (text: string, ruleArticles: string[]): string[] => {
+  const rules = ruleArticles.map((article) => ({ ...rule("r", [], "all", []), article }));
+  return unformalizedArticles(splitArticles(text), formalizationOf([], rules)).map(
+    (article) => article.label,
+  );
+};
+
+describe("unformalizedArticles", () => {
+  it("lists the articles no rule names, in order", () => {
+    const text = "出張規程\n第1条 申請する。\n第2条 承認する。\n1. 届け出る。";
+    assert.deepEqual(labelsLeftOut(text, ["第1条"]), ["1行目", "第2条", "1.（4行目）"]);
+    assert.deepEqual(labelsLeftOut(text, ["1行目", "第1条", "第2条", "1.（4行目）"]), []);
+  });
+
+  it("counts an article named by several rules once, and ignores spaces around the name", () => {
+    assert.deepEqual(labelsLeftOut("第1条 A。\n第2条 B。", [" 第1条 ", "第1条", "第2条"]), []);
+    assert.deepEqual(labelsLeftOut("第1条 A。", [" 第1条 "]), []);
+  });
+
+  it("does not count a near name or a rule for an article that is not there", () => {
+    assert.deepEqual(labelsLeftOut("第1条 A。", ["第１条", "第9条"]), ["第1条"]);
+    assert.deepEqual(labelsLeftOut("", ["第1条"]), []);
+  });
+});

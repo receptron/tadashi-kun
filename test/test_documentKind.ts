@@ -1,0 +1,41 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { splitArticles } from "../src/core/articles.js";
+import {
+  ambiguityFocus,
+  DOCUMENT_KIND_NAMES,
+  DOCUMENT_KINDS,
+  guessDocumentKind,
+} from "../src/core/documentKind.js";
+
+const kindOf = (text: string): string => guessDocumentKind(splitArticles(text));
+
+describe("guessDocumentKind", () => {
+  it("tells each kind of document apart by its words", () => {
+    assert.equal(kindOf("第1条 社員は出張を申請する。\n第2条 上長は承認する。"), "regulation");
+    assert.equal(kindOf("第1条 甲は乙に業務を委託する。\n第2条 乙は甲に報告する。"), "contract");
+    assert.equal(kindOf("1. まず電源を入れる。\n2. 次に画面を確認する。"), "procedure");
+    assert.equal(kindOf("システムは入力値を検査する。\n画面に結果を出す。"), "specification");
+    assert.equal(kindOf("社員各位\n健康診断のお知らせ\n期限までに受けてください。"), "notice");
+  });
+
+  it("calls a text with fewer than two clues another kind of document", () => {
+    assert.equal(kindOf(""), "other");
+    assert.equal(kindOf("今日は晴れ。"), "other");
+    assert.equal(kindOf("第1条 晴れ。"), "other");
+  });
+
+  it("prefers the kind with more clues, and the earlier kind on a tie", () => {
+    assert.equal(kindOf("第1条 甲は払う。\n第2条 乙は受け取る。\n第3条 社員は休む。"), "contract");
+    assert.equal(kindOf("契約の手順\n契約書を作る。\n手順を守る。"), "contract");
+    assert.equal(kindOf("手順\nまず確認する。\n次に作業する。\n第1条 社員は守る。"), "procedure");
+    assert.equal(kindOf("仕様\nシステムは止まる。\n手順を守る。\n作業する。"), "specification");
+  });
+
+  it("names every kind and says what to look at for it", () => {
+    DOCUMENT_KINDS.forEach((kind) => {
+      assert.ok(DOCUMENT_KIND_NAMES[kind].length > 0);
+      assert.ok(ambiguityFocus(kind).length > 0);
+    });
+  });
+});
