@@ -292,3 +292,56 @@ describe("requests for sections of several lines", () => {
     );
   });
 });
+
+describe("formalizeStep resuming at the edges", () => {
+  it("continues a run that started without any saved digest", async () => {
+    const first = await run(emptyState("x"));
+    const { prompts } = await run(reloaded(first.saved[0]), {}, [true]);
+    assert.deepEqual(
+      prompts.map((prompt) => SECTION_ARTICLE.exec(prompt.user)?.[1]),
+      ["2", "3"],
+    );
+  });
+
+  it("finishes from the last checkpoint without asking the model again", async () => {
+    const first = await run(longState());
+    const { prompts, result } = await run(reloaded(first.saved[2]), {}, [true]);
+    assert.equal(prompts.length, 0);
+    assert.deepEqual(
+      result.formalization?.rules.map((item) => item.id),
+      ["rule1", "rule2", "rule3"],
+    );
+    assert.equal(result.formalizing, undefined);
+  });
+
+  it("stops before asking the model when the saved sections were cut differently", async () => {
+    const first = await run(longState());
+    const shortText = "第1条 あ。";
+    const cases: [string, number][] = [
+      [shortText, 2],
+      [pairedText, 3],
+    ];
+    await Promise.all(
+      cases.map(async ([text, sectionCount]) => {
+        const checkpoint = reloaded(first.saved[0]);
+        const formalizing = checkpoint.formalizing && { ...checkpoint.formalizing, sectionCount };
+        const state = { ...checkpoint, sourceDigest: sourceDigest(text), formalizing };
+        const prompts: Prompt[] = [];
+        await assert.rejects(
+          formalizeStep(text, state, deps({ generate: formalizeGenerate(prompts) })),
+          /区切り方の違う版/,
+        );
+        assert.equal(prompts.length, 0);
+      }),
+    );
+  });
+
+  it("does not claim anything was saved when nothing saves", async () => {
+    const generate = formalizeGenerate([], { failIn: "2" });
+    const { save: __none, ...unsaved } = deps({ generate });
+    await assert.rejects(formalizeStep(longText, longState(), unsaved), (error: Error) => {
+      assert.match(error.message, /区切り 2\/3（第2条）で止まりました。理由/);
+      return true;
+    });
+  });
+});

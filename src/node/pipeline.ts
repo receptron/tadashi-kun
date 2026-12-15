@@ -87,6 +87,7 @@ const errorText = (error: unknown): string =>
 const stopsIn = async <Result>(
   section: SectionTask,
   stage: string,
+  saves: boolean,
   work: () => Promise<Result>,
 ): Promise<Result> => {
   try {
@@ -94,7 +95,7 @@ const stopsIn = async <Result>(
   } catch (error) {
     if (section.position.total === 1) throw error;
     const kept =
-      section.position.index > 0
+      saves && section.position.index > 0
         ? "それまでの区切りの分は保存してあるので、もう一度実行すると続きから始められます。"
         : "";
     throw new Error(
@@ -121,8 +122,11 @@ const readSection = async (
     section.kind,
     section.position,
   );
-  const found = (await stopsIn(section, "質問を作る", () => generate(questionListSchema, prompt)))
-    .questions;
+  const found = (
+    await stopsIn(section, "質問を作る", deps.save !== undefined, () =>
+      generate(questionListSchema, prompt),
+    )
+  ).questions;
   // One request keeps the model's own ids, as before; several are numbered across the document.
   const numbered = total > 1 ? renumberQuestions(found, progress.questions.length) : found;
   const questions = [...progress.questions, ...numbered];
@@ -275,7 +279,7 @@ const formalizeSection = async (
   deps.io.print("");
   deps.io.print(`区切り ${index + 1}/${total} を式に直しています…`);
   const attempt = sectionAttempt(section, answers, known, deps.io);
-  const read = await stopsIn(section, "式に直す", () =>
+  const read = await stopsIn(section, "式に直す", deps.save !== undefined, () =>
     formalizeRound(attempt, deps, generate, [], 1),
   );
   const formalization = known === null ? read : mergeFormalizations(known, read);
@@ -298,7 +302,6 @@ const startingFormalizing = async (
   const { formalizing: partial, ...fresh } = state;
   if (partial === undefined) return state;
   if (state.sourceDigest !== digest) return fresh;
-  if (partial.sectionCount !== sectionCount) throw new Error(OTHER_CUT_MESSAGE);
   const done = `${partial.sectionCount} 区切りのうち ${partial.sectionsDone} 区切りを式に直し済み`;
   return (await deps.io.confirm(`式に直すのを、前回の続きから始めますか？（${done}）`))
     ? state
@@ -344,9 +347,17 @@ const readingOf = (
 ): Promise<Formalization> => {
   const articles = splitArticles(text);
   const sections = sectionTasks(articles, [], guessDocumentKind(articles));
+  const digest = sourceDigest(text);
+  const partial = state.formalizing;
+  if (
+    partial !== undefined &&
+    state.sourceDigest === digest &&
+    partial.sectionCount !== sections.length
+  )
+    throw new Error(OTHER_CUT_MESSAGE);
   return sections.length === 1
     ? formalizeRound(wholeAttempt(articles, state.answers, deps.io), deps, generate, [], 1)
-    : formalizeSections(state, sourceDigest(text), sections, generate, deps);
+    : formalizeSections(state, digest, sections, generate, deps);
 };
 
 export const formalizeStep = async (text: string, state: State, deps: Deps): Promise<State> => {

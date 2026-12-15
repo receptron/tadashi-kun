@@ -108,22 +108,22 @@ export const buildRefinePrompt = (
   ].join("\n\n"),
 });
 
-// An answer goes with every line it names; two lines with one label (two 第1条) both get it.
-export const answersAbout = (articles: Article[], answers: Answer[]): Answer[] => {
-  const references = new Set([...currentLabels(articles).keys(), ...articles.map((a) => a.label)]);
-  return answers.filter((answer) => answer.articles.some((reference) => references.has(reference)));
-};
+// The names an answer may use for a line: its label, or the line number an older answer named.
+const referencesOf = (articles: Article[]): Set<string> =>
+  new Set([...currentLabels(articles).keys(), ...articles.map((article) => article.label)]);
 
-// An answer naming no line of the document (a label the model spelled differently) goes to every
-// section, as the whole-document request would have carried it, rather than to none.
+const names = (answer: Answer, references: Set<string>): boolean =>
+  answer.articles.some((reference) => references.has(reference));
+
+// An answer goes with every section holding a line it names (two 第1条 both get it); one naming
+// no line of the document (a label spelled otherwise) goes to every section rather than to none.
 export const answersForSections = (sections: Article[][], answers: Answer[]): Answer[][] => {
-  const placed = (articles: Article[], answer: Answer): boolean =>
-    answersAbout(articles, [answer]).length > 0;
-  const nowhere = answers.filter((answer) =>
-    sections.every((articles) => !placed(articles, answer)),
+  const references = sections.map(referencesOf);
+  const nowhere = new Set(
+    answers.filter((answer) => references.every((section) => !names(answer, section))),
   );
-  return sections.map((articles) =>
-    answers.filter((answer) => nowhere.includes(answer) || placed(articles, answer)),
+  return references.map((section) =>
+    answers.filter((answer) => nowhere.has(answer) || names(answer, section)),
   );
 };
 
@@ -148,7 +148,7 @@ const knownLines = (known: Formalization | null): string[] => {
     [
       "## 先の区切りで決めたこと",
       `対象: ${known.entity}（entity はこれと同じにしてください）`,
-      "述語（同じ性質には同じ id を使ってください。ここにある述語は predicates に入れ直さなくてかまいません）:",
+      "述語（同じ性質には同じ id を使ってください。ここにある述語は predicates に入れ直さなくてかまいません。literals の predicate には、この区切りの predicates の id と、ここにある id のどちらも使えます）:",
       knownPredicateLines(known),
       `使った名前（rules と assumptions の id には、これと違う名前を使ってください）: ${used.join("、") || "（まだありません）"}`,
     ].join("\n"),
