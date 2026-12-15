@@ -99,6 +99,29 @@ describe("askStep", () => {
   });
 });
 
+describe("askStep with two lines of the same number", () => {
+  it("keeps a separate answer for each line, so the two can be answered differently", async () => {
+    const text = "第1条 社員は速やかに上長へ報告する。\n第1条 会社は速やかに本人に通知する。";
+    const picks = ["期限を書き足す（例: 3営業日以内）", "期限は決めない（目安でよい）"];
+    const io = { ...fakeIo(), choose: async () => picks.shift() ?? "" };
+    const state = await askStep(text, emptyState("x"), deps({ io }));
+    const deadlines = state.answers.filter((answer) => answer.question.includes("いつまで"));
+    assert.deepEqual(
+      deadlines.map((answer) => [answer.question, answer.answer]),
+      [
+        [
+          "（1つ目の第1条）「速やかに」は、具体的にいつまでですか？",
+          "期限を書き足す（例: 3営業日以内）",
+        ],
+        [
+          "（2つ目の第1条）「速やかに」は、具体的にいつまでですか？",
+          "期限は決めない（目安でよい）",
+        ],
+      ],
+    );
+  });
+});
+
 describe("askStep with the kind of document", () => {
   it("gives the model the mechanical candidates, and keeps two deadlines as two answers", async () => {
     const text = "第1条 社員は速やかに申請し、直ちに上長へ報告する。";

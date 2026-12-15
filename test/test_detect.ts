@@ -202,6 +202,13 @@ describe("detectCandidates on clauses, repeats and every wording", () => {
     assert.deepEqual(kinds("第1条 甲が書類を上長へ提出する。"), []);
     assert.deepEqual(kinds("第1条 社員が出張する場合は、上長へ申請する。"), []);
     assert.deepEqual(kinds("第1条 社員が出張するときは上長へ申請する。"), []);
+    assert.deepEqual(kinds("第1条 社員が出張した際は上長へ報告する。"), []);
+    assert.ok(
+      kinds("第1条 顧客が指定している書類を上長へ提出する。").includes("第1条:missing_subject"),
+    );
+    assert.ok(kinds("第1条 甲が指定した者に報告する。").includes("第1条:missing_subject"));
+    assert.deepEqual(kinds("第1条 社員が会社の指定する書類を上長へ提出する。"), []);
+    assert.deepEqual(kinds("第1条 社員が上長が承認した書類を総務部へ提出する。"), []);
   });
 
   it("numbers a list that repeats with the same sentence in one article", () => {
@@ -234,6 +241,8 @@ describe("detectCandidates on clauses, repeats and every wording", () => {
       assert.ok(actorOptions(`${party}は書類を送る。`).includes(party), party);
     });
     assert.ok(actorOptions("丙は書類を送る。").includes("丙"));
+    assert.ok(actorOptions("当社は書類を送る。").includes("当社"));
+    assert.ok(actorOptions("甲は乙に払う。").includes("乙"));
   });
 });
 

@@ -36,6 +36,11 @@ describe("buildFormalizePrompt", () => {
     assert.match(prompt.system, /決まりを述べていない条文は式にせず/);
     assert.match(prompt.system, /その決まりは条件を外して式にせず/);
     assert.match(prompt.system, /選んだ向き（例:「挙げたもの以外も入る」）は守り/);
+    assert.match(prompt.system, /中身を推測して足さないでください/);
+    assert.match(
+      prompt.system,
+      /式にしなかった部分は、どれも limitations に、条文の一覧の行頭の番号と、式にしなかった理由/,
+    );
     assert.match(
       prompt.system,
       /単独で求められている決まりのうち、式にできるものは式にし、式にできない部分だけを limitations/,

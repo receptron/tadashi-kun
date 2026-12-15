@@ -177,14 +177,40 @@ const isSubjectAt = (tokens: Token[], index: number): boolean => {
 };
 
 // In 顧客が指定した書類を, 顧客 belongs to the clause describing 書類, not to the sentence's action.
-// A clause ending before 場合 or とき still names who acts, so only ordinary nouns count.
-const MODIFIED_THING = new Set(["一般", "サ変接続", "固有名詞"]);
+// A clause before one of these nouns sets a condition, and its subject still names who acts.
+const CONDITION_NOUNS = new Set([
+  "場合",
+  "とき",
+  "時",
+  "際",
+  "前",
+  "後",
+  "うち",
+  "間",
+  "ため",
+  "限り",
+  "都度",
+]);
+
+// て and いる in 指定している belong to the verb, so the noun after them is what the clause describes.
+const continuesVerb = (token: Token): boolean =>
+  token.pos === "助動詞" ||
+  (token.pos === "助詞" && token.posDetail1 === "接続助詞" && /^[てで]$/.test(token.surface)) ||
+  (token.pos === "動詞" && token.posDetail1 === "非自立");
+
+// In 社員が上長の承認した書類を, the clause has its own subject, so 社員 still acts.
+const hasOwnSubject = (tokens: Token[], from: number, to: number): boolean =>
+  tokens
+    .slice(from + 1, to)
+    .some(
+      (token, at, between) => isActorNoun(token) && /^[がの]$/.test(between[at + 1]?.surface ?? ""),
+    );
 
 const describesNoun = (tokens: Token[], index: number): boolean => {
   const verbAt = tokens.findIndex((token, at) => at > index && token.pos === "動詞");
-  if (verbAt === -1) return false;
-  const after = tokens.slice(verbAt + 1).find((token) => token.pos !== "助動詞");
-  return after !== undefined && after.pos === "名詞" && MODIFIED_THING.has(after.posDetail1);
+  if (verbAt === -1 || hasOwnSubject(tokens, index, verbAt)) return false;
+  const after = tokens.slice(verbAt + 1).find((token) => !continuesVerb(token));
+  return after !== undefined && after.pos === "名詞" && !CONDITION_NOUNS.has(after.surface);
 };
 
 const isSubjectMarker = (tokens: Token[], index: number): boolean => {
@@ -284,7 +310,22 @@ const articleCandidates = (article: Article, tokenize: Tokenize, actors: string[
   ];
 };
 
+// Two lines can both be 第1条; their questions are told apart by which one they come from,
+// or the two would share one saved answer.
+const sameLabelNote = (articles: Article[], index: number): string => {
+  const label = articles[index].label;
+  if (articles.filter((article) => article.label === label).length < 2) return "";
+  const nth = articles.slice(0, index + 1).filter((article) => article.label === label).length;
+  return `（${nth}つ目の${label}）`;
+};
+
 export const detectCandidates = (articles: Article[], tokenize: Tokenize): Candidate[] => {
   const actors = actorOptions(articles.map((article) => article.text).join("\n"));
-  return articles.flatMap((article) => articleCandidates(article, tokenize, actors));
+  return articles.flatMap((article, index) => {
+    const note = sameLabelNote(articles, index);
+    return articleCandidates(article, tokenize, actors).map((candidate) => ({
+      ...candidate,
+      question: `${note}${candidate.question}`,
+    }));
+  });
 };
