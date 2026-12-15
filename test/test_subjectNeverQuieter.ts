@@ -98,7 +98,12 @@ const ITEM_ENDS = [
 ];
 const itemLines = ITEM_MARKS.flatMap((mark) =>
   ITEM_SEPARATORS.flatMap((separator) =>
-    ITEM_STARTS.flatMap((start) => ITEM_ENDS.map((end) => `${mark}${separator}${start}${end}`)),
+    ITEM_STARTS.flatMap((start) =>
+      ITEM_ENDS.flatMap((end) =>
+        // A second sentence that names its actor must not stand in for the first one's.
+        ["", "社員は上長へ報告する。"].map((next) => `${mark}${separator}${start}${end}${next}`),
+      ),
+    ),
   ),
 );
 
