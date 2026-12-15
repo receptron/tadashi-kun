@@ -7,7 +7,9 @@ import {
   rmSync,
   statSync,
   symlinkSync,
+  linkSync,
   lstatSync,
+  mkdirSync,
   writeFileSync,
 } from "node:fs";
 import os from "node:os";
@@ -20,6 +22,10 @@ const OWNER_ONLY = 0o600;
 // Wider than a usual umask (022) lets a new file be, so only copying the mode keeps it.
 const SHARED_WITH_ALL = 0o666;
 const ON_WINDOWS = process.platform === "win32";
+const READ_ONLY = 0o444;
+const LONGEST_NAME = 255;
+// Root may write a read-only file anyway, and Windows does not use these permission bits.
+const CANNOT_DENY = ON_WINDOWS || process.getuid?.() === 0;
 
 describe("replaceFile", () => {
   const state: { dir: string } = { dir: "" };
@@ -52,7 +58,7 @@ describe("replaceFile", () => {
 
   it("is not blocked by a temp file a stopped run left behind", async () => {
     const file = path.join(state.dir, "r.tadashi.json");
-    writeFileSync(path.join(state.dir, `.r.tadashi.json.${process.pid}.tmp`), "stale");
+    writeFileSync(path.join(state.dir, `.tadashi-${process.pid}.tmp`), "stale");
     await replaceFile(file, "fresh");
     assert.equal(readFileSync(file, "utf8"), "fresh");
     assert.deepEqual(readdirSync(state.dir), ["r.tadashi.json"]);
@@ -71,6 +77,69 @@ describe("replaceFile", () => {
       };
       await check(OWNER_ONLY);
       await check(SHARED_WITH_ALL);
+    },
+  );
+
+  it("saves beside a name as long as the folder allows", async () => {
+    const file = path.join(
+      state.dir,
+      `${"a".repeat(LONGEST_NAME - ".tadashi.json".length)}.tadashi.json`,
+    );
+    await replaceFile(file, "first");
+    await replaceFile(file, "second");
+    assert.equal(readFileSync(file, "utf8"), "second");
+  });
+});
+
+describe("replaceFile on files that are not plain", () => {
+  const state: { dir: string } = { dir: "" };
+  beforeEach(() => {
+    state.dir = mkdtempSync(path.join(os.tmpdir(), "tadashi-kun-state-"));
+  });
+  afterEach(() => rmSync(state.dir, { recursive: true, force: true }));
+
+  it("writes through a link to a file that does not exist yet", { skip: ON_WINDOWS }, async () => {
+    const target = path.join(state.dir, "saved.json");
+    const link = path.join(state.dir, "r.tadashi.json");
+    symlinkSync(target, link);
+    await replaceFile(link, "first");
+    assert.equal(lstatSync(link).isSymbolicLink(), true);
+    assert.equal(readFileSync(target, "utf8"), "first");
+  });
+
+  it(
+    "refuses a file it may not write, as before, leaving it unchanged",
+    { skip: CANNOT_DENY },
+    async () => {
+      const file = path.join(state.dir, "r.tadashi.json");
+      writeFileSync(file, "before");
+      chmodSync(file, READ_ONLY);
+      await assert.rejects(replaceFile(file, "after"), /EACCES|EPERM/);
+      assert.equal(readFileSync(file, "utf8"), "before");
+    },
+  );
+
+  it("updates every name of a file that has two", { skip: ON_WINDOWS }, async () => {
+    const file = path.join(state.dir, "r.tadashi.json");
+    const other = path.join(state.dir, "copy.json");
+    writeFileSync(file, "before");
+    linkSync(file, other);
+    await replaceFile(file, "after");
+    assert.equal(readFileSync(other, "utf8"), "after");
+  });
+
+  it(
+    "puts the first save in the real folder when the path goes through a folder link",
+    { skip: ON_WINDOWS },
+    async () => {
+      const real = path.join(state.dir, "real", "sub");
+      mkdirSync(real, { recursive: true });
+      symlinkSync(real, path.join(state.dir, "link"));
+      // Joined by hand: path.join would fold link/.. away, while the system follows the link first.
+      const throughLink = [state.dir, "link", "..", "r.tadashi.json"].join(path.sep);
+      await replaceFile(throughLink, "first");
+      assert.equal(readFileSync(path.join(state.dir, "real", "r.tadashi.json"), "utf8"), "first");
+      assert.deepEqual(readdirSync(state.dir).sort(), ["link", "real"]);
     },
   );
 

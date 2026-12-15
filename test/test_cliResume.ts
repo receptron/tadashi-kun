@@ -60,6 +60,28 @@ describe("questions stopped partway", () => {
   });
 });
 
+describe("questions stopped partway, continued with --yes", () => {
+  it("keeps the answer already given and answers only the rest with the first choice", () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "tadashi-kun-test-"));
+    try {
+      const source = path.join(dir, "r.txt");
+      const state = path.join(dir, "r.tadashi.json");
+      copyFileSync(examplePath("出張規程.txt"), source);
+      assert.equal(runCliWithInput("2\n", "ask", source, "--no-llm").status, 2);
+      const [given] = stateSchema.parse(JSON.parse(readFileSync(state, "utf8"))).answers;
+      const resumed = runCli("ask", source, "--no-llm", "--yes");
+      assert.equal(resumed.status, 0, resumed.stderr);
+      assert.match(resumed.stdout, /（1 問は答え済みです）/);
+      const saved = stateSchema.parse(JSON.parse(readFileSync(state, "utf8")));
+      assert.deepEqual(saved.answers[0], given);
+      assert.equal(saved.answers.length, 6);
+      assert.equal(saved.progress, undefined);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("questions half made by the model, then asked for without it", () => {
   const firstModelSave = (): { dir: string; source: string; state: string } => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "tadashi-kun-test-"));

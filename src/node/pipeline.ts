@@ -33,6 +33,7 @@ export type Io = {
 
 export type Deps = {
   io: Io;
+  // Each checkpoint, still carrying progress; the value askStep returns is the final state to keep.
   save?: (state: State) => Promise<void>;
   tokenize: Tokenize;
   generate: GenerateJson | null;
