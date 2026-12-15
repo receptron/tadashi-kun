@@ -2,15 +2,22 @@
 // A merged cell counts every column it covers, and a cell reaching down from the row above
 // counts as a cell in each row it covers; otherwise a mark next to it would shift columns.
 const CELL_SEPARATOR = " | ";
-// The largest spans HTML allows; rowspan="0" covers the rest of the table.
+// The largest spans HTML allows; rowspan="0" covers the rest of its row group.
 const MAX_COLSPAN = 1000;
 const MAX_ROWSPAN = 65534;
+const REST_OF_GROUP = Number.POSITIVE_INFINITY;
+// Columns added for merged cells, over the whole document; a few spans must not grow the text
+// past what a rule document could hold.
+const MAX_ADDED_COLUMNS = 100_000;
+
+export const TOO_MANY_MERGED_MESSAGE =
+  "表の結合したマスが多すぎて読めません。結合を外すか、表を分けてから使ってください";
 
 type Grid = { rowsLeft: number[] };
-type Row = { grid: Grid; column: number; slots: number; taken: boolean[] };
-export type TableState = { grids: Grid[]; rows: Row[]; extraSlots: number[] };
+type Row = { grid: Grid; column: number; slots: number; taken: boolean[]; pending: number };
+export type TableState = { grids: Grid[]; rows: Row[]; addedColumns: number };
 
-export const newTableState = (): TableState => ({ grids: [], rows: [], extraSlots: [] });
+export const newTableState = (): TableState => ({ grids: [], rows: [], addedColumns: 0 });
 
 const nextSlot = (row: Row): string => {
   const separator = row.slots > 0 ? CELL_SEPARATOR : " ";
@@ -18,16 +25,28 @@ const nextSlot = (row: Row): string => {
   return separator;
 };
 
-const slots = (row: Row, count: number): string =>
-  Array.from({ length: Math.max(0, count) }, () => nextSlot(row)).join("");
+const addedSlots = (table: TableState, row: Row, count: number): string => {
+  if (count <= 0) return "";
+  table.addedColumns += count;
+  if (table.addedColumns > MAX_ADDED_COLUMNS) throw new Error(TOO_MANY_MERGED_MESSAGE);
+  return Array.from({ length: count }, () => nextSlot(row)).join("");
+};
+
+// HTML reads an integer after ASCII spaces only; anything else is no number at all.
+const HTML_INTEGER = /^[\t\n\f\r ]*([+-]?[0-9]+)/;
+
+const integerOf = (value: string | undefined): number | null => {
+  const digits = HTML_INTEGER.exec(value ?? "")?.[1];
+  return digits === undefined ? null : Number.parseInt(digits, 10);
+};
 
 const spanOf = (value: string | undefined, max: number): number => {
-  const span = Number.parseInt(value ?? "", 10);
-  return Number.isNaN(span) || span < 1 ? 1 : Math.min(span, max);
+  const span = integerOf(value);
+  return span === null || span < 1 ? 1 : Math.min(span, max);
 };
 
 const rowSpanOf = (value: string | undefined): number =>
-  Number.parseInt(value ?? "", 10) === 0 ? MAX_ROWSPAN : spanOf(value, MAX_ROWSPAN);
+  integerOf(value) === 0 ? REST_OF_GROUP : spanOf(value, MAX_ROWSPAN);
 
 export const openTable = (table: TableState): void => {
   table.grids.push({ rowsLeft: [] });
@@ -37,18 +56,26 @@ export const closeTable = (table: TableState): void => {
   table.grids.pop();
 };
 
+// A cell reaches down only within its thead, tbody or tfoot.
+export const endRowGroup = (table: TableState): void => {
+  const grid = table.grids.at(-1);
+  if (grid !== undefined) grid.rowsLeft = [];
+};
+
+// A hidden row is still a row the cell above covers, though its own cells are not counted.
 export const openRow = (table: TableState, hidden: boolean): void => {
   const grid = table.grids.at(-1) ?? { rowsLeft: [] };
   const taken = hidden ? [] : grid.rowsLeft.map((left) => left > 0);
-  if (!hidden) grid.rowsLeft = grid.rowsLeft.map((left) => Math.max(0, left - 1));
-  table.rows.push({ grid, column: 0, slots: 0, taken });
+  grid.rowsLeft = grid.rowsLeft.map((left) => Math.max(0, left - 1));
+  table.rows.push({ grid, column: 0, slots: 0, taken, pending: 0 });
 };
 
 // Columns still covered from above at the end of the row are cells of this row too.
 export const closeRow = (table: TableState): string => {
   const row = table.rows.pop();
   if (row === undefined) return "";
-  return slots(row, row.taken.lastIndexOf(true) + 1 - row.column);
+  const covered = row.taken.lastIndexOf(true) + 1 - row.column;
+  return addedSlots(table, row, row.pending) + addedSlots(table, row, covered);
 };
 
 const claim = (row: Row, columns: number, rows: number): void => {
@@ -57,32 +84,35 @@ const claim = (row: Row, columns: number, rows: number): void => {
     row.grid.rowsLeft[column] = Math.max(row.grid.rowsLeft[column] ?? 0, rows - 1);
   });
   row.column += columns;
+  row.pending = columns - 1;
 };
 
+const skipCovered = (table: TableState, row: Row): string => {
+  const start = row.column;
+  while (row.taken[row.column] === true) row.column += 1;
+  return addedSlots(table, row, row.column - start);
+};
+
+// The columns a cell spans are written when the next cell opens or the cell closes, whichever
+// comes first, so a cell left open by an omitted end tag still counts them in place.
 export const openCell = (
   table: TableState,
   hidden: boolean,
   attributes: Record<string, string>,
 ): string => {
   const row = table.rows.at(-1);
-  if (row === undefined || hidden) {
-    table.extraSlots.push(0);
-    return " ";
-  }
-  const before: string[] = [];
-  while (row.taken[row.column] === true) {
-    before.push(nextSlot(row));
-    row.column += 1;
-  }
-  before.push(nextSlot(row));
-  const columns = spanOf(attributes.colspan, MAX_COLSPAN);
-  claim(row, columns, rowSpanOf(attributes.rowspan));
-  table.extraSlots.push(columns - 1);
-  return before.join("");
+  if (row === undefined || hidden) return " ";
+  const spanned = addedSlots(table, row, row.pending);
+  row.pending = 0;
+  const separator = skipCovered(table, row) + nextSlot(row);
+  claim(row, spanOf(attributes.colspan, MAX_COLSPAN), rowSpanOf(attributes.rowspan));
+  return spanned + separator;
 };
 
-export const closeCell = (table: TableState): string => {
-  const extra = table.extraSlots.pop() ?? 0;
+export const closeCell = (table: TableState, hidden: boolean): string => {
   const row = table.rows.at(-1);
-  return row === undefined ? "" : slots(row, extra);
+  if (row === undefined || hidden) return "";
+  const spanned = addedSlots(table, row, row.pending);
+  row.pending = 0;
+  return spanned;
 };

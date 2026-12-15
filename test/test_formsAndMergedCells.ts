@@ -4,7 +4,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import JSZip from "jszip";
-import { hasFormValues } from "../src/core/htmlForms.js";
+import {
+  FORM_VALUES_MESSAGE,
+  formProblem,
+  SUGGESTION_CONTROLS_MESSAGE,
+} from "../src/core/htmlForms.js";
+import { TOO_MANY_MERGED_MESSAGE } from "../src/core/htmlTable.js";
 import { htmlToText } from "../src/core/htmlText.js";
 import { readDocumentText } from "../src/node/readDocument.js";
 import { fixturePath } from "./helpers.js";
@@ -71,16 +76,89 @@ describe("htmlToText with checkboxes and suggestion lists", () => {
   });
 });
 
-describe("hasFormValues with controls nobody sees", () => {
+describe("htmlToText with merged cells across rows and groups", () => {
+  it('lets rowspan="0" cover the rest of its group, however long', () => {
+    const rows = Array.from({ length: 4 }, (_, index) => `<td>${index}</td>`);
+    const html = table('<td rowspan="0">a</td><td>x</td>', ...rows);
+    assert.equal(htmlToText(html), "a | x\n| 0\n| 1\n| 2\n| 3");
+    const many = Array.from({ length: 65535 }, () => "<td>b</td>");
+    const last = htmlToText(table('<td rowspan="0">a</td><td>x</td>', ...many))
+      .split("\n")
+      .at(-1);
+    assert.equal(last, "| b");
+  });
+
+  it("stops a merged cell at the end of its thead, tbody or tfoot, with or without end tags", () => {
+    const explicit =
+      '<table><thead><tr><th rowspan="0">A</th></tr></thead><tbody><tr><td>B</td></tr></tbody></table>';
+    assert.equal(htmlToText(explicit), "A\nB");
+    const omitted = '<table><thead><tr><th rowspan="3">A<th>x<tbody><tr><td>B<td>y</table>';
+    assert.equal(htmlToText(omitted), "A | x\nB | y");
+  });
+
+  it("counts a hidden row as one the cell above covers", () => {
+    ["hidden", 'aria-hidden="true"'].forEach((hide) => {
+      const html = `<table><tr><td rowspan="2">A<td>B<tr ${hide}><td>C<tr><td>D<td>E</table>`;
+      assert.equal(htmlToText(html), "A | B\nD | E", hide);
+    });
+  });
+
+  it("keeps the columns of a merged cell whose end tag was left out", () => {
+    const closed = htmlToText(table('<td colspan="2">A</td><th>B</th>'));
+    assert.equal(closed, "A | | B");
+    assert.equal(htmlToText('<table><tr><td colspan="2">A<th>B</tr></table>'), closed);
+  });
+
+  it("counts wide spans in full, and stops when merged cells would add too many columns", () => {
+    assert.equal(htmlToText(table('<td colspan="3">a</td><td>b</td>')), "a | | | b");
+    const wide = (count: number): string =>
+      table(...Array.from({ length: count }, () => '<td colspan="5000">a</td>'));
+    assert.equal(htmlToText(wide(100)).split("\n").length, 100);
+    assert.throws(() => htmlToText(wide(101)), { message: TOO_MANY_MERGED_MESSAGE });
+  });
+
+  it("reads a span only after ASCII spaces, as HTML does", () => {
+    ["\u00a02", "\u30002"].forEach((span) => {
+      assert.equal(htmlToText(table(`<td colspan="${span}">A<td>B`)), "A | B", span);
+      assert.equal(htmlToText(table(`<td rowspan="${span}">A<td>B`, "<td>C")), "A | B\nC", span);
+    });
+    assert.equal(htmlToText(table('<td colspan=" \t2">A<td>B')), "A | | B");
+  });
+});
+
+describe("formProblem with suggestion lists", () => {
+  it("refuses a form control the parser takes out of a datalist", () => {
+    ["<select><option>A</option></select>", '<input value="x">', "<button>候補</button>"].forEach(
+      (control) =>
+        assert.equal(
+          formProblem(`<datalist id="k">${control}</datalist>`),
+          SUGGESTION_CONTROLS_MESSAGE,
+          control,
+        ),
+    );
+  });
+
+  it("reads a datalist of options, and one ended by its parent or the end of the file", () => {
+    [
+      '<datalist id="k"><option>A</option></datalist><input list="k">',
+      "<p>第1条<datalist><option>A</option></p>",
+      "<datalist><option>A",
+      '<datalist><div><input value="x"></div></datalist>',
+    ].forEach((html) => assert.equal(formProblem(html), null, html));
+    assert.equal(formProblem('<div><datalist></div><input value="x">'), FORM_VALUES_MESSAGE);
+  });
+});
+
+describe("formProblem with controls nobody sees", () => {
   it("skips a value inside anything hidden, and finds one that is shown", () => {
     [
       '<template><input value="x"></template>',
       "<div hidden><select><option>a</option></select></div>",
       '<div aria-hidden="true"><input type="checkbox" checked></div>',
       '<input hidden value="x">',
-    ].forEach((html) => assert.equal(hasFormValues(html), false, html));
-    assert.equal(hasFormValues('<template></template><p><input value="x"></p>'), true);
-    assert.equal(hasFormValues('<div hidden></div><input value="x">'), true);
+    ].forEach((html) => assert.equal(formProblem(html), null, html));
+    assert.equal(formProblem('<template></template><p><input value="x"></p>'), FORM_VALUES_MESSAGE);
+    assert.equal(formProblem('<div hidden></div><input value="x">'), FORM_VALUES_MESSAGE);
   });
 });
 
@@ -122,6 +200,13 @@ describe("readDocumentText on a Word file with checkboxes", () => {
       assert.equal(await read(contentControl(false)), "☐出張を許可する");
       assert.equal(await read(formCheckbox(true)), "☑出張を許可する");
       assert.equal(await read(formCheckbox(false)), "☐出張を許可する");
+      const offs = [contentControl(true).replace('w14:val="1"', 'w14:val="off"')];
+      offs.push(
+        formCheckbox(true).replace("</w:checkBox>", '<w:checked w:val="OFF"/></w:checkBox>'),
+      );
+      offs.push(formCheckbox(true).replace('w:val="1"', 'w:val="false"'));
+      const results = await Promise.all(offs.map(read));
+      results.forEach((text) => assert.equal(text, "☐出張を許可する"));
     } finally {
       await rm(folder, { recursive: true, force: true });
     }

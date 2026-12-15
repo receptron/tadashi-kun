@@ -12,7 +12,7 @@ import {
 import { splitArticles } from "../src/core/articles.js";
 import { detectCandidates } from "../src/core/detect.js";
 import { htmlToText } from "../src/core/htmlText.js";
-import { FORM_VALUES_MESSAGE, hasFormValues } from "../src/core/htmlForms.js";
+import { FORM_VALUES_MESSAGE, formProblem } from "../src/core/htmlForms.js";
 import { readDocumentText } from "../src/node/readDocument.js";
 import { hasStyledScript, STYLED_SCRIPT_MESSAGE } from "../src/core/wordStyles.js";
 
@@ -84,17 +84,17 @@ describe("hasStyledScript", () => {
   });
 });
 
-describe("hasFormValues", () => {
+describe("formProblem", () => {
   it("finds form controls holding a value, and skips buttons, hidden fields and empty boxes", () => {
-    assert.equal(hasFormValues('<p>上限<input readonly value="100">円</p>'), true);
-    assert.equal(hasFormValues("<select><option>許可</option></select>"), true);
-    assert.equal(hasFormValues('<INPUT TYPE="checkbox" CHECKED>'), true);
+    assert.equal(formProblem('<p>上限<input readonly value="100">円</p>'), FORM_VALUES_MESSAGE);
+    assert.equal(formProblem("<select><option>許可</option></select>"), FORM_VALUES_MESSAGE);
+    assert.equal(formProblem('<INPUT TYPE="checkbox" CHECKED>'), FORM_VALUES_MESSAGE);
     assert.equal(
-      hasFormValues('<input type="hidden" value="x"><input type="submit" value="送信">'),
-      false,
+      formProblem('<input type="hidden" value="x"><input type="submit" value="送信">'),
+      null,
     );
-    assert.equal(hasFormValues('<input type="text" value=""><input>'), false);
-    assert.equal(hasFormValues("<p>第1条 A</p>"), false);
+    assert.equal(formProblem('<input type="text" value=""><input>'), null);
+    assert.equal(formProblem("<p>第1条 A</p>"), null);
     assert.match(FORM_VALUES_MESSAGE, /本文の文字/);
   });
 });
@@ -108,6 +108,8 @@ describe("readDocumentText on a web page with form values", () => {
       await assert.rejects(readDocumentText(page), /入力欄や選択欄/);
       await writeFile(page, "<p>第1条 区分は<select><option>許可</option></select>とする。</p>");
       await assert.rejects(readDocumentText(page), /入力欄や選択欄/);
+      await writeFile(page, '<p>第1条 <input type="checkbox">許可する。</p>');
+      assert.equal(await readDocumentText(page), "第1条 許可する。");
       await writeFile(page, "<p>第1条 上限は100円とする。</p>");
       assert.equal(await readDocumentText(page), "第1条 上限は100円とする。");
     } finally {

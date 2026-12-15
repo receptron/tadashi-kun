@@ -6,7 +6,7 @@ import { extractFormFields, extractText, getDocumentProxy, inspectPages } from "
 import { binaryKind, binaryKindMessage } from "../core/binarySignature.js";
 import { decodeText } from "../core/decodeText.js";
 import { chooseFormat, type DocumentFormat } from "../core/documentFormat.js";
-import { FORM_VALUES_MESSAGE, hasFormValues } from "../core/htmlForms.js";
+import { formProblem } from "../core/htmlForms.js";
 import { htmlToText } from "../core/htmlText.js";
 import { markdownToText } from "../core/markdownText.js";
 import {
@@ -18,6 +18,7 @@ import {
   scannedPagesMessage,
   TEXT_BOX_MESSAGE,
 } from "../core/pdfText.js";
+import { normalizeCheckboxValues } from "../core/wordCheckboxes.js";
 import { HIDDEN_STYLE_MESSAGE, HIDDEN_TEXT_MESSAGE, hasHiddenText } from "../core/wordHidden.js";
 import { droppedElements, droppedElementsMessage } from "../core/wordMessages.js";
 import { hasStyledScript, STYLED_SCRIPT_MESSAGE } from "../core/wordStyles.js";
@@ -82,28 +83,40 @@ const skipImage = mammoth.images.imgElement(() => Promise.resolve({ src: "" }));
 // mammoth ignores hidden text and keeps it; the parts that can mark text hidden are read first.
 const WORD_PARTS_WITH_FORMATTING = ["word/document.xml", "word/styles.xml"];
 
-const readFormattingParts = async (bytes: Uint8Array): Promise<string[]> => {
+type WordParts = { zip: JSZip; document: string; styles: string };
+
+const readFormattingParts = async (bytes: Uint8Array): Promise<WordParts> => {
   const zip = await JSZip.loadAsync(bytes);
-  return Promise.all(
+  const [document = "", styles = ""] = await Promise.all(
     WORD_PARTS_WITH_FORMATTING.map(async (name) => (await zip.file(name)?.async("string")) ?? ""),
   );
+  return { zip, document, styles };
+};
+
+// The file is rewritten only when a checkbox value mammoth would misread is present.
+const bytesForMammoth = async (bytes: Uint8Array, parts: WordParts): Promise<Uint8Array> => {
+  const normalized = normalizeCheckboxValues(parts.document);
+  if (normalized === parts.document) return bytes;
+  parts.zip.file("word/document.xml", normalized);
+  return parts.zip.generateAsync({ type: "uint8array" });
 };
 
 // A page or column break separates words as much as a line break does.
 const WORD_STYLE_MAP = ["br[type='page'] => br:fresh", "br[type='column'] => br:fresh"];
 
 const webPageText = (html: string): string => {
-  if (hasFormValues(html)) throw new Error(FORM_VALUES_MESSAGE);
+  const problem = formProblem(html);
+  if (problem !== null) throw new Error(problem);
   return htmlToText(html);
 };
 
 const docxText = async (bytes: Uint8Array): Promise<string> => {
-  const [document = "", styles = ""] = await readFormattingParts(bytes);
-  if (hasHiddenText(document)) throw new Error(HIDDEN_TEXT_MESSAGE);
-  if (hasHiddenText(styles)) throw new Error(HIDDEN_STYLE_MESSAGE);
-  if (hasStyledScript(styles)) throw new Error(STYLED_SCRIPT_MESSAGE);
+  const parts = await readFormattingParts(bytes);
+  if (hasHiddenText(parts.document)) throw new Error(HIDDEN_TEXT_MESSAGE);
+  if (hasHiddenText(parts.styles)) throw new Error(HIDDEN_STYLE_MESSAGE);
+  if (hasStyledScript(parts.styles)) throw new Error(STYLED_SCRIPT_MESSAGE);
   const { value, messages } = await mammoth.convertToHtml(
-    { buffer: Buffer.from(bytes) },
+    { buffer: Buffer.from(await bytesForMammoth(bytes, parts)) },
     // A style map embedded in the file could map words to nothing; read the text as written.
     { convertImage: skipImage, includeEmbeddedStyleMap: false, styleMap: WORD_STYLE_MAP },
   );

@@ -3,6 +3,7 @@ import {
   closeCell,
   closeRow,
   closeTable,
+  endRowGroup,
   newTableState,
   openCell,
   openRow,
@@ -52,6 +53,7 @@ const BLOCK_TAGS = new Set([
   "ul",
 ]);
 const CELL_TAGS = new Set(["td", "th"]);
+const ROW_GROUP_TAGS = new Set(["thead", "tbody", "tfoot"]);
 // Everything else that may sit in <head>; any other element starts the body, tag or no tag.
 const HEAD_TAGS = new Set(["head", "html", "meta", "link", "base", ...HIDDEN_TAGS]);
 
@@ -112,6 +114,7 @@ const onOpen = (state: Collector, name: string, attributes: Record<string, strin
   openScript(state, name);
   markCheckbox(state, name, attributes);
   if (name === "table") openTable(state.table);
+  if (ROW_GROUP_TAGS.has(name)) endRowGroup(state.table);
   if (name === "tr") openRow(state.table, isHidden(state));
   if (CELL_TAGS.has(name)) {
     push(state, openCell(state.table, isHidden(state), attributes));
@@ -146,7 +149,8 @@ const closeScript = (state: Collector, name: string): void => {
 const onClose = (state: Collector, name: string): void => {
   closeScript(state, name);
   if (name === "head") state.inHead = false;
-  if (CELL_TAGS.has(name)) push(state, closeCell(state.table));
+  if (CELL_TAGS.has(name)) push(state, closeCell(state.table, isHidden(state)));
+  if (ROW_GROUP_TAGS.has(name)) endRowGroup(state.table);
   if (name === "tr") push(state, closeRow(state.table));
   if (name === "table") closeTable(state.table);
   const wasHidden = isHidden(state);
