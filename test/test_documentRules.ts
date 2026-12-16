@@ -56,7 +56,8 @@ describe("htmlToText table cells", () => {
     );
     assert.equal(htmlToText("<table><tr><td>a</td><td></td></tr></table>"), "a |");
     assert.equal(htmlToText("<table><tr><td hidden>x</td><td>b</td></tr></table>"), "b");
-    assert.equal(htmlToText("<td>a</td><td>b</td>"), "a b");
+    // Outside a table a browser drops the cell tags, so the page itself shows "ab".
+    assert.equal(htmlToText("<td>a</td><td>b</td>"), "ab");
   });
 });
 
