@@ -4,7 +4,7 @@ import mammoth from "mammoth";
 import {
   ALTERNATE_FIELD_MESSAGE,
   CHECKBOX_VALUE_MESSAGE,
-  SHIFTED_MERGE_MESSAGE,
+  SHIFTED_ROW_MESSAGE,
 } from "../src/core/wordCheckboxes.js";
 import { CDATA_MESSAGE } from "../src/node/readDocument.js";
 import { readDocumentText } from "../src/node/readDocument.js";
@@ -252,17 +252,48 @@ describe("readDocumentText on Word shapes it cannot be sure Word reads alike", (
       await assert.rejects(readDocumentText(file), refusesWith(CDATA_MESSAGE));
     }));
 
-  it("refuses a row starting after its first column in a table with merged rows", () =>
+  it("refuses a row starting after its first column, with or without merged cells", () =>
     inFolder(async (folder) => {
-      const table = [
-        "<w:tbl><w:tblGrid><w:gridCol/><w:gridCol/><w:gridCol/></w:tblGrid>",
-        `<w:tr>${cell("A")}${cell("B", '<w:vMerge w:val="restart"/>')}${cell("C")}</w:tr>`,
-        `<w:tr><w:trPr><w:gridBefore w:val="1"/></w:trPr>${cell("", "<w:vMerge/>")}${cell("○")}</w:tr>`,
-        "</w:tbl>",
-      ].join("");
-      await assert.rejects(
-        readDocumentText(await wordWith(folder, table)),
-        refusesWith(SHIFTED_MERGE_MESSAGE),
+      const shifted = `<w:tr><w:trPr><w:gridBefore w:val="1"/></w:trPr><w:tc><w:p>${contentControl(true)}</w:p></w:tc></w:tr>`;
+      const tables = [
+        `<w:tbl><w:tblGrid><w:gridCol/><w:gridCol/></w:tblGrid><w:tr>${cell("許可")}${cell("禁止")}</w:tr>${shifted}</w:tbl>`,
+        [
+          "<w:tbl><w:tblGrid><w:gridCol/><w:gridCol/><w:gridCol/></w:tblGrid>",
+          `<w:tr>${cell("A")}${cell("B", '<w:vMerge w:val="restart"/>')}${cell("C")}</w:tr>`,
+          `<w:tr><w:trPr><w:gridBefore w:val="1"/></w:trPr>${cell("", "<w:vMerge/>")}${cell("○")}</w:tr>`,
+          "</w:tbl>",
+        ].join(""),
+      ];
+      const files = await Promise.all(tables.map((table) => wordWith(folder, table)));
+      await Promise.all(
+        files.map((file) =>
+          assert.rejects(readDocumentText(file), refusesWith(SHIFTED_ROW_MESSAGE)),
+        ),
+      );
+    }));
+});
+
+describe("readDocumentText on what Word shows beside a box", () => {
+  it("refuses a mark or words beside a box that mammoth would print next to it", () =>
+    inFolder(async (folder) => {
+      const beforeEnd = formCheckbox(true).replace(
+        '<w:r><w:fldChar w:fldCharType="end"/>',
+        '<w:r><w:t>☐</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/>',
+      );
+      const secondRun = contentControl(true).replace(
+        "</w:sdtContent>",
+        "<w:r><w:t>☐</w:t></w:r></w:sdtContent>",
+      );
+      const words = contentControl(true).replace("☒", "許可しない");
+      const files = await Promise.all(
+        [beforeEnd, secondRun, words].map((body) =>
+          wordWith(folder, paragraphWith(`${body}出張を許可する`)),
+        ),
+      );
+      await Promise.all(
+        files.map((file) =>
+          assert.rejects(readDocumentText(file), refusesWith(CHECKBOX_VALUE_MESSAGE)),
+        ),
       );
     }));
 

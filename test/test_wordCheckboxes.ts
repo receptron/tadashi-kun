@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  FIELD_SHAPE_MESSAGE,
   FIELDS_TOO_DEEP_MESSAGE,
+  SHIFTED_ROW_MESSAGE,
   sameTally,
   scanCheckboxes,
   type CheckboxScanResult,
@@ -89,7 +91,6 @@ describe("hasUnreadableCheckbox", () => {
             '<w14:checkbox><w14:checked val="off" xmlns:o="urn:other" o:val="off"/></w14:checkbox>',
           ),
         ),
-        part(content('<w14:checkbox><w:checked w14:val="off"/></w14:checkbox>')),
         // The nearest binding wins: here w is no longer the Word namespace.
         part(
           '<w:ffData xmlns:w="urn:other"><w:checkBox><w:checked w:val="off"/></w:checkBox></w:ffData>',
@@ -251,15 +252,103 @@ describe("scanCheckboxes on fields mammoth reads apart from Word", () => {
     );
   });
 
-  it("stops reading instructions again past a limit, however the fields nest", async () => {
-    const fields = 3000;
-    const xml = part(
+  it("refuses fields nested deeper than Word documents nest them", async () => {
+    const nested = (depth: number): string =>
+      part(
+        [
+          ...Array.from({ length: depth }, () => begin()),
+          ...Array.from({ length: depth }, () => instruction(" PAGE ") + end()),
+        ].join(""),
+      );
+    assert.equal((await scanXml(nested(33))).problem, FIELDS_TOO_DEEP_MESSAGE);
+    assert.equal((await scanXml(nested(32))).problem, null);
+    assert.equal((await scanXml(part(field([" PAGE "]).repeat(3000)))).problem, null);
+  });
+});
+
+const contentShowing = (shown: string): string =>
+  `<w:sdt><w:sdtPr>${box("1")}</w:sdtPr><w:sdtContent>${shown}</w:sdtContent></w:sdt>`;
+const run = (text: string): string => `<w:r><w:t>${text}</w:t></w:r>`;
+
+describe("scanCheckboxes on what a box shows beside it", () => {
+  it("passes a content control showing at most one character in one run", async () => {
+    await expectEach(
       [
-        ...Array.from({ length: fields }, () => begin()),
-        ...Array.from({ length: fields }, () => instruction(" PAGE ") + end()),
-      ].join(""),
+        contentShowing(""),
+        contentShowing(run("☒")),
+        contentShowing('<w:r><w:rPr><w:rFonts w:ascii="MS Gothic"/></w:rPr><w:t>☐</w:t></w:r>'),
+        contentShowing(`<w:del>${run("☐")}</w:del>${run("☒")}`),
+      ].map(part),
+      false,
     );
-    assert.equal((await scanXml(xml)).problem, FIELDS_TOO_DEEP_MESSAGE);
-    assert.equal((await scanXml(part(field([" PAGE "]).repeat(fields)))).problem, null);
+  });
+
+  it("refuses a content control showing more than one run, more text, or other parts", async () => {
+    await expectEach(
+      [
+        contentShowing(run("☒") + run("☐")),
+        // Harmless as mammoth prints it, but Word writes one run, so any other shape is refused.
+        contentShowing(run("") + run("☒")),
+        contentShowing(run("許可しない")),
+        contentShowing(`<w:ins>${run("☒")}</w:ins>`),
+        contentShowing(`<w:sdt><w:sdtContent>${run("☒")}</w:sdtContent></w:sdt>`),
+      ].map(part),
+      true,
+    );
+  });
+
+  it("refuses text anywhere between a legacy box's start and end, separated or not", async () => {
+    const noSeparator = (inside: string): string =>
+      [begin(ticked), instruction(" FORMCHECKBOX "), inside, end()].join("");
+    await expectEach([noSeparator(run("☐")), noSeparator(run("A"))].map(part), true);
+    await expectEach([noSeparator(""), noSeparator(run(" "))].map(part), false);
+  });
+
+  it("refuses a state element of the other kind of box", async () => {
+    await expectEach(
+      [
+        content('<w14:checkbox><w:checked w:val="1"/></w14:checkbox>'),
+        content('<w14:checkbox><w:checked w14:val="off"/></w14:checkbox>'),
+        legacyField('<w14:checked w14:val="1"/>'),
+      ].map(part),
+      true,
+    );
+  });
+});
+
+describe("scanCheckboxes on fields and rows mammoth places differently", () => {
+  it("refuses a field part outside a run, where mammoth does not read it", async () => {
+    const hidden =
+      "<w:r><w:rPr><w:instrText>X</w:instrText></w:rPr><w:instrText>CHECKBOX1 </w:instrText></w:r>";
+    const result = await scanXml(part(`${instruction(" REF FORM")}${hidden}`));
+    assert.equal(result.problem, FIELD_SHAPE_MESSAGE);
+    assert.equal(
+      (await scanXml(part('<w:p><w:fldChar w:fldCharType="begin"/></w:p>'))).problem,
+      FIELD_SHAPE_MESSAGE,
+    );
+  });
+
+  it("says a second separator is a field problem, with or without a box", async () => {
+    const twice = [begin(), instruction(" PAGE "), separate, separate, end()].join("");
+    assert.equal((await scanXml(part(twice))).problem, FIELD_SHAPE_MESSAGE);
+  });
+
+  it("refuses a row that starts after its first column, merged or not", async () => {
+    const row = (gridBefore: string): string =>
+      part(`<w:tbl><w:tr><w:trPr>${gridBefore}</w:trPr><w:tc><w:p/></w:tc></w:tr></w:tbl>`);
+    const refused = [
+      '<w:gridBefore w:val="1"/>',
+      "<w:gridBefore/>",
+      `<w:gridBefore xmlns:s="${STRICT}" s:val="0" w:val="1"/>`,
+    ];
+    await Promise.all(
+      refused.map(async (shape) =>
+        assert.equal((await scanXml(row(shape))).problem, SHIFTED_ROW_MESSAGE, shape),
+      ),
+    );
+    await expectEach(
+      [row('<w:gridBefore w:val="0"/>'), row('<w:gridBefore w:val="00"/>'), row("")],
+      false,
+    );
   });
 });

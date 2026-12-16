@@ -28,6 +28,7 @@ import {
 } from "../core/wordCheckboxes.js";
 import { HIDDEN_STYLE_MESSAGE, HIDDEN_TEXT_MESSAGE, hasHiddenText } from "../core/wordHidden.js";
 import { droppedElements, droppedElementsMessage } from "../core/wordMessages.js";
+import { hasCdataSection } from "../core/xmlCdata.js";
 import { hasStyledScript, STYLED_SCRIPT_MESSAGE } from "../core/wordStyles.js";
 import {
   readWordPart,
@@ -101,13 +102,11 @@ type PartCheck = { problem: string | null; checkboxes: CheckboxTally };
 export const CDATA_MESSAGE =
   "Word ファイルの中に、変換の道具が読み飛ばす書き方（CDATA）の文字があって読めません。Word で開いて保存し直してから使ってください";
 
-// mammoth's reader drops CDATA text, which Word reads; a part holding any is refused whole.
-const CDATA_START = "<![CDATA[";
-
 // mammoth keeps hidden text, so the parts it reads text from are checked first.
 const storyCheck = async (xml: string): Promise<PartCheck> => {
   if (hasHiddenText(xml)) return { problem: HIDDEN_TEXT_MESSAGE, checkboxes: NO_CHECKBOXES };
-  if (xml.includes(CDATA_START)) return { problem: CDATA_MESSAGE, checkboxes: NO_CHECKBOXES };
+  // mammoth's reader drops CDATA text, which Word reads.
+  if (hasCdataSection(xml)) return { problem: CDATA_MESSAGE, checkboxes: NO_CHECKBOXES };
   const { problem, tally } = scanCheckboxes(await readWordTree(xml));
   return { problem, checkboxes: tally };
 };

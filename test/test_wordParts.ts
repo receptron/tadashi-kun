@@ -7,6 +7,7 @@ import { readDocumentText } from "../src/node/readDocument.js";
 import {
   PART_TOO_LARGE_MESSAGE,
   readWordPart,
+  readWordTree,
   refuseOversizedParts,
 } from "../src/node/wordParts.js";
 import { inFolder, MAIN, paragraphWith, refusesWith, wordWith } from "./wordFiles.js";
@@ -84,5 +85,11 @@ describe("readWordPart", () => {
     zip.file("word/document.xml", "y");
     await refuseOversizedParts(zip, 10);
     await assert.rejects(refuseOversizedParts(zip, 9), refusesWith(PART_TOO_LARGE_MESSAGE));
+  });
+
+  it("rejects a part mammoth's reader cannot parse, which it hands back instead of throwing", async () => {
+    await assert.rejects(readWordTree("<a><b></a>"));
+    await assert.rejects(readWordTree("<parsererror>bad</parsererror>"));
+    assert.notEqual(await readWordTree(`<w:p xmlns:w="${MAIN}"/>`), undefined);
   });
 });
