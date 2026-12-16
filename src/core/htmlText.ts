@@ -1,4 +1,4 @@
-import { Parser } from "htmlparser2";
+import { walkHtml } from "./htmlTree.js";
 
 const BLOCK_TAGS = new Set([
   "address",
@@ -43,8 +43,6 @@ const BLOCK_TAGS = new Set([
 const CELL_TAGS = new Set(["td", "th"]);
 // rt and rp hold a ruby reading, not the rule.
 const HIDDEN_TAGS = new Set(["script", "style", "template", "noscript", "title", "rt", "rp"]);
-// Everything else that may sit in <head>; any other element starts the body, tag or no tag.
-const HEAD_TAGS = new Set(["head", "html", "meta", "link", "base", ...HIDDEN_TAGS]);
 
 // 10<sup>2</sup> is not 102, and 10<sup>2</sup>0 is not 10<sup>20</sup>; a mark and brackets
 // keep the amounts apart. A script with no visible text gets no mark.
@@ -71,13 +69,12 @@ type Collector = {
   cellDepth: number;
   cellHasText: boolean;
   preDepth: number;
-  inHead: boolean;
   visibleText: number;
   scripts: OpenScript[];
   rowCells: number[];
 };
 
-const isHidden = (state: Collector): boolean => state.hiddenDepth > 0 || state.inHead;
+const isHidden = (state: Collector): boolean => state.hiddenDepth > 0;
 
 const push = (state: Collector, text: string): void => {
   if (!isHidden(state)) state.parts.push(text);
@@ -94,8 +91,6 @@ const hides = (name: string, attributes: Record<string, string>): boolean =>
   HIDDEN_TAGS.has(name) || "hidden" in attributes || attributes["aria-hidden"] === "true";
 
 const onOpen = (state: Collector, name: string, attributes: Record<string, string>): void => {
-  if (name === "head") state.inHead = true;
-  else if (!HEAD_TAGS.has(name)) state.inHead = false;
   const hidden = hides(name, attributes);
   state.open.push(hidden);
   if (hidden) state.hiddenDepth += 1;
@@ -136,7 +131,6 @@ const closeScript = (state: Collector, name: string): void => {
 
 const onClose = (state: Collector, name: string): void => {
   closeScript(state, name);
-  if (name === "head") state.inHead = false;
   const wasHidden = isHidden(state);
   if (state.open.pop() === true) state.hiddenDepth -= 1;
   if (name === "pre") state.preDepth = Math.max(0, state.preDepth - 1);
@@ -149,8 +143,6 @@ const onClose = (state: Collector, name: string): void => {
 // Line breaks in the source are layout, except inside <pre>.
 const onText = (state: Collector, text: string): void => {
   if (state.hiddenDepth > 0) return;
-  if (text.trim().length === 0 && state.inHead) return;
-  state.inHead = false;
   if (text.trim().length > 0) state.visibleText += 1;
   if (state.cellDepth > 0 && text.trim().length > 0) state.cellHasText = true;
   if (state.preDepth > 0 && state.cellDepth === 0) state.parts.push(text);
@@ -172,7 +164,6 @@ const newCollector = (options: HtmlTextOptions): Collector => ({
   cellDepth: 0,
   cellHasText: false,
   preDepth: 0,
-  inHead: false,
   visibleText: 0,
   scripts: [],
   rowCells: [],
@@ -181,15 +172,10 @@ const newCollector = (options: HtmlTextOptions): Collector => ({
 // One line per block element, so each paragraph, heading, list item and table row stays apart.
 export const htmlToText = (html: string, options: HtmlTextOptions = HTML_DEFAULTS): string => {
   const state = newCollector(options);
-  const parser = new Parser(
-    {
-      onopentag: (name, attributes) => onOpen(state, name, attributes),
-      onclosetag: (name) => onClose(state, name),
-      ontext: (text) => onText(state, text),
-    },
-    { decodeEntities: true, lowerCaseTags: true, lowerCaseAttributeNames: true },
-  );
-  parser.write(html);
-  parser.end();
+  walkHtml(html, {
+    onOpen: (name, attributes) => onOpen(state, name, attributes),
+    onClose: (name) => onClose(state, name),
+    onText: (text) => onText(state, text),
+  });
   return collapseLines(state.parts.join(""));
 };

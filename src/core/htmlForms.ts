@@ -1,4 +1,4 @@
-import { Parser } from "htmlparser2";
+import { walkHtml } from "./htmlTree.js";
 
 // A value saved in a form control is not page text, so changing it would go unnoticed.
 const NOT_A_VALUE = new Set(["hidden", "submit", "button", "reset", "image"]);
@@ -12,11 +12,11 @@ const holdsValue = (name: string, attributes: Record<string, string>): boolean =
 
 export const hasFormValues = (html: string): boolean => {
   const found = { value: false };
-  const parser = new Parser(
-    { onopentag: (name, attributes) => (found.value ||= holdsValue(name, attributes)) },
-    { lowerCaseTags: true, lowerCaseAttributeNames: true },
-  );
-  parser.end(html);
+  walkHtml(html, {
+    onOpen: (name, attributes) => (found.value ||= holdsValue(name, attributes)),
+    onClose: () => undefined,
+    onText: () => undefined,
+  });
   return found.value;
 };
 
