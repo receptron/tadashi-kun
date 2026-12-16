@@ -1,9 +1,9 @@
-import markdownIt, { type MarkdownIt, type StateBlock, type Token } from "markdown-it";
+import MarkdownItParser, { type MarkdownIt, type StateBlock, type Token } from "markdown-it";
 import { htmlToText } from "./htmlText.js";
 import { cellsInTableRow } from "./markdownTableRow.js";
 
 export const EXTRA_CELLS_MESSAGE =
-  "Markdown の表に、見出しの行よりマスの多い行があります。多い分のマスは読めないので、見出しの行と、その下の区切りの行（---）の両方にマスを足してから使ってください";
+  "Markdown の表に、見出しの行よりマスの多い行があります。多い分のマスは読めないので、見出しの行と、その下の区切りの行（---）の両方にマスを足してから使ってください。マスの中の文字として縦棒（|）を書くときは、前に逆斜線を付けて \\| と書いてください";
 
 type BlockRule = (
   state: StateBlock,
@@ -45,6 +45,8 @@ const withTableWidthCheck = (markdown: MarkdownIt): MarkdownIt => {
 
 // `breaks` keeps each source line a line of its own, as the tool's text input expects;
 // raw HTML stays literal text so a tag in a rule is read as written.
-const markdown = withTableWidthCheck(markdownIt({ html: false, breaks: true, linkify: false }));
+const markdown = withTableWidthCheck(
+  new MarkdownItParser({ html: false, breaks: true, linkify: false }),
+);
 
 export const markdownToText = (source: string): string => htmlToText(markdown.render(source));

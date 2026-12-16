@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, it } from "node:test";
-import markdownIt from "markdown-it";
+import MarkdownItParser from "markdown-it";
 import { EXTRA_CELLS_MESSAGE, markdownToText } from "../src/core/markdownText.js";
 import { cellsInTableRow } from "../src/core/markdownTableRow.js";
 import { createRandom, seedFromEnv } from "./helpers.js";
@@ -10,7 +13,7 @@ const ROWS_TRIED = 2000;
 const MAX_ROW_LENGTH = 10;
 const WIDEST_TABLE = MAX_ROW_LENGTH + 1;
 const PIECES = ["|", "|", "\\", "\\\\", "a", " ", "`"];
-const plain = markdownIt();
+const plain = new MarkdownItParser();
 
 // Four leading spaces would make a code block rather than a row.
 const randomRow = (random: () => number): string =>
@@ -66,5 +69,14 @@ describe("markdownToText on a row wider than the header", () => {
     // The quote and bullet marks before a row are not cells.
     assert.equal(markdownToText("> |A|B|\n> |---|---|\n> |x|y|"), "A | B\nx | y");
     assert.equal(markdownToText("- |A|B|\n  |---|---|\n  |x|y|"), "A | B\nx | y");
+  });
+});
+
+describe("markdownToText on this repository's own documents", () => {
+  const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+  ["README.md", "docs/guide.md"].forEach((name) => {
+    it(`reads ${name} without stopping`, () => {
+      assert.doesNotThrow(() => markdownToText(readFileSync(path.join(root, name), "utf8")));
+    });
   });
 });
