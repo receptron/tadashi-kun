@@ -64,6 +64,7 @@ Lean 4 は [elan](https://lean-lang.org/install/) で入れます（Mathlib は�
 ## 使い方
 
 ```
+tadashi-kun doctor              Node.js・言語モデル・Lean がそろっているかを確かめる
 tadashi-kun check <文章>        ask → formalize → verify
 tadashi-kun ask <文章>
 tadashi-kun formalize <文章>
@@ -73,6 +74,8 @@ tadashi-kun verify <文章 または .tadashi.json>
   --lean <パス>   --no-lean   --lean-out <ファイル>
   --yes                   質問に最初の候補で答え、確認を「はい」にする（保存済みのものを捨てる場面では止まる）
 ```
+
+`doctor` は、使える状態なら 0、Node.js が古いか言語モデルが無ければ 2 です（Lean が無いだけなら 0）。`--lean` を付けると、その場所の Lean を確かめます。
 
 終了値は、矛盾なし 0（式にした規則が一つもなく、調べるものがなかったときも 0）、矛盾あり 1、エラー・Lean の検査に失敗・`check` の取りやめ 2 です。
 

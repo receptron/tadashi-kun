@@ -24,6 +24,19 @@ export const findLean = (
   return leanOnPath() ? "lean" : null;
 };
 
+const LEAN_VERSION_TIMEOUT_MS = 30 * 1000;
+
+// The first line of `lean --version`, or null when the command does not run.
+export const leanVersion = (leanPath: string): string | null => {
+  const run = spawnSync(leanPath, ["--version"], {
+    shell: IS_WINDOWS && leanPath === "lean",
+    encoding: "utf8",
+    timeout: LEAN_VERSION_TIMEOUT_MS,
+  });
+  if (run.status !== 0) return null;
+  return run.stdout.split("\n")[0]?.trim() || null;
+};
+
 const spawnLean = (leanPath: string, file: string): Promise<LeanRun> =>
   new Promise((resolve) => {
     const child = spawn(leanPath, [file], {

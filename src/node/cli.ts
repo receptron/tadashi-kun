@@ -19,7 +19,8 @@ import {
   type SourceStatus,
 } from "../core/sourceChange.js";
 import { emptyState, stateSchema, type State } from "../core/state.js";
-import { findLean, runLean } from "./lean.js";
+import { doctorReport, type LeanFound } from "../core/doctor.js";
+import { findLean, leanVersion, runLean } from "./lean.js";
 import { readDocumentText, UnreadableDocument } from "./readDocument.js";
 import { siblingSourcePath } from "./sourcePath.js";
 import { replaceFile } from "./stateFile.js";
@@ -35,6 +36,7 @@ const CANCELLED_CHECK_EXIT_CODE = 2;
 const USAGE = `使い方: tadashi-kun <コマンド> <ファイル> [オプション]
 
 コマンド:
+  doctor              使う前に要るもの（Node.js・言語モデル・Lean）がそろっているかを確かめる
   check <文章>        ask → formalize → verify を続けて行う（文章が変わっていなければ保存済みの答えと論理式を使い回す）
   ask <文章>          曖昧な箇所を拾って質問し、答えを保存する
   formalize <文章>    答えをもとに論理式に直し、読み方を確かめる
@@ -277,9 +279,28 @@ const runCommand = async (
   return runSteps(plan, paths, source, state, await buildDeps(plan, values, io, paths));
 };
 
+const findLeanFor = (explicit: string | undefined): LeanFound => {
+  const leanPath = findLean(explicit, process.env);
+  return leanPath === null
+    ? { found: false }
+    : { found: true, path: leanPath, version: leanVersion(leanPath) };
+};
+
+const runDoctor = (values: Options): number => {
+  const report = doctorReport({
+    nodeVersion: process.versions.node,
+    lean: findLeanFor(values.lean),
+    env: process.env,
+    claudeAvailable: isClaudeAvailable(),
+  });
+  process.stdout.write(`${report.text}\n`);
+  return report.ready ? 0 : 2;
+};
+
 const main = async (): Promise<number> => {
   const { values, positionals } = parseArgs({ options: OPTIONS, allowPositionals: true });
   const [command, file] = positionals;
+  if (command === "doctor" && !values.help) return runDoctor(values);
   if (values.help || !isCommand(command) || file === undefined) {
     process.stdout.write(`${USAGE}\n`);
     return values.help ? 0 : 2;
