@@ -43,6 +43,8 @@ const BLOCK_TAGS = new Set([
 const CELL_TAGS = new Set(["td", "th"]);
 // rt and rp hold a ruby reading, not the rule.
 const HIDDEN_TAGS = new Set([
+  // A browser hides it, and parse5 keeps its content as raw text, in <head> as well.
+  "noframes",
   "script",
   "style",
   "template",
@@ -141,13 +143,20 @@ const closeScript = (state: Collector, name: string): void => {
   else state.parts[open.index] = "";
 };
 
+// Text seen in a cell nested inside counts for the cell around it too; hidden text never counts.
+const closeCellText = (state: Collector): void => {
+  const inner = state.cellHasText.pop();
+  const outer = state.cellHasText.length - 1;
+  if (inner === true && outer >= 0) state.cellHasText[outer] = true;
+};
+
 const onClose = (state: Collector, name: string): void => {
   closeScript(state, name);
   const wasHidden = isHidden(state);
   if (state.open.pop() === true) state.hiddenDepth -= 1;
   if (name === "pre") state.preDepth = Math.max(0, state.preDepth - 1);
   if (name === "tr") state.rowCells.pop();
-  if (CELL_TAGS.has(name)) state.cellHasText.pop();
+  if (CELL_TAGS.has(name)) closeCellText(state);
   else if (BLOCK_TAGS.has(name) && name !== "br" && !wasHidden)
     push(state, state.cellHasText.length > 0 ? " " : "\n");
 };

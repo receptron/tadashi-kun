@@ -56,6 +56,16 @@ describe("htmlToText on what the browser treats specially", () => {
     assert.equal(htmlToText("<svg><title>T</title><desc>D</desc><text>x</text></svg>"), "x");
   });
 
+  it("counts text in a visible nested cell for the cell around it", () => {
+    const nested = "<table><tr><td><table><tr><td>A</td></tr></table><p>B</p></td></tr></table>";
+    assert.equal(htmlToText(nested), "A\nB");
+    assert.equal(htmlToText(nested, { lineBreak: "space" }), "A\nB");
+  });
+
+  it("reads nothing kept in the head", () => {
+    assert.equal(htmlToText("<head><noframes>X</noframes></head><body>Y</body>"), "Y");
+  });
+
   it("lets a cell inside hidden or inert content leave the cell around it alone", () => {
     const plain = "<table><tr><td>A<p>B</p></td></tr></table>";
     const inner = "<table><tr><td></td></tr></table>";
@@ -73,12 +83,12 @@ describe("htmlToText on what the browser treats specially", () => {
 describe("walkHtml", () => {
   it("keeps the prefix of a qualified attribute", () => {
     const seen: Record<string, string>[] = [];
-    walkHtml('<svg href="a" xlink:href="b"></svg>', {
+    walkHtml('<svg xmlns="http://www.w3.org/2000/svg" href="a" xlink:href="b"></svg>', {
       onOpen: (name, attributes) => (name === "svg:svg" ? seen.push(attributes) : undefined),
       onClose: () => undefined,
       onText: () => undefined,
     });
-    assert.deepEqual(seen, [{ href: "a", "xlink:href": "b" }]);
+    assert.deepEqual(seen, [{ xmlns: "http://www.w3.org/2000/svg", href: "a", "xlink:href": "b" }]);
   });
 });
 
@@ -107,10 +117,14 @@ describe("hasFormValues on the built page", () => {
     assert.equal(hasFormValues('<noscript><input value="100"></noscript>ok'), true);
     assert.equal(hasFormValues("<noscript><select><option>a</select></noscript>"), true);
     assert.equal(htmlToText('<noscript><input value="100"></noscript>ok'), "ok");
+    // With scripts off the input becomes text of the unclosed textarea; with them on it is a control.
+    const onlyWithScripts = '<body><noscript><textarea></noscript><input value="v">';
+    assert.equal(hasFormValues(onlyWithScripts), true);
   });
 
-  it("does not take an svg element named input for a form control", () => {
+  it("does not take an svg or math element named input for a form control", () => {
     assert.equal(hasFormValues('<svg><text><input value="v"/></text></svg>'), false);
+    assert.equal(hasFormValues('<math><input value="v"/></math>'), false);
     const foreignObject = '<svg><foreignObject><input value="v"></foreignObject></svg>';
     assert.equal(hasFormValues(foreignObject), true);
   });

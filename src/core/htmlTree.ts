@@ -46,9 +46,11 @@ const nameOf = (element: Element): string => {
 // Object.fromEntries keeps an attribute named __proto__ as data instead of a prototype.
 const attributesOf = (element: Element): Record<string, string> =>
   Object.fromEntries(
-    tree
-      .getAttrList(element)
-      .map(({ name, value, prefix }) => [prefix === undefined ? name : `${prefix}:${name}`, value]),
+    tree.getAttrList(element).map(({ name, value, prefix }) => [
+      // parse5 gives a bare xmlns an empty prefix.
+      prefix === undefined || prefix === "" ? name : `${prefix}:${name}`,
+      value,
+    ]),
   );
 
 const walk = (node: Node, handlers: TreeHandlers, depth: number): void => {
