@@ -20,9 +20,9 @@ export type WordPartPaths = z.infer<typeof partPathsSchema>;
 export const wordPartPaths = async (bytes: Uint8Array): Promise<WordPartPaths> =>
   partPathsSchema.parse(await _findPartPaths(await openArrayBuffer(bytes)));
 
-// Each part, text or media, is held whole by mammoth; one that unpacks past this is refused.
+// The unpacked size of every part, media included, is checked before conversion.
 export const MAX_PART_MEBIBYTES = 64;
-const MAX_PART_BYTES = MAX_PART_MEBIBYTES * 1024 * 1024;
+export const MAX_PART_BYTES = MAX_PART_MEBIBYTES * 1024 * 1024;
 
 export const PART_TOO_LARGE_MESSAGE = `Word ファイルの中に、展開すると ${MAX_PART_MEBIBYTES} MiB を超えるデータ（文章・画像・添付ファイルなど）があり、読めません。画像や添付ファイルを小さくするか、必要な文章だけを別のファイルに保存してください`;
 

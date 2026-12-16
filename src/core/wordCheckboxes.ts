@@ -49,7 +49,7 @@ export const FIELD_SHAPE_MESSAGE =
   "Word ファイルの中に、普通でない形のフィールドがあり、Word と同じに読めるか確かめられません。そのフィールドを普通の文字に直してから使ってください";
 
 export const LONG_FIELD_MESSAGE =
-  "Word ファイルの中に、命令の長すぎるフィールドがあって読めません。そのフィールドを普通の文字に直してから使ってください";
+  "Word ファイルの中に、命令が長すぎるか、空白が続きすぎているフィールド（ページ番号や参照など）があって読めません。そのフィールドを普通の文字に直してから使ってください";
 
 // One field's instruction. mammoth copies a link's target into every run the link covers, and
 // searches the instruction with a pattern that is slow on long runs of spaces, so both are capped.

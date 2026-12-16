@@ -5,6 +5,7 @@ import { CHECKBOX_VALUE_MESSAGE } from "../src/core/wordCheckboxes.js";
 import { HIDDEN_STYLE_MESSAGE, HIDDEN_TEXT_MESSAGE } from "../src/core/wordHidden.js";
 import { readDocumentText } from "../src/node/readDocument.js";
 import {
+  MAX_PART_BYTES,
   MAX_PART_MEBIBYTES,
   PART_TOO_LARGE_MESSAGE,
   readWordPart,
@@ -102,6 +103,7 @@ describe("readWordPart", () => {
     await refuseHeavyParts(zip, size);
     await assert.rejects(refuseHeavyParts(zip, size - 1), refusesWith(PART_TOO_LARGE_MESSAGE));
     assert.equal(MAX_PART_MEBIBYTES, 64);
+    assert.equal(MAX_PART_BYTES, 67_108_864);
   });
 
   it("rejects a part mammoth's reader cannot parse, which it hands back instead of throwing", async () => {
