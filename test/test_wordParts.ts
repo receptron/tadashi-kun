@@ -8,7 +8,7 @@ import {
   PART_TOO_LARGE_MESSAGE,
   readWordPart,
   readWordTree,
-  refuseOversizedParts,
+  refuseHeavyParts,
 } from "../src/node/wordParts.js";
 import { inFolder, MAIN, paragraphWith, refusesWith, wordWith } from "./wordFiles.js";
 
@@ -83,8 +83,8 @@ describe("readWordPart", () => {
     const zip = new JSZip();
     zip.file("word/_rels/document.xml.rels", "x".repeat(10));
     zip.file("word/document.xml", "y");
-    await refuseOversizedParts(zip, 10);
-    await assert.rejects(refuseOversizedParts(zip, 9), refusesWith(PART_TOO_LARGE_MESSAGE));
+    await refuseHeavyParts(zip, 10);
+    await assert.rejects(refuseHeavyParts(zip, 9), refusesWith(PART_TOO_LARGE_MESSAGE));
   });
 
   it("rejects a part mammoth's reader cannot parse, which it hands back instead of throwing", async () => {

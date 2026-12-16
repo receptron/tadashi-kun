@@ -65,6 +65,8 @@ type Frame = {
   inProperties: boolean;
   // Below properties or a field character, where mammoth reads no runs or field parts.
   underProperties: boolean;
+  // Inside a tracked change's record of how something was before.
+  inHistory: boolean;
   inInstruction: boolean;
   inText: boolean;
 };
@@ -98,6 +100,33 @@ const isCheckbox = (name: Name): boolean =>
   isMain(name, "checkBox") || isWord2010(name, "checkbox");
 
 const PROPERTIES_NAME = /Pr$|PrChange$/;
+const HISTORY_NAME = /PrChange$/;
+
+const isHistory = (name: Name): boolean =>
+  MAIN_NAMESPACES.has(name.namespace) && HISTORY_NAME.test(name.local);
+
+// The elements mammoth reads runs inside (body-reader.js); a run anywhere else is skipped by
+// mammoth. Deleted and moved-away text is skipped by both mammoth and this scan. A plain run under
+// an element mammoth does not know is refused later from mammoth's own warning.
+const RUN_PARENTS = new Set([
+  "body",
+  "p",
+  "hyperlink",
+  "sdtContent",
+  "customXml",
+  "ins",
+  "moveTo",
+  "smartTag",
+  "txbxContent",
+  "del",
+  "moveFrom",
+]);
+
+const isRunParent = (frame: Frame | undefined): boolean =>
+  frame !== undefined &&
+  ((MAIN_NAMESPACES.has(frame.name.namespace) && RUN_PARENTS.has(frame.name.local)) ||
+    (frame.name.namespace === MARKUP_COMPATIBILITY &&
+      (frame.name.local === "Choice" || frame.name.local === "Fallback")));
 
 const isProperties = (name: Name): boolean =>
   MAIN_NAMESPACES.has(name.namespace) &&
@@ -268,6 +297,7 @@ const enclosing = (element: Name, skipped: boolean, parent?: Frame) => ({
   alternate: parent?.alternate === true || isAlternate(element),
   inProperties: parent?.inProperties === true || isMain(element, "rPr"),
   underProperties: parent?.underProperties === true || isProperties(element),
+  inHistory: parent?.inHistory === true || isHistory(element),
   inInstruction: !skipped && (parent?.inInstruction === true || isMain(element, "instrText")),
   inText: !skipped && (parent?.inText === true || isMain(element, "t")),
 });
@@ -336,11 +366,14 @@ const isMisplaced = (scan: CheckboxScan, element: Name, frame: Frame, parent?: F
 const NO_COLUMNS = /^0+$/;
 
 // mammoth puts a row's first cell in the first column even when the row starts later (gridBefore).
-// A gridBefore kept in a tracked change describes the row as it was, not as it is shown.
-const onShiftedRow = (scan: CheckboxScan, element: Name, attributes: Record<string, string>) => {
-  const [row, properties] = [scan.frames.at(-2), scan.frames.at(-1)];
-  if (!isMain(element, "gridBefore") || !isMain(properties?.name, "trPr")) return;
-  if (!isMain(row?.name, "tr")) return;
+// One kept in a tracked change describes the row as it was, not as it is shown.
+const onShiftedRow = (
+  scan: CheckboxScan,
+  element: Name,
+  attributes: Record<string, string>,
+  parent?: Frame,
+) => {
+  if (!isMain(element, "gridBefore") || parent?.inHistory === true || isHistory(element)) return;
   const values = attributeValues(attributes, "val", MAIN_NAMESPACES);
   if (values.length !== 1 || !NO_COLUMNS.test(values[0] ?? "")) refuse(scan, SHIFTED_ROW_MESSAGE);
 };
@@ -348,8 +381,8 @@ const onShiftedRow = (scan: CheckboxScan, element: Name, attributes: Record<stri
 // mammoth reads field parts only where it reads a run's contents, and Word reads an instruction
 // only while its field has not reached its result; anywhere else either may read it as text.
 const onFieldPartPlace = (scan: CheckboxScan, element: Name, parent?: Frame): void => {
-  if (!isFieldPart(element) && !isMain(element, "r")) return;
-  const inRun = isMain(element, "r") || isMain(parent?.name, "r");
+  if (!isFieldPart(element)) return;
+  const inRun = isMain(parent?.name, "r") && isRunParent(scan.frames.at(-2));
   if (!inRun || parent?.underProperties === true) refuse(scan, FIELD_SHAPE_MESSAGE);
   if (!isMain(element, "instrText") || parent?.skipped === true) return;
   const field = scan.fields.at(-1);
@@ -371,7 +404,7 @@ const isFieldPart = (element: Name): boolean =>
 const onOpen = (scan: CheckboxScan, element: Name, attributes: Record<string, string>) => {
   const parent = scan.frames.at(-1);
   dropDeletedRow(scan, element, parent);
-  onShiftedRow(scan, element, attributes);
+  onShiftedRow(scan, element, attributes, parent);
   onFieldPartPlace(scan, element, parent);
   const frame = newFrame(scan, element, attributes, parent);
   onContentPart(scan, frame, parent);

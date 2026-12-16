@@ -3,6 +3,7 @@ import { readString } from "mammoth/lib/xml/reader.js";
 import { openArrayBuffer } from "mammoth/lib/zipfile.js";
 import type JSZip from "jszip";
 import { z } from "zod";
+import { hasLongNamespace } from "../core/xmlNamespaces.js";
 
 const partPathsSchema = z.object({
   mainDocument: z.string(),
@@ -48,13 +49,25 @@ export const readWordPart = async (
   maxBytes = MAX_PART_BYTES,
 ): Promise<string> => (await readCapped(entry, maxBytes, true)).toString("utf8");
 
-// mammoth unpacks every part it opens whole, relationships and numbering included.
-export const refuseOversizedParts = (zip: JSZip, maxBytes = MAX_PART_BYTES): Promise<void> =>
+export const LONG_NAMESPACE_MESSAGE =
+  "Word ファイルの中に、長すぎる名前空間の宣言があって読めません。Word で開いて保存し直してから使ってください";
+
+const XML_PART = /\.(xml|rels)$/i;
+
+// mammoth unpacks every part it opens whole, relationships and numbering included, and expands
+// every name in an XML part with its namespace; both are checked before mammoth opens any.
+const refuseHeavyPart = async (entry: JSZip.JSZipObject, maxBytes: number): Promise<void> => {
+  const isXml = XML_PART.test(entry.name);
+  const bytes = await readCapped(entry, maxBytes, isXml);
+  if (isXml && hasLongNamespace(bytes.toString("utf8"))) throw new Error(LONG_NAMESPACE_MESSAGE);
+};
+
+export const refuseHeavyParts = (zip: JSZip, maxBytes = MAX_PART_BYTES): Promise<void> =>
   Object.values(zip.files)
     .filter((entry) => !entry.dir)
     .reduce<Promise<void>>(async (earlier, entry) => {
       await earlier;
-      await readCapped(entry, maxBytes, false);
+      await refuseHeavyPart(entry, maxBytes);
     }, Promise.resolve());
 
 // mammoth's own reader, with no names mapped: the checks see the same elements, attributes and

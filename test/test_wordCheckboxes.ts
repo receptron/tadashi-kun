@@ -341,7 +341,9 @@ describe("scanCheckboxes on fields and rows mammoth places differently", () => {
   it("refuses a row that starts after its first column, merged or not", async () => {
     const row = (gridBefore: string): string =>
       part(`<w:tbl><w:tr><w:trPr>${gridBefore}</w:trPr><w:tc><w:p/></w:tc></w:tr></w:tbl>`);
+    const alternate = `<mc:AlternateContent xmlns:mc="${MARKUP}"><mc:Choice Requires="w14"><w:gridBefore w:val="1"/></mc:Choice><mc:Fallback><w:gridBefore w:val="1"/></mc:Fallback></mc:AlternateContent>`;
     const refused = [
+      alternate,
       '<w:gridBefore w:val="1"/>',
       "<w:gridBefore/>",
       '<w:gridBefore w:val="01"/>',
@@ -386,14 +388,24 @@ describe("scanCheckboxes on instructions Word reads as text", () => {
     assert.equal((await scanXml(part(nested.join("")))).problem, null);
   });
 
-  it("refuses runs and field parts below properties, where mammoth does not read them", async () => {
+  it("refuses field parts in runs mammoth does not read: below properties or other elements", async () => {
     const hidden = (inside: string): string => `<w:r><w:rPr>${inside}</w:rPr><w:t>A</w:t></w:r>`;
+    const read = "<w:r><w:instrText>X</w:instrText></w:r>";
+    // Each inside an open field, so only where the run sits can make it wrong.
+    const inField = (xml: string): string => [begin(), instruction(" PAGE "), xml, end()].join("");
     const shapes = [
-      hidden("<w:r><w:instrText>X</w:instrText></w:r>"),
+      hidden(read),
       hidden('<w:r><w:fldChar w:fldCharType="end"/></w:r>'),
-      `<w:p><w:pPr>${hidden("")}</w:pPr></w:p>`,
-      '<w:r><w:fldChar w:fldCharType="begin"><w:r><w:instrText> PAGE </w:instrText></w:r></w:fldChar></w:r>',
-    ];
+      `<w:p><w:pPr>${read}</w:pPr></w:p>`,
+      ...["proofErr", "bookmarkStart", "lastRenderedPageBreak", "fldSimple", "dir"].map(
+        (wrapper) => `<w:p><w:${wrapper}>${read}</w:${wrapper}></w:p>`,
+      ),
+      // A run under an element mammoth reads runs in, but with properties further up.
+      hidden(`<w:p>${read}</w:p>`),
+      `<w:p><w:pPr><w:p>${read}</w:p></w:pPr></w:p>`,
+      `<w:p><w:pPrChange><w:p>${read}</w:p></w:pPrChange></w:p>`,
+      `<w:r><w:fldChar w:fldCharType="begin"><w:p>${read}</w:p></w:fldChar></w:r>`,
+    ].map(inField);
     const results = await Promise.all(shapes.map((xml) => scanXml(part(xml))));
     results.forEach((result, index) =>
       assert.equal(result.problem, FIELD_SHAPE_MESSAGE, shapes[index]),
@@ -413,6 +425,9 @@ describe("scanCheckboxes on instructions mammoth reads slowly", () => {
       [`${spaces(30)}`, `${spaces(35)}PAGE`],
       [`PA${spaces(65)}GE`],
       ["x".repeat(2049)],
+      [`PAGE${spaces(40)}`, `${spaces(25)}X`],
+      [`A${"\t".repeat(65)}B`],
+      [`A${"\u3000".repeat(65)}B`],
       ["x".repeat(1024), "x".repeat(1025)],
     ];
     const passed = [
@@ -430,5 +445,20 @@ describe("scanCheckboxes on instructions mammoth reads slowly", () => {
       ...refused.map((pieces) => check(pieces, LONG_FIELD_MESSAGE)),
       ...passed.map((pieces) => check(pieces, null)),
     ]);
+  });
+});
+
+describe("scanCheckboxes on space runs across fields", () => {
+  it("counts a run of spaces within one field's instruction only", async () => {
+    const spaces = " ".repeat(64);
+    const fields = [
+      begin(),
+      instruction(`PAGE${spaces}`),
+      end(),
+      begin(),
+      instruction(`${spaces}PAGE`),
+      end(),
+    ];
+    assert.equal((await scanXml(part(fields.join("")))).problem, null);
   });
 });
