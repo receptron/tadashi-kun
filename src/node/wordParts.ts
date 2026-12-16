@@ -20,11 +20,11 @@ export type WordPartPaths = z.infer<typeof partPathsSchema>;
 export const wordPartPaths = async (bytes: Uint8Array): Promise<WordPartPaths> =>
   partPathsSchema.parse(await _findPartPaths(await openArrayBuffer(bytes)));
 
-// A rules document's text is far smaller; a part that unpacks past this is packed to blow up.
-const MAX_PART_MEBIBYTES = 64;
+// Each part, text or media, is held whole by mammoth; one that unpacks past this is refused.
+export const MAX_PART_MEBIBYTES = 64;
 const MAX_PART_BYTES = MAX_PART_MEBIBYTES * 1024 * 1024;
 
-export const PART_TOO_LARGE_MESSAGE = `Word ファイルの中の文章が大きすぎて読めません（展開すると ${MAX_PART_MEBIBYTES} MiB を超えます）。文章をいくつかのファイルに分けてください`;
+export const PART_TOO_LARGE_MESSAGE = `Word ファイルの中に、展開すると ${MAX_PART_MEBIBYTES} MiB を超えるデータ（文章・画像・添付ファイルなど）があり、読めません。画像や添付ファイルを小さくするか、必要な文章だけを別のファイルに保存してください`;
 
 // Read in pieces so an oversized part is refused before it is held whole.
 const readCapped = (entry: JSZip.JSZipObject, maxBytes: number, keep: boolean): Promise<Buffer> =>

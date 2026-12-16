@@ -5,6 +5,7 @@ import { CHECKBOX_VALUE_MESSAGE } from "../src/core/wordCheckboxes.js";
 import { HIDDEN_STYLE_MESSAGE, HIDDEN_TEXT_MESSAGE } from "../src/core/wordHidden.js";
 import { readDocumentText } from "../src/node/readDocument.js";
 import {
+  MAX_PART_MEBIBYTES,
   PART_TOO_LARGE_MESSAGE,
   readWordPart,
   readWordTree,
@@ -85,6 +86,22 @@ describe("readWordPart", () => {
     zip.file("word/document.xml", "y");
     await refuseHeavyParts(zip, 10);
     await assert.rejects(refuseHeavyParts(zip, 9), refusesWith(PART_TOO_LARGE_MESSAGE));
+  });
+
+  it("counts a part's size across every piece it unpacks in, under a fixed default", async () => {
+    const text = "あ".repeat(6000);
+    const packed = new JSZip();
+    packed.file("word/document.xml", text);
+    const bytes = await packed.generateAsync({ type: "uint8array", compression: "DEFLATE" });
+    const zip = await JSZip.loadAsync(bytes);
+    const entry = zip.file("word/document.xml");
+    assert.ok(entry !== null);
+    const size = Buffer.byteLength(text);
+    assert.equal(await readWordPart(entry, size), text);
+    await assert.rejects(readWordPart(entry, size - 1), refusesWith(PART_TOO_LARGE_MESSAGE));
+    await refuseHeavyParts(zip, size);
+    await assert.rejects(refuseHeavyParts(zip, size - 1), refusesWith(PART_TOO_LARGE_MESSAGE));
+    assert.equal(MAX_PART_MEBIBYTES, 64);
   });
 
   it("rejects a part mammoth's reader cannot parse, which it hands back instead of throwing", async () => {
