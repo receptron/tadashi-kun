@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { hasFormValues } from "../src/core/htmlForms.js";
 import { htmlToText } from "../src/core/htmlText.js";
-import { MAX_NESTING_DEPTH, NESTING_MESSAGE } from "../src/core/htmlTree.js";
+import { MAX_NESTING_DEPTH, NESTING_MESSAGE, walkHtml } from "../src/core/htmlTree.js";
 import { createRandom, seedFromEnv } from "./helpers.js";
 import { pageWithEveryEnd, pageWithOmittedEnds, randomPage } from "./htmlPages.js";
 
@@ -48,17 +48,53 @@ describe("htmlToText builds the page as a browser does", () => {
   });
 });
 
-describe("walkHtml nesting limit", () => {
-  const nested = (depth: number): string => `${"<div>".repeat(depth)}x`;
-
-  it("reads a page nested up to the limit", () => {
-    // html and body are two levels above the first div.
-    assert.equal(htmlToText(nested(MAX_NESTING_DEPTH - 2)), "x");
+describe("htmlToText on what the browser treats specially", () => {
+  it("keeps svg and math elements apart from the HTML elements of the same name", () => {
+    const html = "<table><tr><td>A<svg><text><td>x</td></text></svg><p>B</p></td></tr></table>";
+    // One HTML cell, so no column separator, whatever the drawing holds.
+    assert.doesNotMatch(htmlToText(html), /\|/);
+    assert.equal(htmlToText("<svg><title>T</title><desc>D</desc><text>x</text></svg>"), "x");
   });
 
-  it("refuses a page nested deeper, for the text and the form check alike", () => {
-    assert.throws(() => htmlToText(nested(MAX_NESTING_DEPTH)), { message: NESTING_MESSAGE });
-    assert.throws(() => hasFormValues(nested(MAX_NESTING_DEPTH)), { message: NESTING_MESSAGE });
+  it("lets a cell inside hidden or inert content leave the cell around it alone", () => {
+    const plain = "<table><tr><td>A<p>B</p></td></tr></table>";
+    const inner = "<table><tr><td></td></tr></table>";
+    [`<template>${inner}</template>`, `<div hidden>${inner}</div>`].forEach((inert) =>
+      assert.equal(htmlToText(plain.replace("A", `A${inert}`)), htmlToText(plain), inert),
+    );
+  });
+
+  it("reads line breaks as a browser keeps them", () => {
+    assert.equal(htmlToText("<p>A<textarea>\nB</textarea>C</p>"), "ABC");
+    assert.equal(htmlToText("<pre>A\rB</pre>"), "A\nB");
+  });
+});
+
+describe("walkHtml", () => {
+  it("keeps the prefix of a qualified attribute", () => {
+    const seen: Record<string, string>[] = [];
+    walkHtml('<svg href="a" xlink:href="b"></svg>', {
+      onOpen: (name, attributes) => (name === "svg:svg" ? seen.push(attributes) : undefined),
+      onClose: () => undefined,
+      onText: () => undefined,
+    });
+    assert.deepEqual(seen, [{ href: "a", "xlink:href": "b" }]);
+  });
+});
+
+describe("walkHtml nesting limit", () => {
+  const nested = (divs: number): string => `${"<div>".repeat(divs)}x`;
+  // html and body are the first two levels.
+  const deepest = MAX_NESTING_DEPTH - 1;
+
+  it("reads a page nested up to the limit, for the text and the form check alike", () => {
+    assert.equal(htmlToText(nested(deepest)), "x");
+    assert.equal(hasFormValues(nested(deepest)), false);
+  });
+
+  it("refuses a page nested one level deeper", () => {
+    assert.throws(() => htmlToText(nested(deepest + 1)), { message: NESTING_MESSAGE });
+    assert.throws(() => hasFormValues(nested(deepest + 1)), { message: NESTING_MESSAGE });
   });
 });
 
@@ -67,7 +103,15 @@ describe("hasFormValues on the built page", () => {
     assert.equal(hasFormValues('<template><input value="v"></template>'), true);
   });
 
-  it("finds a value the browser moved out of a table", () => {
-    assert.equal(hasFormValues('<table><tr><td>a</td></tr><input value="v"></table>'), true);
+  it("finds a value a reader with scripts off would see in noscript", () => {
+    assert.equal(hasFormValues('<noscript><input value="100"></noscript>ok'), true);
+    assert.equal(hasFormValues("<noscript><select><option>a</select></noscript>"), true);
+    assert.equal(htmlToText('<noscript><input value="100"></noscript>ok'), "ok");
+  });
+
+  it("does not take an svg element named input for a form control", () => {
+    assert.equal(hasFormValues('<svg><text><input value="v"/></text></svg>'), false);
+    const foreignObject = '<svg><foreignObject><input value="v"></foreignObject></svg>';
+    assert.equal(hasFormValues(foreignObject), true);
   });
 });

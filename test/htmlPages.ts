@@ -1,6 +1,7 @@
-// Random pages whose every element sits where the HTML rules allow it, so a browser builds
-// exactly the tree that was written. Each page can be written with every end tag, or with the
-// end tags the HTML rules let a writer leave out.
+// Random page fragments, each written twice: with every end tag, and with the end tags the HTML
+// rules let a writer leave out. Elements sit where the parser keeps them in place, so both
+// writings build the same tree; that, not full validity, is the guarantee (a heading may sit in
+// a <th>, a leading <script> goes to <head>, rows may differ in width).
 
 export type PageNode = { tag: string; attributes: string; children: PageNode[] } | { text: string };
 
