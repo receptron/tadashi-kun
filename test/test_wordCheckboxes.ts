@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   FIELD_SHAPE_MESSAGE,
+  LONG_FIELD_MESSAGE,
   FIELDS_TOO_DEEP_MESSAGE,
   SHIFTED_ROW_MESSAGE,
   sameTally,
@@ -278,6 +279,9 @@ describe("scanCheckboxes on what a box shows beside it", () => {
         contentShowing(run("☒")),
         contentShowing('<w:r><w:rPr><w:rFonts w:ascii="MS Gothic"/></w:rPr><w:t>☐</w:t></w:r>'),
         contentShowing(`<w:del>${run("☐")}</w:del>${run("☒")}`),
+        contentShowing(
+          `<w:bookmarkStart w:id="0" w:name="A"/>${run("☒")}<w:bookmarkEnd w:id="0"/>`,
+        ),
       ].map(part),
       false,
     );
@@ -291,6 +295,7 @@ describe("scanCheckboxes on what a box shows beside it", () => {
         contentShowing(run("") + run("☒")),
         contentShowing(run("許可しない")),
         contentShowing(`<w:ins>${run("☒")}</w:ins>`),
+        contentShowing('<w:r><w:sym w:font="Wingdings" w:char="F0FE"/></w:r>'),
         contentShowing(`<w:sdt><w:sdtContent>${run("☒")}</w:sdtContent></w:sdt>`),
       ].map(part),
       true,
@@ -339,6 +344,7 @@ describe("scanCheckboxes on fields and rows mammoth places differently", () => {
     const refused = [
       '<w:gridBefore w:val="1"/>',
       "<w:gridBefore/>",
+      '<w:gridBefore w:val="01"/>',
       `<w:gridBefore xmlns:s="${STRICT}" s:val="0" w:val="1"/>`,
     ];
     await Promise.all(
@@ -346,9 +352,83 @@ describe("scanCheckboxes on fields and rows mammoth places differently", () => {
         assert.equal((await scanXml(row(shape))).problem, SHIFTED_ROW_MESSAGE, shape),
       ),
     );
+    const history =
+      '<w:trPrChange w:id="1"><w:trPr><w:gridBefore w:val="1"/></w:trPr></w:trPrChange>';
     await expectEach(
-      [row('<w:gridBefore w:val="0"/>'), row('<w:gridBefore w:val="00"/>'), row("")],
+      [row('<w:gridBefore w:val="0"/>'), row('<w:gridBefore w:val="00"/>'), row(""), row(history)],
       false,
     );
+  });
+});
+
+describe("scanCheckboxes on instructions Word reads as text", () => {
+  it("refuses an instruction after its field's separator, or outside any field", async () => {
+    const afterSeparator = [
+      begin(ticked),
+      instruction(" FORMCHECKBOX "),
+      separate,
+      instruction("禁止"),
+      end(),
+    ];
+    const results = await Promise.all(
+      [afterSeparator.join(""), instruction(" PAGE ")].map((xml) => scanXml(part(xml))),
+    );
+    results.forEach((result) => assert.equal(result.problem, FIELD_SHAPE_MESSAGE));
+    const nested = [
+      begin(),
+      instruction(" IF "),
+      separate,
+      begin(),
+      instruction(" PAGE "),
+      end(),
+      end(),
+    ];
+    assert.equal((await scanXml(part(nested.join("")))).problem, null);
+  });
+
+  it("refuses runs and field parts below properties, where mammoth does not read them", async () => {
+    const hidden = (inside: string): string => `<w:r><w:rPr>${inside}</w:rPr><w:t>A</w:t></w:r>`;
+    const shapes = [
+      hidden("<w:r><w:instrText>X</w:instrText></w:r>"),
+      hidden('<w:r><w:fldChar w:fldCharType="end"/></w:r>'),
+      `<w:p><w:pPr>${hidden("")}</w:pPr></w:p>`,
+      '<w:r><w:fldChar w:fldCharType="begin"><w:r><w:instrText> PAGE </w:instrText></w:r></w:fldChar></w:r>',
+    ];
+    const results = await Promise.all(shapes.map((xml) => scanXml(part(xml))));
+    results.forEach((result, index) =>
+      assert.equal(result.problem, FIELD_SHAPE_MESSAGE, shapes[index]),
+    );
+  });
+});
+
+describe("scanCheckboxes on instructions mammoth reads slowly", () => {
+  it("refuses an instruction too long, or with too long a run of spaces, however it is split", async () => {
+    const withInstruction = (pieces: string[]): string =>
+      part([begin(), ...pieces.map(instruction), end()].join(""));
+    const spaces = (count: number): string => " ".repeat(count);
+    const refused = [
+      [` PAGE${spaces(2048)}`],
+      [" PAGE", spaces(65)],
+      [" PAGE", spaces(40), spaces(25), "X"],
+      [`${spaces(30)}`, `${spaces(35)}PAGE`],
+      [`PA${spaces(65)}GE`],
+      ["x".repeat(2049)],
+      ["x".repeat(1024), "x".repeat(1025)],
+    ];
+    const passed = [
+      [` PAGE${spaces(64)}`],
+      [" PAGE", spaces(32), spaces(32), "X", spaces(64)],
+      ["x".repeat(2048)],
+    ];
+    const check = async (pieces: string[], expected: string | null) =>
+      assert.equal(
+        (await scanXml(withInstruction(pieces))).problem,
+        expected,
+        JSON.stringify(pieces),
+      );
+    await Promise.all([
+      ...refused.map((pieces) => check(pieces, LONG_FIELD_MESSAGE)),
+      ...passed.map((pieces) => check(pieces, null)),
+    ]);
   });
 });

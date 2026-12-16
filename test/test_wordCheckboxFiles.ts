@@ -4,9 +4,10 @@ import mammoth from "mammoth";
 import {
   ALTERNATE_FIELD_MESSAGE,
   CHECKBOX_VALUE_MESSAGE,
+  FIELD_SHAPE_MESSAGE,
   SHIFTED_ROW_MESSAGE,
 } from "../src/core/wordCheckboxes.js";
-import { CDATA_MESSAGE } from "../src/node/readDocument.js";
+import { CDATA_MESSAGE, LONG_NAMESPACE_MESSAGE } from "../src/node/readDocument.js";
 import { readDocumentText } from "../src/node/readDocument.js";
 import {
   inFolder,
@@ -305,5 +306,35 @@ describe("readDocumentText on what Word shows beside a box", () => {
         "word/comments.xml": comments,
       });
       await assert.rejects(readDocumentText(file), refusesWith(CHECKBOX_VALUE_MESSAGE));
+    }));
+});
+
+describe("readDocumentText on field parts Word and mammoth place differently", () => {
+  it("refuses an instruction in a box's result, which Word shows as text", () =>
+    inFolder(async (folder) => {
+      const shown = formCheckbox(true).replace(
+        '<w:r><w:fldChar w:fldCharType="end"/>',
+        '<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:instrText xml:space="preserve">禁止</w:instrText></w:r><w:r><w:fldChar w:fldCharType="end"/>',
+      );
+      const file = await wordWith(folder, paragraphWith(shown));
+      await assert.rejects(readDocumentText(file), refusesWith(FIELD_SHAPE_MESSAGE));
+    }));
+
+  it("refuses a field part tucked in a run's properties, even with a box elsewhere to balance it", () =>
+    inFolder(async (folder) => {
+      const body = fieldOf([" REF FORM", "CHECKBOX1 "], "", "禁止").replace(
+        "<w:r><w:instrText>CHECKBOX1 </w:instrText></w:r>",
+        "<w:r><w:rPr><w:r><w:instrText>X</w:instrText></w:r></w:rPr></w:r><w:r><w:instrText>CHECKBOX1 </w:instrText></w:r>",
+      );
+      const comments = `<w:comments xmlns:w="${MAIN}" ${W14}><w:comment w:id="0">${paragraphWith(contentControl(false))}</w:comment></w:comments>`;
+      const file = await wordWith(folder, paragraphWith(body), { "word/comments.xml": comments });
+      await assert.rejects(readDocumentText(file), refusesWith(FIELD_SHAPE_MESSAGE));
+    }));
+
+  it("refuses a namespace declared longer than real documents write", () =>
+    inFolder(async (folder) => {
+      const body = `<w:p xmlns:z="urn:${"x".repeat(600)}"><w:r><w:t>A</w:t></w:r></w:p>`;
+      const file = await wordWith(folder, body);
+      await assert.rejects(readDocumentText(file), refusesWith(LONG_NAMESPACE_MESSAGE));
     }));
 });

@@ -26,6 +26,15 @@ export const SHIFTED_ROW_MESSAGE =
 export const FIELD_SHAPE_MESSAGE =
   "Word ファイルの中に、普通でない形のフィールドがあり、Word と同じに読めるか確かめられません。そのフィールドを普通の文字に直してから使ってください";
 
+export const LONG_FIELD_MESSAGE =
+  "Word ファイルの中に、命令の長すぎるフィールドがあって読めません。そのフィールドを普通の文字に直してから使ってください";
+
+// One field's instruction. mammoth copies a link's target into every run the link covers, and
+// searches the instruction with a pattern that is slow on long runs of spaces, so both are capped.
+const MAX_INSTRUCTION_CHARS = 2048;
+const MAX_SPACE_RUN = 64;
+const LONG_SPACE_RUN = new RegExp(`\\s{${MAX_SPACE_RUN + 1}}`);
+
 // Fields open at once. Each field end re-reads the instruction collected since the last field
 // start, and mammoth looks through every open field for each run, so this keeps both linear.
 const MAX_FIELD_DEPTH = 32;
@@ -54,6 +63,8 @@ type Frame = {
   skipped: boolean;
   alternate: boolean;
   inProperties: boolean;
+  // Below properties or a field character, where mammoth reads no runs or field parts.
+  underProperties: boolean;
   inInstruction: boolean;
   inText: boolean;
 };
@@ -63,6 +74,8 @@ type CheckboxScan = {
   frames: Frame[];
   fields: Field[];
   instruction: string[];
+  instructionChars: number;
+  spaceRun: number;
   facts: InstructionFacts | undefined;
   // Fields still in their instruction, and checkbox fields between their start and end.
   unseparated: number;
@@ -83,6 +96,12 @@ const isWord2010 = (name: Name, local: string): boolean =>
 
 const isCheckbox = (name: Name): boolean =>
   isMain(name, "checkBox") || isWord2010(name, "checkbox");
+
+const PROPERTIES_NAME = /Pr$|PrChange$/;
+
+const isProperties = (name: Name): boolean =>
+  MAIN_NAMESPACES.has(name.namespace) &&
+  (PROPERTIES_NAME.test(name.local) || name.local === "fldChar");
 
 // mammoth skips deleted and moved-away text.
 const isSkipped = (name: Name): boolean => isMain(name, "del") || isMain(name, "moveFrom");
@@ -155,6 +174,8 @@ const beginField = (scan: CheckboxScan): void => {
   scan.fields.push({ parsed: false, isCheckbox: false, separated: false });
   scan.unseparated += 1;
   scan.instruction = [];
+  scan.instructionChars = 0;
+  scan.spaceRun = 0;
   scan.facts = undefined;
 };
 
@@ -246,6 +267,7 @@ const enclosing = (element: Name, skipped: boolean, parent?: Frame) => ({
   inBox: parent?.inBox === true || isCheckbox(element),
   alternate: parent?.alternate === true || isAlternate(element),
   inProperties: parent?.inProperties === true || isMain(element, "rPr"),
+  underProperties: parent?.underProperties === true || isProperties(element),
   inInstruction: !skipped && (parent?.inInstruction === true || isMain(element, "instrText")),
   inText: !skipped && (parent?.inText === true || isMain(element, "t")),
 });
@@ -314,15 +336,24 @@ const isMisplaced = (scan: CheckboxScan, element: Name, frame: Frame, parent?: F
 const NO_COLUMNS = /^0+$/;
 
 // mammoth puts a row's first cell in the first column even when the row starts later (gridBefore).
+// A gridBefore kept in a tracked change describes the row as it was, not as it is shown.
 const onShiftedRow = (scan: CheckboxScan, element: Name, attributes: Record<string, string>) => {
-  if (!isMain(element, "gridBefore")) return;
+  const [row, properties] = [scan.frames.at(-2), scan.frames.at(-1)];
+  if (!isMain(element, "gridBefore") || !isMain(properties?.name, "trPr")) return;
+  if (!isMain(row?.name, "tr")) return;
   const values = attributeValues(attributes, "val", MAIN_NAMESPACES);
   if (values.length !== 1 || !NO_COLUMNS.test(values[0] ?? "")) refuse(scan, SHIFTED_ROW_MESSAGE);
 };
 
-// mammoth reads field parts only where it reads a run's contents.
+// mammoth reads field parts only where it reads a run's contents, and Word reads an instruction
+// only while its field has not reached its result; anywhere else either may read it as text.
 const onFieldPartPlace = (scan: CheckboxScan, element: Name, parent?: Frame): void => {
-  if (isFieldPart(element) && !isMain(parent?.name, "r")) refuse(scan, FIELD_SHAPE_MESSAGE);
+  if (!isFieldPart(element) && !isMain(element, "r")) return;
+  const inRun = isMain(element, "r") || isMain(parent?.name, "r");
+  if (!inRun || parent?.underProperties === true) refuse(scan, FIELD_SHAPE_MESSAGE);
+  if (!isMain(element, "instrText") || parent?.skipped === true) return;
+  const field = scan.fields.at(-1);
+  if (field === undefined || field.separated) refuse(scan, FIELD_SHAPE_MESSAGE);
 };
 
 const onContentPart = (scan: CheckboxScan, frame: Frame, parent?: Frame): void => {
@@ -360,11 +391,25 @@ const onClose = (scan: CheckboxScan): void => {
   if (shown !== undefined && (shown.runs > 1 || shown.chars > 1)) refuse(scan);
 };
 
+// The run of spaces the instruction ends with once text is added, or more than the limit when
+// the text holds a longer run inside it.
+const spaceRunAfter = (previous: number, text: string): number => {
+  // trim removes exactly the characters \s matches, and in linear time.
+  const leading = text.length - text.trimStart().length;
+  if (leading === text.length) return previous + leading;
+  if (previous + leading > MAX_SPACE_RUN || LONG_SPACE_RUN.test(text)) return MAX_SPACE_RUN + 1;
+  return text.length - text.trimEnd().length;
+};
+
 // mammoth keeps a box's shown result as text beside the box it draws, so a mark would be doubled.
 const onText = (scan: CheckboxScan, text: string): void => {
   const frame = scan.frames.at(-1);
   if (frame?.inInstruction === true) {
     scan.instruction.push(text);
+    scan.instructionChars += text.length;
+    scan.spaceRun = spaceRunAfter(scan.spaceRun, text);
+    if (scan.instructionChars > MAX_INSTRUCTION_CHARS || scan.spaceRun > MAX_SPACE_RUN)
+      refuse(scan, LONG_FIELD_MESSAGE);
     scan.facts = undefined;
   }
   if (frame?.inText !== true) return;
@@ -376,6 +421,8 @@ const newScan = (): CheckboxScan => ({
   frames: [],
   fields: [],
   instruction: [],
+  instructionChars: 0,
+  spaceRun: 0,
   facts: undefined,
   unseparated: 0,
   openBoxFields: 0,
