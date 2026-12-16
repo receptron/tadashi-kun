@@ -22,6 +22,7 @@ import { CHECKBOX_VALUE_MESSAGE, hasUnreadableCheckbox } from "../core/wordCheck
 import { HIDDEN_STYLE_MESSAGE, HIDDEN_TEXT_MESSAGE, hasHiddenText } from "../core/wordHidden.js";
 import { droppedElements, droppedElementsMessage } from "../core/wordMessages.js";
 import { hasStyledScript, STYLED_SCRIPT_MESSAGE } from "../core/wordStyles.js";
+import { type WordPartPaths, wordPartPaths } from "./wordParts.js";
 
 // A document the tool understands the format of but cannot use; the message is for the reader.
 export class UnreadableDocument extends Error {}
@@ -80,28 +81,41 @@ const pdfText = async (bytes: Uint8Array): Promise<string> => {
 // Images carry no rules; reading them would only cost memory.
 const skipImage = mammoth.images.imgElement(() => Promise.resolve({ src: "" }));
 
-// mammoth ignores hidden text and keeps it; the parts that can mark text hidden are read first.
-const WORD_PARTS_WITH_FORMATTING = ["word/document.xml", "word/styles.xml"];
-
-type WordParts = { zip: JSZip; document: string; styles: string };
-
-const readFormattingParts = async (bytes: Uint8Array): Promise<WordParts> => {
-  const zip = await JSZip.loadAsync(bytes);
-  const [document = "", styles = ""] = await Promise.all(
-    WORD_PARTS_WITH_FORMATTING.map(async (name) => (await zip.file(name)?.async("string")) ?? ""),
-  );
-  return { zip, document, styles };
-};
-
-// Footnotes, endnotes and comments are read as well as the body, so every Word part is checked.
-const WORD_XML_PART = /^word\/[^/]+\.xml$/;
 // An element name cannot hide behind an entity, so a part without the word holds no checkbox.
 const MAY_HOLD_CHECKBOX = /checkbox/i;
 
-const hasUnreadableCheckboxIn = async (zip: JSZip): Promise<boolean> => {
-  const parts = zip.file(WORD_XML_PART);
-  const texts = await Promise.all(parts.map((part) => part.async("string")));
-  return texts.some((xml) => MAY_HOLD_CHECKBOX.test(xml) && hasUnreadableCheckbox(xml));
+// mammoth keeps hidden text, so the parts it reads text from are checked first.
+const storyProblem = (xml: string): string | null => {
+  if (hasHiddenText(xml)) return HIDDEN_TEXT_MESSAGE;
+  const unreadable = MAY_HOLD_CHECKBOX.test(xml) && hasUnreadableCheckbox(xml);
+  return unreadable ? CHECKBOX_VALUE_MESSAGE : null;
+};
+
+const stylesProblem = (xml: string): string | null => {
+  if (hasHiddenText(xml)) return HIDDEN_STYLE_MESSAGE;
+  return hasStyledScript(xml) ? STYLED_SCRIPT_MESSAGE : null;
+};
+
+type PartCheck = { path: string; problem: (xml: string) => string | null };
+
+const partChecks = (paths: WordPartPaths): PartCheck[] => [
+  ...[paths.mainDocument, paths.footnotes, paths.endnotes, paths.comments].map((path) => ({
+    path,
+    problem: storyProblem,
+  })),
+  { path: paths.styles, problem: stylesProblem },
+];
+
+// One part at a time, so only one part's text is held while it is checked.
+const firstWordProblem = async (bytes: Uint8Array): Promise<string | null> => {
+  const zip = await JSZip.loadAsync(bytes);
+  const checks = partChecks(await wordPartPaths(bytes));
+  return checks.reduce<Promise<string | null>>(async (found, check) => {
+    const earlier = await found;
+    if (earlier !== null) return earlier;
+    const xml = await zip.file(check.path)?.async("string");
+    return xml === undefined ? null : check.problem(xml);
+  }, Promise.resolve(null));
 };
 
 // A page or column break separates words as much as a line break does.
@@ -114,11 +128,8 @@ const webPageText = (html: string): string => {
 };
 
 const docxText = async (bytes: Uint8Array): Promise<string> => {
-  const parts = await readFormattingParts(bytes);
-  if (hasHiddenText(parts.document)) throw new Error(HIDDEN_TEXT_MESSAGE);
-  if (hasHiddenText(parts.styles)) throw new Error(HIDDEN_STYLE_MESSAGE);
-  if (hasStyledScript(parts.styles)) throw new Error(STYLED_SCRIPT_MESSAGE);
-  if (await hasUnreadableCheckboxIn(parts.zip)) throw new Error(CHECKBOX_VALUE_MESSAGE);
+  const problem = await firstWordProblem(bytes);
+  if (problem !== null) throw new Error(problem);
   const { value, messages } = await mammoth.convertToHtml(
     { buffer: Buffer.from(bytes) },
     // A style map embedded in the file could map words to nothing; read the text as written.

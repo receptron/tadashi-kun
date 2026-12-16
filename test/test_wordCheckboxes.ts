@@ -44,3 +44,49 @@ describe("hasUnreadableCheckbox", () => {
     ].forEach((xml) => assert.equal(hasUnreadableCheckbox(xml), false, xml));
   });
 });
+
+const field = (instructions: string[], data = ""): string =>
+  [
+    `<w:r><w:fldChar w:fldCharType="begin">${data}</w:fldChar></w:r>`,
+    ...instructions.map((text) => `<w:r><w:instrText>${text}</w:instrText></w:r>`),
+    '<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>x</w:t></w:r>',
+    '<w:r><w:fldChar w:fldCharType="end"/></w:r>',
+  ].join("");
+const ticked = legacy('<w:default w:val="1"/>');
+
+describe("hasUnreadableCheckbox on fields", () => {
+  it("passes a FORMCHECKBOX field with its tick, however the instruction is split", () => {
+    [
+      field([" FORMCHECKBOX "], ticked),
+      field([" FORM", "CHECKBOX "], ticked),
+      field([" FORMCHECKBOX \\* MERGEFORMAT "], ticked),
+      field(['HYPERLINK "FORMCHECKBOX"']),
+      field([" REF Text1 "]),
+      field([" REF Text1 "]) + field([" FORMCHECKBOX "], ticked),
+    ].forEach((xml) => assert.equal(hasUnreadableCheckbox(part(xml)), false, xml));
+  });
+
+  it("finds a field mammoth would turn into a checkbox that Word does not show as one", () => {
+    const nested = [
+      '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText>IF </w:instrText></w:r>',
+      field([" FORMCHECKBOX "], ticked),
+      '<w:r><w:instrText> 1 </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>',
+      '<w:r><w:fldChar w:fldCharType="end"/></w:r>',
+    ].join("");
+    [
+      field([" REF FORMCHECKBOX1 "]),
+      field([" REF FORM", "CHECKBOX1 "]),
+      field([" REF FORMCHECKBOX1 "], ticked),
+      field([" FORMCHECKBOX "]),
+      nested,
+    ].forEach((xml) => assert.equal(hasUnreadableCheckbox(part(xml)), true, xml));
+  });
+
+  it("reads field parts only in the Word namespace", () => {
+    const other = '<x:instrText xmlns:x="urn:other"> REF FORMCHECKBOX1 </x:instrText>';
+    const xml = part(
+      `<w:r><w:fldChar w:fldCharType="begin"/></w:r>${other}<w:r><w:fldChar w:fldCharType="end"/></w:r>`,
+    );
+    assert.equal(hasUnreadableCheckbox(xml), false);
+  });
+});

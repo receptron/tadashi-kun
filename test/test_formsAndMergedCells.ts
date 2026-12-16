@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import JSZip from "jszip";
+import mammoth from "mammoth";
 import {
   FORM_VALUES_MESSAGE,
   formProblem,
@@ -11,6 +12,7 @@ import {
 } from "../src/core/htmlForms.js";
 import { TOO_MANY_MERGED_MESSAGE } from "../src/core/htmlTable.js";
 import { CHECKBOX_VALUE_MESSAGE } from "../src/core/wordCheckboxes.js";
+import { HIDDEN_TEXT_MESSAGE } from "../src/core/wordHidden.js";
 import { htmlToText } from "../src/core/htmlText.js";
 import { readDocumentText } from "../src/node/readDocument.js";
 import { fixturePath } from "./helpers.js";
@@ -224,10 +226,13 @@ const paragraphWith = (checkbox: string): string =>
   `<w:p>${checkbox}<w:r><w:t>出張を許可する</w:t></w:r></w:p>`;
 
 // A real Word file with its body swapped, so only what is under test differs between runs.
+const BODY_PATH = "word/document.xml";
+
 const wordWith = async (
   folder: string,
   body: string,
   extraParts: Record<string, string> = {},
+  bodyPath = BODY_PATH,
 ): Promise<string> => {
   const zip = await JSZip.loadAsync(await readFile(fixturePath("出張規程.docx")));
   const document = await zip.file("word/document.xml")?.async("string");
@@ -235,7 +240,13 @@ const wordWith = async (
   const replaced = document
     .replace(/<w:body>[\s\S]*<\/w:body>/, `<w:body>${body}</w:body>`)
     .replace("<w:document ", `<w:document ${W14} `);
-  zip.file("word/document.xml", replaced);
+  zip.remove(BODY_PATH);
+  zip.file(bodyPath, replaced);
+  const packageRelationships = (await zip.file("_rels/.rels")?.async("string")) ?? "";
+  zip.file(
+    "_rels/.rels",
+    packageRelationships.replace(`Target="${BODY_PATH}"`, `Target="${bodyPath}"`),
+  );
   Object.entries(extraParts).forEach(([name, xml]) => zip.file(name, xml));
   const file = path.join(folder, `${Math.random().toString(16).slice(2)}.docx`);
   await writeFile(file, await zip.generateAsync({ type: "uint8array" }));
@@ -297,5 +308,45 @@ describe("readDocumentText on a Word file with checkboxes", () => {
     inFolder(async (folder) => {
       const text = await readDocumentText(await wordWith(folder, MERGED_TABLE));
       assert.equal(text, "出張 | | ○\nA | | B\n| | C");
+    }));
+});
+
+const refusesWith =
+  (message: string) =>
+  (error: unknown): boolean =>
+    error instanceof Error && error.message.includes(message);
+const HIDDEN_RUN = "<w:p><w:r><w:rPr><w:vanish/></w:rPr><w:t>秘</w:t></w:r></w:p>";
+const MOVED_BODY = "word/sub/body.xml";
+
+describe("readDocumentText on the Word parts mammoth reads", () => {
+  it("checks the body where the package relationships put it", () =>
+    inFolder(async (folder) => {
+      const moved = (body: string): Promise<string> => wordWith(folder, body, {}, MOVED_BODY);
+      assert.equal(await readDocumentText(await moved(paragraphWith(""))), "出張を許可する");
+      const hidden = await moved(paragraphWith("") + HIDDEN_RUN);
+      await assert.rejects(readDocumentText(hidden), refusesWith(HIDDEN_TEXT_MESSAGE));
+      const checkbox = await moved(paragraphWith(UNREADABLE_VALUES[0] ?? ""));
+      await assert.rejects(readDocumentText(checkbox), refusesWith(CHECKBOX_VALUE_MESSAGE));
+    }));
+
+  it("refuses hidden text in a footnote", () =>
+    inFolder(async (folder) => {
+      const footnotes = `<w:footnotes xmlns:w="${MAIN}">${HIDDEN_RUN}</w:footnotes>`;
+      const file = await wordWith(folder, paragraphWith(""), { "word/footnotes.xml": footnotes });
+      await assert.rejects(readDocumentText(file), refusesWith(HIDDEN_TEXT_MESSAGE));
+    }));
+
+  it("refuses a REF field that mammoth would read as an unticked checkbox", () =>
+    inFolder(async (folder) => {
+      const reference = [
+        '<w:r><w:fldChar w:fldCharType="begin"/></w:r>',
+        "<w:r><w:instrText> REF FORMCHECKBOX1 </w:instrText></w:r>",
+        '<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>☒</w:t></w:r>',
+        '<w:r><w:fldChar w:fldCharType="end"/></w:r>',
+      ].join("");
+      const file = await wordWith(folder, paragraphWith(reference));
+      const { value } = await mammoth.convertToHtml({ path: file });
+      assert.match(value, /<input[^>]*type="checkbox"/);
+      await assert.rejects(readDocumentText(file), refusesWith(CHECKBOX_VALUE_MESSAGE));
     }));
 });
