@@ -3,7 +3,7 @@ import { htmlToText } from "./htmlText.js";
 import { cellsInTableRow } from "./markdownTableRow.js";
 
 export const EXTRA_CELLS_MESSAGE =
-  "Markdown の表に、見出しの行よりマスの多い行があります。多い分のマスは読めないので、見出しの行にマスを足してから使ってください";
+  "Markdown の表に、見出しの行よりマスの多い行があります。多い分のマスは読めないので、見出しの行と、その下の区切りの行（---）の両方にマスを足してから使ってください";
 
 type BlockRule = (
   state: StateBlock,

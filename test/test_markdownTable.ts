@@ -52,6 +52,8 @@ describe("markdownToText on a row wider than the header", () => {
       "|A|B|\n|---|---|\n|a|b|\n|c|d|e|",
       "> |A|\n> |---|\n> |x|y|",
       "- |A|\n  |---|\n  |x|y|",
+      // A table may interrupt a paragraph; the wrapped rule must keep that.
+      "intro\n|A|\n|---|\n|x|y|",
       // markdown-it splits a code span at a pipe too, so its second half would vanish.
       "|A|\n|---|\n|`a|b`|",
     ].forEach(refusesExtraCells);
