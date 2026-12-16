@@ -486,6 +486,10 @@ describe("scanCheckboxes on where a field part sits", () => {
         (wrapper) => `<w:p><w:${wrapper}>${page}</w:${wrapper}></w:p>`,
       ),
       textBox,
+      ...["group", "rect", "roundrect"].map((shape) =>
+        textBox.replace("<v:shape ", `<v:${shape} `).replace("</v:shape>", `</v:${shape}>`),
+      ),
+      textBox.replace("<w:pict>", "<w:object>").replace("</w:pict>", "</w:object>"),
       `<w:tbl><w:tr><w:tc><w:p>${page}</w:p></w:tc></w:tr></w:tbl>`,
     ];
     const results = await Promise.all(shapes.map((xml) => scanXml(part(xml))));
@@ -519,20 +523,16 @@ describe("scanCheckboxes on structure Word and mammoth take from different place
     `<mc:AlternateContent xmlns:mc="${MARKUP}"><mc:Choice Requires="w14">${choice}</mc:Choice><mc:Fallback>${fallback}</mc:Fallback></mc:AlternateContent>`;
   const cellTable = (row: string): string => `<w:tbl><w:tr>${row}</w:tr></w:tbl>`;
 
-  it("refuses cells, tables and note references in alternate content, not runs", async () => {
+  it("refuses alternate content anywhere but in a run", async () => {
     await expectProblem(
       [
         cellTable(alternate("<w:tc><w:p/></w:tc>")),
         `<w:tbl>${alternate("", "<w:tr/>")}</w:tbl>`,
         alternate("<w:tbl/>"),
-        `<w:p>${alternate('<w:r><w:footnoteReference w:id="1"/></w:r>')}</w:p>`,
-        `<w:p>${alternate("", '<w:r><w:endnoteReference w:id="1"/></w:r>')}</w:p>`,
+        `<w:p>${alternate("<w:r><w:t>A</w:t></w:r>", "<w:r><w:t>A</w:t></w:r>")}</w:p>`,
+        `<w:p><w:r><w:rPr>${alternate("<w:b/>", "")}</w:rPr></w:r></w:p>`,
       ].map(part),
       ALTERNATE_STRUCTURE_MESSAGE,
-    );
-    await expectProblem(
-      [`<w:p>${alternate("<w:r><w:t>A</w:t></w:r>", "<w:r><w:t>A</w:t></w:r>")}</w:p>`].map(part),
-      null,
     );
   });
 
