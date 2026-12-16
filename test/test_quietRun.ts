@@ -48,6 +48,7 @@ describe("runQuietly", () => {
     const run = runQuietly(process.execPath, ["-e", STUBBORN], {
       shell: false,
       timeout_ms: SHORT_MS,
+      keepOutput: false,
     });
     assert.equal(run.ok, false);
     assert.ok(Date.now() - start < SLOW_MS, "the child was not stopped at the limit");
@@ -57,8 +58,21 @@ describe("runQuietly", () => {
     const run = runQuietly(process.execPath, ["-e", "console.log('hi')"], {
       shell: false,
       timeout_ms: SLOW_MS,
+      keepOutput: true,
     });
     assert.deepEqual(run, { ok: true, stdout: "hi\n" });
+  });
+});
+
+describe("runQuietly on output it does not keep", () => {
+  it("succeeds however much the command prints", () => {
+    const chatty = "process.stdout.write('x'.repeat(4e6)); process.stderr.write('y'.repeat(4e6));";
+    const run = runQuietly(process.execPath, ["-e", chatty], {
+      shell: false,
+      timeout_ms: SLOW_MS * 5,
+      keepOutput: false,
+    });
+    assert.deepEqual(run, { ok: true, stdout: "" });
   });
 });
 
@@ -70,7 +84,7 @@ describe(
       withFolder((dir) => {
         assert.deepEqual(probeLean(slowCommand(dir, "lean"), SHORT_MS), {
           runs: false,
-          firstLine: null,
+          answer: null,
         });
       }));
 

@@ -35,7 +35,7 @@ const HOST_SETTINGS = new Set(["TADASHI_LEAN", "ANTHROPIC_API_KEY", "ANTHROPIC_A
 const doctorWith = (
   fakes: Fakes,
   onPath: boolean,
-  credentials: Record<string, string>,
+  settings: Record<string, string>,
   args: string[],
 ) => {
   const env = Object.fromEntries(
@@ -45,7 +45,7 @@ const doctorWith = (
     encoding: "utf8",
     env: {
       ...env,
-      ...credentials,
+      ...settings,
       HOME: fakes.dir,
       PATH: onPath ? fakes.dir : path.join(fakes.dir, "empty"),
     },
@@ -135,5 +135,30 @@ describe("tadashi-kun doctor on the model and its options", SHEBANG_ONLY, () => 
         assert.match(refused.stdout, /^使い方: tadashi-kun doctor/, args.join(" "));
         assert.equal(callCount(fakes), 0, args.join(" "));
       });
+    }));
+});
+
+describe("tadashi-kun doctor choosing as check does", SHEBANG_ONLY, () => {
+  it("uses the claude command when no credential variable is set and claude answers", () =>
+    withFakes(LEAN_4, 0, (fakes) => {
+      const claude = path.join(fakes.dir, "claude");
+      writeFileSync(claude, "#!/bin/sh\necho 1.0.0\n");
+      chmodSync(claude, 0o755);
+      const result = doctorWith(fakes, true, {}, []);
+      assert.equal(result.status, 0, result.stdout);
+      assert.match(result.stdout, /○ 言語モデル\n {4}Claude Code/);
+    }));
+
+  it("prefers --lean over TADASHI_LEAN", () =>
+    withFakes(LEAN_4, 0, (fakes) => {
+      const broken = path.join(fakes.dir, "broken-lean");
+      writeFileSync(broken, "#!/bin/sh\nexit 1\n");
+      chmodSync(broken, 0o755);
+      const settings = { ANTHROPIC_API_KEY: SECRET, TADASHI_LEAN: broken };
+      const chosen = doctorWith(fakes, false, settings, ["--lean", path.join(fakes.dir, "lean")]);
+      assert.equal(chosen.status, 0, chosen.stdout);
+      const fallback = doctorWith(fakes, false, settings, []);
+      assert.equal(fallback.status, 2, fallback.stdout);
+      assert.match(fallback.stdout, /broken-lean を動かせませんでした/);
     }));
 });

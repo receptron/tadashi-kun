@@ -7,11 +7,13 @@ export type QuietRun = { ok: boolean; stdout: string };
 export const runQuietly = (
   command: string,
   args: string[],
-  options: { shell: boolean; timeout_ms: number },
+  options: { shell: boolean; timeout_ms: number; keepOutput: boolean },
 ): QuietRun => {
   const run = spawnSync(command, args, {
     shell: options.shell,
     encoding: "utf8",
+    // Output not kept is not buffered, so a chatty command cannot fail on the buffer limit.
+    stdio: ["ignore", options.keepOutput ? "pipe" : "ignore", "ignore"],
     timeout: options.timeout_ms,
     killSignal: "SIGKILL",
   });

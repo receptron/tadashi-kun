@@ -1,11 +1,16 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
-import { doctorReport, MIN_NODE_MAJOR, type Prerequisites } from "../src/core/doctor.js";
+import {
+  doctorReport,
+  leanVersionLine,
+  MIN_NODE_MAJOR,
+  type Prerequisites,
+} from "../src/core/doctor.js";
 
 const ALL_THERE: Prerequisites = {
   nodeVersion: "24.1.0",
-  lean: { found: true, path: "/home/a/.elan/bin/lean", version: "Lean (version 4.37.0, Release)" },
+  lean: { found: true, path: "/home/a/.elan/bin/lean", answer: "Lean (version 4.37.0, Release)" },
   request: "auto",
   env: { ANTHROPIC_API_KEY: "key" },
   claudeAvailable: true,
@@ -71,7 +76,10 @@ describe("doctorReport on the language model", () => {
     const [mark, first, second] = item(text, "言語モデル");
     assert.equal(mark, "？");
     assert.match(first ?? "", /確かめていません/);
-    assert.match(second ?? "", /ant auth login/);
+    assert.match(
+      second ?? "",
+      /^止まるときは、ant auth login などで使える認証情報を用意してください$/,
+    );
   });
 
   it("names both notes when one item is unchecked and another optional", () => {
@@ -145,12 +153,13 @@ describe("doctorReport on Node.js and Lean", () => {
 
   it("is not ready when the Lean it would run is broken or is not Lean 4", () => {
     [
-      { version: null, says: /^\/opt\/lean を動かせませんでした/ },
-      { version: "v26.12.1", says: /Lean 4 ではないようです（「v26\.12\.1」/ },
-      { version: "Lean (version 3.51.1, commit abc, Release)", says: /Lean 4 ではない/ },
-    ].forEach(({ version, says }) => {
-      const { ready, text } = report({ lean: { found: true, path: "/opt/lean", version } });
-      assert.equal(ready, false, String(version));
+      { answer: null, says: /^\/opt\/lean を動かせませんでした/ },
+      { answer: "v26.12.1", says: /Lean 4 ではないようです（「v26\.12\.1」/ },
+      { answer: "Lean (version 3.51.1, commit abc, Release)", says: /Lean 4 ではない/ },
+      { answer: "Not Lean (version 4.1)", says: /Lean 4 ではない/ },
+    ].forEach(({ answer, says }) => {
+      const { ready, text } = report({ lean: { found: true, path: "/opt/lean", answer } });
+      assert.equal(ready, false, String(answer));
       assert.equal(text.split("\n")[0], NOT_READY);
       const [mark, first, skip] = item(text, "Lean");
       assert.equal(mark, "×");
@@ -170,5 +179,26 @@ describe("doctorReport on Node.js and Lean", () => {
         ? engines.node
         : undefined;
     assert.equal(node, `>=${MIN_NODE_MAJOR}`);
+  });
+});
+
+describe("leanVersionLine", () => {
+  it("takes the Lean 4 line wherever it is, else the first line said", () => {
+    const cases: [string, string][] = [
+      ["Lean (version 4.37.0, Release)", "Lean (version 4.37.0, Release)"],
+      ["using the project toolchain\n  Lean (version 4.37.0)  \n", "Lean (version 4.37.0)"],
+      ["\n\nv26.12.1\nmore", "v26.12.1"],
+      ["Not Lean (version 4.1)\nLean (version 3.51.1)", "Not Lean (version 4.1)"],
+      ["", ""],
+    ];
+    cases.forEach(([answer, line]) => assert.equal(leanVersionLine(answer), line, answer));
+  });
+
+  it("passes a wrapper that prints a note before a real Lean 4", () => {
+    const { ready, text } = report({
+      lean: { found: true, path: "/opt/lean", answer: "note\nLean (version 4.37.0, Release)" },
+    });
+    assert.equal(ready, true);
+    assert.equal(item(text, "Lean")[1], "Lean (version 4.37.0, Release)（/opt/lean）");
   });
 });

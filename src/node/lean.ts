@@ -15,16 +15,17 @@ const elanLean = (): string =>
 // A command that does not answer --version in this time is treated as not working.
 const VERSION_TIMEOUT_MS = 30 * 1000;
 
-type LeanProbe = { runs: boolean; firstLine: string | null };
+type LeanProbe = { runs: boolean; answer: string | null };
 
-// Whether `<lean> --version` succeeds in time, and the first line it prints.
+// Whether `<lean> --version` succeeds in time, and what it prints.
 export const probeLean = (leanPath: string, timeout_ms = VERSION_TIMEOUT_MS): LeanProbe => {
   const run = runQuietly(leanPath, ["--version"], {
     shell: IS_WINDOWS && leanPath === "lean",
     timeout_ms,
+    keepOutput: true,
   });
-  if (!run.ok) return { runs: false, firstLine: null };
-  return { runs: true, firstLine: run.stdout.split("\n")[0]?.trim() || null };
+  if (!run.ok) return { runs: false, answer: null };
+  return { runs: true, answer: run.stdout.trim() || null };
 };
 
 const configuredLean = (
@@ -45,11 +46,11 @@ export const findLean = (
 export const locateLean = (
   explicit: string | undefined,
   env: Record<string, string | undefined>,
-): { path: string; version: string | null } | null => {
+): { path: string; answer: string | null } | null => {
   const configured = configuredLean(explicit, env);
-  if (configured !== null) return { path: configured, version: probeLean(configured).firstLine };
+  if (configured !== null) return { path: configured, answer: probeLean(configured).answer };
   const probe = probeLean("lean");
-  return probe.runs ? { path: "lean", version: probe.firstLine } : null;
+  return probe.runs ? { path: "lean", answer: probe.answer } : null;
 };
 
 const spawnLean = (leanPath: string, file: string): Promise<LeanRun> =>

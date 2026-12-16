@@ -120,7 +120,7 @@ export const createClaudeGenerator =
 const CLAUDE_VERSION_TIMEOUT_MS = 30 * 1000;
 
 export const isClaudeAvailable = (timeout_ms = CLAUDE_VERSION_TIMEOUT_MS): boolean =>
-  runQuietly("claude", ["--version"], { shell: IS_WINDOWS, timeout_ms }).ok;
+  runQuietly("claude", ["--version"], { shell: IS_WINDOWS, timeout_ms, keepOutput: false }).ok;
 
 export const createGenerator = (backend: BackendName, model: string | null): GenerateJson =>
   backend === "api" ? createApiGenerator(model ?? DEFAULT_MODEL) : createClaudeGenerator(model);

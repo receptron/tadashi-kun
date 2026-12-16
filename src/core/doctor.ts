@@ -3,7 +3,8 @@ import { chooseBackend, hasApiCredential, type BackendRequest } from "./backend.
 // Kept in step with "engines" in package.json; a test compares the two.
 export const MIN_NODE_MAJOR = 24;
 
-export type LeanFound = { found: false } | { found: true; path: string; version: string | null };
+// answer: what the command printed for --version, or null when it did not run.
+export type LeanFound = { found: false } | { found: true; path: string; answer: string | null };
 
 export type Prerequisites = {
   nodeVersion: string;
@@ -48,8 +49,8 @@ const BACKEND_NAMES = {
 
 // The SDK also finds credentials doctor does not open (what `ant auth login` saved, a profile).
 const API_UNCHECKED_LINES = [
-  "Claude の API を使います。ただし ANTHROPIC_API_KEY・ANTHROPIC_AUTH_TOKEN が無いので、認証情報があるかはここでは確かめていません",
-  "ant auth login で入っていれば使えます。入っていなければ、調べるときに止まります",
+  "Claude の API を使います。ただし ANTHROPIC_API_KEY・ANTHROPIC_AUTH_TOKEN が無いので、使える認証情報があるかはここでは確かめていません",
+  "止まるときは、ant auth login などで使える認証情報を用意してください",
 ];
 
 const NO_MODEL_LINES = [
@@ -77,6 +78,15 @@ const SKIP_LEAN =
 // tadashi-kun writes Lean 4; Lean 3 or another program answering --version cannot check it.
 const LEAN_4 = /^Lean \(version 4\./;
 
+// A wrapper may print a note before passing --version on; the Lean 4 line wins wherever it is.
+export const leanVersionLine = (answer: string): string => {
+  const lines = answer
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  return lines.find((line) => LEAN_4.test(line)) ?? lines[0] ?? "";
+};
+
 const brokenLean = (problem: string): Item => ({
   name: "Lean",
   status: "missing",
@@ -93,10 +103,11 @@ const leanItem = (lean: LeanFound): Item => {
         LEAN_INSTALL,
       ],
     };
-  if (lean.version === null) return brokenLean(`${lean.path} を動かせませんでした`);
-  if (!LEAN_4.test(lean.version))
-    return brokenLean(`${lean.path} は Lean 4 ではないようです（「${lean.version}」と答えました）`);
-  return { name: "Lean", status: "ok", lines: [`${lean.version}（${lean.path}）`] };
+  if (lean.answer === null) return brokenLean(`${lean.path} を動かせませんでした`);
+  const version = leanVersionLine(lean.answer);
+  if (!LEAN_4.test(version))
+    return brokenLean(`${lean.path} は Lean 4 ではないようです（「${version}」と答えました）`);
+  return { name: "Lean", status: "ok", lines: [`${version}（${lean.path}）`] };
 };
 
 const itemText = (item: Item): string =>
