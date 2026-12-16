@@ -156,6 +156,48 @@ describe("htmlToText with a limit on merged cells", () => {
   });
 });
 
+describe("htmlToText and formProblem on tables a browser rebuilds", () => {
+  const read = (html: string): [string, string | null] => [htmlToText(html), formProblem(html)];
+
+  it("keeps a hidden cell hidden whatever it holds", () => {
+    const html =
+      "<table><tr><td hidden><svg><metadata><th>X</th></metadata></svg>秘密</td></tr></table>";
+    assert.deepEqual(read(html), ["", null]);
+  });
+
+  it("finds a shown control that an element out of place does not hide", () => {
+    [
+      ["<table><tr><td>A</td></tr><div hidden><tr><td>B<input value=1></table>", "A\nB"],
+      ["<table><tr><td>A</td><div hidden><td>B<input value=1></table>", "A | B"],
+      ["<table><tr><td hidden>X<caption>Y<input value=1></caption></table>", "Y"],
+    ].forEach(([html, text]) => assert.deepEqual(read(html), [text, FORM_VALUES_MESSAGE], html));
+  });
+
+  it("ignores end tags a browser ignores", () => {
+    [
+      "<table><tr><td>A<template></tr>X</template></table>",
+      "<table><tr><td>A<th hidden>B</td>X</table>",
+    ].forEach((html) => assert.equal(htmlToText(html), "A", html));
+  });
+
+  it("counts merged cells in the rows and groups a browser makes", () => {
+    assert.equal(
+      htmlToText("<table><tr><td rowspan=0>A<td>B</tr></tbody><tr><td>C</table>"),
+      "A | B\nC",
+    );
+    assert.equal(htmlToText("<table><td colspan=2>A<td>B</table>"), "A | | B");
+    const inner = "<table><td rowspan=3>I</table>";
+    assert.equal(
+      htmlToText(`<table><tr><td>O${inner}</td></tr><tr><td>P<td>Q</table>`),
+      "O\nI\nP | Q",
+    );
+  });
+
+  it("stops at an empty select on its own", () => {
+    assert.equal(formProblem("<select></select>"), FORM_VALUES_MESSAGE);
+  });
+});
+
 describe("formProblem with suggestion lists", () => {
   it("skips a control written inside a datalist, where a browser keeps it unseen", () => {
     [
@@ -279,6 +321,17 @@ describe("readDocumentText on a Word file with checkboxes", () => {
       assert.equal(await read(formCheckbox(false)), "☐出張を許可する");
       const spelledFalse = formCheckbox(true).replace('w:val="1"', 'w:val="false"');
       assert.equal(await read(spelledFalse), "☐出張を許可する");
+      // Word shows the current state when it differs from the default, and so does mammoth.
+      const nowTicked = formCheckbox(false).replace(
+        "</w:checkBox>",
+        '<w:checked w:val="1"/></w:checkBox>',
+      );
+      assert.equal(await read(nowTicked), "☑出張を許可する");
+      const nowClear = formCheckbox(true).replace(
+        "</w:checkBox>",
+        '<w:checked w:val="0"/></w:checkBox>',
+      );
+      assert.equal(await read(nowClear), "☐出張を許可する");
     }));
 
   it("stops at a checkbox value mammoth would read differently from Word, in any part", () =>

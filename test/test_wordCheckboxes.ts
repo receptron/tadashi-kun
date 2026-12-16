@@ -30,6 +30,8 @@ describe("hasUnreadableCheckbox", () => {
       part(box("off").replace("</w14:checkbox>", "</w14:checkbox >")),
       part(`<x:checkbox xmlns:x="${WORD_2010}"><x:checked x:val="off"/></x:checkbox>`),
       part(`<checkBox xmlns="${MAIN}"><w:checked w:val="off"/></checkBox>`),
+      // A prefix rebound to the Word namespace inside an element that bound it elsewhere.
+      `<w:x xmlns:w="urn:other"><w:ffData xmlns:w="${MAIN}"><w:checkBox><w:checked w:val="off"/></w:checkBox></w:ffData></w:x>`,
     ].forEach((xml) => assert.equal(hasUnreadableCheckbox(xml), true, xml));
   });
 
@@ -41,6 +43,10 @@ describe("hasUnreadableCheckbox", () => {
       part('<w14:checked w14:val="off"/>'),
       part('<w14:checkbox><w14:checked val="off" xmlns:o="urn:other" o:val="off"/></w14:checkbox>'),
       part('<w14:checkbox><w:checked w14:val="off"/></w14:checkbox>'),
+      // The nearest binding wins: here w is no longer the Word namespace.
+      part(
+        '<w:ffData xmlns:w="urn:other"><w:checkBox><w:checked w:val="off"/></w:checkBox></w:ffData>',
+      ),
     ].forEach((xml) => assert.equal(hasUnreadableCheckbox(xml), false, xml));
   });
 });
