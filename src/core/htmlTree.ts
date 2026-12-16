@@ -35,11 +35,14 @@ const FOREIGN_PREFIXES = new Map<string, string>([
   [html.NS.MATHML, "math"],
 ]);
 
+// An HTML tag may itself be written <svg:desc>; marking it keeps it apart from a real svg desc.
+const htmlName = (tag: string): string => (tag.includes(":") ? `html:${tag}` : tag);
+
 const nameOf = (element: Element): string => {
   const namespace = tree.getNamespaceURI(element);
   const tag = tree.getTagName(element);
   return namespace === html.NS.HTML
-    ? tag
+    ? htmlName(tag)
     : `${FOREIGN_PREFIXES.get(namespace) ?? "foreign"}:${tag}`;
 };
 

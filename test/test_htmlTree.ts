@@ -54,12 +54,16 @@ describe("htmlToText on what the browser treats specially", () => {
     // One HTML cell, so no column separator, whatever the drawing holds.
     assert.doesNotMatch(htmlToText(html), /\|/);
     assert.equal(htmlToText("<svg><title>T</title><desc>D</desc><text>x</text></svg>"), "x");
+    assert.equal(htmlToText("<p>A<svg:desc>B</svg:desc>C</p>"), "ABC");
   });
 
   it("counts text in a visible nested cell for the cell around it", () => {
     const nested = "<table><tr><td><table><tr><td>A</td></tr></table><p>B</p></td></tr></table>";
     assert.equal(htmlToText(nested), "A\nB");
     assert.equal(htmlToText(nested, { lineBreak: "space" }), "A\nB");
+    const blankLast =
+      "<table><tr><td><table><tr><td>A</td><td></td></tr></table><p>B</p></td></tr></table>";
+    assert.equal(htmlToText(blankLast), "A |\nB");
   });
 
   it("reads nothing kept in the head", () => {
