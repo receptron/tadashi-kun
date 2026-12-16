@@ -19,7 +19,16 @@ export const ALTERNATE_FIELD_MESSAGE =
   "Word ファイルの中に、互換のための書き分け（代替の内容）の中に置かれたフィールドがあり、Word と同じに読めるか確かめられません。そのフィールドを普通の文字に直してから使ってください";
 
 export const CELL_LAYOUT_MESSAGE =
-  "Word の表に、マスの幅や結合の書き方が珍しいマスがあり、列の位置を保って読めません。その表を作り直してから使ってください";
+  "Word の表に、マスがまたがる列数や結合の書き方が珍しいマスや、変更履歴で削除・結合したマスがあり、列の位置を保って読めません。変更履歴を承諾し、その表を作り直してから使ってください";
+
+export const ALTERNATE_STRUCTURE_MESSAGE =
+  "Word ファイルの中に、互換のための書き分け（代替の内容）の中に置かれた表のマスや脚注の参照があり、Word と同じに読めるか確かめられません。その部分を普通の表や文字に直してから使ってください";
+
+export const CONTENT_CONTROL_SHAPE_MESSAGE =
+  "Word の内容コントロール（入力欄など）に、中身の書き方が珍しいものがあり、Word と同じに読めるか確かめられません。その内容コントロールを作り直してから使ってください";
+
+export const NOTE_REFERENCE_MESSAGE =
+  "Word ファイルの中に、同じ脚注や文末脚注を二度以上参照している箇所があり、注を正しい数だけ読めません。参照を一つずつにしてから使ってください";
 
 export const SHIFTED_ROW_MESSAGE =
   "Word の表に、行の先頭のマスを省いた行があり、列の位置を保って読めません。省いた先頭を空のマスで埋めてから使ってください";
@@ -57,8 +66,8 @@ type Frame = {
   inHistory: boolean;
   // Every element from the part's root down to here is one whose children mammoth reads.
   readable: boolean;
-  // Cell layout elements already met directly inside this element.
-  layoutSeen: string[];
+  // Children met directly inside this element that may appear only once.
+  seenOnce: string[];
   inInstruction: boolean;
   inText: boolean;
 };
@@ -73,6 +82,7 @@ type CheckboxScan = {
   unseparated: number;
   openBoxFields: number;
   tally: CheckboxTally;
+  noteReferences: Set<string>;
   problem: string | null;
 };
 
@@ -326,7 +336,7 @@ const newFrame = (
     beginsField: fieldCharacterType(element, attributes) === "begin",
     box: skipped ? undefined : newBox(scan, element, parent, scan.frames.at(-2)),
     skipped,
-    layoutSeen: [],
+    seenOnce: [],
     ...enclosing(element, skipped, parent),
   };
 };
@@ -383,8 +393,9 @@ const LAYOUT_FORMS: Record<string, LayoutForm> = {
   gridSpan: { properties: "tcPr", owner: "tc", value: /^0*[1-9][0-9]*$/, valueOptional: false },
   vMerge: { properties: "tcPr", owner: "tc", value: /^(restart|continue)$/, valueOptional: true },
 };
-// mammoth does not read a horizontal merge at all, which Word draws as one wide cell.
-const LAYOUT_NAMES = new Set([...Object.keys(LAYOUT_FORMS), "hMerge"]);
+// mammoth reads no horizontal merge, which Word draws as one wide cell, and no tracked deletion or
+// merge of a cell, which Word's final view no longer shows as that cell.
+const LAYOUT_NAMES = new Set([...Object.keys(LAYOUT_FORMS), "hMerge", "cellDel", "cellMerge"]);
 
 const isPlainLayout = (form: LayoutForm, values: string[], parent?: Frame): boolean =>
   isMain(parent?.name, form.properties) &&
@@ -404,9 +415,9 @@ const onCellLayout = (
   const owner = scan.frames.at(-2);
   const plain =
     form !== undefined && isPlainLayout(form, values, parent) && isMain(owner?.name, form.owner);
-  if (!plain || parent === undefined || parent.layoutSeen.includes(element.local))
+  if (!plain || parent === undefined || parent.seenOnce.includes(element.local))
     refuse(scan, CELL_LAYOUT_MESSAGE);
-  parent?.layoutSeen.push(element.local);
+  parent?.seenOnce.push(element.local);
 };
 
 // mammoth puts a row's first cell in the first column even when the row starts later (gridBefore).
@@ -435,6 +446,39 @@ const onFieldPartPlace = (scan: CheckboxScan, element: Name, parent?: Frame): vo
   if (field === undefined || field.separated) refuse(scan, FIELD_SHAPE_MESSAGE);
 };
 
+// Word reads an alternate content's choice and mammoth its fallback, which may hold other cells or
+// point at other notes.
+const ALTERNATE_STRUCTURE = new Set(["tbl", "tr", "tc", "footnoteReference", "endnoteReference"]);
+const onAlternateStructure = (scan: CheckboxScan, element: Name, parent?: Frame): void => {
+  if (parent?.alternate === true && isPartOf(ALTERNATE_STRUCTURE, element))
+    refuse(scan, ALTERNATE_STRUCTURE_MESSAGE);
+};
+
+// mammoth reads only a content control's first content; Word writes nothing else beside it.
+const CONTENT_CONTROL_CHILDREN = new Set(["sdtPr", "sdtEndPr", "sdtContent"]);
+const onContentControlChild = (scan: CheckboxScan, element: Name, parent?: Frame): void => {
+  if (parent === undefined || parent.skipped || !isMain(parent.name, "sdt")) return;
+  const allowed = isPartOf(CONTENT_CONTROL_CHILDREN, element);
+  if (!allowed || parent.seenOnce.includes(element.local))
+    refuse(scan, CONTENT_CONTROL_SHAPE_MESSAGE);
+  parent.seenOnce.push(element.local);
+};
+
+// mammoth shows a note once per reference, so a note referenced twice shows its boxes twice.
+const NOTE_REFERENCES = new Set(["footnoteReference", "endnoteReference"]);
+const onNoteReference = (
+  scan: CheckboxScan,
+  element: Name,
+  attributes: Record<string, string>,
+  parent?: Frame,
+): void => {
+  if (!isPartOf(NOTE_REFERENCES, element) || parent?.skipped === true) return;
+  const ids = attributeValues(attributes, "id", MAIN_NAMESPACES);
+  const key = `${element.local} ${ids.join(" ")}`;
+  if (ids.length !== 1 || scan.noteReferences.has(key)) refuse(scan, NOTE_REFERENCE_MESSAGE);
+  scan.noteReferences.add(key);
+};
+
 const onContentPart = (scan: CheckboxScan, frame: Frame, parent?: Frame): void => {
   if (frame.box?.kind === "content") {
     const control = scan.frames.at(-2);
@@ -453,6 +497,9 @@ const onOpen = (scan: CheckboxScan, element: Name, attributes: Record<string, st
   onShiftedRow(scan, element, attributes, parent);
   onCellLayout(scan, element, attributes, parent);
   onFieldPartPlace(scan, element, parent);
+  onAlternateStructure(scan, element, parent);
+  onContentControlChild(scan, element, parent);
+  onNoteReference(scan, element, attributes, parent);
   const frame = newFrame(scan, element, attributes, parent);
   onContentPart(scan, frame, parent);
   if (isMisplaced(scan, element, frame, parent)) refuse(scan);
@@ -491,6 +538,7 @@ const newScan = (): CheckboxScan => ({
   unseparated: 0,
   openBoxFields: 0,
   tally: { ticked: 0, clear: 0 },
+  noteReferences: new Set(),
   problem: null,
 });
 

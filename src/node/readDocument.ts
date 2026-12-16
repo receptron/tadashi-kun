@@ -105,14 +105,24 @@ const storyCheck = async (xml: string): Promise<PartCheck> => {
   return { problem, checkboxes: tally };
 };
 
+// mammoth does not show comments, so a box in one would only be counted, never read.
+const commentsCheck = async (xml: string): Promise<PartCheck> => {
+  const story = await storyCheck(xml);
+  const boxes = story.checkboxes.ticked + story.checkboxes.clear;
+  if (story.problem !== null || boxes === 0) return story;
+  return { problem: CHECKBOX_VALUE_MESSAGE, checkboxes: NO_CHECKBOXES };
+};
+
 const stylesCheck = async (xml: string): Promise<PartCheck> => {
   if (hasHiddenText(xml)) return { problem: HIDDEN_STYLE_MESSAGE, checkboxes: NO_CHECKBOXES };
   const problem = hasStyledScript(xml) ? STYLED_SCRIPT_MESSAGE : null;
   return { problem, checkboxes: NO_CHECKBOXES };
 };
 
+// Comments first, so a box there is named as such before a count elsewhere could balance it.
 const partChecks = (paths: WordPartPaths): [string, (xml: string) => Promise<PartCheck>][] => [
-  ...[paths.mainDocument, paths.footnotes, paths.endnotes, paths.comments].map(
+  [paths.comments, commentsCheck],
+  ...[paths.mainDocument, paths.footnotes, paths.endnotes].map(
     (path): [string, (xml: string) => Promise<PartCheck>] => [path, storyCheck],
   ),
   [paths.styles, stylesCheck],

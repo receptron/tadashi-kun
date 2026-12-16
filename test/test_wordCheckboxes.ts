@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  ALTERNATE_STRUCTURE_MESSAGE,
   CELL_LAYOUT_MESSAGE,
+  CONTENT_CONTROL_SHAPE_MESSAGE,
   FIELD_SHAPE_MESSAGE,
+  NOTE_REFERENCE_MESSAGE,
   SHIFTED_ROW_MESSAGE,
   sameTally,
   scanCheckboxes,
@@ -500,6 +503,111 @@ describe("scanCheckboxes on where a field part sits", () => {
     const results = await Promise.all(shapes.map((xml) => scanXml(inField(xml))));
     results.forEach((result, index) =>
       assert.equal(result.problem, FIELD_SHAPE_MESSAGE, shapes[index]),
+    );
+  });
+});
+
+const problemsOf = async (xmls: string[]): Promise<(string | null)[]> =>
+  Promise.all(xmls.map(async (xml) => (await scanXml(xml)).problem));
+const expectProblem = async (xmls: string[], problem: string | null): Promise<void> =>
+  (await problemsOf(xmls)).forEach((found, index) => assert.equal(found, problem, xmls[index]));
+
+describe("scanCheckboxes on structure Word and mammoth take from different places", () => {
+  const alternate = (choice: string, fallback = ""): string =>
+    `<mc:AlternateContent xmlns:mc="${MARKUP}"><mc:Choice Requires="w14">${choice}</mc:Choice><mc:Fallback>${fallback}</mc:Fallback></mc:AlternateContent>`;
+  const cellTable = (row: string): string => `<w:tbl><w:tr>${row}</w:tr></w:tbl>`;
+
+  it("refuses cells, tables and note references in alternate content, not runs", async () => {
+    await expectProblem(
+      [
+        cellTable(alternate("<w:tc><w:p/></w:tc>")),
+        `<w:tbl>${alternate("", "<w:tr/>")}</w:tbl>`,
+        alternate("<w:tbl/>"),
+        `<w:p>${alternate('<w:r><w:footnoteReference w:id="1"/></w:r>')}</w:p>`,
+        `<w:p>${alternate("", '<w:r><w:endnoteReference w:id="1"/></w:r>')}</w:p>`,
+      ].map(part),
+      ALTERNATE_STRUCTURE_MESSAGE,
+    );
+    await expectProblem(
+      [`<w:p>${alternate("<w:r><w:t>A</w:t></w:r>", "<w:r><w:t>A</w:t></w:r>")}</w:p>`].map(part),
+      null,
+    );
+  });
+
+  it("lets a content control hold its properties and one content only", async () => {
+    await expectProblem(
+      [
+        "<w:sdt><w:sdtContent/><w:sdtContent/></w:sdt>",
+        "<w:sdt><w:sdtPr/><w:sdtPr/><w:sdtContent/></w:sdt>",
+        "<w:sdt><w:smartTag/><w:sdtContent/></w:sdt>",
+        `<w:sdt xmlns:s="${STRICT}"><w:sdtContent/><s:sdtContent/></w:sdt>`,
+      ].map(part),
+      CONTENT_CONTROL_SHAPE_MESSAGE,
+    );
+    await expectProblem(
+      [
+        `<w:sdt><w:sdtPr/><w:sdtEndPr/><w:sdtContent><w:p>${field([" PAGE "])}</w:p></w:sdtContent></w:sdt>`,
+        '<w:p><w:del w:id="1" w:author="a"><w:sdt><w:sdtContent/><w:sdtContent/></w:sdt></w:del></w:p>',
+      ].map(part),
+      null,
+    );
+  });
+});
+
+describe("scanCheckboxes on notes, cell changes and field containers", () => {
+  const cellTable = (row: string): string => `<w:tbl><w:tr>${row}</w:tr></w:tbl>`;
+
+  it("refuses a note referenced twice, or by an unclear id", async () => {
+    const ref = (kind: string, id: string): string => `<w:r><w:${kind}Reference ${id}/></w:r>`;
+    await expectProblem(
+      [
+        `<w:p>${ref("footnote", 'w:id="1"')}${ref("footnote", 'w:id="1"')}</w:p>`,
+        `<w:p>${ref("endnote", 'w:id="2"')}</w:p><w:p>${ref("endnote", 'w:id="2"')}</w:p>`,
+        `<w:p>${ref("footnote", "")}</w:p>`,
+        `<w:p>${ref("footnote", `xmlns:s="${STRICT}" w:id="1" s:id="1"`)}</w:p>`,
+      ].map(part),
+      NOTE_REFERENCE_MESSAGE,
+    );
+    await expectProblem(
+      [
+        `<w:p>${ref("footnote", 'w:id="1"')}${ref("endnote", 'w:id="1"')}${ref("footnote", 'w:id="2"')}</w:p>`,
+        `<w:p>${ref("footnote", 'w:id="1"')}<w:del w:id="9" w:author="a">${ref("footnote", 'w:id="1"')}</w:del></w:p>`,
+      ].map(part),
+      null,
+    );
+  });
+
+  it("refuses a cell deleted or merged as a tracked change, but not one kept in history", async () => {
+    await expectProblem(
+      ["cellDel", "cellMerge"].map((change) =>
+        part(cellTable(`<w:tc><w:tcPr><w:${change} w:id="1" w:author="a"/></w:tcPr><w:p/></w:tc>`)),
+      ),
+      CELL_LAYOUT_MESSAGE,
+    );
+    await expectProblem(
+      [
+        part(
+          cellTable(
+            '<w:tc><w:tcPr><w:tcPrChange w:id="1" w:author="a"><w:tcPr><w:cellDel w:id="2" w:author="a"/></w:tcPr></w:tcPrChange></w:tcPr><w:p/></w:tc>',
+          ),
+        ),
+      ],
+      null,
+    );
+  });
+
+  it("reads a field in the notes and comments parts and in a content control", async () => {
+    const page = `<w:p>${field([" PAGE "])}</w:p>`;
+    const root = (outer: string, inner: string): string =>
+      `<w:${outer}s xmlns:w="${MAIN}"><w:${inner} w:id="1">${page}</w:${inner}></w:${outer}s>`;
+    await expectProblem(
+      [
+        root("footnote", "footnote"),
+        root("endnote", "endnote"),
+        root("comment", "comment"),
+        part(`<w:sdt><w:sdtContent>${page}</w:sdtContent></w:sdt>`),
+      ],
+      null,
     );
   });
 });
