@@ -31,6 +31,7 @@ import { droppedElements, droppedElementsMessage } from "../core/wordMessages.js
 import { hasStyledScript, STYLED_SCRIPT_MESSAGE } from "../core/wordStyles.js";
 import {
   readWordPart,
+  readWordTree,
   refuseOversizedParts,
   type WordPartPaths,
   wordPartPaths,
@@ -97,22 +98,29 @@ const NO_CHECKBOXES: CheckboxTally = { ticked: 0, clear: 0 };
 
 type PartCheck = { problem: string | null; checkboxes: CheckboxTally };
 
+export const CDATA_MESSAGE =
+  "Word ファイルの中に、変換の道具が読み飛ばす書き方（CDATA）の文字があって読めません。Word で開いて保存し直してから使ってください";
+
+// mammoth's reader drops CDATA text, which Word reads; a part holding any is refused whole.
+const CDATA_START = "<![CDATA[";
+
 // mammoth keeps hidden text, so the parts it reads text from are checked first.
-const storyCheck = (xml: string): PartCheck => {
+const storyCheck = async (xml: string): Promise<PartCheck> => {
   if (hasHiddenText(xml)) return { problem: HIDDEN_TEXT_MESSAGE, checkboxes: NO_CHECKBOXES };
-  const { unreadable, tally } = scanCheckboxes(xml);
-  return { problem: unreadable ? CHECKBOX_VALUE_MESSAGE : null, checkboxes: tally };
+  if (xml.includes(CDATA_START)) return { problem: CDATA_MESSAGE, checkboxes: NO_CHECKBOXES };
+  const { problem, tally } = scanCheckboxes(await readWordTree(xml));
+  return { problem, checkboxes: tally };
 };
 
-const stylesCheck = (xml: string): PartCheck => {
+const stylesCheck = async (xml: string): Promise<PartCheck> => {
   if (hasHiddenText(xml)) return { problem: HIDDEN_STYLE_MESSAGE, checkboxes: NO_CHECKBOXES };
   const problem = hasStyledScript(xml) ? STYLED_SCRIPT_MESSAGE : null;
   return { problem, checkboxes: NO_CHECKBOXES };
 };
 
-const partChecks = (paths: WordPartPaths): [string, (xml: string) => PartCheck][] => [
+const partChecks = (paths: WordPartPaths): [string, (xml: string) => Promise<PartCheck>][] => [
   ...[paths.mainDocument, paths.footnotes, paths.endnotes, paths.comments].map(
-    (path): [string, (xml: string) => PartCheck] => [path, storyCheck],
+    (path): [string, (xml: string) => Promise<PartCheck>] => [path, storyCheck],
   ),
   [paths.styles, stylesCheck],
 ];
@@ -127,7 +135,7 @@ const checkWordParts = async (bytes: Uint8Array): Promise<PartCheck> => {
       const earlier = await found;
       const entry = zip.file(path);
       if (earlier.problem !== null || entry === null) return earlier;
-      const part = check(await readWordPart(entry));
+      const part = await check(await readWordPart(entry));
       return { problem: part.problem, checkboxes: addTally(earlier.checkboxes, part.checkboxes) };
     },
     Promise.resolve({ problem: null, checkboxes: NO_CHECKBOXES }),

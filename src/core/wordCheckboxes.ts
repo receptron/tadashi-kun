@@ -1,5 +1,5 @@
-import { Parser } from "htmlparser2";
 import { walkHtml } from "./htmlTree.js";
+import { walkXmlTree, xmlName, type XmlName } from "./wordXmlTree.js";
 
 const MAIN_NAMESPACES = new Set([
   "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
@@ -12,11 +12,26 @@ const MARKUP_COMPATIBILITY = "http://schemas.openxmlformats.org/markup-compatibi
 const READ_ALIKE = new Set(["0", "1", "true", "false", "on"]);
 
 export const CHECKBOX_VALUE_MESSAGE =
-  "Word のチェックボックスに、チェックの有無を確かに読み取れないものがあります（チェックの値の書き方が珍しい、変更履歴の中にある、別のチェックボックスを参照している、など）。変更履歴を承諾し、そのチェックボックスをいったん付け外しして保存し直してから使ってください";
+  "Word のチェックボックスに、チェックの有無を確かに読み取れないものがあります（チェックの値の書き方が珍しい、変更履歴で削除した部分の中にある、別のチェックボックスを参照している、など）。変更履歴を承諾し、そのチェックボックスを作り直して保存し直してから使ってください";
+
+export const ALTERNATE_FIELD_MESSAGE =
+  "Word ファイルの中に、互換のための書き分け（代替の内容）の中に置かれたフィールドがあり、Word と同じに読めるか確かめられません。そのフィールドを普通の文字に直してから使ってください";
+
+export const FIELDS_TOO_DEEP_MESSAGE =
+  "Word ファイルの中のフィールドの入れ子が多すぎて読めません。フィールドを普通の文字に直してから使ってください";
+
+export const SHIFTED_MERGE_MESSAGE =
+  "Word の表に、行の先頭を省いた行と縦に結合したマスが一緒にあり、列の位置を保って読めません。省いた先頭を空のマスで埋めてから使ってください";
+
+// Instruction text read again at field ends, over a whole part; far beyond any real document,
+// so a part built to make the reading slow is refused instead.
+const MAX_INSTRUCTION_REREAD_CHARS = 2_000_000;
 
 export type CheckboxTally = { ticked: number; clear: number };
 
-type Name = { namespace: string; local: string };
+export type CheckboxScanResult = { problem: string | null; tally: CheckboxTally };
+
+type Name = XmlName;
 // A state element as the values of its val attribute; empty when it is written without one.
 type Box = { kind: "legacy" | "content"; checked?: string[]; default?: string[] };
 // mammoth collects a field's instruction in one buffer, emptied at each field start, and turns
@@ -24,7 +39,7 @@ type Box = { kind: "legacy" | "content"; checked?: string[]; default?: string[] 
 type Field = { parsed: boolean; box?: Box; isCheckbox: boolean; separated: boolean };
 type Frame = {
   name: Name;
-  declared: string[];
+  beginsField: boolean;
   box: Box | undefined;
   inBox: boolean;
   skipped: boolean;
@@ -36,7 +51,6 @@ type Frame = {
 // What the instruction buffer says, worked out once per change so many field ends stay linear.
 type InstructionFacts = { isCheckbox: boolean; plain: boolean };
 type CheckboxScan = {
-  bindings: Map<string, string[]>;
   frames: Frame[];
   fields: Field[];
   instruction: string[];
@@ -44,29 +58,15 @@ type CheckboxScan = {
   // Fields still in their instruction, and checkbox fields now showing their result.
   unseparated: number;
   openResults: number;
+  reread: number;
+  // Per open table: a row starting after its first column, and a cell merged down.
+  tables: { shiftedRow: boolean; mergedDown: boolean }[];
   tally: CheckboxTally;
-  unreadable: boolean;
+  problem: string | null;
 };
 
-const lookup = (scan: CheckboxScan, prefix: string): string =>
-  scan.bindings.get(prefix)?.at(-1) ?? "";
-
-// Each prefix keeps a stack of its bindings, so finding one costs the same at any depth.
-const declare = (scan: CheckboxScan, attributes: Record<string, string>): string[] =>
-  Object.entries(attributes).flatMap(([key, value]) => {
-    if (key !== "xmlns" && !key.startsWith("xmlns:")) return [];
-    const prefix = key === "xmlns" ? "" : key.slice("xmlns:".length);
-    const bound = scan.bindings.get(prefix);
-    if (bound === undefined) scan.bindings.set(prefix, [value]);
-    else bound.push(value);
-    return [prefix];
-  });
-
-// An attribute without a prefix has no namespace; an element without one takes the default.
-const resolve = (scan: CheckboxScan, qualified: string, isElement: boolean): Name => {
-  const colon = qualified.indexOf(":");
-  if (colon === -1) return { namespace: isElement ? lookup(scan, "") : "", local: qualified };
-  return { namespace: lookup(scan, qualified.slice(0, colon)), local: qualified.slice(colon + 1) };
+const refuse = (scan: CheckboxScan, message: string = CHECKBOX_VALUE_MESSAGE): void => {
+  scan.problem ??= message;
 };
 
 const isMain = (name: Name | undefined, local: string): boolean =>
@@ -92,13 +92,12 @@ const valueNamespaces = (name: Name): Set<string> | undefined => {
 };
 
 const attributeValues = (
-  scan: CheckboxScan,
   attributes: Record<string, string>,
   local: string,
   namespaces: Set<string>,
 ): string[] =>
   Object.entries(attributes).flatMap(([key, value]) => {
-    const attribute = resolve(scan, key, false);
+    const attribute = xmlName(key);
     return attribute.local === local && namespaces.has(attribute.namespace) ? [value] : [];
   });
 
@@ -127,6 +126,8 @@ const PLAIN_CHECKBOX_FIELD = /^\s*FORMCHECKBOX(?:\s+\\\*\s*MERGEFORMAT)?\s*$/;
 const instructionFacts = (scan: CheckboxScan): InstructionFacts => {
   if (scan.facts !== undefined) return scan.facts;
   const instruction = scan.instruction.join("");
+  scan.reread += instruction.length;
+  if (scan.reread > MAX_INSTRUCTION_REREAD_CHARS) refuse(scan, FIELDS_TOO_DEEP_MESSAGE);
   scan.facts = {
     isCheckbox: !HYPERLINK.test(instruction) && instruction.includes(CHECKBOX_FIELD),
     plain: PLAIN_CHECKBOX_FIELD.test(instruction),
@@ -141,8 +142,8 @@ const parseField = (scan: CheckboxScan, field: Field): void => {
   field.parsed = true;
   field.isCheckbox = facts.isCheckbox;
   const plain = facts.plain && field.box !== undefined;
-  if (field.isCheckbox !== plain) scan.unreadable = true;
-  if (!field.isCheckbox && field.box !== undefined) scan.unreadable = true;
+  if (field.isCheckbox !== plain) refuse(scan);
+  if (!field.isCheckbox && field.box !== undefined) refuse(scan);
 };
 
 const beginField = (scan: CheckboxScan): void => {
@@ -153,7 +154,8 @@ const beginField = (scan: CheckboxScan): void => {
 };
 
 const separateField = (scan: CheckboxScan, field: Field): void => {
-  if (field.separated) return;
+  // mammoth reads a second separator as the end of another instruction; Word does not.
+  if (field.separated) return refuse(scan);
   field.separated = true;
   scan.unseparated -= 1;
   if (field.isCheckbox) scan.openResults += 1;
@@ -164,7 +166,7 @@ const endField = (scan: CheckboxScan, field: Field): void => {
   if (field.separated && field.isCheckbox) scan.openResults -= 1;
   if (!field.separated) scan.unseparated -= 1;
   if (!field.isCheckbox || field.box === undefined) return;
-  if (scan.unseparated > 0) scan.unreadable = true;
+  if (scan.unseparated > 0) refuse(scan);
   count(scan, field.box);
 };
 
@@ -187,7 +189,7 @@ const newBox = (
   if (
     isMain(element, "checkBox") &&
     isMain(parent?.name, "ffData") &&
-    isMain(above?.name, "fldChar")
+    above?.beginsField === true
   ) {
     const field = scan.fields.at(-1);
     if (field === undefined || field.parsed || field.box !== undefined) return undefined;
@@ -207,8 +209,8 @@ const recordState = (
 ): void => {
   const namespaces = valueNamespaces(element);
   if (namespaces === undefined || parent?.inBox !== true) return;
-  const values = attributeValues(scan, attributes, "val", namespaces);
-  if (values.some((value) => !READ_ALIKE.has(value))) scan.unreadable = true;
+  const values = attributeValues(attributes, "val", namespaces);
+  if (values.length > 1 || values.some((value) => !READ_ALIKE.has(value))) refuse(scan);
   const box = parent.box;
   if (box === undefined) return;
   if (element.local === "default") box.default ??= values;
@@ -221,15 +223,26 @@ const onFieldParts = (
   attributes: Record<string, string>,
 ): void => {
   if (!isMain(element, "fldChar")) return;
-  const [type] = attributeValues(scan, attributes, "fldCharType", MAIN_NAMESPACES);
-  onFieldCharacter(scan, type);
+  const types = attributeValues(attributes, "fldCharType", MAIN_NAMESPACES);
+  if (types.length > 1) refuse(scan);
+  onFieldCharacter(scan, types[0]);
 };
 
-const newFrame = (scan: CheckboxScan, element: Name, declared: string[], parent?: Frame): Frame => {
+const fieldCharacterType = (element: Name, attributes: Record<string, string>): string | null =>
+  isMain(element, "fldChar")
+    ? (attributeValues(attributes, "fldCharType", MAIN_NAMESPACES)[0] ?? null)
+    : null;
+
+const newFrame = (
+  scan: CheckboxScan,
+  element: Name,
+  attributes: Record<string, string>,
+  parent?: Frame,
+): Frame => {
   const skipped = parent?.skipped === true || isSkipped(element);
   return {
     name: element,
-    declared,
+    beginsField: fieldCharacterType(element, attributes) === "begin",
     box: skipped ? undefined : newBox(scan, element, parent, scan.frames.at(-2)),
     inBox: parent?.inBox === true || isCheckbox(element),
     skipped,
@@ -273,22 +286,39 @@ const isMisplaced = (scan: CheckboxScan, element: Name, frame: Frame, parent?: F
   if (isCheckbox(element) && frame.box === undefined) return true;
   // A box's state is read only from its own children; anything wrapped deeper is refused.
   if (parent?.inBox === true && !isCheckbox(parent.name)) return true;
-  if (frame.alternate && FIELD_PARTS.has(element.local) && MAIN_NAMESPACES.has(element.namespace))
-    return true;
   const inResult = scan.openResults > 0 && !frame.skipped && parent?.inProperties !== true;
   return (
     inResult && !(MAIN_NAMESPACES.has(element.namespace) && EMPTY_RESULT_PARTS.has(element.local))
   );
 };
 
-const onOpen = (scan: CheckboxScan, qualified: string, attributes: Record<string, string>) => {
-  const declared = declare(scan, attributes);
-  const element = resolve(scan, qualified, true);
+// mammoth counts a row's cells from its first column, so a row that starts later (gridBefore)
+// moves every cell merged down into it.
+const onTablePart = (scan: CheckboxScan, element: Name, attributes: Record<string, string>) => {
+  if (isMain(element, "tbl")) scan.tables.push({ shiftedRow: false, mergedDown: false });
+  const table = scan.tables.at(-1);
+  if (table === undefined) return;
+  const [skippedColumns] = attributeValues(attributes, "val", MAIN_NAMESPACES);
+  if (isMain(element, "gridBefore") && skippedColumns !== "0") table.shiftedRow = true;
+  if (isMain(element, "vMerge")) table.mergedDown = true;
+};
+
+const closeTable = (scan: CheckboxScan): void => {
+  const table = scan.tables.pop();
+  if (table?.shiftedRow === true && table.mergedDown) refuse(scan, SHIFTED_MERGE_MESSAGE);
+};
+
+const isFieldPart = (element: Name): boolean =>
+  FIELD_PARTS.has(element.local) && MAIN_NAMESPACES.has(element.namespace);
+
+const onOpen = (scan: CheckboxScan, element: Name, attributes: Record<string, string>) => {
   const parent = scan.frames.at(-1);
   dropDeletedRow(scan, element, parent);
-  const frame = newFrame(scan, element, declared, parent);
-  if (isMisplaced(scan, element, frame, parent)) scan.unreadable = true;
-  if (frame.box?.kind === "content" && scan.unseparated > 0) scan.unreadable = true;
+  onTablePart(scan, element, attributes);
+  const frame = newFrame(scan, element, attributes, parent);
+  if (isMisplaced(scan, element, frame, parent)) refuse(scan);
+  if (frame.alternate && isFieldPart(element)) refuse(scan, ALTERNATE_FIELD_MESSAGE);
+  if (frame.box?.kind === "content" && scan.unseparated > 0) refuse(scan);
   recordState(scan, element, attributes, parent);
   if (!frame.skipped) onFieldParts(scan, element, attributes);
   scan.frames.push(frame);
@@ -298,7 +328,7 @@ const onClose = (scan: CheckboxScan): void => {
   const frame = scan.frames.pop();
   if (frame === undefined) return;
   if (frame.box?.kind === "content") count(scan, frame.box);
-  frame.declared.forEach((prefix) => scan.bindings.get(prefix)?.pop());
+  if (isMain(frame.name, "tbl")) closeTable(scan);
 };
 
 // mammoth keeps a box's shown result as text beside the box it draws, so a mark would be doubled.
@@ -309,34 +339,32 @@ const onText = (scan: CheckboxScan, text: string): void => {
     scan.facts = undefined;
   }
   const shown = frame?.inText === true && text.trim().length > 0;
-  if (shown && scan.openResults > 0) scan.unreadable = true;
+  if (shown && scan.openResults > 0) refuse(scan);
 };
 
 const newScan = (): CheckboxScan => ({
-  bindings: new Map(),
   frames: [],
   fields: [],
   instruction: [],
   facts: undefined,
   unseparated: 0,
   openResults: 0,
+  reread: 0,
+  tables: [],
   tally: { ticked: 0, clear: 0 },
-  unreadable: false,
+  problem: null,
 });
 
-// The checkboxes mammoth will draw from a Word part, and whether any could be read differently.
-export const scanCheckboxes = (xml: string): { unreadable: boolean; tally: CheckboxTally } => {
+// The checkboxes mammoth will draw from a Word part read by mammoth's own XML reader, and the
+// first reason, if any, that Word could show them differently.
+export const scanCheckboxes = (part: unknown): CheckboxScanResult => {
   const scan = newScan();
-  const parser = new Parser(
-    {
-      onopentag: (name, attributes) => onOpen(scan, name, attributes),
-      onclosetag: () => onClose(scan),
-      ontext: (text) => onText(scan, text),
-    },
-    { xmlMode: true, decodeEntities: true },
-  );
-  parser.end(xml);
-  return { unreadable: scan.unreadable, tally: scan.tally };
+  walkXmlTree(part, {
+    onOpen: (name, attributes) => onOpen(scan, name, attributes),
+    onClose: () => onClose(scan),
+    onText: (text) => onText(scan, text),
+  });
+  return { problem: scan.problem, tally: scan.tally };
 };
 
 const isDrawnCheckbox = (name: string, attributes: Record<string, string>): boolean =>

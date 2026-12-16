@@ -1,4 +1,5 @@
 import { _findPartPaths } from "mammoth/lib/docx/docx-reader.js";
+import { readString } from "mammoth/lib/xml/reader.js";
 import { openArrayBuffer } from "mammoth/lib/zipfile.js";
 import type JSZip from "jszip";
 import { z } from "zod";
@@ -55,3 +56,11 @@ export const refuseOversizedParts = (zip: JSZip, maxBytes = MAX_PART_BYTES): Pro
       await earlier;
       await readCapped(entry, maxBytes, false);
     }, Promise.resolve());
+
+// mammoth's own reader, with no names mapped: the checks see the same elements, attributes and
+// text mammoth converts (CDATA dropped, entities resolved), named {namespace}local.
+export const readWordTree = async (xml: string): Promise<unknown> => {
+  const tree = await readString(xml.replace(/^\uFEFF/, ""), {});
+  if (tree instanceof Error) throw tree;
+  return tree;
+};

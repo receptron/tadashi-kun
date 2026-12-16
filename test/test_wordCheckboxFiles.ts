@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import mammoth from "mammoth";
-import { CHECKBOX_VALUE_MESSAGE } from "../src/core/wordCheckboxes.js";
+import {
+  ALTERNATE_FIELD_MESSAGE,
+  CHECKBOX_VALUE_MESSAGE,
+  SHIFTED_MERGE_MESSAGE,
+} from "../src/core/wordCheckboxes.js";
+import { CDATA_MESSAGE } from "../src/node/readDocument.js";
 import { readDocumentText } from "../src/node/readDocument.js";
 import {
   inFolder,
@@ -100,13 +105,6 @@ const MISREAD_CHECKBOXES = [
     contentControl(false),
     '<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>N</w:t></w:r>',
     '<w:r><w:fldChar w:fldCharType="end"/></w:r>',
-  ].join(""),
-  // mammoth reads the fallback, Word the choice.
-  [
-    '<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">',
-    '<mc:Choice Requires="w14"><w:r><w:t>OK</w:t></w:r></mc:Choice>',
-    `<mc:Fallback>${fieldOf([" REF FORMCHECKBOX1 "], "", "☒")}</mc:Fallback>`,
-    "</mc:AlternateContent>",
   ].join(""),
   `<w:moveFrom w:id="4" w:author="a">${contentControl(true)}</w:moveFrom>`,
 ];
@@ -224,5 +222,57 @@ describe("readDocumentText on Word checkboxes Word and mammoth read apart", () =
       );
       const file = await wordWith(folder, paragraphWith(withSwitch));
       assert.equal(await readDocumentText(file), "☑出張を許可する");
+    }));
+});
+
+const ALTERNATE = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+const alternate = (choice: string, fallback: string): string =>
+  `<mc:AlternateContent xmlns:mc="${ALTERNATE}"><mc:Choice Requires="w14">${choice}</mc:Choice><mc:Fallback>${fallback}</mc:Fallback></mc:AlternateContent>`;
+
+describe("readDocumentText on Word shapes it cannot be sure Word reads alike", () => {
+  it("says a field sits in alternate content, not that a checkbox is wrong", () =>
+    inFolder(async (folder) => {
+      const page = fieldOf([" PAGE "], "", "1");
+      const bodies = [
+        alternate("<w:r><w:t>OK</w:t></w:r>", fieldOf([" REF FORMCHECKBOX1 "], "", "☒")),
+        alternate(page, page),
+      ];
+      const files = await Promise.all(bodies.map((body) => wordWith(folder, paragraphWith(body))));
+      await Promise.all(
+        files.map((file) =>
+          assert.rejects(readDocumentText(file), refusesWith(ALTERNATE_FIELD_MESSAGE)),
+        ),
+      );
+    }));
+
+  it("refuses CDATA, which mammoth drops and Word reads", () =>
+    inFolder(async (folder) => {
+      const instruction = "<w:r><w:instrText><![CDATA[X]]></w:instrText></w:r>";
+      const file = await wordWith(folder, paragraphWith(instruction));
+      await assert.rejects(readDocumentText(file), refusesWith(CDATA_MESSAGE));
+    }));
+
+  it("refuses a row starting after its first column in a table with merged rows", () =>
+    inFolder(async (folder) => {
+      const table = [
+        "<w:tbl><w:tblGrid><w:gridCol/><w:gridCol/><w:gridCol/></w:tblGrid>",
+        `<w:tr>${cell("A")}${cell("B", '<w:vMerge w:val="restart"/>')}${cell("C")}</w:tr>`,
+        `<w:tr><w:trPr><w:gridBefore w:val="1"/></w:trPr>${cell("", "<w:vMerge/>")}${cell("○")}</w:tr>`,
+        "</w:tbl>",
+      ].join("");
+      await assert.rejects(
+        readDocumentText(await wordWith(folder, table)),
+        refusesWith(SHIFTED_MERGE_MESSAGE),
+      );
+    }));
+
+  it("counts a box mammoth never draws, so the comparison stops the read", () =>
+    inFolder(async (folder) => {
+      // The comments part is not in the relationships, so mammoth converts none of it.
+      const comments = `<w:comments xmlns:w="${MAIN}" ${W14}><w:comment w:id="0">${paragraphWith(contentControl(false))}</w:comment></w:comments>`;
+      const file = await wordWith(folder, paragraphWith(formCheckbox(true)), {
+        "word/comments.xml": comments,
+      });
+      await assert.rejects(readDocumentText(file), refusesWith(CHECKBOX_VALUE_MESSAGE));
     }));
 });
