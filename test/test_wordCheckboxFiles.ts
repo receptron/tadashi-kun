@@ -3,8 +3,12 @@ import { describe, it } from "node:test";
 import mammoth from "mammoth";
 import {
   ALTERNATE_FIELD_MESSAGE,
+  ALTERNATE_STRUCTURE_MESSAGE,
+  CELL_LAYOUT_MESSAGE,
   CHECKBOX_VALUE_MESSAGE,
+  CONTENT_CONTROL_SHAPE_MESSAGE,
   FIELD_SHAPE_MESSAGE,
+  NOTE_REFERENCE_MESSAGE,
   SHIFTED_ROW_MESSAGE,
 } from "../src/core/wordCheckboxes.js";
 import { CDATA_MESSAGE } from "../src/node/readDocument.js";
@@ -321,14 +325,13 @@ describe("readDocumentText on field parts Word and mammoth place differently", (
       await assert.rejects(readDocumentText(file), refusesWith(FIELD_SHAPE_MESSAGE));
     }));
 
-  it("refuses a field part tucked in a run's properties, even with a box elsewhere to balance it", () =>
+  it("refuses a field part tucked in a run's properties before the count is compared", () =>
     inFolder(async (folder) => {
       const body = fieldOf([" REF FORM", "CHECKBOX1 "], "", "禁止").replace(
         "<w:r><w:instrText>CHECKBOX1 </w:instrText></w:r>",
         "<w:r><w:rPr><w:r><w:instrText>X</w:instrText></w:r></w:rPr></w:r><w:r><w:instrText>CHECKBOX1 </w:instrText></w:r>",
       );
-      const comments = `<w:comments xmlns:w="${MAIN}" ${W14}><w:comment w:id="0">${paragraphWith(contentControl(false))}</w:comment></w:comments>`;
-      const file = await wordWith(folder, paragraphWith(body), { "word/comments.xml": comments });
+      const file = await wordWith(folder, paragraphWith(body));
       await assert.rejects(readDocumentText(file), refusesWith(FIELD_SHAPE_MESSAGE));
     }));
 
@@ -350,5 +353,147 @@ describe("readDocumentText on field parts Word and mammoth place differently", (
     inFolder(async (folder) => {
       const file = await wordWith(folder, paragraphWith('<w:r><w:t>xmlns="</w:t></w:r>'));
       assert.match(await readDocumentText(file), /xmlns="/);
+    }));
+});
+
+describe("readDocumentText on cells mammoth would put in another column", () => {
+  const MC = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+
+  it("refuses a zero span, and a span in alternate content, rather than moving a tick", () =>
+    inFolder(async (folder) => {
+      const zeroSpan = [
+        "<w:tbl><w:tblGrid><w:gridCol/><w:gridCol/></w:tblGrid>",
+        `<w:tr>${cell("許可", '<w:gridSpan w:val="0"/><w:vMerge w:val="restart"/>')}${cell("禁止")}</w:tr>`,
+        `<w:tr>${cell("", "<w:vMerge/>")}<w:tc><w:p>${contentControl(true)}</w:p></w:tc></w:tr>`,
+        "</w:tbl>",
+      ].join("");
+      const alternateSpan = [
+        "<w:tbl><w:tblGrid><w:gridCol/><w:gridCol/><w:gridCol/></w:tblGrid>",
+        `<w:tr>${cell("項目")}${cell("許可")}${cell("禁止")}</w:tr>`,
+        `<w:tr>${cell("出張", `<mc:AlternateContent xmlns:mc="${MC}"><mc:Choice Requires="w14"><w:gridSpan w:val="2"/></mc:Choice><mc:Fallback/></mc:AlternateContent>`)}`,
+        `<w:tc><w:p>${contentControl(true)}</w:p></w:tc></w:tr>`,
+        "</w:tbl>",
+      ].join("");
+      const files = await Promise.all(
+        [zeroSpan, alternateSpan].map((table) => wordWith(folder, table)),
+      );
+      await Promise.all(
+        files.map((file) =>
+          assert.rejects(readDocumentText(file), refusesWith(CELL_LAYOUT_MESSAGE)),
+        ),
+      );
+    }));
+
+  it("still reads the same table written with a plain span of one", () =>
+    inFolder(async (folder) => {
+      const table = [
+        "<w:tbl><w:tblGrid><w:gridCol/><w:gridCol/></w:tblGrid>",
+        `<w:tr>${cell("許可", '<w:gridSpan w:val="1"/><w:vMerge w:val="restart"/>')}${cell("禁止")}</w:tr>`,
+        `<w:tr>${cell("", "<w:vMerge/>")}<w:tc><w:p>${contentControl(true)}</w:p></w:tc></w:tr>`,
+        "</w:tbl>",
+      ].join("");
+      assert.match(await readDocumentText(await wordWith(folder, table)), /許可 \| 禁止\n.*\| ☑/);
+    }));
+});
+
+const MC_NAMESPACE = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+const choiceOrFallback = (choice: string, fallback: string): string =>
+  `<mc:AlternateContent xmlns:mc="${MC_NAMESPACE}"><mc:Choice Requires="w14">${choice}</mc:Choice><mc:Fallback>${fallback}</mc:Fallback></mc:AlternateContent>`;
+const NOTES_RELATIONSHIPS = [
+  '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
+  '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">',
+  '<Relationship Id="rId9" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="footnotes.xml"/>',
+  "</Relationships>",
+].join("");
+const footnotes = (...notes: string[]): string =>
+  `<w:footnotes xmlns:w="${MAIN}" ${W14}>${notes.map((note, index) => `<w:footnote w:id="${index + 1}"><w:p>${note}</w:p></w:footnote>`).join("")}</w:footnotes>`;
+const reference = (id: number): string => `<w:r><w:footnoteReference w:id="${id}"/></w:r>`;
+
+describe("readDocumentText on structure Word and mammoth take from different places", () => {
+  it("refuses cells and note references inside alternate content", () =>
+    inFolder(async (folder) => {
+      const cells = [
+        "<w:tbl><w:tblGrid><w:gridCol/><w:gridCol/><w:gridCol/></w:tblGrid>",
+        `<w:tr>${cell("項目")}${cell("許可")}${cell("禁止")}</w:tr>`,
+        `<w:tr>${choiceOrFallback(cell("出張", '<w:gridSpan w:val="2"/>'), cell("出張"))}`,
+        `<w:tc><w:p>${contentControl(true)}</w:p></w:tc>${choiceOrFallback("", cell(""))}</w:tr>`,
+        "</w:tbl>",
+      ].join("");
+      const notes = `<w:p><w:r><w:t>許可</w:t></w:r>${choiceOrFallback(reference(1), reference(2))}<w:r><w:t>禁止</w:t></w:r>${choiceOrFallback(reference(2), reference(1))}</w:p>`;
+      const files = await Promise.all([
+        wordWith(folder, cells),
+        wordWith(folder, notes, {
+          "word/footnotes.xml": footnotes(contentControl(true), contentControl(false)),
+          "word/_rels/document.xml.rels": NOTES_RELATIONSHIPS,
+        }),
+      ]);
+      await Promise.all(
+        files.map((file) =>
+          assert.rejects(readDocumentText(file), refusesWith(ALTERNATE_STRUCTURE_MESSAGE)),
+        ),
+      );
+    }));
+
+  it("refuses a table with deleted cells still in it", () =>
+    inFolder(async (folder) => {
+      const deleted = (id: number): string =>
+        `<w:cellDel w:id="${id}" w:author="y" w:date="2026-01-01T00:00:00Z"/>`;
+      const table = [
+        "<w:tbl><w:tblGrid><w:gridCol/><w:gridCol/></w:tblGrid>",
+        `<w:tr>${cell("許可")}${cell("禁止", deleted(1))}</w:tr>`,
+        `<w:tr>${cell("")}<w:tc><w:tcPr>${deleted(2)}</w:tcPr><w:p>${contentControl(true)}</w:p></w:tc></w:tr>`,
+        "</w:tbl>",
+      ].join("");
+      const file = await wordWith(folder, table);
+      await assert.rejects(readDocumentText(file), refusesWith(CELL_LAYOUT_MESSAGE));
+    }));
+});
+
+describe("readDocumentText on content controls and notes Word and mammoth read apart", () => {
+  it("refuses a content control with a second content, or a run beside its content", () =>
+    inFolder(async (folder) => {
+      const hidden = (extra: string): string =>
+        fieldOf([" REF FORM", "CHECKBOX1 "], "", "禁止").replace(
+          "<w:r><w:instrText>CHECKBOX1 </w:instrText></w:r>",
+          `<w:sdt><w:sdtContent/>${extra}</w:sdt><w:r><w:instrText>CHECKBOX1 </w:instrText></w:r>`,
+        );
+      const files = await Promise.all(
+        [
+          "<w:sdtContent><w:r><w:instrText>X</w:instrText></w:r></w:sdtContent>",
+          "<w:smartTag><w:r><w:instrText>X</w:instrText></w:r></w:smartTag>",
+        ].map((extra) => wordWith(folder, paragraphWith(hidden(extra)))),
+      );
+      await Promise.all(
+        files.map((file) =>
+          assert.rejects(readDocumentText(file), refusesWith(CONTENT_CONTROL_SHAPE_MESSAGE)),
+        ),
+      );
+    }));
+
+  it("refuses a box in a comment, even when a note read twice would balance the count", () =>
+    inFolder(async (folder) => {
+      const comments = `<w:comments xmlns:w="${MAIN}" ${W14}><w:comment w:id="0">${paragraphWith(contentControl(false))}</w:comment></w:comments>`;
+      const twice = `<w:p><w:r><w:t>A</w:t></w:r>${reference(1)}<w:r><w:t>B</w:t></w:r>${reference(1)}</w:p>`;
+      const parts = {
+        "word/footnotes.xml": footnotes(contentControl(false)),
+        "word/_rels/document.xml.rels": NOTES_RELATIONSHIPS,
+      };
+      const withComment = await wordWith(folder, twice, {
+        ...parts,
+        "word/comments.xml": comments,
+      });
+      await assert.rejects(readDocumentText(withComment), refusesWith(CHECKBOX_VALUE_MESSAGE));
+      const onlyTwice = await wordWith(folder, twice, parts);
+      await assert.rejects(readDocumentText(onlyTwice), refusesWith(NOTE_REFERENCE_MESSAGE));
+    }));
+
+  it("still reads notes referenced once each, in order", () =>
+    inFolder(async (folder) => {
+      const once = `<w:p><w:r><w:t>許可</w:t></w:r>${reference(1)}<w:r><w:t>禁止</w:t></w:r>${reference(2)}</w:p>`;
+      const file = await wordWith(folder, once, {
+        "word/footnotes.xml": footnotes(contentControl(true), contentControl(false)),
+        "word/_rels/document.xml.rels": NOTES_RELATIONSHIPS,
+      });
+      assert.match(await readDocumentText(file), /☑[^☐]*\n[^☑]*☐/);
     }));
 });

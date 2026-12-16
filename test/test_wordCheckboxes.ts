@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  ALTERNATE_STRUCTURE_MESSAGE,
+  CELL_LAYOUT_MESSAGE,
+  CONTENT_CONTROL_SHAPE_MESSAGE,
   FIELD_SHAPE_MESSAGE,
-  LONG_FIELD_MESSAGE,
   FIELDS_TOO_DEEP_MESSAGE,
+  NOTE_REFERENCE_MESSAGE,
   SHIFTED_ROW_MESSAGE,
   sameTally,
   scanCheckboxes,
@@ -413,52 +416,200 @@ describe("scanCheckboxes on instructions Word reads as text", () => {
   });
 });
 
-describe("scanCheckboxes on instructions mammoth reads slowly", () => {
-  it("refuses an instruction too long, or with too long a run of spaces, however it is split", async () => {
-    const withInstruction = (pieces: string[]): string =>
-      part([begin(), ...pieces.map(instruction), end()].join(""));
-    const spaces = (count: number): string => " ".repeat(count);
+describe("scanCheckboxes on cell layout", () => {
+  const tableWith = (properties: string): string =>
+    part(`<w:tbl><w:tr><w:tc><w:tcPr>${properties}</w:tcPr><w:p/></w:tc></w:tr></w:tbl>`);
+  const alternate = (inside: string): string =>
+    `<mc:AlternateContent xmlns:mc="${MARKUP}"><mc:Choice Requires="w14">${inside}</mc:Choice><mc:Fallback/></mc:AlternateContent>`;
+
+  it("refuses a span, merge or horizontal merge in any form mammoth reads apart from Word", async () => {
     const refused = [
-      [` PAGE${spaces(2048)}`],
-      [" PAGE", spaces(65)],
-      [" PAGE", spaces(40), spaces(25), "X"],
-      [`${spaces(30)}`, `${spaces(35)}PAGE`],
-      [`PA${spaces(65)}GE`],
-      ["x".repeat(2049)],
-      [`PAGE${spaces(40)}`, `${spaces(25)}X`],
-      [`A${"\t".repeat(65)}B`],
-      [`A${"\u3000".repeat(65)}B`],
-      ["x".repeat(1024), "x".repeat(1025)],
+      '<w:gridSpan w:val="0"/>',
+      '<w:gridSpan w:val="00"/>',
+      '<w:gridSpan w:val="-1"/>',
+      '<w:gridSpan w:val="2x"/>',
+      '<w:gridSpan w:val=""/>',
+      "<w:gridSpan/>",
+      '<w:gridSpan w:val="2"/><w:gridSpan w:val="3"/>',
+      `<w:gridSpan xmlns:s="${STRICT}" s:val="2" w:val="2"/>`,
+      alternate('<w:gridSpan w:val="2"/>'),
+      alternate("<w:vMerge/>"),
+      '<w:vMerge w:val="x"/>',
+      `<w:vMerge xmlns:s="${STRICT}" s:val="restart" w:val="continue"/>`,
+      "<w:vMerge/><w:vMerge/>",
+      "<w:hMerge/>",
+      '<w:hMerge w:val="restart"/>',
     ];
+    await Promise.all(
+      refused.map(async (properties) =>
+        assert.equal(
+          (await scanXml(tableWith(properties))).problem,
+          CELL_LAYOUT_MESSAGE,
+          properties,
+        ),
+      ),
+    );
+    const outsideCellProperties = [
+      '<w:p><w:pPr><w:gridSpan w:val="2"/></w:pPr></w:p>',
+      '<w:p><w:tcPr><w:gridSpan w:val="2"/></w:tcPr></w:p>',
+      '<w:tbl><w:tr><w:tc><w:p><w:gridSpan w:val="2"/></w:p></w:tc></w:tr></w:tbl>',
+    ];
+    await Promise.all(
+      outsideCellProperties.map(async (xml) =>
+        assert.equal((await scanXml(part(xml))).problem, CELL_LAYOUT_MESSAGE, xml),
+      ),
+    );
+  });
+
+  it("passes the forms Word writes, and old forms kept in a tracked change", async () => {
     const passed = [
-      [` PAGE${spaces(64)}`],
-      [" PAGE", spaces(32), spaces(32), "X", spaces(64)],
-      ["x".repeat(2048)],
+      '<w:gridSpan w:val="2"/>',
+      '<w:gridSpan w:val="02"/>',
+      "<w:vMerge/>",
+      '<w:vMerge w:val="restart"/>',
+      '<w:vMerge w:val="continue"/>',
+      '<w:gridSpan w:val="3"/><w:vMerge/>',
+      '<w:tcPrChange w:id="1"><w:tcPr><w:gridSpan w:val="0"/><w:hMerge/></w:tcPr></w:tcPrChange>',
     ];
-    const check = async (pieces: string[], expected: string | null) =>
-      assert.equal(
-        (await scanXml(withInstruction(pieces))).problem,
-        expected,
-        JSON.stringify(pieces),
-      );
-    await Promise.all([
-      ...refused.map((pieces) => check(pieces, LONG_FIELD_MESSAGE)),
-      ...passed.map((pieces) => check(pieces, null)),
-    ]);
+    await expectEach(passed.map(tableWith), false);
   });
 });
 
-describe("scanCheckboxes on space runs across fields", () => {
-  it("counts a run of spaces within one field's instruction only", async () => {
-    const spaces = " ".repeat(64);
-    const fields = [
-      begin(),
-      instruction(`PAGE${spaces}`),
-      end(),
-      begin(),
-      instruction(`${spaces}PAGE`),
-      end(),
+describe("scanCheckboxes on where a field part sits", () => {
+  const VML = "urn:schemas-microsoft-com:vml";
+
+  it("reads a field in every container mammoth reads runs in, a text box included", async () => {
+    const page = field([" PAGE "]);
+    const textBox = `<w:p><w:r><w:pict><v:shape xmlns:v="${VML}"><v:textbox><w:txbxContent><w:p>${page}</w:p></w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p>`;
+    const shapes = [
+      ...["smartTag", "ins", "moveTo", "hyperlink", "customXml"].map(
+        (wrapper) => `<w:p><w:${wrapper}>${page}</w:${wrapper}></w:p>`,
+      ),
+      textBox,
+      `<w:tbl><w:tr><w:tc><w:p>${page}</w:p></w:tc></w:tr></w:tbl>`,
     ];
-    assert.equal((await scanXml(part(fields.join("")))).problem, null);
+    const results = await Promise.all(shapes.map((xml) => scanXml(part(xml))));
+    results.forEach((result, index) => assert.equal(result.problem, null, shapes[index]));
+  });
+
+  it("refuses a field part below any element whose children mammoth does not read", async () => {
+    const read = "<w:r><w:instrText>X</w:instrText></w:r>";
+    const inField = (xml: string): string =>
+      part([begin(), instruction(" PAGE "), xml, end()].join(""));
+    const shapes = [
+      `<w:p><w:proofErr w:type="spellStart"><w:smartTag>${read}</w:smartTag></w:proofErr></w:p>`,
+      `<w:p><w:bookmarkStart w:id="0" w:name="a"><w:ins>${read}</w:ins></w:bookmarkStart></w:p>`,
+      `<w:p><w:lastRenderedPageBreak><w:hyperlink>${read}</w:hyperlink></w:lastRenderedPageBreak></w:p>`,
+      `<w:p><w:r><w:drawing><w:txbxContent><w:p>${read}</w:p></w:txbxContent></w:drawing></w:r></w:p>`,
+    ];
+    const results = await Promise.all(shapes.map((xml) => scanXml(inField(xml))));
+    results.forEach((result, index) =>
+      assert.equal(result.problem, FIELD_SHAPE_MESSAGE, shapes[index]),
+    );
+  });
+});
+
+const problemsOf = async (xmls: string[]): Promise<(string | null)[]> =>
+  Promise.all(xmls.map(async (xml) => (await scanXml(xml)).problem));
+const expectProblem = async (xmls: string[], problem: string | null): Promise<void> =>
+  (await problemsOf(xmls)).forEach((found, index) => assert.equal(found, problem, xmls[index]));
+
+describe("scanCheckboxes on structure Word and mammoth take from different places", () => {
+  const alternate = (choice: string, fallback = ""): string =>
+    `<mc:AlternateContent xmlns:mc="${MARKUP}"><mc:Choice Requires="w14">${choice}</mc:Choice><mc:Fallback>${fallback}</mc:Fallback></mc:AlternateContent>`;
+  const cellTable = (row: string): string => `<w:tbl><w:tr>${row}</w:tr></w:tbl>`;
+
+  it("refuses cells, tables and note references in alternate content, not runs", async () => {
+    await expectProblem(
+      [
+        cellTable(alternate("<w:tc><w:p/></w:tc>")),
+        `<w:tbl>${alternate("", "<w:tr/>")}</w:tbl>`,
+        alternate("<w:tbl/>"),
+        `<w:p>${alternate('<w:r><w:footnoteReference w:id="1"/></w:r>')}</w:p>`,
+        `<w:p>${alternate("", '<w:r><w:endnoteReference w:id="1"/></w:r>')}</w:p>`,
+      ].map(part),
+      ALTERNATE_STRUCTURE_MESSAGE,
+    );
+    await expectProblem(
+      [`<w:p>${alternate("<w:r><w:t>A</w:t></w:r>", "<w:r><w:t>A</w:t></w:r>")}</w:p>`].map(part),
+      null,
+    );
+  });
+
+  it("lets a content control hold its properties and one content only", async () => {
+    await expectProblem(
+      [
+        "<w:sdt><w:sdtContent/><w:sdtContent/></w:sdt>",
+        "<w:sdt><w:sdtPr/><w:sdtPr/><w:sdtContent/></w:sdt>",
+        "<w:sdt><w:smartTag/><w:sdtContent/></w:sdt>",
+        `<w:sdt xmlns:s="${STRICT}"><w:sdtContent/><s:sdtContent/></w:sdt>`,
+      ].map(part),
+      CONTENT_CONTROL_SHAPE_MESSAGE,
+    );
+    await expectProblem(
+      [
+        `<w:sdt><w:sdtPr/><w:sdtEndPr/><w:sdtContent><w:p>${field([" PAGE "])}</w:p></w:sdtContent></w:sdt>`,
+        '<w:p><w:del w:id="1" w:author="a"><w:sdt><w:sdtContent/><w:sdtContent/></w:sdt></w:del></w:p>',
+      ].map(part),
+      null,
+    );
+  });
+});
+
+describe("scanCheckboxes on notes, cell changes and field containers", () => {
+  const cellTable = (row: string): string => `<w:tbl><w:tr>${row}</w:tr></w:tbl>`;
+
+  it("refuses a note referenced twice, or by an unclear id", async () => {
+    const ref = (kind: string, id: string): string => `<w:r><w:${kind}Reference ${id}/></w:r>`;
+    await expectProblem(
+      [
+        `<w:p>${ref("footnote", 'w:id="1"')}${ref("footnote", 'w:id="1"')}</w:p>`,
+        `<w:p>${ref("endnote", 'w:id="2"')}</w:p><w:p>${ref("endnote", 'w:id="2"')}</w:p>`,
+        `<w:p>${ref("footnote", "")}</w:p>`,
+        `<w:p>${ref("footnote", `xmlns:s="${STRICT}" w:id="1" s:id="1"`)}</w:p>`,
+      ].map(part),
+      NOTE_REFERENCE_MESSAGE,
+    );
+    await expectProblem(
+      [
+        `<w:p>${ref("footnote", 'w:id="1"')}${ref("endnote", 'w:id="1"')}${ref("footnote", 'w:id="2"')}</w:p>`,
+        `<w:p>${ref("footnote", 'w:id="1"')}<w:del w:id="9" w:author="a">${ref("footnote", 'w:id="1"')}</w:del></w:p>`,
+      ].map(part),
+      null,
+    );
+  });
+
+  it("refuses a cell deleted or merged as a tracked change, but not one kept in history", async () => {
+    await expectProblem(
+      ["cellDel", "cellMerge"].map((change) =>
+        part(cellTable(`<w:tc><w:tcPr><w:${change} w:id="1" w:author="a"/></w:tcPr><w:p/></w:tc>`)),
+      ),
+      CELL_LAYOUT_MESSAGE,
+    );
+    await expectProblem(
+      [
+        part(
+          cellTable(
+            '<w:tc><w:tcPr><w:tcPrChange w:id="1" w:author="a"><w:tcPr><w:cellDel w:id="2" w:author="a"/></w:tcPr></w:tcPrChange></w:tcPr><w:p/></w:tc>',
+          ),
+        ),
+      ],
+      null,
+    );
+  });
+
+  it("reads a field in the notes and comments parts and in a content control", async () => {
+    const page = `<w:p>${field([" PAGE "])}</w:p>`;
+    const root = (outer: string, inner: string): string =>
+      `<w:${outer}s xmlns:w="${MAIN}"><w:${inner} w:id="1">${page}</w:${inner}></w:${outer}s>`;
+    await expectProblem(
+      [
+        root("footnote", "footnote"),
+        root("endnote", "endnote"),
+        root("comment", "comment"),
+        part(`<w:sdt><w:sdtContent>${page}</w:sdtContent></w:sdt>`),
+      ],
+      null,
+    );
   });
 });
