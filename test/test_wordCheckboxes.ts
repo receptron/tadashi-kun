@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  CELL_LAYOUT_MESSAGE,
   FIELD_SHAPE_MESSAGE,
   SHIFTED_ROW_MESSAGE,
   sameTally,
@@ -404,6 +405,99 @@ describe("scanCheckboxes on instructions Word reads as text", () => {
       `<w:r><w:fldChar w:fldCharType="begin"><w:p>${read}</w:p></w:fldChar></w:r>`,
     ].map(inField);
     const results = await Promise.all(shapes.map((xml) => scanXml(part(xml))));
+    results.forEach((result, index) =>
+      assert.equal(result.problem, FIELD_SHAPE_MESSAGE, shapes[index]),
+    );
+  });
+});
+
+describe("scanCheckboxes on cell layout", () => {
+  const tableWith = (properties: string): string =>
+    part(`<w:tbl><w:tr><w:tc><w:tcPr>${properties}</w:tcPr><w:p/></w:tc></w:tr></w:tbl>`);
+  const alternate = (inside: string): string =>
+    `<mc:AlternateContent xmlns:mc="${MARKUP}"><mc:Choice Requires="w14">${inside}</mc:Choice><mc:Fallback/></mc:AlternateContent>`;
+
+  it("refuses a span, merge or horizontal merge in any form mammoth reads apart from Word", async () => {
+    const refused = [
+      '<w:gridSpan w:val="0"/>',
+      '<w:gridSpan w:val="00"/>',
+      '<w:gridSpan w:val="-1"/>',
+      '<w:gridSpan w:val="2x"/>',
+      '<w:gridSpan w:val=""/>',
+      "<w:gridSpan/>",
+      '<w:gridSpan w:val="2"/><w:gridSpan w:val="3"/>',
+      `<w:gridSpan xmlns:s="${STRICT}" s:val="2" w:val="2"/>`,
+      alternate('<w:gridSpan w:val="2"/>'),
+      alternate("<w:vMerge/>"),
+      '<w:vMerge w:val="x"/>',
+      `<w:vMerge xmlns:s="${STRICT}" s:val="restart" w:val="continue"/>`,
+      "<w:vMerge/><w:vMerge/>",
+      "<w:hMerge/>",
+      '<w:hMerge w:val="restart"/>',
+    ];
+    await Promise.all(
+      refused.map(async (properties) =>
+        assert.equal(
+          (await scanXml(tableWith(properties))).problem,
+          CELL_LAYOUT_MESSAGE,
+          properties,
+        ),
+      ),
+    );
+    const outsideCellProperties = [
+      '<w:p><w:pPr><w:gridSpan w:val="2"/></w:pPr></w:p>',
+      '<w:p><w:tcPr><w:gridSpan w:val="2"/></w:tcPr></w:p>',
+      '<w:tbl><w:tr><w:tc><w:p><w:gridSpan w:val="2"/></w:p></w:tc></w:tr></w:tbl>',
+    ];
+    await Promise.all(
+      outsideCellProperties.map(async (xml) =>
+        assert.equal((await scanXml(part(xml))).problem, CELL_LAYOUT_MESSAGE, xml),
+      ),
+    );
+  });
+
+  it("passes the forms Word writes, and old forms kept in a tracked change", async () => {
+    const passed = [
+      '<w:gridSpan w:val="2"/>',
+      '<w:gridSpan w:val="02"/>',
+      "<w:vMerge/>",
+      '<w:vMerge w:val="restart"/>',
+      '<w:vMerge w:val="continue"/>',
+      '<w:gridSpan w:val="3"/><w:vMerge/>',
+      '<w:tcPrChange w:id="1"><w:tcPr><w:gridSpan w:val="0"/><w:hMerge/></w:tcPr></w:tcPrChange>',
+    ];
+    await expectEach(passed.map(tableWith), false);
+  });
+});
+
+describe("scanCheckboxes on where a field part sits", () => {
+  const VML = "urn:schemas-microsoft-com:vml";
+
+  it("reads a field in every container mammoth reads runs in, a text box included", async () => {
+    const page = field([" PAGE "]);
+    const textBox = `<w:p><w:r><w:pict><v:shape xmlns:v="${VML}"><v:textbox><w:txbxContent><w:p>${page}</w:p></w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p>`;
+    const shapes = [
+      ...["smartTag", "ins", "moveTo", "hyperlink", "customXml"].map(
+        (wrapper) => `<w:p><w:${wrapper}>${page}</w:${wrapper}></w:p>`,
+      ),
+      textBox,
+      `<w:tbl><w:tr><w:tc><w:p>${page}</w:p></w:tc></w:tr></w:tbl>`,
+    ];
+    const results = await Promise.all(shapes.map((xml) => scanXml(part(xml))));
+    results.forEach((result, index) => assert.equal(result.problem, null, shapes[index]));
+  });
+
+  it("refuses a field part below any element whose children mammoth does not read", async () => {
+    const read = "<w:r><w:instrText>X</w:instrText></w:r>";
+    const inField = (xml: string): string =>
+      part([begin(), instruction(" PAGE "), xml, end()].join(""));
+    const shapes = [
+      `<w:p><w:proofErr w:type="spellStart"><w:smartTag>${read}</w:smartTag></w:proofErr></w:p>`,
+      `<w:p><w:bookmarkStart w:id="0" w:name="a"><w:ins>${read}</w:ins></w:bookmarkStart></w:p>`,
+      `<w:p><w:lastRenderedPageBreak><w:hyperlink>${read}</w:hyperlink></w:lastRenderedPageBreak></w:p>`,
+      `<w:p><w:r><w:drawing><w:txbxContent><w:p>${read}</w:p></w:txbxContent></w:drawing></w:r></w:p>`,
+    ];
+    const results = await Promise.all(shapes.map((xml) => scanXml(inField(xml))));
     results.forEach((result, index) =>
       assert.equal(result.problem, FIELD_SHAPE_MESSAGE, shapes[index]),
     );

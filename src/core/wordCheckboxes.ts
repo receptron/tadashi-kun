@@ -7,15 +7,19 @@ const MAIN_NAMESPACES = new Set([
 ]);
 const WORD_2010_NAMESPACES = new Set(["http://schemas.microsoft.com/office/word/2010/wordml"]);
 const MARKUP_COMPATIBILITY = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+const VML = "urn:schemas-microsoft-com:vml";
 // mammoth reads every value but "0" and "false" as ticked, while Word also accepts "off" for
 // unticked; any value outside the ones both read alike is refused rather than guessed.
 const READ_ALIKE = new Set(["0", "1", "true", "false", "on"]);
 
 export const CHECKBOX_VALUE_MESSAGE =
-  "Word のチェックボックスに、チェックの有無を確かに読み取れないものがあります（チェックの値の書き方が珍しい、変更履歴で削除した部分の中にある、別のチェックボックスを参照している、など）。変更履歴を承諾し、そのチェックボックスを作り直して保存し直してから使ってください";
+  "Word のチェックボックスに、チェックの有無を確かに読み取れないものがあります（チェックの値の書き方が珍しい、変更履歴で削除した部分やコメントの中にある、別のチェックボックスを参照している、など）。変更履歴を承諾し、そのチェックボックスを作り直して保存し直してから使ってください";
 
 export const ALTERNATE_FIELD_MESSAGE =
   "Word ファイルの中に、互換のための書き分け（代替の内容）の中に置かれたフィールドがあり、Word と同じに読めるか確かめられません。そのフィールドを普通の文字に直してから使ってください";
+
+export const CELL_LAYOUT_MESSAGE =
+  "Word の表に、マスの幅や結合の書き方が珍しいマスがあり、列の位置を保って読めません。その表を作り直してから使ってください";
 
 export const SHIFTED_ROW_MESSAGE =
   "Word の表に、行の先頭のマスを省いた行があり、列の位置を保って読めません。省いた先頭を空のマスで埋めてから使ってください";
@@ -51,6 +55,10 @@ type Frame = {
   underProperties: boolean;
   // Inside a tracked change's record of how something was before.
   inHistory: boolean;
+  // Every element from the part's root down to here is one whose children mammoth reads.
+  readable: boolean;
+  // Cell layout elements already met directly inside this element.
+  layoutSeen: string[];
   inInstruction: boolean;
   inText: boolean;
 };
@@ -103,6 +111,24 @@ const RUN_PARENTS = new Set([
   "del",
   "moveFrom",
 ]);
+
+// The elements whose children mammoth reads (body-reader.js and the part readers); anything below
+// any other element, such as a proofing mark or a drawing, is never converted.
+const READ_CHAIN: [string, Set<string>][] = [
+  ["main", new Set(["document", "body", "footnotes", "footnote", "endnotes", "endnote"])],
+  ["main", new Set(["comments", "comment", "tbl", "tr", "tc", "p", "r", "hyperlink", "sdt"])],
+  ["main", new Set(["sdtContent", "customXml", "ins", "moveTo", "smartTag", "txbxContent"])],
+  ["main", new Set(["pict", "object", "del", "moveFrom"])],
+  [VML, new Set(["shape", "textbox", "roundrect", "group", "rect"])],
+  [MARKUP_COMPATIBILITY, new Set(["AlternateContent", "Fallback"])],
+];
+
+const isReadChain = (name: Name): boolean =>
+  READ_CHAIN.some(
+    ([namespace, locals]) =>
+      (namespace === "main" ? MAIN_NAMESPACES.has(name.namespace) : name.namespace === namespace) &&
+      locals.has(name.local),
+  );
 
 const isRunParent = (frame: Frame | undefined): boolean =>
   frame !== undefined &&
@@ -269,14 +295,19 @@ const fieldCharacterType = (element: Name, attributes: Record<string, string>): 
     ? (attributeValues(attributes, "fldCharType", MAIN_NAMESPACES)[0] ?? null)
     : null;
 
+const placement = (element: Name, parent?: Frame) => ({
+  underProperties: parent?.underProperties === true || isProperties(element),
+  inHistory: parent?.inHistory === true || isHistory(element),
+  readable: (parent === undefined || parent.readable) && isReadChain(element),
+});
+
 // Where an element sits: each flag holds for the element and everything inside it.
 const enclosing = (element: Name, skipped: boolean, parent?: Frame) => ({
   inFieldCharacter: parent?.inFieldCharacter === true || isMain(element, "fldChar"),
   inBox: parent?.inBox === true || isCheckbox(element),
   alternate: parent?.alternate === true || isAlternate(element),
   inProperties: parent?.inProperties === true || isMain(element, "rPr"),
-  underProperties: parent?.underProperties === true || isProperties(element),
-  inHistory: parent?.inHistory === true || isHistory(element),
+  ...placement(element, parent),
   inInstruction: !skipped && (parent?.inInstruction === true || isMain(element, "instrText")),
   inText: !skipped && (parent?.inText === true || isMain(element, "t")),
 });
@@ -295,6 +326,7 @@ const newFrame = (
     beginsField: fieldCharacterType(element, attributes) === "begin",
     box: skipped ? undefined : newBox(scan, element, parent, scan.frames.at(-2)),
     skipped,
+    layoutSeen: [],
     ...enclosing(element, skipped, parent),
   };
 };
@@ -344,6 +376,39 @@ const isMisplaced = (scan: CheckboxScan, element: Name, frame: Frame, parent?: F
 
 const NO_COLUMNS = /^0+$/;
 
+// The one place and value form each cell layout element may take; mammoth reads only the first
+// of each directly in the properties, parses spans with parseInt, and skips alternate content.
+type LayoutForm = { properties: string; owner: string; value: RegExp; valueOptional: boolean };
+const LAYOUT_FORMS: Record<string, LayoutForm> = {
+  gridSpan: { properties: "tcPr", owner: "tc", value: /^0*[1-9][0-9]*$/, valueOptional: false },
+  vMerge: { properties: "tcPr", owner: "tc", value: /^(restart|continue)$/, valueOptional: true },
+};
+// mammoth does not read a horizontal merge at all, which Word draws as one wide cell.
+const LAYOUT_NAMES = new Set([...Object.keys(LAYOUT_FORMS), "hMerge"]);
+
+const isPlainLayout = (form: LayoutForm, values: string[], parent?: Frame): boolean =>
+  isMain(parent?.name, form.properties) &&
+  values.length <= 1 &&
+  (values.length === 1 ? form.value.test(values[0] ?? "") : form.valueOptional);
+
+const onCellLayout = (
+  scan: CheckboxScan,
+  element: Name,
+  attributes: Record<string, string>,
+  parent?: Frame,
+) => {
+  if (!MAIN_NAMESPACES.has(element.namespace) || !LAYOUT_NAMES.has(element.local)) return;
+  if (parent?.inHistory === true || isHistory(element)) return;
+  const form = LAYOUT_FORMS[element.local];
+  const values = attributeValues(attributes, "val", MAIN_NAMESPACES);
+  const owner = scan.frames.at(-2);
+  const plain =
+    form !== undefined && isPlainLayout(form, values, parent) && isMain(owner?.name, form.owner);
+  if (!plain || parent === undefined || parent.layoutSeen.includes(element.local))
+    refuse(scan, CELL_LAYOUT_MESSAGE);
+  parent?.layoutSeen.push(element.local);
+};
+
 // mammoth puts a row's first cell in the first column even when the row starts later (gridBefore).
 // One kept in a tracked change describes the row as it was, not as it is shown.
 const onShiftedRow = (
@@ -360,8 +425,10 @@ const onShiftedRow = (
 // mammoth reads field parts only where it reads a run's contents, and Word reads an instruction
 // only while its field has not reached its result; anywhere else either may read it as text.
 const onFieldPartPlace = (scan: CheckboxScan, element: Name, parent?: Frame): void => {
-  if (!isFieldPart(element)) return;
-  const inRun = isMain(parent?.name, "r") && isRunParent(scan.frames.at(-2));
+  // A field part in alternate content is refused with its own message when its frame opens.
+  if (!isFieldPart(element) || parent?.alternate === true) return;
+  const inRun =
+    isMain(parent?.name, "r") && parent?.readable === true && isRunParent(scan.frames.at(-2));
   if (!inRun || parent?.underProperties === true) refuse(scan, FIELD_SHAPE_MESSAGE);
   if (!isMain(element, "instrText") || parent?.skipped === true) return;
   const field = scan.fields.at(-1);
@@ -384,6 +451,7 @@ const onOpen = (scan: CheckboxScan, element: Name, attributes: Record<string, st
   const parent = scan.frames.at(-1);
   dropDeletedRow(scan, element, parent);
   onShiftedRow(scan, element, attributes, parent);
+  onCellLayout(scan, element, attributes, parent);
   onFieldPartPlace(scan, element, parent);
   const frame = newFrame(scan, element, attributes, parent);
   onContentPart(scan, frame, parent);

@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import mammoth from "mammoth";
 import {
   ALTERNATE_FIELD_MESSAGE,
+  CELL_LAYOUT_MESSAGE,
   CHECKBOX_VALUE_MESSAGE,
   FIELD_SHAPE_MESSAGE,
   SHIFTED_ROW_MESSAGE,
@@ -335,5 +336,45 @@ describe("readDocumentText on field parts Word and mammoth place differently", (
     inFolder(async (folder) => {
       const file = await wordWith(folder, paragraphWith('<w:r><w:t>xmlns="</w:t></w:r>'));
       assert.match(await readDocumentText(file), /xmlns="/);
+    }));
+});
+
+describe("readDocumentText on cells mammoth would put in another column", () => {
+  const MC = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+
+  it("refuses a zero span, and a span in alternate content, rather than moving a tick", () =>
+    inFolder(async (folder) => {
+      const zeroSpan = [
+        "<w:tbl><w:tblGrid><w:gridCol/><w:gridCol/></w:tblGrid>",
+        `<w:tr>${cell("許可", '<w:gridSpan w:val="0"/><w:vMerge w:val="restart"/>')}${cell("禁止")}</w:tr>`,
+        `<w:tr>${cell("", "<w:vMerge/>")}<w:tc><w:p>${contentControl(true)}</w:p></w:tc></w:tr>`,
+        "</w:tbl>",
+      ].join("");
+      const alternateSpan = [
+        "<w:tbl><w:tblGrid><w:gridCol/><w:gridCol/><w:gridCol/></w:tblGrid>",
+        `<w:tr>${cell("項目")}${cell("許可")}${cell("禁止")}</w:tr>`,
+        `<w:tr>${cell("出張", `<mc:AlternateContent xmlns:mc="${MC}"><mc:Choice Requires="w14"><w:gridSpan w:val="2"/></mc:Choice><mc:Fallback/></mc:AlternateContent>`)}`,
+        `<w:tc><w:p>${contentControl(true)}</w:p></w:tc></w:tr>`,
+        "</w:tbl>",
+      ].join("");
+      const files = await Promise.all(
+        [zeroSpan, alternateSpan].map((table) => wordWith(folder, table)),
+      );
+      await Promise.all(
+        files.map((file) =>
+          assert.rejects(readDocumentText(file), refusesWith(CELL_LAYOUT_MESSAGE)),
+        ),
+      );
+    }));
+
+  it("still reads the same table written with a plain span of one", () =>
+    inFolder(async (folder) => {
+      const table = [
+        "<w:tbl><w:tblGrid><w:gridCol/><w:gridCol/></w:tblGrid>",
+        `<w:tr>${cell("許可", '<w:gridSpan w:val="1"/><w:vMerge w:val="restart"/>')}${cell("禁止")}</w:tr>`,
+        `<w:tr>${cell("", "<w:vMerge/>")}<w:tc><w:p>${contentControl(true)}</w:p></w:tc></w:tr>`,
+        "</w:tbl>",
+      ].join("");
+      assert.match(await readDocumentText(await wordWith(folder, table)), /許可 \| 禁止\n.*\| ☑/);
     }));
 });
