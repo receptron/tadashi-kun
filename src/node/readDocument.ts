@@ -18,11 +18,18 @@ import {
   scannedPagesMessage,
   TEXT_BOX_MESSAGE,
 } from "../core/pdfText.js";
-import { CHECKBOX_VALUE_MESSAGE, hasUnreadableCheckbox } from "../core/wordCheckboxes.js";
+import {
+  addTally,
+  CHECKBOX_VALUE_MESSAGE,
+  type CheckboxTally,
+  drawnCheckboxes,
+  sameTally,
+  scanCheckboxes,
+} from "../core/wordCheckboxes.js";
 import { HIDDEN_STYLE_MESSAGE, HIDDEN_TEXT_MESSAGE, hasHiddenText } from "../core/wordHidden.js";
 import { droppedElements, droppedElementsMessage } from "../core/wordMessages.js";
 import { hasStyledScript, STYLED_SCRIPT_MESSAGE } from "../core/wordStyles.js";
-import { type WordPartPaths, wordPartPaths } from "./wordParts.js";
+import { readWordPart, type WordPartPaths, wordPartPaths } from "./wordParts.js";
 
 // A document the tool understands the format of but cannot use; the message is for the reader.
 export class UnreadableDocument extends Error {}
@@ -83,39 +90,45 @@ const skipImage = mammoth.images.imgElement(() => Promise.resolve({ src: "" }));
 
 // An element name cannot hide behind an entity, so a part without the word holds no checkbox.
 const MAY_HOLD_CHECKBOX = /checkbox/i;
+const NO_CHECKBOXES: CheckboxTally = { ticked: 0, clear: 0 };
+
+type PartCheck = { problem: string | null; checkboxes: CheckboxTally };
 
 // mammoth keeps hidden text, so the parts it reads text from are checked first.
-const storyProblem = (xml: string): string | null => {
-  if (hasHiddenText(xml)) return HIDDEN_TEXT_MESSAGE;
-  const unreadable = MAY_HOLD_CHECKBOX.test(xml) && hasUnreadableCheckbox(xml);
-  return unreadable ? CHECKBOX_VALUE_MESSAGE : null;
+const storyCheck = (xml: string): PartCheck => {
+  if (hasHiddenText(xml)) return { problem: HIDDEN_TEXT_MESSAGE, checkboxes: NO_CHECKBOXES };
+  if (!MAY_HOLD_CHECKBOX.test(xml)) return { problem: null, checkboxes: NO_CHECKBOXES };
+  const { unreadable, tally } = scanCheckboxes(xml);
+  return { problem: unreadable ? CHECKBOX_VALUE_MESSAGE : null, checkboxes: tally };
 };
 
-const stylesProblem = (xml: string): string | null => {
-  if (hasHiddenText(xml)) return HIDDEN_STYLE_MESSAGE;
-  return hasStyledScript(xml) ? STYLED_SCRIPT_MESSAGE : null;
+const stylesCheck = (xml: string): PartCheck => {
+  if (hasHiddenText(xml)) return { problem: HIDDEN_STYLE_MESSAGE, checkboxes: NO_CHECKBOXES };
+  const problem = hasStyledScript(xml) ? STYLED_SCRIPT_MESSAGE : null;
+  return { problem, checkboxes: NO_CHECKBOXES };
 };
 
-type PartCheck = { path: string; problem: (xml: string) => string | null };
-
-const partChecks = (paths: WordPartPaths): PartCheck[] => [
-  ...[paths.mainDocument, paths.footnotes, paths.endnotes, paths.comments].map((path) => ({
-    path,
-    problem: storyProblem,
-  })),
-  { path: paths.styles, problem: stylesProblem },
+const partChecks = (paths: WordPartPaths): [string, (xml: string) => PartCheck][] => [
+  ...[paths.mainDocument, paths.footnotes, paths.endnotes, paths.comments].map(
+    (path): [string, (xml: string) => PartCheck] => [path, storyCheck],
+  ),
+  [paths.styles, stylesCheck],
 ];
 
 // One part at a time, so only one part's text is held while it is checked.
-const firstWordProblem = async (bytes: Uint8Array): Promise<string | null> => {
+const checkWordParts = async (bytes: Uint8Array): Promise<PartCheck> => {
   const zip = await JSZip.loadAsync(bytes);
   const checks = partChecks(await wordPartPaths(bytes));
-  return checks.reduce<Promise<string | null>>(async (found, check) => {
-    const earlier = await found;
-    if (earlier !== null) return earlier;
-    const xml = await zip.file(check.path)?.async("string");
-    return xml === undefined ? null : check.problem(xml);
-  }, Promise.resolve(null));
+  return checks.reduce<Promise<PartCheck>>(
+    async (found, [path, check]) => {
+      const earlier = await found;
+      const entry = zip.file(path);
+      if (earlier.problem !== null || entry === null) return earlier;
+      const part = check(await readWordPart(entry));
+      return { problem: part.problem, checkboxes: addTally(earlier.checkboxes, part.checkboxes) };
+    },
+    Promise.resolve({ problem: null, checkboxes: NO_CHECKBOXES }),
+  );
 };
 
 // A page or column break separates words as much as a line break does.
@@ -128,7 +141,7 @@ const webPageText = (html: string): string => {
 };
 
 const docxText = async (bytes: Uint8Array): Promise<string> => {
-  const problem = await firstWordProblem(bytes);
+  const { problem, checkboxes } = await checkWordParts(bytes);
   if (problem !== null) throw new Error(problem);
   const { value, messages } = await mammoth.convertToHtml(
     { buffer: Buffer.from(bytes) },
@@ -137,6 +150,8 @@ const docxText = async (bytes: Uint8Array): Promise<string> => {
   );
   const dropped = droppedElements(messages);
   if (dropped.length > 0) throw new Error(droppedElementsMessage(dropped));
+  // Any box mammoth drew that the parts do not declare, or the other way round, is a box misread.
+  if (!sameTally(checkboxes, drawnCheckboxes(value))) throw new Error(CHECKBOX_VALUE_MESSAGE);
   return htmlToText(value, { lineBreak: "space", checkboxes: "mark" });
 };
 

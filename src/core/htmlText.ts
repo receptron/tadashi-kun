@@ -96,6 +96,13 @@ const push = (state: Collector, text: string): void => {
   if (!isHidden(state)) state.parts.push(text);
 };
 
+// A cell separator is shown like text, so a row of empty cells still ends its line.
+const pushTablePart = (state: Collector, part: string): void => {
+  push(state, part);
+  const cell = state.cellHasText.length - 1;
+  if (!isHidden(state) && part.trim().length > 0 && cell >= 0) state.cellHasText[cell] = true;
+};
+
 // A row is one line, but a second paragraph inside one cell is a line of its own.
 const blockBreak = (state: Collector): string => (state.cellHasText.at(-1) === false ? " " : "\n");
 
@@ -113,7 +120,7 @@ const onOpen = (state: Collector, name: string, attributes: Record<string, strin
   if (ROW_GROUP_TAGS.has(name)) endRowGroup(state.table);
   if (name === "tr") openRow(state.table, isHidden(state));
   if (CELL_TAGS.has(name)) {
-    push(state, openCell(state.table, isHidden(state), attributes));
+    pushTablePart(state, openCell(state.table, isHidden(state), attributes));
     state.cellHasText.push(false);
   } else if (BLOCK_TAGS.has(name)) push(state, breakFor(state, name));
 };
@@ -149,9 +156,9 @@ const closeCellText = (state: Collector): void => {
 };
 
 const closeTableParts = (state: Collector, name: string): void => {
-  if (CELL_TAGS.has(name)) push(state, closeCell(state.table, isHidden(state)));
+  if (CELL_TAGS.has(name)) pushTablePart(state, closeCell(state.table, isHidden(state)));
   if (ROW_GROUP_TAGS.has(name)) endRowGroup(state.table);
-  if (name === "tr") push(state, closeRow(state.table));
+  if (name === "tr") pushTablePart(state, closeRow(state.table));
   if (TABLE_SCOPES.has(name)) closeTable(state.table);
 };
 

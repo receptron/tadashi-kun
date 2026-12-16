@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { hasUnreadableCheckbox } from "../src/core/wordCheckboxes.js";
+import { scanCheckboxes } from "../src/core/wordCheckboxes.js";
+
+const hasUnreadableCheckbox = (xml: string): boolean => scanCheckboxes(xml).unreadable;
 
 const MAIN = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const WORD_2010 = "http://schemas.microsoft.com/office/word/2010/wordml";
+const MARKUP = "http://schemas.openxmlformats.org/markup-compatibility/2006";
 const part = (body: string): string =>
   `<w:document xmlns:w="${MAIN}" xmlns:w14="${WORD_2010}"><w:body>${body}</w:body></w:document>`;
 const box = (value: string): string =>
@@ -30,6 +33,8 @@ describe("hasUnreadableCheckbox", () => {
       part(box("off").replace("</w14:checkbox>", "</w14:checkbox >")),
       part(`<x:checkbox xmlns:x="${WORD_2010}"><x:checked x:val="off"/></x:checkbox>`),
       part(`<checkBox xmlns="${MAIN}"><w:checked w:val="off"/></checkBox>`),
+      // A binding ends with its element, so the Word prefix is back for what follows.
+      part(`<w:x xmlns:w="urn:other"/>${legacy('<w:checked w:val="off"/>')}`),
       // A prefix rebound to the Word namespace inside an element that bound it elsewhere.
       `<w:x xmlns:w="urn:other"><w:ffData xmlns:w="${MAIN}"><w:checkBox><w:checked w:val="off"/></w:checkBox></w:ffData></w:x>`,
     ].forEach((xml) => assert.equal(hasUnreadableCheckbox(xml), true, xml));
@@ -51,11 +56,11 @@ describe("hasUnreadableCheckbox", () => {
   });
 });
 
-const field = (instructions: string[], data = ""): string =>
+const field = (instructions: string[], data = "", result = ""): string =>
   [
     `<w:r><w:fldChar w:fldCharType="begin">${data}</w:fldChar></w:r>`,
     ...instructions.map((text) => `<w:r><w:instrText>${text}</w:instrText></w:r>`),
-    '<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>x</w:t></w:r>',
+    `<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>${result}</w:t></w:r>`,
     '<w:r><w:fldChar w:fldCharType="end"/></w:r>',
   ].join("");
 const ticked = legacy('<w:default w:val="1"/>');
@@ -85,6 +90,22 @@ describe("hasUnreadableCheckbox on fields", () => {
       field([" REF FORMCHECKBOX1 "], ticked),
       field([" FORMCHECKBOX "]),
       nested,
+      field([" FORMCHECKBOX "], ticked, "☒"),
+      `<w:del w:id="1" w:author="a">${field([" FORMCHECKBOX "], ticked)}</w:del>`,
+      // mammoth skips the deleted field, so the outer instruction reads REF FORMCHECKBOX1.
+      [
+        '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> REF FORM</w:instrText></w:r>',
+        `<w:del w:id="2" w:author="a">${field([" PAGE "])}</w:del>`,
+        '<w:r><w:instrText>CHECKBOX1 </w:instrText></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>',
+      ].join(""),
+      `<mc:AlternateContent xmlns:mc="${MARKUP}"><mc:Choice>${box("1")}</mc:Choice></mc:AlternateContent>`,
+      // Word picks the ticked choice, mammoth the clear fallback.
+      [
+        `<w:sdt><w:sdtPr><w14:checkbox><mc:AlternateContent xmlns:mc="${MARKUP}">`,
+        '<mc:Choice Requires="w14"><w14:checked w14:val="1"/></mc:Choice>',
+        '<mc:Fallback><w14:checked w14:val="0"/></mc:Fallback>',
+        "</mc:AlternateContent></w14:checkbox></w:sdtPr><w:sdtContent/></w:sdt>",
+      ].join(""),
     ].forEach((xml) => assert.equal(hasUnreadableCheckbox(part(xml)), true, xml));
   });
 
@@ -94,5 +115,22 @@ describe("hasUnreadableCheckbox on fields", () => {
       `<w:r><w:fldChar w:fldCharType="begin"/></w:r>${other}<w:r><w:fldChar w:fldCharType="end"/></w:r>`,
     );
     assert.equal(hasUnreadableCheckbox(xml), false);
+  });
+});
+
+describe("scanCheckboxes tally", () => {
+  it("counts each box as mammoth will draw it", () => {
+    const content = (value: string): string =>
+      `<w:sdt><w:sdtPr>${box(value)}</w:sdtPr><w:sdtContent/></w:sdt>`;
+    const xml = part(
+      [
+        content("1"),
+        content("0"),
+        field([" FORMCHECKBOX "], ticked),
+        field([" FORMCHECKBOX "], legacy('<w:default w:val="1"/><w:checked w:val="0"/>')),
+        field([" FORMCHECKBOX "], legacy("<w:checked/>")),
+      ].join(""),
+    );
+    assert.deepEqual(scanCheckboxes(xml), { unreadable: false, tally: { ticked: 3, clear: 2 } });
   });
 });

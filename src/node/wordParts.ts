@@ -1,5 +1,6 @@
 import { _findPartPaths } from "mammoth/lib/docx/docx-reader.js";
 import { openArrayBuffer } from "mammoth/lib/zipfile.js";
+import type JSZip from "jszip";
 import { z } from "zod";
 
 const partPathsSchema = z.object({
@@ -16,3 +17,31 @@ export type WordPartPaths = z.infer<typeof partPathsSchema>;
 // mammoth where it will read them keeps every check on the parts it actually converts.
 export const wordPartPaths = async (bytes: Uint8Array): Promise<WordPartPaths> =>
   partPathsSchema.parse(await _findPartPaths(await openArrayBuffer(bytes)));
+
+// A rules document's text is far smaller; a part that unpacks past this is packed to blow up.
+const MAX_PART_MEBIBYTES = 64;
+const MAX_PART_BYTES = MAX_PART_MEBIBYTES * 1024 * 1024;
+
+export const PART_TOO_LARGE_MESSAGE = `Word ファイルの中の文章が大きすぎて読めません（展開すると ${MAX_PART_MEBIBYTES} MiB を超えます）。文章をいくつかのファイルに分けてください`;
+
+// Read in pieces so an oversized part is refused before it is held whole.
+export const readWordPart = (
+  entry: JSZip.JSZipObject,
+  maxBytes = MAX_PART_BYTES,
+): Promise<string> =>
+  new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    const read = { bytes: 0 };
+    const stream = entry.nodeStream("nodebuffer");
+    stream.on("data", (chunk: Buffer | string) => {
+      const piece = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      read.bytes += piece.length;
+      if (read.bytes <= maxBytes) chunks.push(piece);
+      else {
+        stream.pause();
+        reject(new Error(PART_TOO_LARGE_MESSAGE));
+      }
+    });
+    stream.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+    stream.on("error", reject);
+  });
