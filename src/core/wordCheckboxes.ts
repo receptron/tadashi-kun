@@ -22,13 +22,13 @@ export const CELL_LAYOUT_MESSAGE =
   "Word の表に、マスがまたがる列数や結合の書き方が珍しいマスや、変更履歴で削除・結合したマスがあり、列の位置を保って読めません。変更履歴を承諾し、その表を作り直してから使ってください";
 
 export const ALTERNATE_STRUCTURE_MESSAGE =
-  "Word ファイルの中に、互換のための書き分け（代替の内容）の中に置かれた表のマスや脚注の参照があり、Word と同じに読めるか確かめられません。その部分を普通の表や文字に直してから使ってください";
+  "Word ファイルの中に、互換のための書き分け（代替の内容）が図形の置き場所以外にあるか、書き分けの中に表のマスや脚注の参照があるか、書き分けごとに文字が違うところがあり、Word と同じに読めるか確かめられません。その部分を普通の文字や表に直してから使ってください";
 
 export const CONTENT_CONTROL_SHAPE_MESSAGE =
   "Word の内容コントロール（入力欄など）に、中身の書き方が珍しいものがあり、Word と同じに読めるか確かめられません。その内容コントロールを作り直してから使ってください";
 
 export const NOTE_REFERENCE_MESSAGE =
-  "Word ファイルの中に、同じ脚注や文末脚注を二度以上参照している箇所があり、注を正しい数だけ読めません。参照を一つずつにしてから使ってください";
+  "Word ファイルの中に、同じ脚注や文末脚注を二度以上参照している箇所か、どの注を指すか読み取れない参照があり、注を正しく読めません。注の参照を入れ直してから使ってください";
 
 export const SHIFTED_ROW_MESSAGE =
   "Word の表に、行の先頭のマスを省いた行があり、列の位置を保って読めません。省いた先頭を空のマスで埋めてから使ってください";
@@ -83,6 +83,8 @@ type CheckboxScan = {
   openBoxFields: number;
   tally: CheckboxTally;
   noteReferences: Set<string>;
+  // Open alternate contents, innermost last: the text each finished branch shows, and the open one's.
+  alternates: { branches: string[]; open: string[] | undefined }[];
   problem: string | null;
 };
 
@@ -156,6 +158,8 @@ const isSkipped = (name: Name): boolean => isMain(name, "del") || isMain(name, "
 // Word reads the choice it understands and mammoth only the fallback, so neither can be trusted.
 const isAlternate = (name: Name): boolean =>
   name.namespace === MARKUP_COMPATIBILITY && name.local === "AlternateContent";
+const isBranch = (name: Name): boolean =>
+  name.namespace === MARKUP_COMPATIBILITY && (name.local === "Choice" || name.local === "Fallback");
 
 // The namespaces a checkbox state element's value attribute is read from, if it is one.
 const valueNamespaces = (name: Name): Set<string> | undefined => {
@@ -500,6 +504,7 @@ const onOpen = (scan: CheckboxScan, element: Name, attributes: Record<string, st
   onAlternateStructure(scan, element, parent);
   onContentControlChild(scan, element, parent);
   onNoteReference(scan, element, attributes, parent);
+  onAlternateOpen(scan, element, parent);
   const frame = newFrame(scan, element, attributes, parent);
   onContentPart(scan, frame, parent);
   if (isMisplaced(scan, element, frame, parent)) refuse(scan);
@@ -510,9 +515,49 @@ const onOpen = (scan: CheckboxScan, element: Name, attributes: Record<string, st
   scan.frames.push(frame);
 };
 
+// Word reads one branch and mammoth another; Word writes alternate content as a run's drawing, with
+// the same text in every branch, so anything else may read apart.
+const onAlternateOpen = (scan: CheckboxScan, element: Name, parent?: Frame): void => {
+  if (isAlternate(element)) scan.alternates.push({ branches: [], open: undefined });
+  const alternate = scan.alternates.at(-1);
+  if (
+    alternate !== undefined &&
+    isBranch(element) &&
+    parent !== undefined &&
+    isAlternate(parent.name)
+  )
+    alternate.open = [];
+};
+
+const onAlternateClose = (scan: CheckboxScan, frame: Frame, parent?: Frame): void => {
+  const alternate = scan.alternates.at(-1);
+  if (alternate === undefined) return;
+  if (
+    isBranch(frame.name) &&
+    alternate.open !== undefined &&
+    isAlternate(parent?.name ?? frame.name)
+  ) {
+    alternate.branches.push(alternate.open.join(""));
+    alternate.open = undefined;
+  }
+  if (!isAlternate(frame.name)) return;
+  scan.alternates.pop();
+  const differ = alternate.branches.some((text) => text !== alternate.branches[0]);
+  if (differ || !isMain(parent?.name, "r")) refuse(scan, ALTERNATE_STRUCTURE_MESSAGE);
+  scan.alternates.at(-1)?.open?.push(alternate.branches[0] ?? "");
+};
+
+// Word and mammoth both read each note as its own story, so a field cannot run on into the next.
+const STORIES = new Set(["footnote", "endnote", "comment"]);
+const onStoryClose = (scan: CheckboxScan, frame: Frame): void => {
+  if (isPartOf(STORIES, frame.name) && scan.fields.length > 0) refuse(scan, FIELD_SHAPE_MESSAGE);
+};
+
 const onClose = (scan: CheckboxScan): void => {
   const frame = scan.frames.pop();
   if (frame === undefined) return;
+  onAlternateClose(scan, frame, scan.frames.at(-1));
+  onStoryClose(scan, frame);
   if (frame.box?.kind === "content") count(scan, frame.box);
   const shown = frame.shown;
   if (shown !== undefined && (shown.runs > 1 || shown.chars > 1)) refuse(scan);
@@ -526,6 +571,7 @@ const onText = (scan: CheckboxScan, text: string): void => {
     scan.facts = undefined;
   }
   if (frame?.inText !== true) return;
+  scan.alternates.at(-1)?.open?.push(text);
   if (text.trim().length > 0 && scan.openBoxFields > 0) refuse(scan);
   if (frame.content !== undefined) frame.content.chars += [...text].length;
 };
@@ -539,6 +585,7 @@ const newScan = (): CheckboxScan => ({
   openBoxFields: 0,
   tally: { ticked: 0, clear: 0 },
   noteReferences: new Set(),
+  alternates: [],
   problem: null,
 });
 

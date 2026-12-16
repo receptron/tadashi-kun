@@ -45,6 +45,19 @@ const formCheckbox = (checked: boolean): string =>
     '<w:r><w:fldChar w:fldCharType="end"/></w:r>',
   ].join("");
 
+const MC_NAMESPACE = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+const choiceOrFallback = (choice: string, fallback: string): string =>
+  `<mc:AlternateContent xmlns:mc="${MC_NAMESPACE}"><mc:Choice Requires="w14">${choice}</mc:Choice><mc:Fallback>${fallback}</mc:Fallback></mc:AlternateContent>`;
+const NOTES_RELATIONSHIPS = [
+  '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
+  '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">',
+  '<Relationship Id="rId9" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="footnotes.xml"/>',
+  "</Relationships>",
+].join("");
+const footnotes = (...notes: string[]): string =>
+  `<w:footnotes xmlns:w="${MAIN}" ${W14}>${notes.map((note, index) => `<w:footnote w:id="${index + 1}"><w:p>${note}</w:p></w:footnote>`).join("")}</w:footnotes>`;
+const reference = (id: number): string => `<w:r><w:footnoteReference w:id="${id}"/></w:r>`;
+
 const UNREADABLE_VALUES = [
   contentControl(true).replace('w14:val="1"', 'w14:val="off"'),
   formCheckbox(true).replace("</w:checkBox>", '<w:checked w:val="OFF"/></w:checkBox>'),
@@ -208,8 +221,7 @@ describe("readDocumentText on Word checkboxes Word and mammoth read apart", () =
   it("checks every part on its own, so a box in one cannot balance a misread in another", () =>
     inFolder(async (folder) => {
       const split = fieldOf([" REF FORMCHE", "CKBOX1 "], "", "☒");
-      const comments = `<w:comments xmlns:w="${MAIN}" ${W14}><w:comment w:id="0">${paragraphWith(contentControl(false))}</w:comment></w:comments>`;
-      const file = await wordWith(folder, paragraphWith(split), { "word/comments.xml": comments });
+      const file = await wordWith(folder, paragraphWith(split));
       await assert.rejects(readDocumentText(file), refusesWith(CHECKBOX_VALUE_MESSAGE));
     }));
 
@@ -304,10 +316,11 @@ describe("readDocumentText on what Word shows beside a box", () => {
 
   it("counts a box mammoth never draws, so the comparison stops the read", () =>
     inFolder(async (folder) => {
-      // The comments part is not in the relationships, so mammoth converts none of it.
-      const comments = `<w:comments xmlns:w="${MAIN}" ${W14}><w:comment w:id="0">${paragraphWith(contentControl(false))}</w:comment></w:comments>`;
-      const file = await wordWith(folder, paragraphWith(formCheckbox(true)), {
-        "word/comments.xml": comments,
+      // mammoth shows only the notes the body refers to; note 2 is never referred to.
+      const body = `<w:p>${formCheckbox(true)}${reference(1)}</w:p>`;
+      const file = await wordWith(folder, body, {
+        "word/footnotes.xml": footnotes(contentControl(false), contentControl(true)),
+        "word/_rels/document.xml.rels": NOTES_RELATIONSHIPS,
       });
       await assert.rejects(readDocumentText(file), refusesWith(CHECKBOX_VALUE_MESSAGE));
     }));
@@ -380,19 +393,6 @@ describe("readDocumentText on cells mammoth would put in another column", () => 
       assert.match(await readDocumentText(await wordWith(folder, table)), /許可 \| 禁止\n.*\| ☑/);
     }));
 });
-
-const MC_NAMESPACE = "http://schemas.openxmlformats.org/markup-compatibility/2006";
-const choiceOrFallback = (choice: string, fallback: string): string =>
-  `<mc:AlternateContent xmlns:mc="${MC_NAMESPACE}"><mc:Choice Requires="w14">${choice}</mc:Choice><mc:Fallback>${fallback}</mc:Fallback></mc:AlternateContent>`;
-const NOTES_RELATIONSHIPS = [
-  '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
-  '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">',
-  '<Relationship Id="rId9" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="footnotes.xml"/>',
-  "</Relationships>",
-].join("");
-const footnotes = (...notes: string[]): string =>
-  `<w:footnotes xmlns:w="${MAIN}" ${W14}>${notes.map((note, index) => `<w:footnote w:id="${index + 1}"><w:p>${note}</w:p></w:footnote>`).join("")}</w:footnotes>`;
-const reference = (id: number): string => `<w:r><w:footnoteReference w:id="${id}"/></w:r>`;
 
 describe("readDocumentText on structure Word and mammoth take from different places", () => {
   it("refuses cells and note references inside alternate content", () =>
@@ -480,5 +480,57 @@ describe("readDocumentText on content controls and notes Word and mammoth read a
         "word/_rels/document.xml.rels": NOTES_RELATIONSHIPS,
       });
       assert.match(await readDocumentText(file), /☑[^☐]*\n[^☑]*☐/);
+    }));
+});
+
+describe("readDocumentText on alternate content outside a run, or with branches that differ", () => {
+  const deletion = '<w:del w:id="7" w:author="a"/>';
+  const text = (shown: string): string => `<w:r><w:t>${shown}</w:t></w:r>`;
+  const cellOf = (inside: string): string => `<w:tc><w:p>${inside}</w:p></w:tc>`;
+  const table = (row: string, heading = cell("許可") + cell("禁止")): string =>
+    `<w:tbl><w:tblGrid><w:gridCol/><w:gridCol/></w:tblGrid><w:tr>${heading}</w:tr><w:tr>${row}</w:tr></w:tbl>`;
+  const tick = contentControl(true);
+
+  it("refuses the shapes that moved a tick, revived a row or swapped headings", () =>
+    inFolder(async (folder) => {
+      const bodies = [
+        table(
+          cellOf(`<w:pPr><w:rPr>${choiceOrFallback("", deletion)}</w:rPr></w:pPr>${tick}`) +
+            cell("X"),
+        ),
+        table(`<w:trPr>${choiceOrFallback(deletion, "")}</w:trPr>${cellOf(tick)}${cellOf("")}`),
+        table(
+          cellOf(tick) + cellOf(""),
+          cellOf(choiceOrFallback(text("禁止"), text("許可"))) +
+            cellOf(choiceOrFallback(text("許可"), text("禁止"))),
+        ),
+        `<w:p><w:r>${choiceOrFallback("<w:t>禁止</w:t>", "<w:t>許可</w:t>")}</w:r>${tick}</w:p>`,
+      ];
+      const files = await Promise.all(bodies.map((body) => wordWith(folder, body)));
+      await Promise.all(
+        files.map((file) =>
+          assert.rejects(readDocumentText(file), refusesWith(ALTERNATE_STRUCTURE_MESSAGE)),
+        ),
+      );
+    }));
+
+  it("refuses a field left open at the end of a note", () =>
+    inFolder(async (folder) => {
+      const notes = [
+        `<w:footnotes xmlns:w="${MAIN}" ${W14}>`,
+        '<w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r></w:p></w:footnote>',
+        '<w:footnote w:id="1"><w:p><w:r><w:instrText>禁止</w:instrText></w:r></w:p></w:footnote></w:footnotes>',
+      ].join("");
+      const file = await wordWith(folder, `<w:p>${tick}${text("条件")}${reference(1)}</w:p>`, {
+        "word/footnotes.xml": notes,
+        "word/_rels/document.xml.rels": NOTES_RELATIONSHIPS,
+      });
+      await assert.rejects(readDocumentText(file), refusesWith(FIELD_SHAPE_MESSAGE));
+    }));
+
+  it("still reads a run whose alternate content shows the same text either way", () =>
+    inFolder(async (folder) => {
+      const same = `<w:p><w:r>${choiceOrFallback("<w:t>許可</w:t>", "<w:t>許可</w:t>")}</w:r>${tick}</w:p>`;
+      assert.match(await readDocumentText(await wordWith(folder, same)), /許可☑/);
     }));
 });
