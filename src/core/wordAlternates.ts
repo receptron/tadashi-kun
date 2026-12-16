@@ -1,8 +1,8 @@
 import { MAIN_NAMESPACES, MARKUP_COMPATIBILITY, type XmlName } from "./wordXmlTree.js";
 
 // Word reads an alternate content's choice and mammoth its fallback. Word writes one shape only: in
-// a run, a choice then a fallback, each holding one drawing, whose text boxes hold the same content.
-// Anything else is refused, since the two readers may show different text.
+// a run, a choice then a fallback, each holding one drawing whose only Word content is in text boxes,
+// the same in both, with the fallback's boxes where mammoth reads them. Anything else is refused.
 
 const RELATIONSHIPS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const WORD_2010 = "http://schemas.microsoft.com/office/word/2010/wordml";
@@ -17,6 +17,7 @@ type Alternate = {
   // The open branch's text-box content, and how deep inside a text box the walk is.
   open: string[] | undefined;
   boxDepth: number;
+  drawings: number;
   wellFormed: boolean;
 };
 export type AlternateTracker = Alternate[];
@@ -53,15 +54,32 @@ const record = (tracker: AlternateTracker, token: string): void => {
   });
 };
 
+const isDrawing = (name: XmlName): boolean =>
+  MAIN_NAMESPACES.has(name.namespace) && DRAWINGS.has(name.local);
+
 const onBranchChild = (top: Alternate, element: XmlName, parents: (XmlName | undefined)[]) => {
   const [parent, grandparent] = parents;
   if (isCompatibility(parent, "AlternateContent")) {
     top.children.push(isBranch(element) ? element.local : "");
     top.open = [];
+    top.drawings = 0;
   } else if (isBranch(parent) && isCompatibility(grandparent, "AlternateContent")) {
-    if (!MAIN_NAMESPACES.has(element.namespace) || !DRAWINGS.has(element.local))
-      top.wellFormed = false;
-  }
+    top.drawings += 1;
+    if (!isDrawing(element)) top.wellFormed = false;
+  } else if (top.open !== undefined && top.boxDepth === 0 && MAIN_NAMESPACES.has(element.namespace))
+    // Outside its text boxes a drawing holds no Word content that either reader would show alike.
+    top.wellFormed = false;
+};
+
+const onTextBox = (tracker: AlternateTracker, readable: boolean): void => {
+  const top = tracker.at(-1);
+  // Inside an outer choice mammoth reads nothing; that choice equals its fallback, checked there.
+  const inChoice = tracker.slice(0, -1).some((outer) => outer.children.at(-1) === "Choice");
+  if (top?.open !== undefined && top.boxDepth === 0 && top.children.at(-1) === "Fallback")
+    top.wellFormed &&= readable || inChoice;
+  tracker.forEach((alternate) => {
+    if (alternate.open !== undefined) alternate.boxDepth += 1;
+  });
 };
 
 export const alternateOpen = (
@@ -69,19 +87,26 @@ export const alternateOpen = (
   element: XmlName,
   attributes: Record<string, string>,
   parents: (XmlName | undefined)[],
+  readable: boolean,
 ): void => {
   if (isCompatibility(element, "AlternateContent")) {
     record(tracker, openToken(element, attributes));
     const inRun = isMain(parents[0], "r");
-    tracker.push({ children: [], branches: [], open: undefined, boxDepth: 0, wellFormed: inRun });
+    tracker.push({
+      children: [],
+      branches: [],
+      open: undefined,
+      boxDepth: 0,
+      drawings: 0,
+      wellFormed: inRun,
+    });
     return;
   }
-  const top = tracker.at(-1);
-  if (top !== undefined) onBranchChild(top, element, parents);
-  if (isMain(element, "txbxContent"))
-    tracker.forEach((alternate) => {
-      if (alternate.open !== undefined) alternate.boxDepth += 1;
-    });
+  if (isMain(element, "txbxContent")) onTextBox(tracker, readable);
+  else {
+    const top = tracker.at(-1);
+    if (top !== undefined) onBranchChild(top, element, parents);
+  }
   if (!isUnshown(element)) record(tracker, openToken(element, attributes));
 };
 
@@ -112,6 +137,7 @@ export const alternateClose = (
     });
   const top = tracker.at(-1);
   if (top?.open !== undefined && isBranch(element) && isCompatibility(parent, "AlternateContent")) {
+    if (top.drawings !== 1) top.wellFormed = false;
     top.branches.push(top.open.join(""));
     top.open = undefined;
   }

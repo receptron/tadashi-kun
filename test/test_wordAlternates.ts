@@ -133,3 +133,59 @@ describe("scanCheckboxes on where a story ends", () => {
     );
   });
 });
+
+describe("scanCheckboxes on review round 14's shapes", () => {
+  const deletedMark = '<w:pPr><w:rPr><w:del w:id="1" w:author="a"/></w:rPr></w:pPr>';
+  const cells = (first: string): string =>
+    `<w:tbl><w:tr><w:tc>${first}</w:tc><w:tc><w:p/></w:tc></w:tr></w:tbl>`;
+  const control = (inside: string): string =>
+    `<w:sdt><w:sdtPr/><w:sdtContent>${inside}</w:sdtContent></w:sdt>`;
+  const fieldChar = (type: string): string => `<w:r><w:fldChar w:fldCharType="${type}"/></w:r>`;
+  const vmlBox = (inside: string): string => `<w:r>${fallbackBox(inside)}</w:r>`;
+  const instruction = "<w:r><w:instrText>不</w:instrText></w:r>";
+
+  it("refuses a deleted mark not followed at once by a plain paragraph beside it", async () => {
+    await expectProblem(
+      [
+        cells(control(`<w:p>${deletedMark}</w:p>`)),
+        cells(`<w:p>${deletedMark}</w:p>${control("<w:p/>")}`),
+        cells(`<w:p>${deletedMark}</w:p><w:tbl><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl><w:p/>`),
+        `<w:p>${deletedMark}${said("本文").slice(5, -6)}</w:p>`,
+      ].map(part),
+      DELETED_MARK_MESSAGE,
+    );
+    await expectProblem(
+      [cells(`<w:p>${deletedMark}</w:p><w:bookmarkEnd w:id="1"/><w:p/>`)].map(part),
+      null,
+    );
+  });
+
+  it("refuses a field that begins in one story and goes on in another", async () => {
+    await expectProblem(
+      [
+        `<w:p>${fieldChar("begin")}${fieldChar("separate")}${vmlBox(`<w:p>${fieldChar("end")}${fieldChar("begin")}</w:p>`)}${instruction}${fieldChar("end")}</w:p>`,
+        `<w:p>${fieldChar("begin")}${vmlBox(`<w:p>${instruction}</w:p>`)}${fieldChar("end")}</w:p>`,
+        `<w:p>${fieldChar("begin")}${fieldChar("separate")}${vmlBox(`<w:p>${fieldChar("end")}</w:p>`)}</w:p>`,
+      ].map(part),
+      FIELD_SHAPE_MESSAGE,
+    );
+  });
+
+  it("refuses a fallback text box mammoth does not reach, and anything beside the drawing", async () => {
+    const text = said("ただし出張は禁止");
+    const run = (choice: string, fallback: string): string =>
+      `<w:p><w:r>${branches(["Choice", choice], ["Fallback", fallback])}</w:r></w:p>`;
+    await expectProblem(
+      [
+        run(choiceBox(text), choiceBox(text)),
+        run(choiceBox(text), fallbackBox(text).replaceAll("v:rect", "v:shapetype")),
+        run("<w:drawing/>", "<w:drawing><w:t>しない</w:t></w:drawing>"),
+        run("<w:drawing/>", '<w:pict><w:sym w:font="Wingdings" w:char="F0FE"/></w:pict>'),
+        run("<w:drawing/>", ""),
+        run("<w:drawing/>", "<w:pict/><w:pict/>"),
+      ].map(part),
+      ALTERNATE_STRUCTURE_MESSAGE,
+    );
+    await expectProblem([part(run(choiceBox(text), fallbackBox(text)))], null);
+  });
+});
