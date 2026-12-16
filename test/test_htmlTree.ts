@@ -53,7 +53,9 @@ describe("htmlToText on what the browser treats specially", () => {
     const html = "<table><tr><td>A<svg><text><td>x</td></text></svg><p>B</p></td></tr></table>";
     // One HTML cell, so no column separator, whatever the drawing holds.
     assert.doesNotMatch(htmlToText(html), /\|/);
-    assert.equal(htmlToText("<svg><title>T</title><desc>D</desc><text>x</text></svg>"), "x");
+    const drawing =
+      "<title>T</title><desc>D</desc><metadata>M</metadata><script>S</script><style>C</style>";
+    assert.equal(htmlToText(`<svg>${drawing}<text>x</text></svg>`), "x");
     assert.equal(htmlToText("<p>A<svg:desc>B</svg:desc>C</p>"), "ABC");
   });
 
@@ -124,6 +126,8 @@ describe("hasFormValues on the built page", () => {
     // With scripts off the input becomes text of the unclosed textarea; with them on it is a control.
     const onlyWithScripts = '<body><noscript><textarea></noscript><input value="v">';
     assert.equal(hasFormValues(onlyWithScripts), true);
+    // The text is read as a browser with scripts on shows it.
+    assert.equal(htmlToText("<body><noscript><textarea></noscript>Y"), "Y");
   });
 
   it("does not take an svg or math element named input for a form control", () => {
