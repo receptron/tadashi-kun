@@ -15,6 +15,11 @@ describe("hasLongNamespace", () => {
       `<a xmlns:w="http://short" xmlns:z="${long}"/>`,
       `<a b="1" xmlns:z="${long}" c="2"/>`,
       `<!-- x --><a/><a xmlns:z="${long}">`,
+      `<z:r a\uFEFFb="1" xmlns:z="${long}"/>`,
+      `<z:r\uFEFF xmlns:z="${long}"/>`,
+      `<a\txmlns:z="${long}"/>`,
+      `<a xmlns:z\t=\t"${long}"/>`,
+      `<a\r\nxmlns:z\n=\r"${long}"/>`,
     ].forEach((xml) => assert.equal(hasLongNamespace(xml), true, xml.slice(0, 30)));
   });
 

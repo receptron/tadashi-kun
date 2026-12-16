@@ -341,6 +341,16 @@ describe("readDocumentText on field parts Word and mammoth place differently", (
       const files = await Promise.all([
         wordWith(folder, `<w:p xmlns:z="${long}"><w:r><w:t>A</w:t></w:r></w:p>`),
         wordWith(folder, paragraphWith(""), { "word/extra.xml": `<z:a xmlns:z="${long}"/>` }),
+        wordWith(folder, paragraphWith(""), { "word/extra.XML": `<z:a xmlns:z="${long}"/>` }),
+        wordWith(folder, paragraphWith(""), {
+          "word/_rels/extra.rels": `<z:a xmlns:z="${long}"/>`,
+        }),
+        wordWith(
+          folder,
+          `<w:p xmlns:z="${long}"><w:r><w:t>A</w:t></w:r></w:p>`,
+          {},
+          "word/sub/body.wml",
+        ),
       ]);
       await Promise.all(
         files.map((file) =>

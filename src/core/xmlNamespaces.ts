@@ -10,8 +10,10 @@ const SKIPPED = [
   ["<!", ">"],
   ["</", ">"],
 ] as const;
-const TAG_NAME = /<[^\s/>"'<]+/y;
-const ATTRIBUTE = /\s*([^\s=/>"'<]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/y;
+// XML separates names with these four characters only; JavaScript's \s would also split a name at
+// characters XML allows inside one, such as U+FEFF, and lose the attributes after it.
+const TAG_NAME = /<[^ \t\r\n/>"'<]+/y;
+const ATTRIBUTE = /[ \t\r\n]*([^ \t\r\n=/>"'<]+)[ \t\r\n]*=[ \t\r\n]*(?:"([^"]*)"|'([^']*)')/y;
 
 const isLongDeclaration = (match: RegExpExecArray): boolean => {
   const [, name = "", doubleQuoted, singleQuoted] = match;
