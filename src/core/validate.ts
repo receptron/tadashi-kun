@@ -43,9 +43,16 @@ const RESERVED_NAMES = new Set([
   "variable",
 ]);
 
-const findDuplicates = (ids: string[]): string[] => [
-  ...new Set(ids.filter((id, index) => ids.indexOf(id) !== index)),
-];
+// One pass, so joining many sections' rules stays quick; names come in the order they repeat.
+const findDuplicates = (ids: string[]): string[] => {
+  const seen = new Set<string>();
+  const repeated = new Set<string>();
+  ids.forEach((id) => {
+    if (seen.has(id)) repeated.add(id);
+    seen.add(id);
+  });
+  return [...repeated];
+};
 
 const literalsOf = (formalization: Formalization): Literal[] => [
   ...formalization.rules.flatMap((rule) => [...rule.when, ...rule.then.literals]),

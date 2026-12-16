@@ -1,4 +1,4 @@
-import { parseHtml } from "./htmlTableEnds.js";
+import { walkHtml } from "./htmlTree.js";
 import { hides } from "./htmlVisibility.js";
 
 // A value saved in a form control is not page text, so changing it would go unnoticed.
@@ -11,52 +11,34 @@ const holdsValue = (name: string, attributes: Record<string, string>): boolean =
   return (attributes.value ?? "") !== "" || "checked" in attributes;
 };
 
-type FormScan = {
-  holdsValue: boolean;
-  controlInSuggestions: boolean;
-  suggestionsJustEnded: boolean;
-  open: boolean[];
-  hiddenDepth: number;
-};
+type FormScan = { holdsValue: boolean; open: boolean[]; hiddenDepth: number };
 
-// A control nobody sees is not read as text either, so its value changes nothing.
+// A control nobody sees is not read as text either, so its value changes nothing. The page is
+// walked as the text is read: with scripts on, where <noscript> and <template> show nothing.
 const onOpen = (scan: FormScan, name: string, attributes: Record<string, string>): void => {
-  if (scan.suggestionsJustEnded) scan.controlInSuggestions = true;
-  scan.suggestionsJustEnded = false;
   const hidden = hides(name, attributes);
   scan.open.push(hidden);
   if (hidden) scan.hiddenDepth += 1;
   if (scan.hiddenDepth === 0 && holdsValue(name, attributes)) scan.holdsValue = true;
 };
 
-// The parser ends a datalist when a form control opens right inside it, so where the list
-// really ends is lost; the controls after it would be read as page text. Only an element
-// opening straight after the implied end shows that; the end of the file or of a parent does not.
-const onClose = (scan: FormScan, name: string, isImplied: boolean): void => {
-  scan.suggestionsJustEnded = name === "datalist" && isImplied;
+const onClose = (scan: FormScan): void => {
   if (scan.open.pop() === true) scan.hiddenDepth -= 1;
+};
+
+export const hasFormValues = (html: string): boolean => {
+  const scan: FormScan = { holdsValue: false, open: [], hiddenDepth: 0 };
+  walkHtml(html, {
+    onOpen: (name, attributes) => onOpen(scan, name, attributes),
+    onClose: () => onClose(scan),
+    onText: () => undefined,
+  });
+  return scan.holdsValue;
 };
 
 export const FORM_VALUES_MESSAGE =
   "入力欄や選択欄に入っている値は読めません。値を本文の文字に書き直してから使ってください";
 
-export const SUGGESTION_CONTROLS_MESSAGE =
-  "入力欄の候補の一覧（datalist）の中に、別の入力欄やボタンなどが直接書かれていて、候補の一覧がどこで終わるか分からないので読めません。候補の一覧を消すか、その入力欄やボタンを候補の一覧の外に出してから使ってください";
-
 // The reason a web page cannot be read as it is, or null when it can.
-export const formProblem = (html: string): string | null => {
-  const scan: FormScan = {
-    holdsValue: false,
-    controlInSuggestions: false,
-    suggestionsJustEnded: false,
-    open: [],
-    hiddenDepth: 0,
-  };
-  parseHtml(html, {
-    onOpen: (name, attributes) => onOpen(scan, name, attributes),
-    onClose: (name, isImplied) => onClose(scan, name, isImplied),
-    onText: () => undefined,
-  });
-  if (scan.controlInSuggestions) return SUGGESTION_CONTROLS_MESSAGE;
-  return scan.holdsValue ? FORM_VALUES_MESSAGE : null;
-};
+export const formProblem = (html: string): string | null =>
+  hasFormValues(html) ? FORM_VALUES_MESSAGE : null;

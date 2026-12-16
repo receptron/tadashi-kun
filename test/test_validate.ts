@@ -28,6 +28,15 @@ describe("validateFormalization", () => {
     ]);
   });
 
+  it("names each repeated name once, in the order it first repeats, not the order it last appears", () => {
+    const rules = ["B", "A", "B", "A"].map((id) => rule(id, [], "all", []));
+    assert.deepEqual(validateFormalization(formalizationOf(["A", "C", "C"], rules)), [
+      "名前「C」が重複しています",
+      "名前「A」が重複しています",
+      "名前「B」が重複しています",
+    ]);
+  });
+
   it("rejects identifiers Lean cannot use, through the schema", () => {
     const sample = formalizationOf(["A"], []);
     assert.equal(

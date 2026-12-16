@@ -5,11 +5,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import JSZip from "jszip";
 import mammoth from "mammoth";
-import {
-  FORM_VALUES_MESSAGE,
-  formProblem,
-  SUGGESTION_CONTROLS_MESSAGE,
-} from "../src/core/htmlForms.js";
+import { FORM_VALUES_MESSAGE, formProblem } from "../src/core/htmlForms.js";
 import { TOO_MANY_MERGED_MESSAGE } from "../src/core/htmlTable.js";
 import { CHECKBOX_VALUE_MESSAGE } from "../src/core/wordCheckboxes.js";
 import { HIDDEN_TEXT_MESSAGE } from "../src/core/wordHidden.js";
@@ -161,25 +157,23 @@ describe("htmlToText with a limit on merged cells", () => {
 });
 
 describe("formProblem with suggestion lists", () => {
-  it("refuses a form control the parser takes out of a datalist", () => {
-    ["<select><option>A</option></select>", '<input value="x">', "<button>候補</button>"].forEach(
-      (control) =>
-        assert.equal(
-          formProblem(`<datalist id="k">${control}</datalist>`),
-          SUGGESTION_CONTROLS_MESSAGE,
-          control,
-        ),
+  it("skips a control written inside a datalist, where a browser keeps it unseen", () => {
+    [
+      "<select><option>A</option></select>",
+      '<input value="x">',
+      '<div><input value="x"></div>',
+    ].forEach((control) =>
+      assert.equal(formProblem(`<datalist id="k">${control}</datalist>`), null, control),
     );
   });
 
-  it("reads a datalist of options, and one ended by its parent or the end of the file", () => {
+  it("finds a control after a datalist ends, however it ends", () => {
     [
-      '<datalist id="k"><option>A</option></datalist><input list="k">',
-      "<p>第1条<datalist><option>A</option></p>",
-      "<datalist><option>A",
-      '<datalist><div><input value="x"></div></datalist>',
-    ].forEach((html) => assert.equal(formProblem(html), null, html));
-    assert.equal(formProblem('<div><datalist></div><input value="x">'), FORM_VALUES_MESSAGE);
+      '<datalist id="k"><option>A</option></datalist><input list="k" value="x">',
+      '<div><datalist></div><input value="x">',
+      '<p>第1条<datalist><option>A</option></p><input value="x">',
+    ].forEach((html) => assert.equal(formProblem(html), FORM_VALUES_MESSAGE, html));
+    assert.equal(formProblem("<datalist><option>A"), null);
   });
 });
 
