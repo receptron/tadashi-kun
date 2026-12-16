@@ -32,7 +32,7 @@ export const CELL_LAYOUT_MESSAGE =
   "Word の表に、マスがまたがる列数や結合の書き方が珍しいマスや、変更履歴で削除・結合したマスがあり、列の位置を保って読めません。変更履歴を承諾し、その表を作り直してから使ってください";
 
 export const ALTERNATE_STRUCTURE_MESSAGE =
-  "Word ファイルの中に、互換のための書き分け（代替の内容）で、Word が書く形（文字の中の図形で、どの書き分けにも同じテキストボックス）と違うものか、書き分けの中に脚注の参照があるものがあり、Word と同じに読めるか確かめられません。その部分を普通の文字や表に直してから使ってください";
+  "Word ファイルの中に、互換のための書き分け（代替の内容）で、Word が書く形（文字の中の図形で、どの書き分けにも図形が一つだけあり、テキストボックスがあれば同じ中身のもの）と違うものか、書き分けの中に脚注や文末脚注の参照があるものがあり、Word と同じに読めるか確かめられません。その部分を普通の文字や表に直してから使ってください";
 
 export const CONTENT_CONTROL_SHAPE_MESSAGE =
   "Word の内容コントロール（入力欄など）に、中身の書き方が珍しいものがあり、Word と同じに読めるか確かめられません。その内容コントロールを作り直してから使ってください";
@@ -41,7 +41,7 @@ export const NOTE_REFERENCE_MESSAGE =
   "Word ファイルの中に、同じ脚注や文末脚注を二度以上参照している箇所か、どの注を指すか読み取れない参照があり、注を正しく読めません。注の参照を入れ直してから使ってください";
 
 export const DELETED_MARK_MESSAGE =
-  "Word ファイルの中に、表のマスや注、テキストボックスの最後の段落の区切りを変更履歴で削除した箇所があり、Word と同じに読めるか確かめられません。変更履歴を承諾してから使ってください";
+  "Word ファイルの中に、段落の区切りを変更履歴で削除したのに、すぐ後に普通の段落が続かない箇所があり、Word と同じに読めるか確かめられません。変更履歴を承諾してから使ってください";
 export const SHIFTED_ROW_MESSAGE =
   "Word の表に、行の先頭のマスを省いた行があり、列の位置を保って読めません。省いた先頭を空のマスで埋めてから使ってください";
 
@@ -70,7 +70,13 @@ type Name = XmlName;
 type Box = { kind: "legacy" | "content"; checked?: string[]; default?: string[] };
 // mammoth collects a field's instruction in one buffer, emptied at each field start, and turns
 // any field whose buffer mentions FORMCHECKBOX into a checkbox when the field ends.
-type Field = { parsed: boolean; box?: Box; isCheckbox: boolean; separated: boolean };
+type Field = {
+  parsed: boolean;
+  box?: Box;
+  isCheckbox: boolean;
+  separated: boolean;
+  story: Frame | undefined;
+};
 // What a checkbox content control shows beside its box; Word writes one run of one character.
 type ContentShown = { runs: number; chars: number };
 type Frame = {
@@ -93,9 +99,8 @@ type Frame = {
   readable: boolean;
   // Children met directly inside this element that may appear only once.
   seenOnce: string[];
-  // How many fields were open when this element opened, and the last paragraph closed inside it.
-  fieldsAtOpen: number;
-  lastParagraph?: Frame;
+  // A paragraph whose mark is deleted closed here, and no ordinary paragraph has followed it yet.
+  awaitsParagraph: boolean;
   inInstruction: boolean;
   inText: boolean;
 };
@@ -251,7 +256,7 @@ const parseField = (scan: CheckboxScan, field: Field): void => {
 
 const beginField = (scan: CheckboxScan): void => {
   if (scan.fields.length >= MAX_FIELD_DEPTH) refuse(scan, FIELDS_TOO_DEEP_MESSAGE);
-  scan.fields.push({ parsed: false, isCheckbox: false, separated: false });
+  scan.fields.push({ parsed: false, isCheckbox: false, separated: false, story: storyOf(scan) });
   scan.unseparated += 1;
   scan.instruction = [];
   scan.instructionChars = 0;
@@ -279,6 +284,7 @@ const onFieldCharacter = (scan: CheckboxScan, type: string | undefined): void =>
   if (type === "begin") return beginField(scan);
   const field = type === "end" ? scan.fields.pop() : scan.fields.at(-1);
   if (field === undefined || (type !== "end" && type !== "separate")) return;
+  if (field.story !== storyOf(scan)) refuse(scan, FIELD_SHAPE_MESSAGE);
   if (!field.parsed) parseField(scan, field);
   if (type === "separate") separateField(scan, field);
   else endField(scan, field);
@@ -373,7 +379,7 @@ const newFrame = (
     box: skipped ? undefined : newBox(scan, element, parent, scan.frames.at(-2)),
     skipped,
     seenOnce: [],
-    fieldsAtOpen: scan.fields.length,
+    awaitsParagraph: false,
     ...enclosing(element, skipped, parent),
   };
 };
@@ -480,7 +486,8 @@ const onFieldPartPlace = (scan: CheckboxScan, element: Name, parent?: Frame): vo
   if (!inRun || parent?.underProperties === true) refuse(scan, FIELD_SHAPE_MESSAGE);
   if (!isMain(element, "instrText") || parent?.skipped === true) return;
   const field = scan.fields.at(-1);
-  if (field === undefined || field.separated) refuse(scan, FIELD_SHAPE_MESSAGE);
+  if (field === undefined || field.separated || field.story !== storyOf(scan))
+    refuse(scan, FIELD_SHAPE_MESSAGE);
 };
 
 // Both branches are scanned, so a note referred to from alternate content would be counted twice.
@@ -536,9 +543,11 @@ const onOpen = (scan: CheckboxScan, element: Name, attributes: Record<string, st
   onAlternateStructure(scan, element, parent);
   onContentControlChild(scan, element, parent);
   onNoteReference(scan, element, attributes, parent);
-  alternateOpen(scan.alternates, element, attributes, [parent?.name, scan.frames.at(-2)?.name]);
   onDeletedMark(scan, element);
+  onAfterDeletedMark(scan, element, parent);
   const frame = newFrame(scan, element, attributes, parent);
+  const parents = [parent?.name, scan.frames.at(-2)?.name];
+  alternateOpen(scan.alternates, element, attributes, parents, frame.readable);
   onContentPart(scan, frame, parent);
   if (isMisplaced(scan, element, frame, parent)) refuse(scan);
   if (frame.alternate && isFieldPart(element)) refuse(scan, ALTERNATE_FIELD_MESSAGE);
@@ -548,14 +557,16 @@ const onOpen = (scan: CheckboxScan, element: Name, attributes: Record<string, st
   scan.frames.push(frame);
 };
 
-// Word reads each note, comment, cell and text box as its own story, so a field cannot run on out of
-// one, and a deleted mark on its last paragraph cannot join it to the next; mammoth does both.
+// Word reads each note, comment, cell and text box as its own story; mammoth reads one stream, so a
+// field must begin and end in one story.
 const STORIES = new Set(["footnote", "endnote", "comment", "tc", "txbxContent", "body"]);
+const storyOf = (scan: CheckboxScan): Frame | undefined =>
+  scan.frames.filter((frame) => isPartOf(STORIES, frame.name)).at(-1);
+
 const onStoryClose = (scan: CheckboxScan, frame: Frame): void => {
-  if (!isPartOf(STORIES, frame.name)) return;
-  if (scan.fields.length !== frame.fieldsAtOpen) refuse(scan, FIELD_SHAPE_MESSAGE);
-  if (frame.lastParagraph !== undefined && scan.deletedMarks.has(frame.lastParagraph))
-    refuse(scan, DELETED_MARK_MESSAGE);
+  if (isPartOf(STORIES, frame.name) && scan.fields.some((field) => field.story === frame))
+    refuse(scan, FIELD_SHAPE_MESSAGE);
+  if (frame.awaitsParagraph) refuse(scan, DELETED_MARK_MESSAGE);
 };
 
 const onDeletedMark = (scan: CheckboxScan, element: Name): void => {
@@ -568,6 +579,15 @@ const onDeletedMark = (scan: CheckboxScan, element: Name): void => {
   if (isMark && paragraph !== undefined) scan.deletedMarks.add(paragraph);
 };
 
+// mammoth joins a paragraph whose mark is deleted to the next paragraph it reads, wherever that is;
+// only a plain next paragraph beside it is where Word joins it too.
+const QUIET_SIBLINGS = new Set(["bookmarkStart", "bookmarkEnd", "proofErr"]);
+const onAfterDeletedMark = (scan: CheckboxScan, element: Name, parent?: Frame): void => {
+  if (parent?.awaitsParagraph !== true || isPartOf(QUIET_SIBLINGS, element)) return;
+  if (!isMain(element, "p")) refuse(scan, DELETED_MARK_MESSAGE);
+  parent.awaitsParagraph = false;
+};
+
 const onClose = (scan: CheckboxScan): void => {
   const frame = scan.frames.pop();
   if (frame === undefined) return;
@@ -575,7 +595,7 @@ const onClose = (scan: CheckboxScan): void => {
   if (!alternateClose(scan.alternates, frame.name, parent?.name))
     refuse(scan, ALTERNATE_STRUCTURE_MESSAGE);
   onStoryClose(scan, frame);
-  if (isMain(frame.name, "p") && parent !== undefined) parent.lastParagraph = frame;
+  if (scan.deletedMarks.has(frame) && parent !== undefined) parent.awaitsParagraph = true;
   if (frame.box?.kind === "content") count(scan, frame.box);
   const shown = frame.shown;
   if (shown !== undefined && (shown.runs > 1 || shown.chars > 1)) refuse(scan);
