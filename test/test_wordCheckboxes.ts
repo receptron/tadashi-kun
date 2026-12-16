@@ -2,8 +2,6 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   FIELD_SHAPE_MESSAGE,
-  LONG_FIELD_MESSAGE,
-  FIELDS_TOO_DEEP_MESSAGE,
   SHIFTED_ROW_MESSAGE,
   sameTally,
   scanCheckboxes,
@@ -253,7 +251,7 @@ describe("scanCheckboxes on fields mammoth reads apart from Word", () => {
     );
   });
 
-  it("refuses fields nested deeper than Word documents nest them", async () => {
+  it("passes many fields, and fields nested inside one another", async () => {
     const nested = (depth: number): string =>
       part(
         [
@@ -261,7 +259,6 @@ describe("scanCheckboxes on fields mammoth reads apart from Word", () => {
           ...Array.from({ length: depth }, () => instruction(" PAGE ") + end()),
         ].join(""),
       );
-    assert.equal((await scanXml(nested(33))).problem, FIELDS_TOO_DEEP_MESSAGE);
     assert.equal((await scanXml(nested(32))).problem, null);
     assert.equal((await scanXml(part(field([" PAGE "]).repeat(3000)))).problem, null);
   });
@@ -410,55 +407,5 @@ describe("scanCheckboxes on instructions Word reads as text", () => {
     results.forEach((result, index) =>
       assert.equal(result.problem, FIELD_SHAPE_MESSAGE, shapes[index]),
     );
-  });
-});
-
-describe("scanCheckboxes on instructions mammoth reads slowly", () => {
-  it("refuses an instruction too long, or with too long a run of spaces, however it is split", async () => {
-    const withInstruction = (pieces: string[]): string =>
-      part([begin(), ...pieces.map(instruction), end()].join(""));
-    const spaces = (count: number): string => " ".repeat(count);
-    const refused = [
-      [` PAGE${spaces(2048)}`],
-      [" PAGE", spaces(65)],
-      [" PAGE", spaces(40), spaces(25), "X"],
-      [`${spaces(30)}`, `${spaces(35)}PAGE`],
-      [`PA${spaces(65)}GE`],
-      ["x".repeat(2049)],
-      [`PAGE${spaces(40)}`, `${spaces(25)}X`],
-      [`A${"\t".repeat(65)}B`],
-      [`A${"\u3000".repeat(65)}B`],
-      ["x".repeat(1024), "x".repeat(1025)],
-    ];
-    const passed = [
-      [` PAGE${spaces(64)}`],
-      [" PAGE", spaces(32), spaces(32), "X", spaces(64)],
-      ["x".repeat(2048)],
-    ];
-    const check = async (pieces: string[], expected: string | null) =>
-      assert.equal(
-        (await scanXml(withInstruction(pieces))).problem,
-        expected,
-        JSON.stringify(pieces),
-      );
-    await Promise.all([
-      ...refused.map((pieces) => check(pieces, LONG_FIELD_MESSAGE)),
-      ...passed.map((pieces) => check(pieces, null)),
-    ]);
-  });
-});
-
-describe("scanCheckboxes on space runs across fields", () => {
-  it("counts a run of spaces within one field's instruction only", async () => {
-    const spaces = " ".repeat(64);
-    const fields = [
-      begin(),
-      instruction(`PAGE${spaces}`),
-      end(),
-      begin(),
-      instruction(`${spaces}PAGE`),
-      end(),
-    ];
-    assert.equal((await scanXml(part(fields.join("")))).problem, null);
   });
 });

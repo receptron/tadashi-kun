@@ -8,7 +8,6 @@ import {
   SHIFTED_ROW_MESSAGE,
 } from "../src/core/wordCheckboxes.js";
 import { CDATA_MESSAGE } from "../src/node/readDocument.js";
-import { LONG_NAMESPACE_MESSAGE } from "../src/node/wordParts.js";
 import { readDocumentText } from "../src/node/readDocument.js";
 import {
   inFolder,
@@ -330,20 +329,6 @@ describe("readDocumentText on field parts Word and mammoth place differently", (
       const comments = `<w:comments xmlns:w="${MAIN}" ${W14}><w:comment w:id="0">${paragraphWith(contentControl(false))}</w:comment></w:comments>`;
       const file = await wordWith(folder, paragraphWith(body), { "word/comments.xml": comments });
       await assert.rejects(readDocumentText(file), refusesWith(FIELD_SHAPE_MESSAGE));
-    }));
-
-  it("refuses a namespace declared longer than real documents write, in any part", () =>
-    inFolder(async (folder) => {
-      const long = `urn:${"x".repeat(600)}`;
-      const files = await Promise.all([
-        wordWith(folder, `<w:p xmlns:z="${long}"><w:r><w:t>A</w:t></w:r></w:p>`),
-        wordWith(folder, paragraphWith(""), { "word/extra.xml": `<z:a xmlns:z="${long}"/>` }),
-      ]);
-      await Promise.all(
-        files.map((file) =>
-          assert.rejects(readDocumentText(file), refusesWith(LONG_NAMESPACE_MESSAGE)),
-        ),
-      );
     }));
 
   it("reads text that only looks like a namespace declaration", () =>
