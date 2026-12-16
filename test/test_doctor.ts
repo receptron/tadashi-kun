@@ -61,12 +61,30 @@ describe("doctorReport", () => {
 });
 
 describe("doctorReport on the language model", () => {
-  it("says the API will use the saved login when --llm api has no credential variable", () => {
+  it("marks the API as unchecked when --llm api has no credential variable", () => {
     const { ready, text } = report({ request: "api", env: {}, claudeAvailable: false });
     assert.equal(ready, true);
-    const [mark, line] = item(text, "言語モデル");
-    assert.equal(mark, "○");
-    assert.match(line ?? "", /ant auth login/);
+    assert.equal(
+      text.split("\n")[0],
+      "たぶん使えます。？ の付いたものは、ここでは確かめていません。",
+    );
+    const [mark, first, second] = item(text, "言語モデル");
+    assert.equal(mark, "？");
+    assert.match(first ?? "", /確かめていません/);
+    assert.match(second ?? "", /ant auth login/);
+  });
+
+  it("names both notes when one item is unchecked and another optional", () => {
+    const { text } = report({ request: "api", env: {}, lean: { found: false } });
+    assert.equal(
+      text.split("\n")[0],
+      "たぶん使えます。？ の付いたものは、ここでは確かめていません。△ の付いたものを用意すると、結果をもっと確かめられます。",
+    );
+  });
+
+  it("treats a credential variable holding only spaces as absent, as the SDK does", () => {
+    const { text } = report({ request: "api", env: { ANTHROPIC_AUTH_TOKEN: "  \t" } });
+    assert.equal(item(text, "言語モデル")[0], "？");
   });
 
   it("never prints the credential itself", () => {
@@ -94,6 +112,11 @@ describe("doctorReport on the language model", () => {
         text,
       );
     });
+  });
+
+  it("puts the reason the model was not chosen first", () => {
+    const { text } = report({ env: {}, claudeAvailable: false });
+    assert.match(item(text, "言語モデル")[1] ?? "", /^言語モデルが使えません。.*--llm api/);
   });
 });
 

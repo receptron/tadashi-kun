@@ -1,9 +1,10 @@
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { LeanRun } from "../core/leanOutput.js";
+import { runQuietly } from "./quietRun.js";
 
 const LEAN_TIMEOUT_MS = 5 * 60 * 1000;
 const IS_WINDOWS = process.platform === "win32";
@@ -16,14 +17,13 @@ const VERSION_TIMEOUT_MS = 30 * 1000;
 
 type LeanProbe = { runs: boolean; firstLine: string | null };
 
-// Whether `<lean> --version` succeeds, and the first line it prints.
-const probeLean = (leanPath: string): LeanProbe => {
-  const run = spawnSync(leanPath, ["--version"], {
+// Whether `<lean> --version` succeeds in time, and the first line it prints.
+export const probeLean = (leanPath: string, timeout_ms = VERSION_TIMEOUT_MS): LeanProbe => {
+  const run = runQuietly(leanPath, ["--version"], {
     shell: IS_WINDOWS && leanPath === "lean",
-    encoding: "utf8",
-    timeout: VERSION_TIMEOUT_MS,
+    timeout_ms,
   });
-  if (run.status !== 0) return { runs: false, firstLine: null };
+  if (!run.ok) return { runs: false, firstLine: null };
   return { runs: true, firstLine: run.stdout.split("\n")[0]?.trim() || null };
 };
 

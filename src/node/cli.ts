@@ -284,7 +284,7 @@ const DOCTOR_USAGE = `使い方: tadashi-kun doctor [--llm auto|api|claude] [--l
 使う前に要るもの（Node.js・言語モデル・Lean）がそろっているかを確かめる。ファイルは要らない。
 --llm と --lean は、調べるときと同じように選んで確かめる。ほかのオプションは使わない。
 
-終了値: 0 × なし（このまま調べられる） / 2 × あり`;
+終了値: 0 × なし（？ があれば、そこはここでは確かめていない） / 2 × あり`;
 
 const leanFor = (explicit: string | undefined): LeanFound => {
   const lean = locateLean(explicit, process.env);

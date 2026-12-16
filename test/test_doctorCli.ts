@@ -29,83 +29,111 @@ const withFakes = (leanOutput: string, leanStatus: number, use: (fakes: Fakes) =
   }
 };
 
-const doctor = (fakes: Fakes, onPath: boolean, ...args: string[]) => {
+const HOST_SETTINGS = new Set(["TADASHI_LEAN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"]);
+
+// PATH holds only the fake folder (or an empty one), so a lean or claude on the host is never found.
+const doctorWith = (
+  fakes: Fakes,
+  onPath: boolean,
+  credentials: Record<string, string>,
+  args: string[],
+) => {
   const env = Object.fromEntries(
-    Object.entries(childEnv).filter(([name]) => name !== "TADASHI_LEAN"),
+    Object.entries(childEnv).filter(([name]) => !HOST_SETTINGS.has(name)),
   );
-  const system = ["/usr/bin", "/bin"];
   return spawnSync(process.execPath, ["--import", "tsx", cli, "doctor", ...args], {
     encoding: "utf8",
     env: {
       ...env,
+      ...credentials,
       HOME: fakes.dir,
-      PATH: (onPath ? [fakes.dir, ...system] : system).join(path.delimiter),
-      ANTHROPIC_API_KEY: SECRET,
+      PATH: onPath ? fakes.dir : path.join(fakes.dir, "empty"),
     },
   });
 };
+
+const doctor = (fakes: Fakes, onPath: boolean, ...args: string[]) =>
+  doctorWith(fakes, onPath, { ANTHROPIC_API_KEY: SECRET }, args);
 
 const callCount = (fakes: Fakes): number =>
   readFileSync(fakes.calls, "utf8")
     .split("\n")
     .filter((line) => line === "--version").length;
 
-describe(
-  "tadashi-kun doctor",
-  { skip: process.platform === "win32" ? "the fake lean is a shebang script" : false },
-  () => {
-    it("exits 0 with a Lean 4 on PATH, asking it for its version once", () =>
-      withFakes(LEAN_4, 0, (fakes) => {
-        const result = doctor(fakes, true);
-        assert.equal(result.status, 0, result.stdout + result.stderr);
-        assert.match(
-          result.stdout,
-          new RegExp(`○ Lean\\n {4}${LEAN_4.replace(/[()]/g, "\\$&")}（lean）`),
-        );
-        assert.equal(callCount(fakes), 1);
-        assert.equal(result.stdout.includes(SECRET), false);
-      }));
+const SHEBANG_ONLY = {
+  skip: process.platform === "win32" ? "the fake lean is a shebang script" : false,
+};
 
-    it("exits 2 when the given Lean answers but is not Lean 4, or does not run", () => {
-      withFakes("v26.12.1", 0, (fakes) => {
-        const result = doctor(fakes, false, "--lean", path.join(fakes.dir, "lean"));
-        assert.equal(result.status, 2, result.stdout);
-        assert.match(result.stdout, /× Lean\n {4}.*Lean 4 ではないようです/);
-        assert.equal(callCount(fakes), 1);
-      });
-      withFakes(LEAN_4, 1, (fakes) => {
-        const result = doctor(fakes, false, "--lean", path.join(fakes.dir, "lean"));
-        assert.equal(result.status, 2, result.stdout);
-        assert.match(result.stdout, /× Lean\n {4}.*を動かせませんでした/);
-      });
+describe("tadashi-kun doctor on Lean", SHEBANG_ONLY, () => {
+  it("exits 0 with a Lean 4 on PATH, asking it for its version once", () =>
+    withFakes(LEAN_4, 0, (fakes) => {
+      const result = doctor(fakes, true);
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      assert.match(
+        result.stdout,
+        new RegExp(`○ Lean\\n {4}${LEAN_4.replace(/[()]/g, "\\$&")}（lean）`),
+      );
+      assert.equal(callCount(fakes), 1);
+      assert.equal(result.stdout.includes(SECRET), false);
+    }));
+
+  it("exits 2 when the given Lean answers but is not Lean 4, or does not run", () => {
+    withFakes("v26.12.1", 0, (fakes) => {
+      const result = doctor(fakes, false, "--lean", path.join(fakes.dir, "lean"));
+      assert.equal(result.status, 2, result.stdout);
+      assert.match(result.stdout, /× Lean\n {4}.*Lean 4 ではないようです/);
+      assert.equal(callCount(fakes), 1);
     });
+    withFakes(LEAN_4, 1, (fakes) => {
+      const result = doctor(fakes, false, "--lean", path.join(fakes.dir, "lean"));
+      assert.equal(result.status, 2, result.stdout);
+      assert.match(result.stdout, /× Lean\n {4}.*を動かせませんでした/);
+    });
+  });
 
-    it("exits 0 without any Lean, marking it as optional", () =>
-      withFakes(LEAN_4, 0, (fakes) => {
-        const result = doctor(fakes, false);
-        assert.equal(result.status, 0, result.stdout);
-        assert.match(result.stdout, /△ Lean\n {4}見つかりません/);
-        assert.equal(callCount(fakes), 0);
-      }));
+  it("exits 0 without any Lean, marking it as optional", () =>
+    withFakes(LEAN_4, 0, (fakes) => {
+      const result = doctor(fakes, false);
+      assert.equal(result.status, 0, result.stdout);
+      assert.match(result.stdout, /△ Lean\n {4}見つかりません/);
+      assert.equal(callCount(fakes), 0);
+    }));
 
-    it("checks the model chosen with --llm, as check would", () =>
-      withFakes(LEAN_4, 0, (fakes) => {
-        const result = doctor(fakes, true, "--llm", "claude");
-        assert.equal(result.status, 2, result.stdout);
-        assert.match(result.stdout, /× 言語モデル/);
-      }));
+  it("passes over a lean on PATH that fails, as findLean does", () =>
+    withFakes(LEAN_4, 1, (fakes) => {
+      const result = doctor(fakes, true);
+      assert.equal(result.status, 0, result.stdout);
+      assert.match(result.stdout, /△ Lean\n {4}見つかりません/);
+      assert.equal(callCount(fakes), 1);
+    }));
+});
 
-    it("prints its own usage for --help, and refuses a file or a bad --llm", () =>
-      withFakes(LEAN_4, 0, (fakes) => {
-        const help = doctor(fakes, true, "--help");
-        assert.equal(help.status, 0);
-        assert.match(help.stdout, /^使い方: tadashi-kun doctor/);
-        [["somefile.txt"], ["--llm", "openai"]].forEach((args) => {
-          const refused = doctor(fakes, true, ...args);
-          assert.equal(refused.status, 2, args.join(" "));
-          assert.match(refused.stdout, /^使い方: tadashi-kun doctor/, args.join(" "));
-          assert.equal(callCount(fakes), 0, args.join(" "));
-        });
-      }));
-  },
-);
+describe("tadashi-kun doctor on the model and its options", SHEBANG_ONLY, () => {
+  it("marks --llm api without a credential variable as unchecked, still exiting 0", () =>
+    withFakes(LEAN_4, 0, (fakes) => {
+      const result = doctorWith(fakes, true, {}, ["--llm", "api"]);
+      assert.equal(result.status, 0, result.stdout);
+      assert.match(result.stdout, /^たぶん使えます。/);
+      assert.match(result.stdout, /？ 言語モデル/);
+    }));
+
+  it("checks the model chosen with --llm, as check would", () =>
+    withFakes(LEAN_4, 0, (fakes) => {
+      const result = doctor(fakes, true, "--llm", "claude");
+      assert.equal(result.status, 2, result.stdout);
+      assert.match(result.stdout, /× 言語モデル/);
+    }));
+
+  it("prints its own usage for --help, and refuses a file or a bad --llm", () =>
+    withFakes(LEAN_4, 0, (fakes) => {
+      const help = doctor(fakes, true, "--help");
+      assert.equal(help.status, 0);
+      assert.match(help.stdout, /^使い方: tadashi-kun doctor/);
+      [["somefile.txt"], ["--llm", "openai"]].forEach((args) => {
+        const refused = doctor(fakes, true, ...args);
+        assert.equal(refused.status, 2, args.join(" "));
+        assert.match(refused.stdout, /^使い方: tadashi-kun doctor/, args.join(" "));
+        assert.equal(callCount(fakes), 0, args.join(" "));
+      });
+    }));
+});

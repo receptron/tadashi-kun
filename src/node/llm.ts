@@ -1,10 +1,11 @@
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import type { BackendName } from "../core/backend.js";
 import { parseClaudeOutput } from "../core/claudeOutput.js";
 import type { Prompt } from "../core/prompts.js";
+import { runQuietly } from "./quietRun.js";
 
 export const DEFAULT_MODEL = "claude-opus-5-5";
 const MAX_OUTPUT_TOKENS = 16000;
@@ -118,12 +119,8 @@ export const createClaudeGenerator =
 // A claude that does not answer --version in this time is treated as missing.
 const CLAUDE_VERSION_TIMEOUT_MS = 30 * 1000;
 
-export const isClaudeAvailable = (): boolean =>
-  spawnSync("claude", ["--version"], {
-    shell: IS_WINDOWS,
-    stdio: "ignore",
-    timeout: CLAUDE_VERSION_TIMEOUT_MS,
-  }).status === 0;
+export const isClaudeAvailable = (timeout_ms = CLAUDE_VERSION_TIMEOUT_MS): boolean =>
+  runQuietly("claude", ["--version"], { shell: IS_WINDOWS, timeout_ms }).ok;
 
 export const createGenerator = (backend: BackendName, model: string | null): GenerateJson =>
   backend === "api" ? createApiGenerator(model ?? DEFAULT_MODEL) : createClaudeGenerator(model);

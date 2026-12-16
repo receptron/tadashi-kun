@@ -13,13 +13,14 @@ export type Prerequisites = {
   claudeAvailable: boolean;
 };
 
-type Status = "ok" | "missing" | "optional";
+// "unchecked": usable as far as doctor can tell, but the part that decides it is not looked at.
+type Status = "ok" | "missing" | "optional" | "unchecked";
 
 type Item = { name: string; status: Status; lines: string[] };
 
 export type DoctorReport = { ready: boolean; text: string };
 
-const MARKS: Record<Status, string> = { ok: "○", missing: "×", optional: "△" };
+const MARKS: Record<Status, string> = { ok: "○", missing: "×", optional: "△", unchecked: "？" };
 
 const nodeMajor = (version: string): number | null => {
   const major = /^v?(\d+)\./.exec(version)?.[1];
@@ -45,9 +46,11 @@ const BACKEND_NAMES = {
   claude: "Claude Code（claude コマンド）",
 };
 
-// The SDK also reads what `ant auth login` saved, which doctor does not open.
-const API_BY_LOGIN =
-  "Claude の API を、ant auth login で入った認証情報で使います（ANTHROPIC_API_KEY・ANTHROPIC_AUTH_TOKEN はありません。入っていなければ、調べるときに止まります）";
+// The SDK also finds credentials doctor does not open (what `ant auth login` saved, a profile).
+const API_UNCHECKED_LINES = [
+  "Claude の API を使います。ただし ANTHROPIC_API_KEY・ANTHROPIC_AUTH_TOKEN が無いので、認証情報があるかはここでは確かめていません",
+  "ant auth login で入っていれば使えます。入っていなければ、調べるときに止まります",
+];
 
 const NO_MODEL_LINES = [
   "言語モデルが無いと、新しい文章を調べられません（check・ask・formalize）。保存済みの論理式を verify で調べ直すだけなら要りません",
@@ -58,7 +61,7 @@ const modelItem = (prerequisites: Prerequisites): Item => {
   const { request, env, claudeAvailable } = prerequisites;
   const choice = chooseBackend(request, env, claudeAvailable);
   if (choice.ok && choice.backend === "api" && !hasApiCredential(env))
-    return { name: "言語モデル", status: "ok", lines: [API_BY_LOGIN] };
+    return { name: "言語モデル", status: "unchecked", lines: API_UNCHECKED_LINES };
   if (choice.ok)
     return {
       name: "言語モデル",
@@ -99,11 +102,19 @@ const leanItem = (lean: LeanFound): Item => {
 const itemText = (item: Item): string =>
   [`${MARKS[item.status]} ${item.name}`, ...item.lines.map((line) => `    ${line}`)].join("\n");
 
+const SUMMARY_PARTS: { status: Status; text: string }[] = [
+  { status: "unchecked", text: "？ の付いたものは、ここでは確かめていません。" },
+  { status: "optional", text: "△ の付いたものを用意すると、結果をもっと確かめられます。" },
+];
+
 const summary = (ready: boolean, items: Item[]): string => {
   if (!ready) return "このままでは調べられません。× の付いたものを用意してください。";
-  return items.some((item) => item.status === "optional")
-    ? "使えます。△ の付いたものを用意すると、結果をもっと確かめられます。"
-    : "使えます。必要なものはすべてそろっています。";
+  const notes = SUMMARY_PARTS.filter((part) => items.some((item) => item.status === part.status));
+  if (notes.length === 0) return "使えます。必要なものはすべてそろっています。";
+  const lead = notes.some((part) => part.status === "unchecked")
+    ? "たぶん使えます。"
+    : "使えます。";
+  return [lead, ...notes.map((part) => part.text)].join("");
 };
 
 // The summary comes first so a reader who stops after one line still knows whether to go on.
