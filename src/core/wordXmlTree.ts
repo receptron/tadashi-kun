@@ -2,6 +2,13 @@
 // checks read exactly the elements, attributes and text that mammoth converts.
 export type XmlName = { namespace: string; local: string };
 
+// Word's main namespace, in the transitional and the strict form.
+export const MAIN_NAMESPACES = new Set([
+  "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+  "http://purl.oclc.org/ooxml/wordprocessingml/main",
+]);
+export const MARKUP_COMPATIBILITY = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+
 export type XmlVisitor = {
   onOpen: (name: XmlName, attributes: Record<string, string>) => void;
   onClose: () => void;

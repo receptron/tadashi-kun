@@ -505,12 +505,42 @@ describe("readDocumentText on alternate content outside a run, or with branches 
             cellOf(choiceOrFallback(text("許可"), text("禁止"))),
         ),
         `<w:p><w:r>${choiceOrFallback("<w:t>禁止</w:t>", "<w:t>許可</w:t>")}</w:r>${tick}</w:p>`,
+        `<w:p><w:r>${choiceOrFallback("<w:t>不</w:t>", "").replace("<mc:Fallback></mc:Fallback>", "")}<w:t>許可</w:t></w:r>${tick}</w:p>`,
+        `<w:p>${tick}${text("許可")}<w:r>${choiceOrFallback("", '<w:sym w:font="Wingdings" w:char="F0FE"/>')}<w:t>禁止</w:t></w:r></w:p>`,
+        `<w:p>${text("10")}<w:r>${choiceOrFallback('<w:rPr><w:vertAlign w:val="superscript"/></w:rPr>', "")}<w:t>2</w:t></w:r>${tick}</w:p>`,
       ];
       const files = await Promise.all(bodies.map((body) => wordWith(folder, body)));
       await Promise.all(
         files.map((file) =>
           assert.rejects(readDocumentText(file), refusesWith(ALTERNATE_STRUCTURE_MESSAGE)),
         ),
+      );
+    }));
+
+  it("still reads a text box Word writes the same in both branches", () =>
+    inFolder(async (folder) => {
+      const inside = `<w:txbxContent><w:p>${text("許可")}</w:p></w:txbxContent>`;
+      const shapes = "http://schemas.microsoft.com/office/word/2010/wordprocessingShape";
+      const choice = `<w:drawing><wps:wsp xmlns:wps="${shapes}"><wps:txbx>${inside}</wps:txbx></wps:wsp></w:drawing>`;
+      const fallback = `<w:pict><v:rect xmlns:v="urn:schemas-microsoft-com:vml"><v:textbox>${inside}</v:textbox></v:rect></w:pict>`;
+      const same = `<w:p><w:r>${choiceOrFallback(choice, fallback)}</w:r>${tick}</w:p>`;
+      // mammoth writes a text box's paragraphs after the paragraph holding it.
+      assert.equal(await readDocumentText(await wordWith(folder, same)), "☑\n許可");
+    }));
+});
+
+describe("readDocumentText on fields left open where a story ends", () => {
+  const text = (shown: string): string => `<w:r><w:t>${shown}</w:t></w:r>`;
+  const tick = contentControl(true);
+
+  it("refuses a field left open at the end of a text box", () =>
+    inFolder(async (folder) => {
+      const box =
+        '<w:pict><v:rect xmlns:v="urn:schemas-microsoft-com:vml"><v:textbox><w:txbxContent><w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r></w:p></w:txbxContent></v:textbox></v:rect></w:pict>';
+      const body = `<w:p>${tick}<w:r>${box}</w:r><w:r><w:instrText>不</w:instrText></w:r>${text("許可")}</w:p>`;
+      await assert.rejects(
+        readDocumentText(await wordWith(folder, body)),
+        refusesWith(FIELD_SHAPE_MESSAGE),
       );
     }));
 
@@ -526,11 +556,5 @@ describe("readDocumentText on alternate content outside a run, or with branches 
         "word/_rels/document.xml.rels": NOTES_RELATIONSHIPS,
       });
       await assert.rejects(readDocumentText(file), refusesWith(FIELD_SHAPE_MESSAGE));
-    }));
-
-  it("still reads a run whose alternate content shows the same text either way", () =>
-    inFolder(async (folder) => {
-      const same = `<w:p><w:r>${choiceOrFallback("<w:t>許可</w:t>", "<w:t>許可</w:t>")}</w:r>${tick}</w:p>`;
-      assert.match(await readDocumentText(await wordWith(folder, same)), /許可☑/);
     }));
 });

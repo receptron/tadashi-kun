@@ -1,12 +1,19 @@
 import { walkHtml } from "./htmlTree.js";
-import { walkXmlTree, xmlName, type XmlName } from "./wordXmlTree.js";
+import {
+  MAIN_NAMESPACES,
+  MARKUP_COMPATIBILITY,
+  walkXmlTree,
+  xmlName,
+  type XmlName,
+} from "./wordXmlTree.js";
+import {
+  alternateClose,
+  alternateOpen,
+  alternateText,
+  type AlternateTracker,
+} from "./wordAlternates.js";
 
-const MAIN_NAMESPACES = new Set([
-  "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
-  "http://purl.oclc.org/ooxml/wordprocessingml/main",
-]);
 const WORD_2010_NAMESPACES = new Set(["http://schemas.microsoft.com/office/word/2010/wordml"]);
-const MARKUP_COMPATIBILITY = "http://schemas.openxmlformats.org/markup-compatibility/2006";
 const VML = "urn:schemas-microsoft-com:vml";
 // mammoth reads every value but "0" and "false" as ticked, while Word also accepts "off" for
 // unticked; any value outside the ones both read alike is refused rather than guessed.
@@ -22,7 +29,7 @@ export const CELL_LAYOUT_MESSAGE =
   "Word の表に、マスがまたがる列数や結合の書き方が珍しいマスや、変更履歴で削除・結合したマスがあり、列の位置を保って読めません。変更履歴を承諾し、その表を作り直してから使ってください";
 
 export const ALTERNATE_STRUCTURE_MESSAGE =
-  "Word ファイルの中に、互換のための書き分け（代替の内容）が図形の置き場所以外にあるか、書き分けの中に表のマスや脚注の参照があるか、書き分けごとに文字が違うところがあり、Word と同じに読めるか確かめられません。その部分を普通の文字や表に直してから使ってください";
+  "Word ファイルの中に、互換のための書き分け（代替の内容）で、Word が書く形（文字の中の図形で、どの書き分けにも同じテキストボックス）と違うものか、書き分けの中に脚注の参照があるものがあり、Word と同じに読めるか確かめられません。その部分を普通の文字や表に直してから使ってください";
 
 export const CONTENT_CONTROL_SHAPE_MESSAGE =
   "Word の内容コントロール（入力欄など）に、中身の書き方が珍しいものがあり、Word と同じに読めるか確かめられません。その内容コントロールを作り直してから使ってください";
@@ -30,6 +37,8 @@ export const CONTENT_CONTROL_SHAPE_MESSAGE =
 export const NOTE_REFERENCE_MESSAGE =
   "Word ファイルの中に、同じ脚注や文末脚注を二度以上参照している箇所か、どの注を指すか読み取れない参照があり、注を正しく読めません。注の参照を入れ直してから使ってください";
 
+export const DELETED_MARK_MESSAGE =
+  "Word ファイルの中に、表のマスや注、テキストボックスの最後の段落の区切りを変更履歴で削除した箇所があり、Word と同じに読めるか確かめられません。変更履歴を承諾してから使ってください";
 export const SHIFTED_ROW_MESSAGE =
   "Word の表に、行の先頭のマスを省いた行があり、列の位置を保って読めません。省いた先頭を空のマスで埋めてから使ってください";
 
@@ -68,6 +77,9 @@ type Frame = {
   readable: boolean;
   // Children met directly inside this element that may appear only once.
   seenOnce: string[];
+  // How many fields were open when this element opened, and the last paragraph closed inside it.
+  fieldsAtOpen: number;
+  lastParagraph?: Frame;
   inInstruction: boolean;
   inText: boolean;
 };
@@ -83,8 +95,9 @@ type CheckboxScan = {
   openBoxFields: number;
   tally: CheckboxTally;
   noteReferences: Set<string>;
-  // Open alternate contents, innermost last: the text each finished branch shows, and the open one's.
-  alternates: { branches: string[]; open: string[] | undefined }[];
+  alternates: AlternateTracker;
+  // Paragraphs whose mark is deleted, which mammoth joins to whatever paragraph comes next.
+  deletedMarks: WeakSet<Frame>;
   problem: string | null;
 };
 
@@ -158,8 +171,6 @@ const isSkipped = (name: Name): boolean => isMain(name, "del") || isMain(name, "
 // Word reads the choice it understands and mammoth only the fallback, so neither can be trusted.
 const isAlternate = (name: Name): boolean =>
   name.namespace === MARKUP_COMPATIBILITY && name.local === "AlternateContent";
-const isBranch = (name: Name): boolean =>
-  name.namespace === MARKUP_COMPATIBILITY && (name.local === "Choice" || name.local === "Fallback");
 
 // The namespaces a checkbox state element's value attribute is read from, if it is one.
 const valueNamespaces = (name: Name): Set<string> | undefined => {
@@ -341,6 +352,7 @@ const newFrame = (
     box: skipped ? undefined : newBox(scan, element, parent, scan.frames.at(-2)),
     skipped,
     seenOnce: [],
+    fieldsAtOpen: scan.fields.length,
     ...enclosing(element, skipped, parent),
   };
 };
@@ -450,9 +462,8 @@ const onFieldPartPlace = (scan: CheckboxScan, element: Name, parent?: Frame): vo
   if (field === undefined || field.separated) refuse(scan, FIELD_SHAPE_MESSAGE);
 };
 
-// Word reads an alternate content's choice and mammoth its fallback, which may hold other cells or
-// point at other notes.
-const ALTERNATE_STRUCTURE = new Set(["tbl", "tr", "tc", "footnoteReference", "endnoteReference"]);
+// Both branches are scanned, so a note referred to from alternate content would be counted twice.
+const ALTERNATE_STRUCTURE = new Set(["footnoteReference", "endnoteReference"]);
 const onAlternateStructure = (scan: CheckboxScan, element: Name, parent?: Frame): void => {
   if (parent?.alternate === true && isPartOf(ALTERNATE_STRUCTURE, element))
     refuse(scan, ALTERNATE_STRUCTURE_MESSAGE);
@@ -504,7 +515,8 @@ const onOpen = (scan: CheckboxScan, element: Name, attributes: Record<string, st
   onAlternateStructure(scan, element, parent);
   onContentControlChild(scan, element, parent);
   onNoteReference(scan, element, attributes, parent);
-  onAlternateOpen(scan, element, parent);
+  alternateOpen(scan.alternates, element, attributes, [parent?.name, scan.frames.at(-2)?.name]);
+  onDeletedMark(scan, element);
   const frame = newFrame(scan, element, attributes, parent);
   onContentPart(scan, frame, parent);
   if (isMisplaced(scan, element, frame, parent)) refuse(scan);
@@ -515,49 +527,34 @@ const onOpen = (scan: CheckboxScan, element: Name, attributes: Record<string, st
   scan.frames.push(frame);
 };
 
-// Word reads one branch and mammoth another; Word writes alternate content as a run's drawing, with
-// the same text in every branch, so anything else may read apart.
-const onAlternateOpen = (scan: CheckboxScan, element: Name, parent?: Frame): void => {
-  if (isAlternate(element)) scan.alternates.push({ branches: [], open: undefined });
-  const alternate = scan.alternates.at(-1);
-  if (
-    alternate !== undefined &&
-    isBranch(element) &&
-    parent !== undefined &&
-    isAlternate(parent.name)
-  )
-    alternate.open = [];
-};
-
-const onAlternateClose = (scan: CheckboxScan, frame: Frame, parent?: Frame): void => {
-  const alternate = scan.alternates.at(-1);
-  if (alternate === undefined) return;
-  if (
-    isBranch(frame.name) &&
-    alternate.open !== undefined &&
-    isAlternate(parent?.name ?? frame.name)
-  ) {
-    alternate.branches.push(alternate.open.join(""));
-    alternate.open = undefined;
-  }
-  if (!isAlternate(frame.name)) return;
-  scan.alternates.pop();
-  const differ = alternate.branches.some((text) => text !== alternate.branches[0]);
-  if (differ || !isMain(parent?.name, "r")) refuse(scan, ALTERNATE_STRUCTURE_MESSAGE);
-  scan.alternates.at(-1)?.open?.push(alternate.branches[0] ?? "");
-};
-
-// Word and mammoth both read each note as its own story, so a field cannot run on into the next.
-const STORIES = new Set(["footnote", "endnote", "comment"]);
+// Word reads each note, comment, cell and text box as its own story, so a field cannot run on out of
+// one, and a deleted mark on its last paragraph cannot join it to the next; mammoth does both.
+const STORIES = new Set(["footnote", "endnote", "comment", "tc", "txbxContent", "body"]);
 const onStoryClose = (scan: CheckboxScan, frame: Frame): void => {
-  if (isPartOf(STORIES, frame.name) && scan.fields.length > 0) refuse(scan, FIELD_SHAPE_MESSAGE);
+  if (!isPartOf(STORIES, frame.name)) return;
+  if (scan.fields.length !== frame.fieldsAtOpen) refuse(scan, FIELD_SHAPE_MESSAGE);
+  if (frame.lastParagraph !== undefined && scan.deletedMarks.has(frame.lastParagraph))
+    refuse(scan, DELETED_MARK_MESSAGE);
+};
+
+const onDeletedMark = (scan: CheckboxScan, element: Name): void => {
+  const [properties, paragraphProperties, paragraph] = [-1, -2, -3].map((at) => scan.frames.at(at));
+  const isMark =
+    isMain(element, "del") &&
+    isMain(properties?.name, "rPr") &&
+    isMain(paragraphProperties?.name, "pPr") &&
+    isMain(paragraph?.name, "p");
+  if (isMark && paragraph !== undefined) scan.deletedMarks.add(paragraph);
 };
 
 const onClose = (scan: CheckboxScan): void => {
   const frame = scan.frames.pop();
   if (frame === undefined) return;
-  onAlternateClose(scan, frame, scan.frames.at(-1));
+  const parent = scan.frames.at(-1);
+  if (!alternateClose(scan.alternates, frame.name, parent?.name))
+    refuse(scan, ALTERNATE_STRUCTURE_MESSAGE);
   onStoryClose(scan, frame);
+  if (isMain(frame.name, "p") && parent !== undefined) parent.lastParagraph = frame;
   if (frame.box?.kind === "content") count(scan, frame.box);
   const shown = frame.shown;
   if (shown !== undefined && (shown.runs > 1 || shown.chars > 1)) refuse(scan);
@@ -566,12 +563,12 @@ const onClose = (scan: CheckboxScan): void => {
 // mammoth keeps a box's shown result as text beside the box it draws, so a mark would be doubled.
 const onText = (scan: CheckboxScan, text: string): void => {
   const frame = scan.frames.at(-1);
+  alternateText(scan.alternates, text);
   if (frame?.inInstruction === true) {
     scan.instruction.push(text);
     scan.facts = undefined;
   }
   if (frame?.inText !== true) return;
-  scan.alternates.at(-1)?.open?.push(text);
   if (text.trim().length > 0 && scan.openBoxFields > 0) refuse(scan);
   if (frame.content !== undefined) frame.content.chars += [...text].length;
 };
@@ -586,6 +583,7 @@ const newScan = (): CheckboxScan => ({
   tally: { ticked: 0, clear: 0 },
   noteReferences: new Set(),
   alternates: [],
+  deletedMarks: new WeakSet(),
   problem: null,
 });
 

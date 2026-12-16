@@ -521,30 +521,16 @@ describe("scanCheckboxes on structure Word and mammoth take from different place
     `<mc:AlternateContent xmlns:mc="${MARKUP}"><mc:Choice Requires="w14">${choice}</mc:Choice><mc:Fallback>${fallback}</mc:Fallback></mc:AlternateContent>`;
   const cellTable = (row: string): string => `<w:tbl><w:tr>${row}</w:tr></w:tbl>`;
 
-  // Deliberately strict: alternate content is passed only where Word writes it, as a run's drawing.
-  it("refuses alternate content outside a run, holding structure, or showing different text", async () => {
+  it("refuses alternate content anywhere but in a run", async () => {
     await expectProblem(
       [
         cellTable(alternate("<w:tc><w:p/></w:tc>")),
         `<w:tbl>${alternate("", "<w:tr/>")}</w:tbl>`,
         alternate("<w:tbl/>"),
-        `<w:p>${alternate('<w:r><w:footnoteReference w:id="1"/></w:r>')}</w:p>`,
-        `<w:p>${alternate("", '<w:r><w:endnoteReference w:id="1"/></w:r>')}</w:p>`,
         `<w:p>${alternate("<w:r><w:t>A</w:t></w:r>", "<w:r><w:t>A</w:t></w:r>")}</w:p>`,
         `<w:p><w:r><w:rPr>${alternate("<w:b/>", "")}</w:rPr></w:r></w:p>`,
-        `<w:p><w:r>${alternate("<w:t>A</w:t>", "<w:t>B</w:t>")}</w:r></w:p>`,
-        `<w:p><w:r>${alternate("<w:t>A</w:t>", "")}</w:r></w:p>`,
-        `<w:p><w:r>${alternate("<w:t>A</w:t>", '<w:pict><w:del w:id="1" w:author="a"><w:t>A</w:t></w:del></w:pict>')}</w:r></w:p>`,
       ].map(part),
       ALTERNATE_STRUCTURE_MESSAGE,
-    );
-    await expectProblem(
-      [
-        `<w:p><w:r>${alternate("<w:t>A</w:t>", "<w:t>A</w:t>")}</w:r></w:p>`,
-        `<w:p><w:r>${alternate("<w:drawing/>", "<w:pict/>")}</w:r></w:p>`,
-        `<w:p><w:r>${alternate(`<w:r>${alternate("<w:t>B</w:t>", "<w:t>B</w:t>")}</w:r>`, "<w:t>B</w:t>")}</w:r></w:p>`,
-      ].map(part),
-      null,
     );
   });
 
