@@ -4,7 +4,11 @@ import JSZip from "jszip";
 import { CHECKBOX_VALUE_MESSAGE } from "../src/core/wordCheckboxes.js";
 import { HIDDEN_STYLE_MESSAGE, HIDDEN_TEXT_MESSAGE } from "../src/core/wordHidden.js";
 import { readDocumentText } from "../src/node/readDocument.js";
-import { PART_TOO_LARGE_MESSAGE, readWordPart } from "../src/node/wordParts.js";
+import {
+  PART_TOO_LARGE_MESSAGE,
+  readWordPart,
+  refuseOversizedParts,
+} from "../src/node/wordParts.js";
 import { inFolder, MAIN, paragraphWith, refusesWith, wordWith } from "./wordFiles.js";
 
 // Word reads "off" as unticked and mammoth as ticked, so this box always stops the read.
@@ -72,5 +76,13 @@ describe("readWordPart", () => {
     const size = Buffer.byteLength("あいう");
     assert.equal(await readWordPart(entry, size), "あいう");
     await assert.rejects(readWordPart(entry, size - 1), refusesWith(PART_TOO_LARGE_MESSAGE));
+  });
+
+  it("checks every part's unpacked size, not only the ones read for text", async () => {
+    const zip = new JSZip();
+    zip.file("word/_rels/document.xml.rels", "x".repeat(10));
+    zip.file("word/document.xml", "y");
+    await refuseOversizedParts(zip, 10);
+    await assert.rejects(refuseOversizedParts(zip, 9), refusesWith(PART_TOO_LARGE_MESSAGE));
   });
 });

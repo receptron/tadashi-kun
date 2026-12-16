@@ -73,9 +73,20 @@ export type HtmlTextOptions = {
   // Word writes its checkboxes as inputs, and whether one is ticked is part of the rule;
   // a web page's own inputs are refused before reading instead.
   checkboxes: "mark" | "skip";
+  // A Word table has no row groups: mammoth's thead is only its header rows, and a merged cell
+  // reaches down past it as it does in Word.
+  rowGroups: "separate" | "joined";
 };
 
-const HTML_DEFAULTS: HtmlTextOptions = { lineBreak: "newline", checkboxes: "skip" };
+const HTML_DEFAULTS: HtmlTextOptions = {
+  lineBreak: "newline",
+  checkboxes: "skip",
+  rowGroups: "separate",
+};
+
+const endGroup = (state: Collector, name: string): void => {
+  if (ROW_GROUP_TAGS.has(name) && state.options.rowGroups === "separate") endRowGroup(state.table);
+};
 
 type Collector = {
   options: HtmlTextOptions;
@@ -117,7 +128,7 @@ const onOpen = (state: Collector, name: string, attributes: Record<string, strin
   openScript(state, name);
   markCheckbox(state, name, attributes);
   if (TABLE_SCOPES.has(name)) openTable(state.table);
-  if (ROW_GROUP_TAGS.has(name)) endRowGroup(state.table);
+  endGroup(state, name);
   if (name === "tr") openRow(state.table, isHidden(state));
   if (CELL_TAGS.has(name)) {
     pushTablePart(state, openCell(state.table, isHidden(state), attributes));
@@ -157,7 +168,7 @@ const closeCellText = (state: Collector): void => {
 
 const closeTableParts = (state: Collector, name: string): void => {
   if (CELL_TAGS.has(name)) pushTablePart(state, closeCell(state.table, isHidden(state)));
-  if (ROW_GROUP_TAGS.has(name)) endRowGroup(state.table);
+  endGroup(state, name);
   if (name === "tr") pushTablePart(state, closeRow(state.table));
   if (TABLE_SCOPES.has(name)) closeTable(state.table);
 };

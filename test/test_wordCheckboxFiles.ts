@@ -77,6 +77,38 @@ const MISREAD_CHECKBOXES = [
   formCheckbox(true)
     .replace("<w:ffData>", '<x:wrap xmlns:x="urn:other"><w:ffData>')
     .replace("</w:ffData>", "</w:ffData></x:wrap>"),
+  // Word shows nothing for the wrapped data; mammoth draws a clear box from its default.
+  formCheckbox(false)
+    .replace("<w:ffData>", '<x:wrap xmlns:x="urn:other"><w:ffData>')
+    .replace("</w:ffData>", "</w:ffData></x:wrap>"),
+  formCheckbox(true).replace(" FORMCHECKBOX ", " FORMCHECKBOX \\* MERGEFORMAT OTHER "),
+  // A symbol in the shown result: mammoth writes it beside the box it draws.
+  formCheckbox(false).replace(
+    '<w:r><w:fldChar w:fldCharType="end"/>',
+    '<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:sym w:font="Wingdings" w:char="F0FE"/></w:r><w:r><w:fldChar w:fldCharType="end"/>',
+  ),
+  // A box inside another field's instruction is part of that instruction in Word.
+  [
+    '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> IF </w:instrText></w:r>',
+    formCheckbox(false),
+    fieldOf([" PAGE "], "", "1"),
+    '<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>N</w:t></w:r>',
+    '<w:r><w:fldChar w:fldCharType="end"/></w:r>',
+  ].join(""),
+  [
+    '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> IF </w:instrText></w:r>',
+    contentControl(false),
+    '<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>N</w:t></w:r>',
+    '<w:r><w:fldChar w:fldCharType="end"/></w:r>',
+  ].join(""),
+  // mammoth reads the fallback, Word the choice.
+  [
+    '<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">',
+    '<mc:Choice Requires="w14"><w:r><w:t>OK</w:t></w:r></mc:Choice>',
+    `<mc:Fallback>${fieldOf([" REF FORMCHECKBOX1 "], "", "☒")}</mc:Fallback>`,
+    "</mc:AlternateContent>",
+  ].join(""),
+  `<w:moveFrom w:id="4" w:author="a">${contentControl(true)}</w:moveFrom>`,
 ];
 
 const rowDeletedWith = (checkbox: string): string =>
@@ -128,6 +160,17 @@ describe("readDocumentText on a Word file with checkboxes", () => {
       const text = await readDocumentText(await wordWith(folder, MERGED_TABLE));
       assert.equal(text, "出張 | | ○\nA | | B\n| | C");
     }));
+
+  it("keeps a cell merged down from a header row in its column", () =>
+    inFolder(async (folder) => {
+      const table = [
+        "<w:tbl><w:tblGrid><w:gridCol/><w:gridCol/></w:tblGrid>",
+        `<w:tr><w:trPr><w:tblHeader/></w:trPr>${cell("A", '<w:vMerge w:val="restart"/>')}${cell("B")}</w:tr>`,
+        `<w:tr>${cell("", "<w:vMerge/>")}${cell("○")}</w:tr>`,
+        "</w:tbl>",
+      ].join("");
+      assert.equal(await readDocumentText(await wordWith(folder, table)), "A | B\n| ○");
+    }));
 });
 
 describe("readDocumentText on Word checkboxes Word and mammoth read apart", () => {
@@ -151,11 +194,26 @@ describe("readDocumentText on Word checkboxes Word and mammoth read apart", () =
         MISREAD_CHECKBOXES.map((checkbox) => wordWith(folder, paragraphWith(checkbox))),
       );
       files.push(await wordWith(folder, rowDeletedWith(formCheckbox(true))));
+      files.push(await wordWith(folder, rowDeletedWith(contentControl(false))));
       await Promise.all(
         files.map((file) =>
           assert.rejects(readDocumentText(file), refusesWith(CHECKBOX_VALUE_MESSAGE)),
         ),
       );
+    }));
+
+  it("checks every part on its own, so a box in one cannot balance a misread in another", () =>
+    inFolder(async (folder) => {
+      const split = fieldOf([" REF FORMCHE", "CKBOX1 "], "", "☒");
+      const comments = `<w:comments xmlns:w="${MAIN}" ${W14}><w:comment w:id="0">${paragraphWith(contentControl(false))}</w:comment></w:comments>`;
+      const file = await wordWith(folder, paragraphWith(split), { "word/comments.xml": comments });
+      await assert.rejects(readDocumentText(file), refusesWith(CHECKBOX_VALUE_MESSAGE));
+    }));
+
+  it("reads a ticked box beside a deleted field it does not belong to", () =>
+    inFolder(async (folder) => {
+      const file = await wordWith(folder, paragraphWith(DELETED_PAGE_FIELD + formCheckbox(true)));
+      assert.equal(await readDocumentText(file), "☑出張を許可する");
     }));
 
   it("reads a checkbox field written with a switch after its name", () =>

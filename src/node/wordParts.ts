@@ -25,10 +25,7 @@ const MAX_PART_BYTES = MAX_PART_MEBIBYTES * 1024 * 1024;
 export const PART_TOO_LARGE_MESSAGE = `Word ファイルの中の文章が大きすぎて読めません（展開すると ${MAX_PART_MEBIBYTES} MiB を超えます）。文章をいくつかのファイルに分けてください`;
 
 // Read in pieces so an oversized part is refused before it is held whole.
-export const readWordPart = (
-  entry: JSZip.JSZipObject,
-  maxBytes = MAX_PART_BYTES,
-): Promise<string> =>
+const readCapped = (entry: JSZip.JSZipObject, maxBytes: number, keep: boolean): Promise<Buffer> =>
   new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     const read = { bytes: 0 };
@@ -36,12 +33,25 @@ export const readWordPart = (
     stream.on("data", (chunk: Buffer | string) => {
       const piece = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       read.bytes += piece.length;
-      if (read.bytes <= maxBytes) chunks.push(piece);
-      else {
+      if (read.bytes > maxBytes) {
         stream.pause();
         reject(new Error(PART_TOO_LARGE_MESSAGE));
-      }
+      } else if (keep) chunks.push(piece);
     });
-    stream.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+    stream.on("end", () => resolve(Buffer.concat(chunks)));
     stream.on("error", reject);
   });
+
+export const readWordPart = async (
+  entry: JSZip.JSZipObject,
+  maxBytes = MAX_PART_BYTES,
+): Promise<string> => (await readCapped(entry, maxBytes, true)).toString("utf8");
+
+// mammoth unpacks every part it opens whole, relationships and numbering included.
+export const refuseOversizedParts = (zip: JSZip, maxBytes = MAX_PART_BYTES): Promise<void> =>
+  Object.values(zip.files)
+    .filter((entry) => !entry.dir)
+    .reduce<Promise<void>>(async (earlier, entry) => {
+      await earlier;
+      await readCapped(entry, maxBytes, false);
+    }, Promise.resolve());

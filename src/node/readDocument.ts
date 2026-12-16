@@ -29,7 +29,12 @@ import {
 import { HIDDEN_STYLE_MESSAGE, HIDDEN_TEXT_MESSAGE, hasHiddenText } from "../core/wordHidden.js";
 import { droppedElements, droppedElementsMessage } from "../core/wordMessages.js";
 import { hasStyledScript, STYLED_SCRIPT_MESSAGE } from "../core/wordStyles.js";
-import { readWordPart, type WordPartPaths, wordPartPaths } from "./wordParts.js";
+import {
+  readWordPart,
+  refuseOversizedParts,
+  type WordPartPaths,
+  wordPartPaths,
+} from "./wordParts.js";
 
 // A document the tool understands the format of but cannot use; the message is for the reader.
 export class UnreadableDocument extends Error {}
@@ -88,8 +93,6 @@ const pdfText = async (bytes: Uint8Array): Promise<string> => {
 // Images carry no rules; reading them would only cost memory.
 const skipImage = mammoth.images.imgElement(() => Promise.resolve({ src: "" }));
 
-// An element name cannot hide behind an entity, so a part without the word holds no checkbox.
-const MAY_HOLD_CHECKBOX = /checkbox/i;
 const NO_CHECKBOXES: CheckboxTally = { ticked: 0, clear: 0 };
 
 type PartCheck = { problem: string | null; checkboxes: CheckboxTally };
@@ -97,7 +100,6 @@ type PartCheck = { problem: string | null; checkboxes: CheckboxTally };
 // mammoth keeps hidden text, so the parts it reads text from are checked first.
 const storyCheck = (xml: string): PartCheck => {
   if (hasHiddenText(xml)) return { problem: HIDDEN_TEXT_MESSAGE, checkboxes: NO_CHECKBOXES };
-  if (!MAY_HOLD_CHECKBOX.test(xml)) return { problem: null, checkboxes: NO_CHECKBOXES };
   const { unreadable, tally } = scanCheckboxes(xml);
   return { problem: unreadable ? CHECKBOX_VALUE_MESSAGE : null, checkboxes: tally };
 };
@@ -118,6 +120,7 @@ const partChecks = (paths: WordPartPaths): [string, (xml: string) => PartCheck][
 // One part at a time, so only one part's text is held while it is checked.
 const checkWordParts = async (bytes: Uint8Array): Promise<PartCheck> => {
   const zip = await JSZip.loadAsync(bytes);
+  await refuseOversizedParts(zip);
   const checks = partChecks(await wordPartPaths(bytes));
   return checks.reduce<Promise<PartCheck>>(
     async (found, [path, check]) => {
@@ -152,7 +155,7 @@ const docxText = async (bytes: Uint8Array): Promise<string> => {
   if (dropped.length > 0) throw new Error(droppedElementsMessage(dropped));
   // Any box mammoth drew that the parts do not declare, or the other way round, is a box misread.
   if (!sameTally(checkboxes, drawnCheckboxes(value))) throw new Error(CHECKBOX_VALUE_MESSAGE);
-  return htmlToText(value, { lineBreak: "space", checkboxes: "mark" });
+  return htmlToText(value, { lineBreak: "space", checkboxes: "mark", rowGroups: "joined" });
 };
 
 const BINARY_NAMES: Partial<Record<DocumentFormat, string>> = { pdf: "PDF", docx: "Word" };
