@@ -55,16 +55,16 @@ Lean 4 は [elan](https://lean-lang.org/install/) で入れます（Mathlib は�
 
 | 指定 | 使うもの | 準備 |
 | --- | --- | --- |
-| `api` | Claude API（`@anthropic-ai/sdk`） | `ant auth login`、または `ANTHROPIC_API_KEY` を設定 |
+| `api` | Claude API（`@anthropic-ai/sdk`） | `ant auth login`、または `ANTHROPIC_API_KEY` か `ANTHROPIC_AUTH_TOKEN` を設定 |
 | `claude` | Claude Code の `claude -p` | `claude` コマンドが使えること |
-| `auto` | 認証情報があれば `api`、なければ `claude` | — |
+| `auto` | `ANTHROPIC_API_KEY` か `ANTHROPIC_AUTH_TOKEN` があれば `api`、なければ `claude`（`ant auth login` だけでは `api` を選ばない） | — |
 
 `--no-llm` を付けると言語モデルを使いません。`ask` は辞書で拾った質問をそのまま出します（言語モデルで作り終えた質問に途中まで答えていたときは、その続きを聞きます。辞書の質問で最初からやり直したいときは、`--yes` を付けずに実行し、「前回の続きから始めますか？」にいいえと答えてください）。`formalize` は言語モデルが要ります。
 
 ## 使い方
 
 ```
-tadashi-kun doctor              Node.js・言語モデル・Lean がそろっているかを確かめる
+tadashi-kun doctor [--llm …] [--lean <パス>]   調べるのに要るものがそろっているかを確かめる（ファイルは要らない）
 tadashi-kun check <文章>        ask → formalize → verify
 tadashi-kun ask <文章>
 tadashi-kun formalize <文章>
@@ -75,7 +75,7 @@ tadashi-kun verify <文章 または .tadashi.json>
   --yes                   質問に最初の候補で答え、確認を「はい」にする（保存済みのものを捨てる場面では止まる）
 ```
 
-`doctor` は、使える状態なら 0、Node.js が古いか言語モデルが無ければ 2 です（Lean が無いだけなら 0）。`--lean` を付けると、その場所の Lean を確かめます。
+`doctor` は × が無ければ 0、あれば 2 です。× になるのは、Node.js が古いとき、言語モデルが無いとき、見つかった Lean が動かないか Lean 4 でないときです（Lean が見つからないだけなら △ で 0）。`--llm`・`--lean` は調べるときと同じように選んで確かめ、ほかのオプションは使いません。ファイルを付けると使い方を出して 2 です。Claude の API は認証情報があるかを見るだけで、通るかまでは試しません。
 
 終了値は、矛盾なし 0（式にした規則が一つもなく、調べるものがなかったときも 0）、矛盾あり 1、エラー・Lean の検査に失敗・`check` の取りやめ 2 です。
 

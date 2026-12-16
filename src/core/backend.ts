@@ -9,7 +9,7 @@ const API_CREDENTIAL_VARIABLES = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"];
 export const isBackendRequest = (value: string): value is BackendRequest =>
   value === "auto" || value === "api" || value === "claude";
 
-const hasApiCredential = (env: Record<string, string | undefined>): boolean =>
+export const hasApiCredential = (env: Record<string, string | undefined>): boolean =>
   API_CREDENTIAL_VARIABLES.some((name) => (env[name] ?? "").length > 0);
 
 export const chooseBackend = (

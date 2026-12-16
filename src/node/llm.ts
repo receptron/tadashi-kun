@@ -115,8 +115,15 @@ export const createClaudeGenerator =
     return attempt(MAX_CLAUDE_ATTEMPTS, null);
   };
 
+// A claude that does not answer --version in this time is treated as missing.
+const CLAUDE_VERSION_TIMEOUT_MS = 30 * 1000;
+
 export const isClaudeAvailable = (): boolean =>
-  spawnSync("claude", ["--version"], { shell: IS_WINDOWS, stdio: "ignore" }).status === 0;
+  spawnSync("claude", ["--version"], {
+    shell: IS_WINDOWS,
+    stdio: "ignore",
+    timeout: CLAUDE_VERSION_TIMEOUT_MS,
+  }).status === 0;
 
 export const createGenerator = (backend: BackendName, model: string | null): GenerateJson =>
   backend === "api" ? createApiGenerator(model ?? DEFAULT_MODEL) : createClaudeGenerator(model);

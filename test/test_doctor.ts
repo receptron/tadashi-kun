@@ -5,61 +5,135 @@ import { doctorReport, MIN_NODE_MAJOR, type Prerequisites } from "../src/core/do
 
 const ALL_THERE: Prerequisites = {
   nodeVersion: "24.1.0",
-  lean: { found: true, path: "/home/a/.elan/bin/lean", version: "Lean (version 4.37.0)" },
+  lean: { found: true, path: "/home/a/.elan/bin/lean", version: "Lean (version 4.37.0, Release)" },
+  request: "auto",
   env: { ANTHROPIC_API_KEY: "key" },
   claudeAvailable: true,
 };
 
 const report = (change: Partial<Prerequisites>) => doctorReport({ ...ALL_THERE, ...change });
 
+// The mark and the lines under one item, e.g. ["○", "Claude Code（claude コマンド）を使います"].
+const item = (text: string, name: string): string[] => {
+  const lines = text.split("\n");
+  const start = lines.findIndex((line) => line.endsWith(` ${name}`));
+  assert.notEqual(start, -1, `${name} is not in:\n${text}`);
+  const rest = lines.slice(start + 1);
+  const end = rest.findIndex((line) => !line.startsWith("    "));
+  const body = (end === -1 ? rest : rest.slice(0, end)).map((line) => line.trim());
+  return [lines[start]?.split(" ")[0] ?? "", ...body];
+};
+
+const READY = "使えます。必要なものはすべてそろっています。";
+const NOT_READY = "このままでは調べられません。× の付いたものを用意してください。";
+
 describe("doctorReport", () => {
   it("says first that everything is ready, then lists each item", () => {
     const { ready, text } = report({});
     assert.equal(ready, true);
-    assert.equal(text.split("\n")[0], "使えます。必要なものはすべてそろっています。");
-    assert.match(text, /○ Node.js\n {4}バージョン 24\.1\.0/);
-    assert.match(text, /○ 言語モデル\n {4}Claude の API（ANTHROPIC_API_KEY）を使います/);
-    assert.match(text, /○ Lean\n {4}Lean \(version 4\.37\.0\)（\/home\/a\/\.elan\/bin\/lean）/);
+    assert.equal(text.split("\n")[0], READY);
+    assert.deepEqual(item(text, "Node.js"), ["○", "バージョン 24.1.0"]);
+    assert.equal(item(text, "言語モデル")[0], "○");
+    assert.match(item(text, "言語モデル")[1] ?? "", /^Claude の API（/);
+    assert.deepEqual(item(text, "Lean"), [
+      "○",
+      "Lean (version 4.37.0, Release)（/home/a/.elan/bin/lean）",
+    ]);
   });
 
   it("names the model the commands will use, as they would choose it", () => {
-    assert.match(report({ env: {} }).text, /Claude Code（claude コマンド）を使います/);
-    assert.match(report({ env: { ANTHROPIC_API_KEY: "" } }).text, /Claude Code/);
+    const uses = (change: Partial<Prerequisites>): string => {
+      const { ready, text } = report(change);
+      assert.equal(ready, true, JSON.stringify(change));
+      const [mark, line] = item(text, "言語モデル");
+      assert.equal(mark, "○");
+      return line ?? "";
+    };
+    assert.match(uses({ env: {} }), /^Claude Code/);
+    assert.match(uses({ env: { ANTHROPIC_API_KEY: "" } }), /^Claude Code/);
     assert.match(
-      report({ env: { ANTHROPIC_AUTH_TOKEN: "t" }, claudeAvailable: false }).text,
-      /Claude の API/,
+      uses({ env: { ANTHROPIC_AUTH_TOKEN: "t" }, claudeAvailable: false }),
+      /^Claude の API/,
     );
+    assert.match(uses({ request: "claude" }), /^Claude Code/);
+    assert.match(uses({ request: "api", claudeAvailable: false }), /^Claude の API/);
+  });
+});
+
+describe("doctorReport on the language model", () => {
+  it("says the API will use the saved login when --llm api has no credential variable", () => {
+    const { ready, text } = report({ request: "api", env: {}, claudeAvailable: false });
+    assert.equal(ready, true);
+    const [mark, line] = item(text, "言語モデル");
+    assert.equal(mark, "○");
+    assert.match(line ?? "", /ant auth login/);
   });
 
-  it("is not ready without a language model, and says how to get one", () => {
-    const { ready, text } = report({ env: {}, claudeAvailable: false });
-    assert.equal(ready, false);
-    assert.equal(text.split("\n")[0], "使う前に、× の付いたものを用意してください。");
-    assert.match(text, /× 言語モデル/);
-    assert.match(text, /--no-llm/);
+  it("never prints the credential itself", () => {
+    const secret = "sk-ant-do-not-print";
+    const { text } = report({ env: { ANTHROPIC_API_KEY: secret, ANTHROPIC_AUTH_TOKEN: secret } });
+    assert.equal(text.includes(secret), false);
   });
 
+  it("is not ready without a language model, and says what still works", () => {
+    [
+      { env: {}, claudeAvailable: false },
+      { request: "claude" as const, env: { ANTHROPIC_API_KEY: "key" }, claudeAvailable: false },
+    ].forEach((change) => {
+      const { ready, text } = report(change);
+      assert.equal(ready, false, JSON.stringify(change));
+      assert.equal(text.split("\n")[0], NOT_READY);
+      const [mark, ...lines] = item(text, "言語モデル");
+      assert.equal(mark, "×");
+      assert.ok(
+        lines.some((line) => line.includes("verify")),
+        text,
+      );
+      assert.ok(
+        lines.some((line) => line.includes("ask <文章> --no-llm")),
+        text,
+      );
+    });
+  });
+});
+
+describe("doctorReport on Node.js and Lean", () => {
   it("is not ready on a Node.js older than it needs, or one it cannot read", () => {
     [`${MIN_NODE_MAJOR - 1}.9.0`, "v18.0.0", "", "unknown"].forEach((nodeVersion) => {
       const { ready, text } = report({ nodeVersion });
       assert.equal(ready, false, nodeVersion);
-      assert.match(text, /× Node.js/, nodeVersion);
+      assert.equal(item(text, "Node.js")[0], "×", nodeVersion);
     });
     assert.equal(report({ nodeVersion: `v${MIN_NODE_MAJOR}.0.0` }).ready, true);
     assert.equal(report({ nodeVersion: `${MIN_NODE_MAJOR + 2}.0.0` }).ready, true);
   });
 
   it("is still ready without Lean, and says what is skipped", () => {
-    const missing = report({ lean: { found: false } });
-    assert.equal(missing.ready, true);
+    const { ready, text } = report({ lean: { found: false } });
+    assert.equal(ready, true);
     assert.equal(
-      missing.text.split("\n")[0],
+      text.split("\n")[0],
       "使えます。△ の付いたものを用意すると、結果をもっと確かめられます。",
     );
-    assert.match(missing.text, /△ Lean\n {4}見つかりません/);
-    const broken = report({ lean: { found: true, path: "/opt/lean", version: null } });
-    assert.equal(broken.ready, true);
-    assert.match(broken.text, /△ Lean\n {4}\/opt\/lean を動かせませんでした/);
+    const [mark, first] = item(text, "Lean");
+    assert.equal(mark, "△");
+    assert.match(first ?? "", /^見つかりません。.*省きます$/);
+  });
+
+  it("is not ready when the Lean it would run is broken or is not Lean 4", () => {
+    [
+      { version: null, says: /^\/opt\/lean を動かせませんでした/ },
+      { version: "v26.12.1", says: /Lean 4 ではないようです（「v26\.12\.1」/ },
+      { version: "Lean (version 3.51.1, commit abc, Release)", says: /Lean 4 ではない/ },
+    ].forEach(({ version, says }) => {
+      const { ready, text } = report({ lean: { found: true, path: "/opt/lean", version } });
+      assert.equal(ready, false, String(version));
+      assert.equal(text.split("\n")[0], NOT_READY);
+      const [mark, first, skip] = item(text, "Lean");
+      assert.equal(mark, "×");
+      assert.match(first ?? "", says);
+      assert.match(skip ?? "", /--no-lean/);
+    });
   });
 
   it("asks for the same Node.js as the package declares", async () => {

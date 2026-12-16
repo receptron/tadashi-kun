@@ -11,30 +11,45 @@ const IS_WINDOWS = process.platform === "win32";
 const elanLean = (): string =>
   path.join(os.homedir(), ".elan", "bin", IS_WINDOWS ? "lean.exe" : "lean");
 
-const leanOnPath = (): boolean =>
-  spawnSync("lean", ["--version"], { shell: IS_WINDOWS, stdio: "ignore" }).status === 0;
+// A command that does not answer --version in this time is treated as not working.
+const VERSION_TIMEOUT_MS = 30 * 1000;
 
-export const findLean = (
+type LeanProbe = { runs: boolean; firstLine: string | null };
+
+// Whether `<lean> --version` succeeds, and the first line it prints.
+const probeLean = (leanPath: string): LeanProbe => {
+  const run = spawnSync(leanPath, ["--version"], {
+    shell: IS_WINDOWS && leanPath === "lean",
+    encoding: "utf8",
+    timeout: VERSION_TIMEOUT_MS,
+  });
+  if (run.status !== 0) return { runs: false, firstLine: null };
+  return { runs: true, firstLine: run.stdout.split("\n")[0]?.trim() || null };
+};
+
+const configuredLean = (
   explicit: string | undefined,
   env: Record<string, string | undefined>,
 ): string | null => {
   if (explicit) return explicit;
   if (env.TADASHI_LEAN) return env.TADASHI_LEAN;
-  if (existsSync(elanLean())) return elanLean();
-  return leanOnPath() ? "lean" : null;
+  return existsSync(elanLean()) ? elanLean() : null;
 };
 
-const LEAN_VERSION_TIMEOUT_MS = 30 * 1000;
+export const findLean = (
+  explicit: string | undefined,
+  env: Record<string, string | undefined>,
+): string | null => configuredLean(explicit, env) ?? (probeLean("lean").runs ? "lean" : null);
 
-// The first line of `lean --version`, or null when the command does not run.
-export const leanVersion = (leanPath: string): string | null => {
-  const run = spawnSync(leanPath, ["--version"], {
-    shell: IS_WINDOWS && leanPath === "lean",
-    encoding: "utf8",
-    timeout: LEAN_VERSION_TIMEOUT_MS,
-  });
-  if (run.status !== 0) return null;
-  return run.stdout.split("\n")[0]?.trim() || null;
+// Where Lean is and what it says it is, asking each candidate for its version only once.
+export const locateLean = (
+  explicit: string | undefined,
+  env: Record<string, string | undefined>,
+): { path: string; version: string | null } | null => {
+  const configured = configuredLean(explicit, env);
+  if (configured !== null) return { path: configured, version: probeLean(configured).firstLine };
+  const probe = probeLean("lean");
+  return probe.runs ? { path: "lean", version: probe.firstLine } : null;
 };
 
 const spawnLean = (leanPath: string, file: string): Promise<LeanRun> =>
