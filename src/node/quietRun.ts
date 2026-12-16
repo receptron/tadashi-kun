@@ -1,5 +1,8 @@
 import { spawnSync } from "node:child_process";
 
+// Well above any version text; past it spawnSync fails the run rather than truncating it.
+const KEPT_OUTPUT_MAX_BYTES = 64 * 1024 * 1024;
+
 export type QuietRun = { ok: boolean; stdout: string };
 
 // spawnSync reports a timeout as an error beside the exit status, so a child that ignores the
@@ -14,6 +17,7 @@ export const runQuietly = (
     encoding: "utf8",
     // Output not kept is not buffered, so a chatty command cannot fail on the buffer limit.
     stdio: ["ignore", options.keepOutput ? "pipe" : "ignore", "ignore"],
+    maxBuffer: KEPT_OUTPUT_MAX_BYTES,
     timeout: options.timeout_ms,
     killSignal: "SIGKILL",
   });

@@ -94,6 +94,24 @@ describe(
         withEnv({ PATH: dir }, () => assert.equal(isClaudeAvailable(SHORT_MS), false));
       }));
 
+    it("finds a Lean on PATH that answers, however much it prints", () =>
+      withFolder((dir) => {
+        const lean = path.join(dir, "lean");
+        const flood = "/usr/bin/head -c 4000000 /dev/zero | /usr/bin/tr '\\0' x";
+        writeFileSync(lean, `#!/bin/sh\necho "Lean (version 4.37.0)"\n${flood}\n${flood} >&2\n`);
+        chmodSync(lean, 0o755);
+        withEnv({ PATH: dir, HOME: dir }, () => assert.equal(findLean(undefined, {}), "lean"));
+        assert.equal(probeLean(lean).answer?.startsWith("Lean (version 4.37.0)"), true);
+      }));
+
+    it("keeps an empty answer from a Lean that ran, apart from one that did not run", () =>
+      withFolder((dir) => {
+        const lean = path.join(dir, "lean");
+        writeFileSync(lean, "#!/bin/sh\nexit 0\n");
+        chmodSync(lean, 0o755);
+        assert.deepEqual(probeLean(lean), { runs: true, answer: "" });
+      }));
+
     it("finds no Lean when the one on PATH fails", () =>
       withFolder((dir) => {
         const lean = path.join(dir, "lean");

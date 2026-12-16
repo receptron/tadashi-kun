@@ -194,6 +194,12 @@ describe("leanVersionLine", () => {
     cases.forEach(([answer, line]) => assert.equal(leanVersionLine(answer), line, answer));
   });
 
+  it("marks a Lean that ran but said nothing as unchecked, not broken", () => {
+    const { ready, text } = report({ lean: { found: true, path: "/opt/lean", answer: "" } });
+    assert.equal(ready, true);
+    assert.match(text, /？ Lean\n {4}\/opt\/lean は動きましたが、版を答えなかった/);
+  });
+
   it("passes a wrapper that prints a note before a real Lean 4", () => {
     const { ready, text } = report({
       lean: { found: true, path: "/opt/lean", answer: "note\nLean (version 4.37.0, Release)" },

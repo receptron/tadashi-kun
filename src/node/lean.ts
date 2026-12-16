@@ -15,6 +15,7 @@ const elanLean = (): string =>
 // A command that does not answer --version in this time is treated as not working.
 const VERSION_TIMEOUT_MS = 30 * 1000;
 
+// answer: what `--version` printed (possibly nothing), or null when it did not finish with 0.
 type LeanProbe = { runs: boolean; answer: string | null };
 
 // Whether `<lean> --version` succeeds in time, and what it prints.
@@ -25,7 +26,7 @@ export const probeLean = (leanPath: string, timeout_ms = VERSION_TIMEOUT_MS): Le
     keepOutput: true,
   });
   if (!run.ok) return { runs: false, answer: null };
-  return { runs: true, answer: run.stdout.trim() || null };
+  return { runs: true, answer: run.stdout.trim() };
 };
 
 const configuredLean = (

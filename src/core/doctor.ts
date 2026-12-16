@@ -87,6 +87,15 @@ export const leanVersionLine = (answer: string): string => {
   return lines.find((line) => LEAN_4.test(line)) ?? lines[0] ?? "";
 };
 
+const silentLean = (leanPath: string): Item => ({
+  name: "Lean",
+  status: "unchecked",
+  lines: [
+    `${leanPath} は動きましたが、版を答えなかったので、Lean 4 かどうかはここでは確かめていません`,
+    "調べるときに Lean での確認で止まったら、Lean 4 を入れ直すか、--no-lean を付けてください",
+  ],
+});
+
 const brokenLean = (problem: string): Item => ({
   name: "Lean",
   status: "missing",
@@ -104,6 +113,7 @@ const leanItem = (lean: LeanFound): Item => {
       ],
     };
   if (lean.answer === null) return brokenLean(`${lean.path} を動かせませんでした`);
+  if (lean.answer === "") return silentLean(lean.path);
   const version = leanVersionLine(lean.answer);
   if (!LEAN_4.test(version))
     return brokenLean(`${lean.path} は Lean 4 ではないようです（「${version}」と答えました）`);
