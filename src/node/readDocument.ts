@@ -30,7 +30,13 @@ import { HIDDEN_STYLE_MESSAGE, HIDDEN_TEXT_MESSAGE, hasHiddenText } from "../cor
 import { droppedElements, droppedElementsMessage } from "../core/wordMessages.js";
 import { hasCdataSection } from "../core/xmlCdata.js";
 import { hasStyledScript, STYLED_SCRIPT_MESSAGE } from "../core/wordStyles.js";
-import { readWordPart, readWordTree, type WordPartPaths, wordPartPaths } from "./wordParts.js";
+import {
+  readWordPart,
+  readWordTree,
+  refuseHeavyParts,
+  type WordPartPaths,
+  wordPartPaths,
+} from "./wordParts.js";
 
 // A document the tool understands the format of but cannot use; the message is for the reader.
 export class UnreadableDocument extends Error {}
@@ -121,6 +127,7 @@ const partChecks = (paths: WordPartPaths): [string, (xml: string) => Promise<Par
 // One part at a time, so only one part's text is held while it is checked.
 const checkWordParts = async (bytes: Uint8Array): Promise<PartCheck> => {
   const zip = await JSZip.loadAsync(bytes);
+  await refuseHeavyParts(zip);
   const checks = partChecks(await wordPartPaths(bytes));
   return checks.reduce<Promise<PartCheck>>(
     async (found, [path, check]) => {

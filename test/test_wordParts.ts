@@ -1,9 +1,15 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import JSZip from "jszip";
 import { CHECKBOX_VALUE_MESSAGE } from "../src/core/wordCheckboxes.js";
 import { HIDDEN_STYLE_MESSAGE, HIDDEN_TEXT_MESSAGE } from "../src/core/wordHidden.js";
 import { readDocumentText } from "../src/node/readDocument.js";
-import { readWordTree } from "../src/node/wordParts.js";
+import {
+  PART_TOO_LARGE_MESSAGE,
+  readWordPart,
+  readWordTree,
+  refuseHeavyParts,
+} from "../src/node/wordParts.js";
 import { inFolder, MAIN, paragraphWith, refusesWith, wordWith } from "./wordFiles.js";
 
 // Word reads "off" as unticked and mammoth as ticked, so this box always stops the read.
@@ -62,7 +68,25 @@ describe("readDocumentText on the Word parts mammoth reads", () => {
     }));
 });
 
-describe("readWordTree", () => {
+describe("readWordPart", () => {
+  it("reads a part up to the limit and refuses one past it", async () => {
+    const zip = new JSZip();
+    zip.file("part.xml", "あいう");
+    const entry = zip.file("part.xml");
+    assert.ok(entry !== null);
+    const size = Buffer.byteLength("あいう");
+    assert.equal(await readWordPart(entry, size), "あいう");
+    await assert.rejects(readWordPart(entry, size - 1), refusesWith(PART_TOO_LARGE_MESSAGE));
+  });
+
+  it("checks every part's unpacked size, not only the ones read for text", async () => {
+    const zip = new JSZip();
+    zip.file("word/_rels/document.xml.rels", "x".repeat(10));
+    zip.file("word/document.xml", "y");
+    await refuseHeavyParts(zip, 10);
+    await assert.rejects(refuseHeavyParts(zip, 9), refusesWith(PART_TOO_LARGE_MESSAGE));
+  });
+
   it("rejects a part mammoth's reader cannot parse, which it hands back instead of throwing", async () => {
     await assert.rejects(readWordTree("<a><b></a>"));
     await assert.rejects(readWordTree("<parsererror>bad</parsererror>"));
