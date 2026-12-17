@@ -49,12 +49,24 @@ describe("hasUnreadShapeText on text mammoth reads", () => {
     const relative =
       '<wp14:sizeRelH xmlns:wp14="http://schemas.microsoft.com/office/word/2010/wordprocessingDrawing" relativeFrom="margin"><wp14:pctWidth>0</wp14:pctWidth></wp14:sizeRelH>';
     assert.equal(await unreadIn(run(drawing(relative))), false);
+    const strict = drawing("").replace(
+      PLACEMENT,
+      "http://purl.oclc.org/ooxml/drawingml/wordprocessingDrawing",
+    );
+    assert.equal(await unreadIn(run(strict)), false);
   });
 
   it("passes a VML box mammoth reaches from an embedded object or a drawing", async () => {
     const shape = `<v:shape xmlns:v="${VML}"><v:textbox>${box("箱の中")}</v:textbox></v:shape>`;
     assert.equal(await unreadIn(run(`<w:object>${shape}</w:object>`)), false);
     assert.equal(await unreadIn(run(`<w:drawing>${shape}</w:drawing>`)), false);
+  });
+
+  it("passes a box in a grouped round rectangle and a plain rectangle", async () => {
+    const grouped = `<w:pict><v:group xmlns:v="${VML}"><v:roundrect><v:path/><v:textbox>${box("箱の中")}</v:textbox></v:roundrect></v:group></w:pict>`;
+    const plain = `<w:pict><v:rect xmlns:v="${VML}"><v:textbox>${box("箱の中")}</v:textbox></v:rect></w:pict>`;
+    assert.equal(await unreadIn(run(grouped)), false);
+    assert.equal(await unreadIn(run(plain)), false);
   });
 
   it("passes a textpath of another namespace, which holds its words only in an attribute", async () => {
