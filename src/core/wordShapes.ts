@@ -1,4 +1,10 @@
-import { MAIN_NAMESPACES, MARKUP_COMPATIBILITY, walkXmlTree, type XmlName } from "./wordXmlTree.js";
+import {
+  isMainElement,
+  MAIN_NAMESPACES,
+  MARKUP_COMPATIBILITY,
+  walkXmlTree,
+  type XmlName,
+} from "./wordXmlTree.js";
 
 const VML = "urn:schemas-microsoft-com:vml";
 const WORD_SHAPES = "http://schemas.microsoft.com/office/word/2010/wordprocessingShape";
@@ -20,16 +26,15 @@ export const SHAPE_TEXT_MESSAGE =
 // v:textbox. frame: any other part of a shape, where mammoth reads no text at all.
 type Place = "story" | "chain" | "textbox" | "frame";
 
-const isMain = (name: XmlName, local: string): boolean =>
-  MAIN_NAMESPACES.has(name.namespace) && name.local === local;
 const isVml = (name: XmlName, locals: string[]): boolean =>
   name.namespace === VML && locals.includes(name.local);
 
 // The elements mammoth's body reader follows from a picture down to v:textbox.
 const CHAIN_SHAPES = ["shape", "rect", "roundrect", "group"];
-const CHAIN_FRAMES = ["pict", "object", "drawing"];
+const CHAIN_FRAMES = new Set(["pict", "object", "drawing"]);
+const BOX = new Set(["txbxContent"]);
 const opensChain = (name: XmlName): boolean =>
-  CHAIN_FRAMES.some((local) => isMain(name, local)) || isVml(name, CHAIN_SHAPES);
+  isMainElement(name, CHAIN_FRAMES) || isVml(name, CHAIN_SHAPES);
 const opensShape = (name: XmlName): boolean => opensChain(name) || name.namespace === VML;
 
 // A newer-style box in a Choice is compared with its fallback before it counts as read.
@@ -53,7 +58,7 @@ const isUnreadText = (place: Place | undefined, parent: XmlName | undefined, tex
 type Step = { place: Place; refused: boolean };
 
 const insideShape = (place: Place, name: XmlName, open: XmlName[]): Step => {
-  const box = isMain(name, "txbxContent");
+  const box = isMainElement(name, BOX);
   if (box && (place === "textbox" || isComparedBox(open)))
     return { place: "story", refused: false };
   if (place === "chain" && opensChain(name)) return { place: "chain", refused: false };
