@@ -312,3 +312,30 @@ describe("scanCheckboxes on review round 17's shapes", () => {
     );
   });
 });
+
+describe("scanCheckboxes on review round 18's shapes", () => {
+  const run = (inside: string): string => `<w:r>${inside}</w:r>`;
+  const mark = (type: string): string => run(`<w:fldChar w:fldCharType="${type}"/>`);
+  const code = (text: string): string => run(`<w:instrText>${text}</w:instrText>`);
+  const SYMBOL = '<w:sym w:font="Wingdings" w:char="F0FE"/>';
+  const field = (inCode: string, inResult: string): string =>
+    `<w:p>${mark("begin")}${code(' IF 1 = 2 "')}${inCode}${code('" "" ')}${mark("separate")}${inResult}${mark("end")}</w:p>`;
+
+  it("refuses anything mammoth would print before a field's separator, and reads it after", async () => {
+    const shown = [SYMBOL, "<w:noBreakHyphen/>", "<w:tab/>", "<w:br/>"].map(run);
+    await expectProblem(
+      shown.map((inside) => part(field(inside, ""))),
+      FIELD_SHAPE_MESSAGE,
+    );
+    await expectProblem(
+      shown.map((inside) => part(field("", inside))),
+      null,
+    );
+    await expectProblem([part(field(run("<w:rPr><w:b/></w:rPr><w:t> </w:t>"), ""))], null);
+  });
+
+  it("refuses a field begun inside a legacy box", async () => {
+    const legacy = `<w:p>${run('<w:fldChar w:fldCharType="begin"><w:ffData><w:checkBox><w:default w:val="1"/></w:checkBox></w:ffData></w:fldChar>')}${code(" REF ")}${mark("begin")}${mark("end")}${code(" FORMCHECKBOX ")}${mark("end")}</w:p>`;
+    await expectProblem([part(legacy)], FIELD_SHAPE_MESSAGE);
+  });
+});

@@ -77,6 +77,7 @@ describe("htmlToText table cells", () => {
       `<table><tr><td>旅費<td><table><tr><td>${x}<tr><td>${y}</table><td>☑</table>`;
     assert.equal(htmlToText(inner("X", "Y / Z")), "旅費 | [ X / Y \\/ Z ] | ☑");
     assert.notEqual(htmlToText(inner("X / Y", "Z")), htmlToText(inner("X", "Y / Z")));
+    assert.equal(htmlToText(inner("a\\|[]/b", "Y")), "旅費 | [ a\\\\\\|\\[\\]\\/b / Y ] | ☑");
   });
 
   it("counts only shown rows of a table in a cell", () => {
