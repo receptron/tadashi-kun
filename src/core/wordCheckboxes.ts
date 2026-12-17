@@ -94,11 +94,8 @@ const SEPARATOR_TYPES = new Set(["separator", "continuationSeparator"]);
 // only a single separator type below the root counts as unwritten.
 const isSeparatorNote = (element: Name, attributes: Record<string, string>): boolean => {
   const types = attributeValues(attributes, "type", MAIN_NAMESPACES);
-  return (
-    (isMain(element, "footnote") || isMain(element, "endnote")) &&
-    types.length === 1 &&
-    SEPARATOR_TYPES.has(types[0] ?? "")
-  );
+  const isNote = isMain(element, "footnote") || isMain(element, "endnote");
+  return isNote && types.length === 1 && SEPARATOR_TYPES.has(types[0] ?? "");
 };
 const isUnwritten = (element: Name, attributes: Record<string, string>, parent?: Frame): boolean =>
   parent !== undefined && (isMain(element, "comment") || isSeparatorNote(element, attributes));
