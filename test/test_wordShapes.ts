@@ -152,6 +152,12 @@ describe("hasUnreadShapeText on a Choice outside alternate content", () => {
         `<w:pict><v:shape xmlns:v="${VML}"><v:path><x:AlternateContent xmlns:x="urn:other"><mc:Choice xmlns:mc="${MARKUP}" Requires="wps">${shapeBox("禁止")}</mc:Choice></x:AlternateContent></v:path></v:shape></w:pict>`,
       ),
       run(
+        `<v:path xmlns:v="${VML}"><v:shape><v:textbox>${box("禁止")}</v:textbox></v:shape></v:path>`,
+      ),
+      run(
+        `<w:pict><v:shape xmlns:v="${VML}"><v:textbox><v:path><w:r><w:t>禁止</w:t></w:r></v:path></v:textbox></v:shape></w:pict>`,
+      ),
+      run(
         `<w:pict><v:shape xmlns:v="${VML}"><v:path><mc:Choice xmlns:mc="${MARKUP}" Requires="wps">${shapeBox("禁止")}</mc:Choice></v:path></v:shape></w:pict>`,
       ),
       run(
