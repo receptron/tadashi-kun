@@ -640,7 +640,7 @@ const onMovedMark = (scan: CheckboxScan, element: Name): void => {
     isMain(properties?.name, "rPr") &&
     isMain(paragraphProperties?.name, "pPr") &&
     isMain(paragraph?.name, "p");
-  if (isMark && properties?.inHistory !== true) refuse(scan, MOVED_MARK_MESSAGE);
+  if (isMark) refuse(scan, MOVED_MARK_MESSAGE);
 };
 
 // mammoth joins a paragraph whose mark is deleted to the next paragraph it reads, wherever that is;
