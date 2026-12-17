@@ -1,3 +1,5 @@
+import { SHAPE_DETAIL_WARNINGS } from "./wordShapes.js";
+
 export type ConversionMessage = { type: string; message: string };
 
 // mammoth drops an element it does not know together with any text inside it (ruby, for one),
@@ -7,6 +9,8 @@ const DROPPED_SYMBOL = /^A w:sym element with an unsupported character was ignor
 
 const droppedName = (message: string): string | null => {
   if (DROPPED_SYMBOL.test(message)) return "w:sym";
+  // The parts are checked for a shape detail that holds anything before mammoth converts them.
+  if (SHAPE_DETAIL_WARNINGS.has(message)) return null;
   return DROPPED_ELEMENT.exec(message)?.[1] ?? null;
 };
 

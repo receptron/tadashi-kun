@@ -38,6 +38,7 @@ import {
 } from "../core/wordMessages.js";
 import { wordLayoutDocument } from "../core/wordLayoutTree.js";
 import { hasCdataSection } from "../core/xmlCdata.js";
+import { hasUnreadShapeText, SHAPE_TEXT_MESSAGE } from "../core/wordShapes.js";
 import { hasStyledScript, STYLED_SCRIPT_MESSAGE } from "../core/wordStyles.js";
 import {
   readWordPart,
@@ -118,6 +119,7 @@ const storyCheck = async (xml: string): Promise<PartCheck> => {
   if (hasHiddenText(tree)) return { problem: HIDDEN_TEXT_MESSAGE, checkboxes: NO_CHECKBOXES };
   // mammoth's reader drops CDATA text, which Word reads.
   if (hasCdataSection(xml)) return { problem: CDATA_MESSAGE, checkboxes: NO_CHECKBOXES };
+  if (hasUnreadShapeText(tree)) return { problem: SHAPE_TEXT_MESSAGE, checkboxes: NO_CHECKBOXES };
   const { problem, tally } = scanCheckboxes(tree);
   return { problem, checkboxes: tally, mergesRows: hasRowMerge(tree) };
 };
