@@ -121,16 +121,11 @@ export const openCell = (
   return spanned + separator;
 };
 
-// A cell's later lines start under the cell, after the separators of the columns before it. Past
-// the first column they also start with a lone backslash, which cell text never yields (it doubles
-// its own), so such a line cannot pass for a new row whose first columns are covered from above.
-export const CELL_CONTINUATION = "\\";
+// A cell's later lines start under the cell, after the separators of the columns before it.
 export const cellIndent = (table: TableState, hidden: boolean): string => {
   const row = table.rows.at(-1);
   if (row === undefined || hidden) return "";
-  const columnsBefore = Math.max(0, row.slots - 1);
-  const mark = columnsBefore > 0 ? CELL_CONTINUATION : "";
-  return mark + " " + CELL_SEPARATOR.repeat(columnsBefore);
+  return " " + CELL_SEPARATOR.repeat(Math.max(0, row.slots - 1));
 };
 
 export const closeCell = (table: TableState, hidden: boolean): string => {

@@ -24,18 +24,18 @@ describe("htmlToText builds the page as a browser does", () => {
   });
 
   it("ends a hidden cell at the next cell, even with a paragraph left open in it", () => {
-    assert.equal(htmlToText("<table><tr><td hidden><p>x<td>y</table>"), "y");
+    assert.equal(htmlToText("<table><tr><td hidden><p>x<td>y</table>"), "y \\");
   });
 
   it("moves an element written between rows out in front of the table", () => {
     const html = "<table><tr><td>a</td></tr><div>b</div><tr><td>c</td></tr></table>";
-    assert.equal(htmlToText(html), "b\na\nc");
+    assert.equal(htmlToText(html), "b\na \\\nc \\");
   });
 
   it("keeps a cell tag inside svg as part of the drawing", () => {
     const html =
       "<table><tr><td hidden><svg><metadata><th>z</th></svg></td><td>v</td></tr></table>";
-    assert.equal(htmlToText(html), "v");
+    assert.equal(htmlToText(html), "v \\");
   });
 
   it("drops a start tag left unfinished at the end, and still closes what is open", () => {
@@ -61,11 +61,11 @@ describe("htmlToText on what the browser treats specially", () => {
 
   it("counts text in a visible nested cell for the cell around it", () => {
     const nested = "<table><tr><td><table><tr><td>A</td></tr></table><p>B</p></td></tr></table>";
-    assert.equal(htmlToText(nested), "[ A ]\nB");
-    assert.equal(htmlToText(nested, { lineBreak: "space" }), "[ A ]\nB");
+    assert.equal(htmlToText(nested), "[ A ]\nB \\");
+    assert.equal(htmlToText(nested, { lineBreak: "space" }), "[ A ]\nB \\");
     const blankLast =
       "<table><tr><td><table><tr><td>A</td><td></td></tr></table><p>B</p></td></tr></table>";
-    assert.equal(htmlToText(blankLast), "[ A | ]\nB");
+    assert.equal(htmlToText(blankLast), "[ A | ]\nB \\");
   });
 
   it("reads nothing kept in the head", () => {

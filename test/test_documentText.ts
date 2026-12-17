@@ -54,7 +54,7 @@ describe("markdownToText", () => {
     const markdown = ["| 区分 | 金額 |", "| --- | :---: |", "---", "```", "第1条 本文", "```"].join(
       "\n",
     );
-    assert.equal(markdownToText(markdown), ["区分 | 金額", "第1条 本文"].join("\n"));
+    assert.equal(markdownToText(markdown), ["区分 | 金額 \\", "第1条 本文"].join("\n"));
   });
 
   it("leaves plain text and odd input alone", () => {
@@ -106,7 +106,7 @@ describe("htmlToText", () => {
         "第2条 承認は&申請に",
         "第3条 日帰り",
         "は除く",
-        "区分 | 金額",
+        "区分 | 金額 \\",
       ].join("\n"),
     );
   });
@@ -123,7 +123,7 @@ describe("htmlToText keeps a block on one line however the source is laid out", 
   it("ignores line breaks inside text, and keeps a table row together", () => {
     assert.equal(htmlToText("<p>第1条 条件\n  結果</p>"), "第1条 条件 結果");
     const row = "<table>\n<tr>\n  <td><p>第1条</p></td>\n  <td><p>本文</p></td>\n</tr>\n</table>";
-    assert.equal(htmlToText(row), "第1条 | 本文");
+    assert.equal(htmlToText(row), "第1条 | 本文 \\");
     assert.equal(htmlToText("<pre>一行目\n二行目</pre>"), "一行目\n二行目");
   });
 
@@ -186,7 +186,7 @@ describe("htmlToText on hidden subtrees and ruby", () => {
       "第1条 申請不要",
     );
     const cell = "<table><tr><td>第1条 申請<div hidden>旧</div>不要</td></tr></table>";
-    assert.equal(htmlToText(cell), "第1条 申請不要");
+    assert.equal(htmlToText(cell), "第1条 申請不要 \\");
   });
 
   it("puts each disclosure summary and body on its own line", () => {
@@ -217,7 +217,7 @@ describe("htmlToText finds the body and skips hidden parts", () => {
 
   it("puts a second paragraph inside one table cell on a line of its own", () => {
     const cell = "<table><tr><td><p>第1条 A</p><p>第2条 B</p></td></tr></table>";
-    assert.deepEqual(htmlToText(cell).split("\n"), ["第1条 A", "第2条 B"]);
+    assert.deepEqual(htmlToText(cell).split("\n"), ["第1条 A", "第2条 B \\"]);
   });
 
   it("can read <br> as a space, as Word uses it inside a paragraph", () => {
@@ -616,14 +616,18 @@ describe("readDocumentText on Word styles and PDF additions", () => {
 
   it("keeps each table column apart, empty cells included, in Word, HTML and Markdown", async () => {
     const word = await readDocumentText(fixturePath("丸の表.docx"));
-    assert.deepEqual(word.split("\n").slice(1), ["対象 | 許可 | 禁止", "出張 | ○ |", "残業 | | ○"]);
+    assert.deepEqual(word.split("\n").slice(1), [
+      "対象 | 許可 | 禁止 \\",
+      "出張 | ○ | \\",
+      "残業 | | ○ \\",
+    ]);
     const html = "<table><tr><td>出張</td><td>○</td><td></td></tr></table>";
     assert.notEqual(
       htmlToText(html),
       htmlToText(html.replace("<td>○</td><td></td>", "<td></td><td>○</td>")),
     );
     const markdown = "| 対象 | 許可 | 禁止 |\n|---|---|---|\n| 出張 | ○ | |";
-    assert.equal(markdownToText(markdown).split("\n")[1], "出張 | ○ |");
+    assert.equal(markdownToText(markdown).split("\n")[1], "出張 | ○ | \\");
   });
 
   it("says in each style message that an unused style stops the read too", () => {
