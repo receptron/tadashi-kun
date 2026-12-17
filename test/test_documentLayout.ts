@@ -53,9 +53,9 @@ const SAME_TEXT_PAIRS: [string, string, string][] = [
     "<table><tbody><tr><th scope=rowgroup>国内<td>許可</tbody><tbody><tr><td>出張<td>☑<tr><td>海外<td>禁止</table>",
   ],
   [
-    "a footer row written first or an ordinary first row",
+    "a footer row written first or a first row group of its own",
     "<table><tfoot><tr><td>☑</tfoot><tbody><tr><td>海外</table>",
-    "<table><tbody><tr><td>☑<tr><td>海外</table>",
+    "<table><tbody><tr><td>☑</tbody><tbody><tr><td>海外</table>",
   ],
   [
     "a box inside an element this reader does not know",
