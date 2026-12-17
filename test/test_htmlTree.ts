@@ -61,11 +61,11 @@ describe("htmlToText on what the browser treats specially", () => {
 
   it("counts text in a visible nested cell for the cell around it", () => {
     const nested = "<table><tr><td><table><tr><td>A</td></tr></table><p>B</p></td></tr></table>";
-    assert.equal(htmlToText(nested), "A\nB");
-    assert.equal(htmlToText(nested, { lineBreak: "space" }), "A\nB");
+    assert.equal(htmlToText(nested), "[ A ]\nB");
+    assert.equal(htmlToText(nested, { lineBreak: "space" }), "[ A ]\nB");
     const blankLast =
       "<table><tr><td><table><tr><td>A</td><td></td></tr></table><p>B</p></td></tr></table>";
-    assert.equal(htmlToText(blankLast), "A |\nB");
+    assert.equal(htmlToText(blankLast), "[ A | ]\nB");
   });
 
   it("reads nothing kept in the head", () => {
@@ -115,13 +115,10 @@ describe("walkHtml nesting limit", () => {
 });
 
 describe("hasFormValues on the built page", () => {
-  it("still finds a value kept inside a template", () => {
-    assert.equal(hasFormValues('<template><input value="v"></template>'), true);
-  });
-
-  it("finds a value a reader with scripts off would see in noscript", () => {
-    assert.equal(hasFormValues('<noscript><input value="100"></noscript>ok'), true);
-    assert.equal(hasFormValues("<noscript><select><option>a</select></noscript>"), true);
+  it("checks the page as the text is read, with scripts on", () => {
+    // Neither shows: a template holds nothing on the page, and noscript shows nothing with scripts on.
+    assert.equal(hasFormValues('<template><input value="v"></template>'), false);
+    assert.equal(hasFormValues('<noscript><input value="100"></noscript>ok'), false);
     assert.equal(htmlToText('<noscript><input value="100"></noscript>ok'), "ok");
     // With scripts off the input becomes text of the unclosed textarea; with them on it is a control.
     const onlyWithScripts = '<body><noscript><textarea></noscript><input value="v">';

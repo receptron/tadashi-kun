@@ -12,7 +12,7 @@ import {
 import { splitArticles } from "../src/core/articles.js";
 import { detectCandidates } from "../src/core/detect.js";
 import { htmlToText } from "../src/core/htmlText.js";
-import { FORM_VALUES_MESSAGE, hasFormValues } from "../src/core/htmlForms.js";
+import { FORM_VALUES_MESSAGE, formProblem } from "../src/core/htmlForms.js";
 import { readDocumentText } from "../src/node/readDocument.js";
 import { hasStyledScript, STYLED_SCRIPT_MESSAGE } from "../src/core/wordStyles.js";
 
@@ -49,7 +49,7 @@ describe("freeTextContents", () => {
 });
 
 describe("htmlToText table cells", () => {
-  it("counts visible cells only, and keeps rows of nested tables apart", () => {
+  it("counts visible cells only, and writes a table in a cell on that cell's line", () => {
     assert.equal(
       htmlToText("<table><tr><td>a</td><td hidden>b</td><td>c</td></tr></table>"),
       "a | c",
@@ -58,6 +58,55 @@ describe("htmlToText table cells", () => {
     assert.equal(htmlToText("<table><tr><td hidden>x</td><td>b</td></tr></table>"), "b");
     // Outside a table a browser drops the cell tags, so the page itself shows "ab".
     assert.equal(htmlToText("<td>a</td><td>b</td>"), "ab");
+    const twoRows = "<table><tr><td>x</td></tr><tr><td>y</td></tr></table>";
+    assert.equal(
+      htmlToText(`<table><tr><td>a</td><td>${twoRows}</td><td>○</td></tr></table>`),
+      "a | [ x / y ] | ○",
+    );
+    const nested = "<table><tr><td>x</td><td>y</td></tr></table>";
+    assert.equal(
+      htmlToText(`<table><tr><td>a</td><td><p>b</p>${nested}</td></tr></table>`),
+      "a | b [ x | y ]",
+    );
+  });
+
+  it("escapes text in a cell that could pass for a separator, and / only in a table in a cell", () => {
+    assert.equal(htmlToText("<table><tr><td>a|b [c] \\ d/e</table>"), "a\\|b \\[c\\] \\\\ d/e");
+    assert.equal(htmlToText("<p>a|b [c] d/e</p>"), "a|b [c] d/e");
+    const inner = (x: string, y: string): string =>
+      `<table><tr><td>旅費<td><table><tr><td>${x}<tr><td>${y}</table><td>☑</table>`;
+    assert.equal(htmlToText(inner("X", "Y / Z")), "旅費 | [ X / Y \\/ Z ] | ☑");
+    assert.notEqual(htmlToText(inner("X / Y", "Z")), htmlToText(inner("X", "Y / Z")));
+    assert.equal(htmlToText(inner("a\\|[]/b", "Y")), "旅費 | [ a\\\\\\|\\[\\]\\/b / Y ] | ☑");
+  });
+
+  it("counts only shown rows of a table in a cell", () => {
+    const outer = (rows: string): string =>
+      htmlToText(`<table><tr><td>O<td><table>${rows}<tr><td>T</table><td>☑</table>`);
+    ["<template><tr><td>X</td></tr></template>", "<tr hidden><td>X</td></tr>"].forEach((hidden) =>
+      assert.equal(outer(hidden), "O | [ T ] | ☑", hidden),
+    );
+  });
+
+  it("starts a cell's later paragraph under its own column, once however its blocks nest", () => {
+    const cells = (middle: string): string => `<table><tr><td>A<td><p>B</p>${middle}<td>D</table>`;
+    assert.equal(htmlToText(cells("<div><p>C</p></div>")), "A | B\n| C | D");
+    assert.equal(htmlToText(cells("<p><sup></sup></p><p>C</p>")), "A | B\n| C | D");
+    const first = "<table><tr><td><p>B</p><div><p>C</p></div><td>D</table>";
+    assert.equal(htmlToText(first), "B\nC | D");
+    assert.equal(htmlToText(cells("<div><span hidden>X</span></div><p>C</p>")), "A | B\n| C | D");
+    assert.equal(
+      htmlToText("<table><tr><td>a</td><td><p>b</p><p>c</p></td></tr></table>"),
+      "a | b\n| c",
+    );
+    assert.equal(
+      htmlToText("<table><tr><td colspan=2>A<td><p>B</p><p>☑</p></table>"),
+      "A | | B\n| | ☑",
+    );
+    assert.equal(
+      htmlToText("<table><tr><td><p>a</p><p>b</p></td><td>c</td></tr></table>"),
+      "a\nb | c",
+    );
   });
 });
 
@@ -75,17 +124,17 @@ describe("hasStyledScript", () => {
   });
 });
 
-describe("hasFormValues", () => {
+describe("formProblem", () => {
   it("finds form controls holding a value, and skips buttons, hidden fields and empty boxes", () => {
-    assert.equal(hasFormValues('<p>上限<input readonly value="100">円</p>'), true);
-    assert.equal(hasFormValues("<select><option>許可</option></select>"), true);
-    assert.equal(hasFormValues('<INPUT TYPE="checkbox" CHECKED>'), true);
+    assert.equal(formProblem('<p>上限<input readonly value="100">円</p>'), FORM_VALUES_MESSAGE);
+    assert.equal(formProblem("<select><option>許可</option></select>"), FORM_VALUES_MESSAGE);
+    assert.equal(formProblem('<INPUT TYPE="checkbox" CHECKED>'), FORM_VALUES_MESSAGE);
     assert.equal(
-      hasFormValues('<input type="hidden" value="x"><input type="submit" value="送信">'),
-      false,
+      formProblem('<input type="hidden" value="x"><input type="submit" value="送信">'),
+      null,
     );
-    assert.equal(hasFormValues('<input type="text" value=""><input>'), false);
-    assert.equal(hasFormValues("<p>第1条 A</p>"), false);
+    assert.equal(formProblem('<input type="text" value=""><input>'), null);
+    assert.equal(formProblem("<p>第1条 A</p>"), null);
     assert.match(FORM_VALUES_MESSAGE, /本文の文字/);
   });
 });
@@ -97,6 +146,10 @@ describe("readDocumentText on a web page with form values", () => {
       const page = path.join(folder, "規程.html");
       await writeFile(page, '<p>第1条 上限<input readonly value="100">円</p>');
       await assert.rejects(readDocumentText(page), /入力欄や選択欄/);
+      await writeFile(page, "<p>第1条 区分は<select><option>許可</option></select>とする。</p>");
+      await assert.rejects(readDocumentText(page), /入力欄や選択欄/);
+      await writeFile(page, '<p>第1条 <input type="checkbox">許可する。</p>');
+      assert.equal(await readDocumentText(page), "第1条 許可する。");
       await writeFile(page, "<p>第1条 上限は100円とする。</p>");
       assert.equal(await readDocumentText(page), "第1条 上限は100円とする。");
     } finally {

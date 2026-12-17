@@ -1,0 +1,54 @@
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import JSZip from "jszip";
+import { fixturePath } from "./helpers.js";
+
+export const MAIN = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+export const WORD_2010 = "http://schemas.microsoft.com/office/word/2010/wordml";
+export const W14 = `xmlns:w14="${WORD_2010}"`;
+
+export const paragraphWith = (checkbox: string): string =>
+  `<w:p>${checkbox}<w:r><w:t>出張を許可する</w:t></w:r></w:p>`;
+
+// A real Word file with its body swapped, so only what is under test differs between runs.
+export const BODY_PATH = "word/document.xml";
+
+export const wordWith = async (
+  folder: string,
+  body: string,
+  extraParts: Record<string, string> = {},
+  bodyPath = BODY_PATH,
+): Promise<string> => {
+  const zip = await JSZip.loadAsync(await readFile(fixturePath("出張規程.docx")));
+  const document = await zip.file("word/document.xml")?.async("string");
+  if (document === undefined) throw new Error("出張規程.docx に本文がありません");
+  const replaced = document
+    .replace(/<w:body>[\s\S]*<\/w:body>/, `<w:body>${body}</w:body>`)
+    .replace("<w:document ", `<w:document ${W14} `);
+  zip.remove(BODY_PATH);
+  zip.file(bodyPath, replaced);
+  const packageRelationships = (await zip.file("_rels/.rels")?.async("string")) ?? "";
+  zip.file(
+    "_rels/.rels",
+    packageRelationships.replace(`Target="${BODY_PATH}"`, `Target="${bodyPath}"`),
+  );
+  Object.entries(extraParts).forEach(([name, xml]) => zip.file(name, xml));
+  const file = path.join(folder, `${Math.random().toString(16).slice(2)}.docx`);
+  await writeFile(file, await zip.generateAsync({ type: "uint8array" }));
+  return file;
+};
+
+export const inFolder = async (use: (folder: string) => Promise<void>): Promise<void> => {
+  const folder = await mkdtemp(path.join(tmpdir(), "tadashi-word-"));
+  try {
+    await use(folder);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+};
+
+export const refusesWith =
+  (message: string) =>
+  (error: unknown): boolean =>
+    error instanceof Error && error.message.includes(message);

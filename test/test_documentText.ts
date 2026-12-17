@@ -9,7 +9,7 @@ import { decodeText } from "../src/core/decodeText.js";
 import { chooseFormat } from "../src/core/documentFormat.js";
 import { htmlToText } from "../src/core/htmlText.js";
 import { markdownToText } from "../src/core/markdownText.js";
-import { hasHiddenText } from "../src/core/wordHidden.js";
+import { HIDDEN_STYLE_MESSAGE, hasHiddenText } from "../src/core/wordHidden.js";
 import { joinWrappedLines, scannedPageNumbers, scannedPagesMessage } from "../src/core/pdfText.js";
 import {
   MAX_DOCUMENT_BYTES,
@@ -17,6 +17,13 @@ import {
   UnreadableDocument,
 } from "../src/node/readDocument.js";
 import { examplePath, fixturePath } from "./helpers.js";
+import { STYLED_SCRIPT_MESSAGE } from "../src/core/wordStyles.js";
+
+// The whole message, so a sentence dropped from it is noticed.
+const carries =
+  (message: string) =>
+  (error: unknown): boolean =>
+    error instanceof Error && error.message.includes(message);
 
 // Large enough that a quadratic pass takes visibly long, small enough to stay quick otherwise.
 const LONG_RUN = 20000;
@@ -604,7 +611,7 @@ describe("readDocumentText on Word styles and PDF additions", () => {
 
   it("refuses superscripts and subscripts set through a Word style", async () => {
     const styled = fixturePath("上付きのスタイル.docx");
-    await assert.rejects(readDocumentText(styled), /スタイルで付けた上付き/);
+    await assert.rejects(readDocumentText(styled), carries(STYLED_SCRIPT_MESSAGE));
   });
 
   it("keeps each table column apart, empty cells included, in Word, HTML and Markdown", async () => {
@@ -619,10 +626,16 @@ describe("readDocumentText on Word styles and PDF additions", () => {
     assert.equal(markdownToText(markdown).split("\n")[1], "出張 | ○ |");
   });
 
+  it("says in each style message that an unused style stops the read too", () => {
+    [HIDDEN_STYLE_MESSAGE, STYLED_SCRIPT_MESSAGE].forEach((message) =>
+      assert.match(message, /使っていないスタイルでも止まります。スタイルの定義から/),
+    );
+  });
+
   it("refuses a Word file whose hidden text comes from a style", async () => {
     await assert.rejects(
       readDocumentText(fixturePath("スタイルの隠し文字.docx")),
-      /隠し文字を消すか/,
+      carries(HIDDEN_STYLE_MESSAGE),
     );
   });
 

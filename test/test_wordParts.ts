@@ -1,0 +1,71 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { CHECKBOX_VALUE_MESSAGE } from "../src/core/wordCheckboxes.js";
+import { HIDDEN_STYLE_MESSAGE, HIDDEN_TEXT_MESSAGE } from "../src/core/wordHidden.js";
+import { readDocumentText } from "../src/node/readDocument.js";
+import { readWordTree } from "../src/node/wordParts.js";
+import { inFolder, MAIN, paragraphWith, refusesWith, wordWith } from "./wordFiles.js";
+
+// Word reads "off" as unticked and mammoth as ticked, so this box always stops the read.
+const OFF_BOX =
+  '<w:sdt><w:sdtPr><w14:checkbox><w14:checked w14:val="off"/></w14:checkbox></w:sdtPr>' +
+  "<w:sdtContent><w:r><w:t>☐</w:t></w:r></w:sdtContent></w:sdt>";
+const HIDDEN_RUN = "<w:p><w:r><w:rPr><w:vanish/></w:rPr><w:t>秘</w:t></w:r></w:p>";
+const MOVED_BODY = "word/sub/body.xml";
+
+describe("readDocumentText on the Word parts mammoth reads", () => {
+  it("checks the body where the package relationships put it", () =>
+    inFolder(async (folder) => {
+      const moved = (body: string): Promise<string> => wordWith(folder, body, {}, MOVED_BODY);
+      assert.equal(await readDocumentText(await moved(paragraphWith(""))), "出張を許可する");
+      const hidden = await moved(paragraphWith("") + HIDDEN_RUN);
+      await assert.rejects(readDocumentText(hidden), refusesWith(HIDDEN_TEXT_MESSAGE));
+      const checkbox = await moved(paragraphWith(OFF_BOX));
+      await assert.rejects(readDocumentText(checkbox), refusesWith(CHECKBOX_VALUE_MESSAGE));
+    }));
+
+  it("refuses hidden text in a footnote", () =>
+    inFolder(async (folder) => {
+      const footnotes = `<w:footnotes xmlns:w="${MAIN}">${HIDDEN_RUN}</w:footnotes>`;
+      const file = await wordWith(folder, paragraphWith(""), { "word/footnotes.xml": footnotes });
+      await assert.rejects(readDocumentText(file), refusesWith(HIDDEN_TEXT_MESSAGE));
+    }));
+
+  it("refuses hidden text in endnotes and comments, each on its own", () =>
+    inFolder(async (folder) => {
+      const endnotes = `<w:endnotes xmlns:w="${MAIN}">${HIDDEN_RUN}</w:endnotes>`;
+      const comments = `<w:comments xmlns:w="${MAIN}">${HIDDEN_RUN}</w:comments>`;
+      const files = await Promise.all([
+        wordWith(folder, paragraphWith(""), { "word/endnotes.xml": endnotes }),
+        wordWith(folder, paragraphWith(""), { "word/comments.xml": comments }),
+      ]);
+      await Promise.all(
+        files.map((file) =>
+          assert.rejects(readDocumentText(file), refusesWith(HIDDEN_TEXT_MESSAGE)),
+        ),
+      );
+    }));
+
+  it("checks the styles where the document relationships put them", () =>
+    inFolder(async (folder) => {
+      const styles = `<w:styles xmlns:w="${MAIN}"><w:style w:styleId="s"><w:rPr><w:vanish/></w:rPr></w:style></w:styles>`;
+      const relationships = [
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">',
+        '<Relationship Id="rS" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="sub/styles.xml"/>',
+        "</Relationships>",
+      ].join("");
+      const file = await wordWith(folder, paragraphWith(""), {
+        "word/sub/styles.xml": styles,
+        "word/_rels/document.xml.rels": relationships,
+      });
+      await assert.rejects(readDocumentText(file), refusesWith(HIDDEN_STYLE_MESSAGE));
+    }));
+});
+
+describe("readWordTree", () => {
+  it("rejects a part mammoth's reader cannot parse, which it hands back instead of throwing", async () => {
+    await assert.rejects(readWordTree("<a><b></a>"));
+    await assert.rejects(readWordTree("<parsererror>bad</parsererror>"));
+    assert.notEqual(await readWordTree(`<w:p xmlns:w="${MAIN}"/>`), undefined);
+  });
+});

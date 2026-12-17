@@ -62,9 +62,9 @@ describe("markdownToText on a row wider than the header", () => {
     ].forEach(refusesExtraCells);
   });
 
-  it("reads rows as wide as the header or narrower, and an escaped pipe as text", () => {
+  it("reads rows as wide as the header or narrower, and an escaped pipe as an escaped pipe in the cell", () => {
     assert.equal(markdownToText("|A|B|\n|---|---|\n|a|b|\n|c|"), "A | B\na | b\nc |");
-    assert.equal(markdownToText("|A|\n|---|\n|a\\|b|"), "A\na|b");
+    assert.equal(markdownToText("|A|\n|---|\n|a\\|b|"), "A\na\\|b");
     assert.equal(markdownToText("A|B\n-|-\na|b"), "A | B\na | b");
     // The quote and bullet marks before a row are not cells.
     assert.equal(markdownToText("> |A|B|\n> |---|---|\n> |x|y|"), "A | B\nx | y");

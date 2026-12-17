@@ -6,7 +6,7 @@ import { extractFormFields, extractText, getDocumentProxy, inspectPages } from "
 import { binaryKind, binaryKindMessage } from "../core/binarySignature.js";
 import { decodeText } from "../core/decodeText.js";
 import { chooseFormat, type DocumentFormat } from "../core/documentFormat.js";
-import { FORM_VALUES_MESSAGE, hasFormValues } from "../core/htmlForms.js";
+import { formProblem } from "../core/htmlForms.js";
 import { htmlToText } from "../core/htmlText.js";
 import { markdownToText } from "../core/markdownText.js";
 import {
@@ -18,9 +18,19 @@ import {
   scannedPagesMessage,
   TEXT_BOX_MESSAGE,
 } from "../core/pdfText.js";
-import { HIDDEN_TEXT_MESSAGE, hasHiddenText } from "../core/wordHidden.js";
+import {
+  addTally,
+  CHECKBOX_VALUE_MESSAGE,
+  type CheckboxTally,
+  drawnCheckboxes,
+  sameTally,
+  scanCheckboxes,
+} from "../core/wordCheckboxes.js";
+import { HIDDEN_STYLE_MESSAGE, HIDDEN_TEXT_MESSAGE, hasHiddenText } from "../core/wordHidden.js";
 import { droppedElements, droppedElementsMessage } from "../core/wordMessages.js";
+import { hasCdataSection } from "../core/xmlCdata.js";
 import { hasStyledScript, STYLED_SCRIPT_MESSAGE } from "../core/wordStyles.js";
+import { readWordPart, readWordTree, type WordPartPaths, wordPartPaths } from "./wordParts.js";
 
 // A document the tool understands the format of but cannot use; the message is for the reader.
 export class UnreadableDocument extends Error {}
@@ -79,13 +89,58 @@ const pdfText = async (bytes: Uint8Array): Promise<string> => {
 // Images carry no rules; reading them would only cost memory.
 const skipImage = mammoth.images.imgElement(() => Promise.resolve({ src: "" }));
 
-// mammoth ignores hidden text and keeps it; the parts that can mark text hidden are read first.
-const WORD_PARTS_WITH_FORMATTING = ["word/document.xml", "word/styles.xml"];
+const NO_CHECKBOXES: CheckboxTally = { ticked: 0, clear: 0 };
 
-const readFormattingParts = async (bytes: Uint8Array): Promise<string[]> => {
+type PartCheck = { problem: string | null; checkboxes: CheckboxTally };
+
+export const CDATA_MESSAGE =
+  "Word ファイルの中に、変換の道具が読み飛ばす書き方（CDATA）の文字があって読めません。Word で開いて保存し直してから使ってください";
+
+// mammoth keeps hidden text, so the parts it reads text from are checked first.
+const storyCheck = async (xml: string): Promise<PartCheck> => {
+  if (hasHiddenText(xml)) return { problem: HIDDEN_TEXT_MESSAGE, checkboxes: NO_CHECKBOXES };
+  // mammoth's reader drops CDATA text, which Word reads.
+  if (hasCdataSection(xml)) return { problem: CDATA_MESSAGE, checkboxes: NO_CHECKBOXES };
+  const { problem, tally } = scanCheckboxes(await readWordTree(xml));
+  return { problem, checkboxes: tally };
+};
+
+// mammoth does not show comments, so a box in one would only be counted, never read.
+const commentsCheck = async (xml: string): Promise<PartCheck> => {
+  const story = await storyCheck(xml);
+  const boxes = story.checkboxes.ticked + story.checkboxes.clear;
+  if (story.problem !== null || boxes === 0) return story;
+  return { problem: CHECKBOX_VALUE_MESSAGE, checkboxes: NO_CHECKBOXES };
+};
+
+const stylesCheck = async (xml: string): Promise<PartCheck> => {
+  if (hasHiddenText(xml)) return { problem: HIDDEN_STYLE_MESSAGE, checkboxes: NO_CHECKBOXES };
+  const problem = hasStyledScript(xml) ? STYLED_SCRIPT_MESSAGE : null;
+  return { problem, checkboxes: NO_CHECKBOXES };
+};
+
+// Comments first, so a box there is named as such before a count elsewhere could balance it.
+const partChecks = (paths: WordPartPaths): [string, (xml: string) => Promise<PartCheck>][] => [
+  [paths.comments, commentsCheck],
+  ...[paths.mainDocument, paths.footnotes, paths.endnotes].map(
+    (path): [string, (xml: string) => Promise<PartCheck>] => [path, storyCheck],
+  ),
+  [paths.styles, stylesCheck],
+];
+
+// One part at a time, so only one part's text is held while it is checked.
+const checkWordParts = async (bytes: Uint8Array): Promise<PartCheck> => {
   const zip = await JSZip.loadAsync(bytes);
-  return Promise.all(
-    WORD_PARTS_WITH_FORMATTING.map(async (name) => (await zip.file(name)?.async("string")) ?? ""),
+  const checks = partChecks(await wordPartPaths(bytes));
+  return checks.reduce<Promise<PartCheck>>(
+    async (found, [path, check]) => {
+      const earlier = await found;
+      const entry = zip.file(path);
+      if (earlier.problem !== null || entry === null) return earlier;
+      const part = await check(await readWordPart(entry));
+      return { problem: part.problem, checkboxes: addTally(earlier.checkboxes, part.checkboxes) };
+    },
+    Promise.resolve({ problem: null, checkboxes: NO_CHECKBOXES }),
   );
 };
 
@@ -93,14 +148,14 @@ const readFormattingParts = async (bytes: Uint8Array): Promise<string[]> => {
 const WORD_STYLE_MAP = ["br[type='page'] => br:fresh", "br[type='column'] => br:fresh"];
 
 const webPageText = (html: string): string => {
-  if (hasFormValues(html)) throw new Error(FORM_VALUES_MESSAGE);
+  const problem = formProblem(html);
+  if (problem !== null) throw new Error(problem);
   return htmlToText(html);
 };
 
 const docxText = async (bytes: Uint8Array): Promise<string> => {
-  const [document = "", styles = ""] = await readFormattingParts(bytes);
-  if (hasHiddenText(document) || hasHiddenText(styles)) throw new Error(HIDDEN_TEXT_MESSAGE);
-  if (hasStyledScript(styles)) throw new Error(STYLED_SCRIPT_MESSAGE);
+  const { problem, checkboxes } = await checkWordParts(bytes);
+  if (problem !== null) throw new Error(problem);
   const { value, messages } = await mammoth.convertToHtml(
     { buffer: Buffer.from(bytes) },
     // A style map embedded in the file could map words to nothing; read the text as written.
@@ -108,7 +163,9 @@ const docxText = async (bytes: Uint8Array): Promise<string> => {
   );
   const dropped = droppedElements(messages);
   if (dropped.length > 0) throw new Error(droppedElementsMessage(dropped));
-  return htmlToText(value, { lineBreak: "space" });
+  // Any box mammoth drew that the parts do not declare, or the other way round, is a box misread.
+  if (!sameTally(checkboxes, drawnCheckboxes(value))) throw new Error(CHECKBOX_VALUE_MESSAGE);
+  return htmlToText(value, { lineBreak: "space", checkboxes: "mark", rowGroups: "joined" });
 };
 
 const BINARY_NAMES: Partial<Record<DocumentFormat, string>> = { pdf: "PDF", docx: "Word" };
