@@ -121,6 +121,13 @@ export const openCell = (
   return spanned + separator;
 };
 
+// A cell's later lines start under the cell, after the separators of the columns before it.
+export const cellIndent = (table: TableState, hidden: boolean): string => {
+  const row = table.rows.at(-1);
+  if (row === undefined || hidden) return "";
+  return " " + CELL_SEPARATOR.repeat(Math.max(0, row.slots - 1));
+};
+
 export const closeCell = (table: TableState, hidden: boolean): string => {
   const row = table.rows.at(-1);
   if (row === undefined || hidden) return "";

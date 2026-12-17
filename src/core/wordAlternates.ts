@@ -2,7 +2,8 @@ import { MAIN_NAMESPACES, MARKUP_COMPATIBILITY, type XmlName } from "./wordXmlTr
 
 // Word reads an alternate content's choice and mammoth its fallback. Word writes one shape only: in
 // a run, a choice then a fallback, each holding one drawing whose only Word content is in text boxes,
-// the same in both, with the fallback's boxes where mammoth reads them. Anything else is refused.
+// the same in both, with the fallback's boxes where mammoth reads them. Anything else is refused,
+// except alternate content holding nothing from Word's main namespace, such as a shape's position.
 
 const RELATIONSHIPS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const WORD_2010 = "http://schemas.microsoft.com/office/word/2010/wordml";
@@ -18,6 +19,7 @@ type Alternate = {
   open: string[] | undefined;
   boxDepth: number;
   drawings: number;
+  wordContent: boolean;
   wellFormed: boolean;
 };
 export type AlternateTracker = Alternate[];
@@ -71,8 +73,10 @@ const onBranchChild = (top: Alternate, element: XmlName, parents: (XmlName | und
     top.wellFormed = false;
 };
 
-const onTextBox = (tracker: AlternateTracker, readable: boolean): void => {
+const onTextBox = (tracker: AlternateTracker, readable: boolean, parent?: XmlName): void => {
   const top = tracker.at(-1);
+  if (top !== undefined && (isBranch(parent) || isCompatibility(parent, "AlternateContent")))
+    top.wellFormed = false;
   // Inside an outer choice mammoth reads nothing; that choice equals its fallback, checked there.
   const inChoice = tracker.slice(0, -1).some((outer) => outer.children.at(-1) === "Choice");
   if (top?.open !== undefined && top.boxDepth === 0 && top.children.at(-1) === "Fallback")
@@ -98,11 +102,16 @@ export const alternateOpen = (
       open: undefined,
       boxDepth: 0,
       drawings: 0,
+      wordContent: false,
       wellFormed: inRun,
     });
     return;
   }
-  if (isMain(element, "txbxContent")) onTextBox(tracker, readable);
+  if (MAIN_NAMESPACES.has(element.namespace))
+    tracker.forEach((alternate) => {
+      alternate.wordContent = true;
+    });
+  if (isMain(element, "txbxContent")) onTextBox(tracker, readable, parents[0]);
   else {
     const top = tracker.at(-1);
     if (top !== undefined) onBranchChild(top, element, parents);
@@ -120,7 +129,7 @@ const closeAlternate = (tracker: AlternateTracker): boolean => {
   const shape = alternate.children.join(" ") === BRANCHES.join(" ");
   const same = alternate.branches.every((content) => content === alternate.branches[0]);
   record(tracker, "</>");
-  return alternate.wellFormed && shape && same;
+  return !alternate.wordContent || (alternate.wellFormed && shape && same);
 };
 
 // Whether everything closed so far is a shape Word and mammoth read alike.

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   ALTERNATE_STRUCTURE_MESSAGE,
+  CHECKBOX_VALUE_MESSAGE,
   DELETED_MARK_MESSAGE,
   FIELD_SHAPE_MESSAGE,
   scanCheckboxes,
@@ -187,5 +188,59 @@ describe("scanCheckboxes on review round 14's shapes", () => {
       ALTERNATE_STRUCTURE_MESSAGE,
     );
     await expectProblem([part(run(choiceBox(text), fallbackBox(text)))], null);
+  });
+});
+
+describe("scanCheckboxes on review round 15's shapes", () => {
+  const W14_NS = "http://schemas.microsoft.com/office/word/2010/wordml";
+  const DRAWING_NS = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
+  const blockBox = (paragraphs: string): string =>
+    `<w:sdt xmlns:w14="${W14_NS}"><w:sdtPr><w14:checkbox><w14:checked w14:val="1"/></w14:checkbox></w:sdtPr><w:sdtContent>${paragraphs}</w:sdtContent></w:sdt>`;
+  const fieldChar = (type: string): string => `<w:r><w:fldChar w:fldCharType="${type}"/></w:r>`;
+  const deletedMark = '<w:p><w:pPr><w:rPr><w:del w:id="1" w:author="a"/></w:rPr></w:pPr></w:p>';
+  const position = `<wp:anchor xmlns:wp="${DRAWING_NS}"><mc:AlternateContent xmlns:mc="${MARKUP}"><mc:Choice Requires="wp14"><wp:positionH/></mc:Choice><mc:Fallback><wp:positionH><wp:posOffset>1</wp:posOffset></wp:positionH></mc:Fallback></mc:AlternateContent></wp:anchor>`;
+
+  it("reads what Word writes: a box as a paragraph, a position in alternate content, quiet marks", async () => {
+    await expectProblem(
+      [
+        blockBox("<w:p><w:r><w:t>☒</w:t></w:r></w:p>"),
+        blockBox('<w:p><w:pPr><w:jc w:val="left"/></w:pPr><w:r><w:t>☒</w:t></w:r></w:p>'),
+        boxRun(said("A"), said("A")).replace("<wps:wsp ", `${position}<wps:wsp `),
+        `${deletedMark}<w:bookmarkStart w:id="1" w:name="a"/><w:p/>`,
+        `${deletedMark}<w:proofErr w:type="spellStart"/><w:p/>`,
+      ].map(part),
+      null,
+    );
+  });
+
+  it("refuses two paragraphs in a box, a text box beside the drawing, and stray field marks", async () => {
+    await expectProblem(
+      [blockBox("<w:p><w:r><w:t>☒</w:t></w:r></w:p><w:p/>")].map(part),
+      CHECKBOX_VALUE_MESSAGE,
+    );
+    const looseBox = "<w:txbxContent><w:p/></w:txbxContent>";
+    await expectProblem(
+      [
+        `<w:p><w:r>${branches(["Choice", `<w:drawing/>${looseBox}`], ["Fallback", `<w:pict/>${looseBox}`])}</w:r></w:p>`,
+      ].map(part),
+      ALTERNATE_STRUCTURE_MESSAGE,
+    );
+    const vml = (inside: string): string => `<w:r>${fallbackBox(`<w:p>${inside}</w:p>`)}</w:r>`;
+    await expectProblem(
+      [
+        `<w:p>${fieldChar("end")}</w:p>`,
+        `<w:p>${fieldChar("separate")}</w:p>`,
+        `<w:p>${fieldChar("begin")}${vml(fieldChar("separate"))}${fieldChar("end")}</w:p>`,
+        `<w:p>${fieldChar("begin")}${fieldChar("begin")}${fieldChar("separate")}${fieldChar("end")}${fieldChar("separate")}${fieldChar("end")}</w:p>`,
+      ].map(part),
+      FIELD_SHAPE_MESSAGE,
+    );
+    await expectProblem(
+      [
+        `<w:p>${fieldChar("begin")}${fieldChar("begin")}${fieldChar("end")}${fieldChar("separate")}${fieldChar("end")}</w:p>`,
+        `<w:p>${fieldChar("begin")}${fieldChar("separate")}${fieldChar("begin")}${fieldChar("separate")}${fieldChar("end")}${fieldChar("end")}</w:p>`,
+      ].map(part),
+      null,
+    );
   });
 });

@@ -29,7 +29,7 @@ export const CELL_LAYOUT_MESSAGE =
   "Word の表に、マスがまたがる列数や結合の書き方が珍しいマスや、変更履歴で削除・結合したマスがあり、列の位置を保って読めません。変更履歴を承諾し、その表を作り直してから使ってください";
 
 export const ALTERNATE_STRUCTURE_MESSAGE =
-  "Word ファイルの中に、互換のための書き分け（代替の内容）で、Word が書く形（文字の中の図形で、どの書き分けにも図形が一つだけあり、テキストボックスがあれば同じ中身のもの）と違うものか、書き分けの中に脚注や文末脚注の参照があるものがあり、Word と同じに読めるか確かめられません。その部分を普通の文字や表に直してから使ってください";
+  "Word ファイルの中に、互換のための書き分け（代替の内容）で、このツールが読める形（文字の中の図形で、どの書き分けにも図形が一つだけあり、テキストボックスがあれば同じ中身のもの）と違うものか、書き分けの中に脚注や文末脚注の参照があるものがあり、Word と同じに読めるか確かめられません。その部分を普通の文字や表に直してから使ってください";
 
 export const CONTENT_CONTROL_SHAPE_MESSAGE =
   "Word の内容コントロール（入力欄など）に、中身の書き方が珍しいものがあり、Word と同じに読めるか確かめられません。その内容コントロールを作り直してから使ってください";
@@ -248,6 +248,8 @@ const separateField = (scan: CheckboxScan, field: Field): void => {
   if (field.separated) return refuse(scan, FIELD_SHAPE_MESSAGE);
   field.separated = true;
   scan.unseparated -= 1;
+  // mammoth prints a nested field's result even inside the outer instruction; Word does not.
+  if (scan.unseparated > 0) refuse(scan, FIELD_SHAPE_MESSAGE);
 };
 
 // A box inside another field's instruction is part of that instruction in Word, not text.
@@ -261,8 +263,10 @@ const endField = (scan: CheckboxScan, field: Field): void => {
 
 const onFieldCharacter = (scan: CheckboxScan, type: string | undefined): void => {
   if (type === "begin") return beginField(scan);
+  if (type !== "end" && type !== "separate") return;
   const field = type === "end" ? scan.fields.pop() : scan.fields.at(-1);
-  if (field === undefined || (type !== "end" && type !== "separate")) return;
+  // Word ignores a separator or end that closes no field; mammoth may pair it with another.
+  if (field === undefined) return refuse(scan, FIELD_SHAPE_MESSAGE);
   if (field.story !== storyOf(scan)) refuse(scan, FIELD_SHAPE_MESSAGE);
   if (!field.parsed) parseField(scan, field);
   if (type === "separate") separateField(scan, field);
@@ -403,8 +407,14 @@ const isMisplaced = (scan: CheckboxScan, element: Name, frame: Frame, parent?: F
   if (frame.skipped || parent?.inProperties === true || parent?.inFieldCharacter === true)
     return false;
   if (scan.openBoxFields > 0 && !isPartOf(BOX_FIELD_PARTS, element)) return true;
-  return parent?.content !== undefined && !isPartOf(CONTENT_PARTS, element);
+  if (parent?.content === undefined || parent.underProperties) return false;
+  return !isPartOf(CONTENT_PARTS, element) && !isBlockPart(element, parent);
 };
+
+// Word writes a box placed as a whole paragraph as one paragraph in the control's content.
+const isBlockPart = (element: Name, parent: Frame): boolean =>
+  (isMain(element, "p") && isMain(parent.name, "sdtContent")) ||
+  (isMain(element, "pPr") && isMain(parent.name, "p"));
 
 const NO_COLUMNS = /^0+$/;
 
@@ -502,6 +512,14 @@ const onNoteReference = (
 };
 
 const onContentPart = (scan: CheckboxScan, frame: Frame, parent?: Frame): void => {
+  if (
+    parent?.content !== undefined &&
+    isMain(frame.name, "p") &&
+    isMain(parent.name, "sdtContent")
+  ) {
+    if (parent.seenOnce.includes("p")) refuse(scan);
+    parent.seenOnce.push("p");
+  }
   if (frame.box?.kind === "content") {
     const control = scan.frames.at(-2);
     if (control !== undefined) control.shown = { runs: 0, chars: 0 };

@@ -69,6 +69,17 @@ describe("htmlToText table cells", () => {
       "a | b\nx | y",
     );
   });
+
+  it("starts a cell's later paragraph under its own column", () => {
+    assert.equal(
+      htmlToText("<table><tr><td>a</td><td><p>b</p><p>c</p></td></tr></table>"),
+      "a | b\n| c",
+    );
+    assert.equal(
+      htmlToText("<table><tr><td><p>a</p><p>b</p></td><td>c</td></tr></table>"),
+      "a\nb | c",
+    );
+  });
 });
 
 describe("hasStyledScript", () => {
