@@ -103,14 +103,36 @@ const isText = (entry: string): boolean => entry.startsWith(TEXT) || entry.start
 
 // An anchor with nothing in it, such as a Word bookmark, is taken out before the text around it
 // is joined, so a bookmark inside a word leaves the word whole.
-const withoutEmptyStyling = (layout: string[]): string[] =>
+const keepText = (kept: string[], entry: string): void => {
+  const last = kept.at(-1);
+  if (last !== undefined && isText(entry) && last[0] === entry[0])
+    kept[kept.length - 1] = last + entry.slice(1);
+  else kept.push(entry);
+};
+
+const isOpenInline = (entry: string | undefined): boolean =>
+  entry?.startsWith(`${OPEN}${INLINE_NAME}`) === true;
+
+// Spaces that HTML folds show nothing inside an empty link, so they join the text around it.
+const FOLDED_ONLY = /^[\t\n\f\r ]*$/;
+const holdsFoldedSpaces = (kept: string[], spaces: LayoutSpaces): boolean => {
+  const last = kept.at(-1) ?? "";
+  return (
+    spaces === "html" &&
+    last.startsWith(TEXT) &&
+    FOLDED_ONLY.test(last.slice(TEXT.length)) &&
+    isOpenInline(kept.at(-2))
+  );
+};
+
+const withoutEmptyStyling = (layout: string[], spaces: LayoutSpaces): string[] =>
   layout.reduce((kept: string[], entry) => {
-    const last = kept.at(-1);
-    if (entry === `${CLOSE}${INLINE_NAME}` && last?.startsWith(`${OPEN}${INLINE_NAME}`) === true) {
+    if (entry === `${CLOSE}${INLINE_NAME}` && isOpenInline(kept.at(-1))) kept.pop();
+    else if (entry === `${CLOSE}${INLINE_NAME}` && holdsFoldedSpaces(kept, spaces)) {
+      const folded = kept.pop() ?? "";
       kept.pop();
-    } else if (last !== undefined && isText(entry) && last[0] === entry[0]) {
-      kept[kept.length - 1] = last + entry.slice(1);
-    } else kept.push(entry);
+      keepText(kept, folded);
+    } else keepText(kept, entry);
     return kept;
   }, []);
 
@@ -159,7 +181,7 @@ const addEntry = (kept: string[], state: LayoutState, entry: string): string[] =
 
 export const finishLayout = (layout: string[], spaces: LayoutSpaces): string => {
   const state: LayoutState = { cells: 0 };
-  return withoutEmptyStyling(layout)
+  return withoutEmptyStyling(layout, spaces)
     .map((entry) => entryOf(entry, spaces))
     .filter((entry) => entry.length > 0)
     .reduce((kept: string[], entry) => addEntry(kept, state, entry), [])

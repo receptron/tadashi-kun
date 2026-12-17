@@ -237,6 +237,17 @@ describe("layout of empty anchors and blank paragraphs", () => {
     );
   });
 
+  it("keeps the layout when an empty anchor holds only spaces HTML folds", () => {
+    const plain = htmlToReading('<p>国<a id="x"></a> 内</p>');
+    const spaced = htmlToReading('<p>国<a id="x">\n</a> 内</p>');
+    assert.equal(spaced.text, plain.text);
+    assert.equal(spaced.layout, plain.layout);
+    assert.notEqual(
+      htmlToReading('<pre>国<a id="x">\n</a> 内</pre>').layout,
+      htmlToReading('<pre>国<a id="x"></a> 内</pre>').layout,
+    );
+  });
+
   it("keeps the layout when a blank paragraph follows a table", () => {
     const [a, b] = [
       htmlToReading(

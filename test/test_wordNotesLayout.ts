@@ -39,7 +39,12 @@ describe("Word notes in the layout", () => {
       inFolder(async (folder) => {
         const body = paragraph(said("注"));
         assert.deepEqual(
-          await withNote(folder, note, "1", body + "<w:p/><w:p/>"),
+          await withNote(
+            folder,
+            note,
+            "1",
+            body + "<w:p/><w:p><w:r><w:rPr><w:b/></w:rPr></w:r></w:p>",
+          ),
           await withNote(folder, note, "1", body),
         );
       }));
@@ -76,12 +81,13 @@ describe("Word bookmarks in the layout", () => {
       assert.notDeepEqual(a, c);
     }));
 
-  it("still tells a link to one bookmark from a link to another", () =>
+  it("records every link inside the document alike, wherever it leads", () =>
     inFolder(async (folder) => {
       const a = await readDocument(await wordWith(folder, linked("_Toc1")));
-      const b = await readDocument(await wordWith(folder, linked("_Toc1", "other")));
-      assert.equal(a.text, b.text);
-      assert.notEqual(a.layout, b.layout);
+      const retargeted = await readDocument(await wordWith(folder, linked("_Toc1", "other")));
+      const spaced = linked("_Toc1").replace("</w:hyperlink></w:p>", "</w:hyperlink></w:p><w:p/>");
+      assert.deepEqual(retargeted, a);
+      assert.deepEqual(await readDocument(await wordWith(folder, spaced)), a);
     }));
 
   it("keeps the layout when a bookmark sits inside a link", () =>
