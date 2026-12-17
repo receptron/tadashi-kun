@@ -54,7 +54,6 @@ const BLOCK_TAGS = new Set([
   "ul",
 ]);
 const CELL_TAGS = new Set(["td", "th"]);
-const ROW_TAGS = new Set(["table", "caption", "tr"]);
 const ROW_GROUP_TAGS = new Set(["thead", "tbody", "tfoot"]);
 // A template's rows belong to no table on the page, so they get a table state of their own.
 const TABLE_SCOPES = new Set(["table", "template"]);
@@ -98,6 +97,8 @@ type Collector = {
   // One entry per open cell, so a cell nested inside does not reset the one around it.
   cellHasText: boolean[];
   cellIndents: string[];
+  tablesInCells: boolean[];
+  rowsInCellTables: number[];
   preDepth: number;
   visibleText: number;
   scripts: OpenScript[];
@@ -118,10 +119,54 @@ const pushTablePart = (state: Collector, part: string): void => {
 };
 
 // A row is one line, but a second paragraph inside one cell is a line of its own.
-// A nested table's rows are its own lines, so only a cell's own later lines keep its column.
+// A table inside a cell stays on the cell's line, so the cells after it keep their columns.
+const IN_CELL_TABLE_OPEN = "[";
+const IN_CELL_TABLE_CLOSE = "]";
+const IN_CELL_ROW_SEPARATOR = " / ";
+
+const inCellTableBreak = (state: Collector, name: string): string => {
+  const rows = state.rowsInCellTables.length - 1;
+  if (name !== "tr") return " ";
+  state.rowsInCellTables[rows] = (state.rowsInCellTables[rows] ?? 0) + 1;
+  return state.rowsInCellTables[rows] > 1 ? IN_CELL_ROW_SEPARATOR : "";
+};
+
 const blockBreak = (state: Collector, name: string): string => {
+  if (state.rowsInCellTables.length > 0) return inCellTableBreak(state, name);
   if (state.cellHasText.at(-1) === false) return " ";
-  return ROW_TAGS.has(name) ? "\n" : `\n${state.cellIndents.at(-1) ?? ""}`;
+  const cellBreak = `\n${state.cellIndents.at(-1) ?? ""}`;
+  // Nested blocks with nothing visible between them start one line, not one each.
+  return lastLaidOut(state) === cellBreak ? "" : cellBreak;
+};
+
+const isSpacing = (part: string): boolean => part.trim().length === 0;
+
+// Scanned from the end, so a long document does not pay for every part on each break.
+const lastLaidOut = (state: Collector): string | undefined => {
+  let index = state.parts.length - 1;
+  while (index >= 0 && isSpacing(state.parts[index] ?? "")) index -= 1;
+  return state.parts[index];
+};
+
+const openTableIn = (state: Collector, name: string): void => {
+  if (!TABLE_SCOPES.has(name)) return;
+  openTable(state.table);
+  const inCell = name === "table" && state.cellHasText.length > 0;
+  state.tablesInCells.push(inCell);
+  if (!inCell) return;
+  push(state, ` ${IN_CELL_TABLE_OPEN}`);
+  state.rowsInCellTables.push(0);
+};
+
+const opensTableInCell = (state: Collector, name: string): boolean =>
+  name === "table" && state.tablesInCells.at(-1) === true;
+
+const closeTableIn = (state: Collector, name: string): void => {
+  if (!TABLE_SCOPES.has(name)) return;
+  closeTable(state.table);
+  if (state.tablesInCells.pop() !== true) return;
+  state.rowsInCellTables.pop();
+  push(state, IN_CELL_TABLE_CLOSE);
 };
 
 const breakFor = (state: Collector, name: string): string =>
@@ -134,14 +179,15 @@ const onOpen = (state: Collector, name: string, attributes: Record<string, strin
   if (name === "pre") state.preDepth += 1;
   openScript(state, name);
   markCheckbox(state, name, attributes);
-  if (TABLE_SCOPES.has(name)) openTable(state.table);
+  openTableIn(state, name);
   endGroup(state, name);
   if (name === "tr") openRow(state.table, isHidden(state));
   if (CELL_TAGS.has(name)) {
     pushTablePart(state, openCell(state.table, isHidden(state), attributes));
     state.cellHasText.push(false);
     state.cellIndents.push(cellIndent(state.table, isHidden(state)));
-  } else if (BLOCK_TAGS.has(name)) push(state, breakFor(state, name));
+  } else if (BLOCK_TAGS.has(name) && !opensTableInCell(state, name))
+    push(state, breakFor(state, name));
 };
 
 const CHECKED_MARK = "☑";
@@ -179,7 +225,7 @@ const closeTableParts = (state: Collector, name: string): void => {
   if (CELL_TAGS.has(name)) pushTablePart(state, closeCell(state.table, isHidden(state)));
   endGroup(state, name);
   if (name === "tr") pushTablePart(state, closeRow(state.table));
-  if (TABLE_SCOPES.has(name)) closeTable(state.table);
+  closeTableIn(state, name);
 };
 
 const onClose = (state: Collector, name: string): void => {
@@ -217,6 +263,8 @@ const newCollector = (options: HtmlTextOptions): Collector => ({
   hiddenDepth: 0,
   cellHasText: [],
   cellIndents: [],
+  tablesInCells: [],
+  rowsInCellTables: [],
   preDepth: 0,
   visibleText: 0,
   scripts: [],

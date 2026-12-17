@@ -49,7 +49,7 @@ describe("freeTextContents", () => {
 });
 
 describe("htmlToText table cells", () => {
-  it("counts visible cells only, and keeps rows of nested tables apart", () => {
+  it("counts visible cells only, and writes a table in a cell on that cell's line", () => {
     assert.equal(
       htmlToText("<table><tr><td>a</td><td hidden>b</td><td>c</td></tr></table>"),
       "a | c",
@@ -61,16 +61,21 @@ describe("htmlToText table cells", () => {
     const twoRows = "<table><tr><td>x</td></tr><tr><td>y</td></tr></table>";
     assert.equal(
       htmlToText(`<table><tr><td>a</td><td>${twoRows}</td><td>○</td></tr></table>`),
-      "a | x\ny | ○",
+      "a | [ x / y ] | ○",
     );
     const nested = "<table><tr><td>x</td><td>y</td></tr></table>";
     assert.equal(
       htmlToText(`<table><tr><td>a</td><td><p>b</p>${nested}</td></tr></table>`),
-      "a | b\nx | y",
+      "a | b [ x | y ]",
     );
   });
 
-  it("starts a cell's later paragraph under its own column", () => {
+  it("starts a cell's later paragraph under its own column, once however its blocks nest", () => {
+    const cells = (middle: string): string => `<table><tr><td>A<td><p>B</p>${middle}<td>D</table>`;
+    assert.equal(htmlToText(cells("<div><p>C</p></div>")), "A | B\n| C | D");
+    const first = "<table><tr><td><p>B</p><div><p>C</p></div><td>D</table>";
+    assert.equal(htmlToText(first), "B\nC | D");
+    assert.equal(htmlToText(cells("<div><span hidden>X</span></div><p>C</p>")), "A | B\n| C | D");
     assert.equal(
       htmlToText("<table><tr><td>a</td><td><p>b</p><p>c</p></td></tr></table>"),
       "a | b\n| c",
