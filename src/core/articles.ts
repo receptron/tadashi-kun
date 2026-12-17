@@ -11,8 +11,13 @@ const LINE_LABEL = /^[0-9]+行目$/;
 const ITEM_HEAD =
   /^((?:[0-9０-９]+(?:[.．](?![0-9０-９])|[)）])|[(（][0-9０-９]+[)）]|[\u2460-\u2473]))[\s\u3000]*(.+)$/;
 
+// A cell's later paragraph starts after the separators of the columns before it; cell text always
+// escapes its own "|", so a line can only start with one as a separator, and the number follows.
+const TABLE_CONTINUATION = /^(?:\|[\s\u3000]*)+/;
+const afterColumns = (line: string): string => line.replace(TABLE_CONTINUATION, "");
+
 const byArticleNumber = (line: string, index: number): Article => {
-  const match = ARTICLE_HEAD.exec(line);
+  const match = ARTICLE_HEAD.exec(afterColumns(line));
   return match
     ? { label: match[1].replace(/[\s\u3000]/g, ""), text: match[2] }
     : { label: `${index + 1}行目`, text: line };
@@ -28,7 +33,7 @@ export const splitArticleLines = (text: string): Article[] =>
 
 // Item numbers repeat from section to section, so the line keeps the label unique.
 const withItemNumber = (article: Article): Article => {
-  const match = LINE_LABEL.test(article.label) ? ITEM_HEAD.exec(article.text) : null;
+  const match = LINE_LABEL.test(article.label) ? ITEM_HEAD.exec(afterColumns(article.text)) : null;
   return match
     ? { label: `${match[1]}（${article.label}）`, text: match[2], line: article.text }
     : article;

@@ -68,6 +68,23 @@ describe("splitArticles", () => {
   });
 });
 
+describe("splitArticles on a cell's later paragraph", () => {
+  it("finds a number after the column separators a cell's later paragraph starts with", () => {
+    assert.deepEqual(
+      splitArticles("規程 | 第1条 申請する。\n| 第2条 承認する。\n| | (2) 届け出る。"),
+      [
+        { label: "1行目", text: "規程 | 第1条 申請する。" },
+        { label: "第2条", text: "承認する。" },
+        { label: "(2)（3行目）", text: "届け出る。", line: "| | (2) 届け出る。" },
+      ],
+    );
+    assert.deepEqual(splitArticles("\\| 第3条 A\n第4条 | B"), [
+      { label: "1行目", text: "\\| 第3条 A" },
+      { label: "第4条", text: "| B" },
+    ]);
+  });
+});
+
 describe("splitSentences", () => {
   it("splits after each period and keeps the period", () => {
     assert.deepEqual(splitSentences("申請する。承認する。"), ["申請する。", "承認する。"]);

@@ -202,6 +202,7 @@ describe("readDocumentText on Word checkboxes Word and mammoth read apart", () =
       const { value } = await mammoth.convertToHtml({ path: file });
       assert.match(value, /<input[^>]*type="checkbox"/);
       await assert.rejects(readDocumentText(file), refusesWith(CHECKBOX_VALUE_MESSAGE));
+      assert.match(CHECKBOX_VALUE_MESSAGE, /参照の欄は普通の文字に直して/);
     }));
 
   it("refuses every checkbox shape Word and mammoth could read apart", () =>

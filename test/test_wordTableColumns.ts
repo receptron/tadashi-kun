@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { splitArticles } from "../src/core/articles.js";
 import { readDocumentText } from "../src/node/readDocument.js";
 import { inFolder, wordWith } from "./wordFiles.js";
 
@@ -31,5 +32,19 @@ describe("readDocumentText on a table inside a table cell", () => {
       const flatText = await readDocumentText(await wordWith(folder, flat));
       assert.equal(nestedText.split("\n").at(-1), "旅費 | [ X / Y ] | ☑");
       assert.equal(flatText.split("\n").at(-1), "Y | ☑");
+    }));
+});
+
+describe("readDocumentText on articles written in table cells", () => {
+  it("keeps the number of a cell's later paragraph at the start of its article", () =>
+    inFolder(async (folder) => {
+      const articles = paragraph(said("第1条 申請する。")) + paragraph(said("第2条 承認する。"));
+      const text = await readDocumentText(
+        await wordWith(folder, table(row(textCell("規程") + cell(articles)), 2)),
+      );
+      assert.deepEqual(
+        splitArticles(text).map((article) => article.label),
+        ["1行目", "第2条"],
+      );
     }));
 });
