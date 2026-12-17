@@ -27,7 +27,7 @@ import {
   scanCheckboxes,
 } from "../core/wordCheckboxes.js";
 import { HIDDEN_STYLE_MESSAGE, HIDDEN_TEXT_MESSAGE, hasHiddenText } from "../core/wordHidden.js";
-import { losesRowMerges } from "../core/wordMerges.js";
+import { hasRowMerge } from "../core/wordMerges.js";
 import {
   CELL_MERGING_MESSAGE,
   droppedElements,
@@ -35,7 +35,12 @@ import {
   losesCellMerging,
 } from "../core/wordMessages.js";
 import { wordLayoutDocument } from "../core/wordLayoutTree.js";
-import { APART_STYLE_NAME, JOINED_STYLE_NAME } from "../core/wordTableJoins.js";
+import {
+  APART_CLASS,
+  APART_STYLE_NAME,
+  JOINED_CLASS,
+  JOINED_STYLE_NAME,
+} from "../core/wordTableJoins.js";
 import { hasCdataSection } from "../core/xmlCdata.js";
 import { hasStyledScript, STYLED_SCRIPT_MESSAGE } from "../core/wordStyles.js";
 import {
@@ -105,8 +110,8 @@ const skipImage = mammoth.images.imgElement(() => Promise.resolve({ src: "" }));
 
 const NO_CHECKBOXES: CheckboxTally = { ticked: 0, clear: 0 };
 
-// Whether a part has a merged table mammoth will read unmerged; absent means none.
-type PartCheck = { problem: string | null; checkboxes: CheckboxTally; losesMerges?: boolean };
+// Whether a part has a vertical merge in force, which mammoth can lose; absent means none.
+type PartCheck = { problem: string | null; checkboxes: CheckboxTally; mergesRows?: boolean };
 
 export const CDATA_MESSAGE =
   "Word ファイルの中に、変換の道具が読み飛ばす書き方（CDATA）の文字があって読めません。Word で開いて保存し直してから使ってください";
@@ -118,7 +123,7 @@ const storyCheck = async (xml: string): Promise<PartCheck> => {
   if (hasCdataSection(xml)) return { problem: CDATA_MESSAGE, checkboxes: NO_CHECKBOXES };
   const tree = await readWordTree(xml);
   const { problem, tally } = scanCheckboxes(tree);
-  return { problem, checkboxes: tally, losesMerges: losesRowMerges(tree) };
+  return { problem, checkboxes: tally, mergesRows: hasRowMerge(tree) };
 };
 
 // mammoth does not show comments, so a box in one would only be counted, never read.
@@ -158,7 +163,7 @@ const checkWordParts = async (bytes: Uint8Array): Promise<PartCheck> => {
       return {
         problem: part.problem,
         checkboxes: addTally(earlier.checkboxes, part.checkboxes),
-        losesMerges: earlier.losesMerges === true || part.losesMerges === true,
+        mergesRows: earlier.mergesRows === true || part.mergesRows === true,
       };
     },
     Promise.resolve({ problem: null, checkboxes: NO_CHECKBOXES }),
@@ -198,8 +203,8 @@ const listParagraphs = (kind: "ordered" | "unordered"): string[] =>
 
 const LAYOUT_STYLE_MAP = [
   ...WORD_STYLE_MAP,
-  `table[style-name='${APART_STYLE_NAME}'] => table.apart:fresh`,
-  `table[style-name='${JOINED_STYLE_NAME}'] => table.joined:fresh`,
+  `table[style-name='${APART_STYLE_NAME}'] => table.${APART_CLASS}:fresh`,
+  `table[style-name='${JOINED_STYLE_NAME}'] => table.${JOINED_CLASS}:fresh`,
   ...listParagraphs("ordered"),
   ...listParagraphs("unordered"),
 ];
@@ -220,12 +225,12 @@ const wordHtml = (bytes: Uint8Array, forLayout: boolean) =>
 // An empty paragraph in a cell moves the box below it down a line, so the layout keeps it; the
 // text leaves it out, as it would add a line of bare separators.
 const docxReading = async (bytes: Uint8Array): Promise<HtmlReading> => {
-  const { problem, checkboxes, losesMerges } = await checkWordParts(bytes);
+  const { problem, checkboxes, mergesRows } = await checkWordParts(bytes);
   if (problem !== null) throw new Error(problem);
   const { value, messages } = await wordHtml(bytes, false);
   const dropped = droppedElements(messages);
   if (dropped.length > 0) throw new Error(droppedElementsMessage(dropped));
-  if (losesMerges === true && losesCellMerging(messages)) throw new Error(CELL_MERGING_MESSAGE);
+  if (mergesRows === true && losesCellMerging(messages)) throw new Error(CELL_MERGING_MESSAGE);
   // Any box mammoth drew that the parts do not declare, or the other way round, is a box misread.
   if (!sameTally(checkboxes, drawnCheckboxes(value))) throw new Error(CHECKBOX_VALUE_MESSAGE);
   const withEmpty = await wordHtml(bytes, true);

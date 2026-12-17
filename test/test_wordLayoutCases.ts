@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { htmlToReading } from "../src/core/htmlText.js";
 import { readDocument } from "../src/node/readDocument.js";
-import { BOOKMARK, inFolder, MAIN, tableStyles, wordWith } from "./wordFiles.js";
+import { BOOKMARK, inFolder, MAIN, refusesWith, tableStyles, wordWith } from "./wordFiles.js";
+import { CELL_MERGING_MESSAGE } from "../src/core/wordMessages.js";
 
 const said = (text: string, bold = false): string =>
   `<w:r>${bold ? "<w:rPr><w:b/></w:rPr>" : ""}<w:t>${text}</w:t></w:r>`;
@@ -21,6 +22,16 @@ describe("Word tables against other formats", () => {
       const word = await readDocument(await wordWith(folder, twoTables("", "")));
       const web = htmlToReading(
         "<table><tr><td><p>国内</p></td></tr></table><table><tr><td><p>☑</p></td></tr></table>",
+      );
+      assert.equal(word.text, web.text);
+      assert.notEqual(word.layout, web.layout);
+    }));
+
+  it("tells them from two web tables marked with the same class the reader uses", () =>
+    inFolder(async (folder) => {
+      const word = await readDocument(await wordWith(folder, twoTables("", "")));
+      const web = htmlToReading(
+        '<table><tr><td><p>国内</p></td></tr></table><table class="joined"><tr><td><p>☑</p></td></tr></table>',
       );
       assert.equal(word.text, web.text);
       assert.notEqual(word.layout, web.layout);
@@ -50,23 +61,41 @@ const cleanMerge =
   `<w:tr><w:tc><w:tcPr><w:vMerge w:val="restart"/></w:tcPr>${paragraph(said("海外"))}</w:tc><w:tc>${paragraph(said("A"))}</w:tc></w:tr>` +
   `<w:tr><w:tc><w:tcPr><w:vMerge/></w:tcPr><w:p/></w:tc><w:tc>${paragraph(said("B"))}</w:tc></w:tr></w:tbl>`;
 
-describe("Word merges kept apart from bookmarks in other tables", () => {
-  it("reads a merged table beside an unmerged one with a bookmark in it", () =>
+const GO_BACK = '<w:bookmarkStart w:id="1" w:name="_GoBack"/><w:bookmarkEnd w:id="1"/>';
+const oldMerge =
+  '<w:tcPr><w:tcPrChange w:id="4" w:author="User"><w:tcPr><w:vMerge w:val="restart"/></w:tcPr></w:tcPrChange></w:tcPr>';
+
+describe("Word merges and bookmarks across the document", () => {
+  it("refuses a merged table beside another table with a bookmark between its rows", () =>
     inFolder(async (folder) => {
-      const reading = await readDocument(
-        await wordWith(folder, plainRows(BOOKMARK) + paragraph("") + cleanMerge),
+      await assert.rejects(
+        readDocument(await wordWith(folder, plainRows(BOOKMARK) + paragraph("") + cleanMerge)),
+        refusesWith(CELL_MERGING_MESSAGE),
       );
-      assert.match(reading.text, /海外/);
     }));
 
-  it("reads it when the merged table is in a footnote", () =>
+  it("refuses it when the merged table is in a footnote", () =>
     inFolder(async (folder) => {
       const notes = `<w:footnotes xmlns:w="${MAIN}"><w:footnote w:id="1">${cleanMerge}</w:footnote></w:footnotes>`;
       const body = plainRows(BOOKMARK) + paragraph('<w:r><w:footnoteReference w:id="1"/></w:r>');
-      const reading = await readDocument(
-        await wordWith(folder, body, { "word/footnotes.xml": notes }),
+      await assert.rejects(
+        readDocument(await wordWith(folder, body, { "word/footnotes.xml": notes })),
+        refusesWith(CELL_MERGING_MESSAGE),
       );
-      assert.match(reading.text, /国内/);
+    }));
+
+  it("reads a merged table with Word's own return bookmark between its rows", () =>
+    inFolder(async (folder) => {
+      const merged = cleanMerge.replace("</w:tr><w:tr>", `</w:tr>${GO_BACK}<w:tr>`);
+      const reading = await readDocument(await wordWith(folder, merged));
+      assert.deepEqual(reading, await readDocument(await wordWith(folder, cleanMerge)));
+    }));
+
+  it("reads a bookmark between rows when the only merge is tracked history", () =>
+    inFolder(async (folder) => {
+      const history = plainRows(BOOKMARK).replace("<w:tc>", `<w:tc>${oldMerge}`);
+      const reading = await readDocument(await wordWith(folder, history));
+      assert.match(reading.text, /☑/);
     }));
 });
 

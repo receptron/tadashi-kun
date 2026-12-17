@@ -35,14 +35,17 @@ const withoutBookmarks = (node: unknown): unknown => {
 const prepare = (node: unknown): unknown => markApartTables(joinLinks(withoutBookmarks(node)));
 
 // Word's own note numbers are internal; the reader sees only their order.
-const referenceOrder = (node: unknown, order: Map<string, string>): Map<string, string> => {
-  if (isNoteReference(node) && !order.has(noteKey(node))) {
-    const sameType = [...order.keys()].filter((key) => key.startsWith(`${node.noteType}:`));
-    order.set(noteKey(node), String(sameType.length + 1));
+type NoteOrder = { numbers: Map<string, string>; counts: Map<string, number> };
+
+const referenceOrder = (node: unknown, order: NoteOrder): Map<string, string> => {
+  if (isNoteReference(node) && !order.numbers.has(noteKey(node))) {
+    const count = (order.counts.get(node.noteType) ?? 0) + 1;
+    order.counts.set(node.noteType, count);
+    order.numbers.set(noteKey(node), String(count));
   }
   if (isNode(node) && Array.isArray(node.children))
     node.children.forEach((child) => referenceOrder(child, order));
-  return order;
+  return order.numbers;
 };
 
 const renumber = (node: unknown, order: Map<string, string>): unknown => {
@@ -79,7 +82,7 @@ const noteResolver = (document: Record<string, unknown>, order: Map<string, stri
 
 export const wordLayoutDocument = (document: unknown): unknown => {
   if (!isNode(document)) return document;
-  const order = referenceOrder(document, new Map());
+  const order = referenceOrder(document, { numbers: new Map(), counts: new Map() });
   const prepared = renumber(prepare(document), order);
   return isNode(prepared) ? { ...prepared, notes: noteResolver(document, order) } : prepared;
 };

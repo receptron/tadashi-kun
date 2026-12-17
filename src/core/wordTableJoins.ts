@@ -1,8 +1,10 @@
 // Word draws two tables with nothing between them as one table when they share a style, and
 // as two otherwise. Every such boundary is marked with what Word does there, so a move across it
-// counts whichever way it goes, and a Word table never matches two tables from another format.
+// counts whichever way it goes; the layout turns the joined mark into an entry of Word's own.
 export const APART_STYLE_NAME = "tadashi-kun table apart";
 export const JOINED_STYLE_NAME = "tadashi-kun table joined";
+export const APART_CLASS = "apart";
+export const JOINED_CLASS = "joined";
 
 type WordElement = { type: string; children?: unknown[]; styleId?: unknown; styleName?: unknown };
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { losesRowMerges } from "../src/core/wordMerges.js";
+import { hasRowMerge } from "../src/core/wordMerges.js";
 
 const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const element = (local: string, children: unknown[] = [], namespace = W) => ({
@@ -9,61 +9,28 @@ const element = (local: string, children: unknown[] = [], namespace = W) => ({
   attributes: {},
   children,
 });
-const cell = (merged: boolean) =>
-  element("tc", merged ? [element("tcPr", [element("vMerge")])] : [element("p")]);
-const row = (merged: boolean) => element("tr", [cell(merged)]);
-const table = (between: unknown[], merged: boolean) =>
-  element("tbl", [element("tblPr"), element("tblGrid"), row(merged), ...between, row(merged)]);
-const body = (...children: unknown[]) => element("document", [element("body", children)]);
-const BOOKMARK = element("bookmarkStart");
+const cellWith = (properties: unknown[]) =>
+  element("tc", [element("tcPr", properties), element("p")]);
+const body = (...children: unknown[]) =>
+  element("document", [element("body", [element("tbl", [element("tr", children)])])]);
 
-describe("losesRowMerges", () => {
-  it("finds a merged table with something mammoth reads between its rows", () => {
-    assert.equal(losesRowMerges(body(table([BOOKMARK], true))), true);
+describe("hasRowMerge", () => {
+  it("finds a merge in force", () => {
+    assert.equal(hasRowMerge(body(cellWith([element("vMerge")]))), true);
   });
 
-  it("finds one between cells of a row", () => {
-    const interrupted = element("tbl", [
-      element("tr", [cell(true), BOOKMARK, cell(false)]),
-      row(true),
-    ]);
-    assert.equal(losesRowMerges(body(interrupted)), true);
+  it("ignores a merge kept only as tracked history", () => {
+    const history = element("tcPrChange", [element("tcPr", [element("vMerge")])]);
+    assert.equal(hasRowMerge(body(cellWith([history]))), false);
   });
 
-  it("passes a merged table with only what mammoth reads past between rows", () => {
-    ["bookmarkEnd", "proofErr", "commentRangeStart", "trPr"].forEach((local) =>
-      assert.equal(losesRowMerges(body(table([element(local)], true))), false, local),
-    );
+  it("finds a merge in force beside history", () => {
+    const history = element("tcPrChange", [element("tcPr", [element("vMerge")])]);
+    assert.equal(hasRowMerge(body(cellWith([history]), cellWith([element("vMerge")]))), true);
   });
 
-  it("passes an interrupted table with no merge, beside a merged one", () => {
-    assert.equal(
-      losesRowMerges(body(table([BOOKMARK], false), element("p"), table([], true))),
-      false,
-    );
-  });
-
-  it("judges a nested table on its own", () => {
-    const nested = table([BOOKMARK], false);
-    const outer = element("tbl", [element("tr", [element("tc", [nested])]), row(true)]);
-    assert.equal(losesRowMerges(body(outer)), false);
-    const mergedInside = element("tbl", [
-      element("tr", [element("tc", [table([BOOKMARK], true)])]),
-    ]);
-    assert.equal(losesRowMerges(body(mergedInside)), true);
-    const mergedAround = element("tbl", [
-      row(true),
-      element("tr", [element("tc", [nested])]),
-      row(true),
-    ]);
-    assert.equal(losesRowMerges(body(mergedAround)), false);
-  });
-
-  it("counts an element from another namespace as an interruption", () => {
-    assert.equal(losesRowMerges(body(table([element("tr", [], "urn:other")], true))), true);
-  });
-
-  it("finds nothing in a part with no table", () => {
-    assert.equal(losesRowMerges(body(element("p", [element("vMerge")]))), false);
+  it("ignores a vMerge from another namespace, and a part with none", () => {
+    assert.equal(hasRowMerge(body(cellWith([element("vMerge", [], "urn:other")]))), false);
+    assert.equal(hasRowMerge(body(cellWith([]))), false);
   });
 });

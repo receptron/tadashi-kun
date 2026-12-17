@@ -25,18 +25,22 @@ const linkOutside = (node: unknown): unknown => {
   return { ...only, children: [{ ...node, children: only.children }] };
 };
 
-const mergeNeighbours = (merged: unknown[], child: unknown): unknown[] => {
-  const previous = merged.at(-1);
-  if (!isLink(previous) || !isLink(child) || !sameTarget(previous, child))
-    return [...merged, child];
-  return [
-    ...merged.slice(0, -1),
-    { ...previous, children: [...previous.children, ...child.children] },
-  ];
+// Builds into arrays it owns, so a long run of siblings is not copied once per child.
+const mergeNeighbours = (children: unknown[]): unknown[] => {
+  const merged: unknown[] = [];
+  children.forEach((child) => {
+    const previous = merged.at(-1);
+    if (isLink(previous) && isLink(child) && sameTarget(previous, child)) {
+      previous.children.push(...child.children);
+    } else {
+      merged.push(isLink(child) ? { ...child, children: [...child.children] } : child);
+    }
+  });
+  return merged;
 };
 
 export const joinLinks = (node: unknown): unknown => {
   if (!isNode(node) || !Array.isArray(node.children)) return node;
   const children = node.children.map((child) => linkOutside(joinLinks(child)));
-  return { ...node, children: children.reduce<unknown[]>(mergeNeighbours, []) };
+  return { ...node, children: mergeNeighbours(children) };
 };
