@@ -7,8 +7,8 @@ import { binaryKind, binaryKindMessage } from "../core/binarySignature.js";
 import { decodeText } from "../core/decodeText.js";
 import { chooseFormat, type DocumentFormat } from "../core/documentFormat.js";
 import { formProblem } from "../core/htmlForms.js";
-import { htmlToText } from "../core/htmlText.js";
-import { markdownToText } from "../core/markdownText.js";
+import { htmlToReading, type HtmlReading } from "../core/htmlText.js";
+import { markdownToReading } from "../core/markdownText.js";
 import {
   filledFieldNames,
   filledFieldsMessage,
@@ -147,13 +147,18 @@ const checkWordParts = async (bytes: Uint8Array): Promise<PartCheck> => {
 // A page or column break separates words as much as a line break does.
 const WORD_STYLE_MAP = ["br[type='page'] => br:fresh", "br[type='column'] => br:fresh"];
 
-const webPageText = (html: string): string => {
+// Text and PDF files carry no layout to keep.
+export type DocumentReading = { text: string; layout: string | null };
+
+const plainReading = (text: string): DocumentReading => ({ text, layout: null });
+
+const webPageReading = (html: string): HtmlReading => {
   const problem = formProblem(html);
   if (problem !== null) throw new Error(problem);
-  return htmlToText(html);
+  return htmlToReading(html);
 };
 
-const docxText = async (bytes: Uint8Array): Promise<string> => {
+const docxReading = async (bytes: Uint8Array): Promise<HtmlReading> => {
   const { problem, checkboxes } = await checkWordParts(bytes);
   if (problem !== null) throw new Error(problem);
   const { value, messages } = await mammoth.convertToHtml(
@@ -165,17 +170,17 @@ const docxText = async (bytes: Uint8Array): Promise<string> => {
   if (dropped.length > 0) throw new Error(droppedElementsMessage(dropped));
   // Any box mammoth drew that the parts do not declare, or the other way round, is a box misread.
   if (!sameTally(checkboxes, drawnCheckboxes(value))) throw new Error(CHECKBOX_VALUE_MESSAGE);
-  return htmlToText(value, { lineBreak: "space", checkboxes: "mark", rowGroups: "joined" });
+  return htmlToReading(value, { lineBreak: "space", checkboxes: "mark", rowGroups: "joined" });
 };
 
 const BINARY_NAMES: Partial<Record<DocumentFormat, string>> = { pdf: "PDF", docx: "Word" };
 
 // A broken or mislabelled file surfaces as a library error; say which format was expected.
-const binaryText = async (
-  read: () => Promise<string>,
+const binaryReading = async (
+  read: () => Promise<DocumentReading>,
   format: DocumentFormat,
   file: string,
-): Promise<string> => {
+): Promise<DocumentReading> => {
   try {
     return await read();
   } catch (error) {
@@ -191,16 +196,21 @@ const convert = async (
   format: DocumentFormat,
   bytes: Uint8Array,
   file: string,
-): Promise<string> => {
-  if (format === "pdf") return binaryText(() => pdfText(bytes), format, file);
-  if (format === "docx") return binaryText(() => docxText(bytes), format, file);
+): Promise<DocumentReading> => {
+  if (format === "pdf")
+    return binaryReading(async () => plainReading(await pdfText(bytes)), format, file);
+  if (format === "docx") return binaryReading(() => docxReading(bytes), format, file);
   const text = textOf(bytes, file);
-  if (format === "markdown") return markdownToText(text);
-  return format === "html" ? webPageText(text) : text;
+  if (format === "markdown") return markdownToReading(text);
+  return format === "html" ? webPageReading(text) : plainReading(text);
 };
 
-const requireWords = (text: string, format: DocumentFormat, file: string): string => {
-  if (format === "text" || text.trim().length > 0) return text;
+const requireWords = (
+  reading: DocumentReading,
+  format: DocumentFormat,
+  file: string,
+): DocumentReading => {
+  if (format === "text" || reading.text.trim().length > 0) return reading;
   const hint = format === "pdf" ? "（画像だけの PDF かもしれません）" : "";
   throw new UnreadableDocument(`文章から文字を取り出せませんでした: ${file}${hint}`);
 };
@@ -213,10 +223,13 @@ const refuseOversized = async (file: string): Promise<void> => {
     );
 };
 
-export const readDocumentText = async (file: string): Promise<string> => {
+export const readDocument = async (file: string): Promise<DocumentReading> => {
   const choice = chooseFormat(file);
   if (!choice.ok) throw new UnreadableDocument(choice.message);
   await refuseOversized(file);
   const bytes = new Uint8Array(await readFile(file));
   return requireWords(await convert(choice.format, bytes, file), choice.format, file);
 };
+
+export const readDocumentText = async (file: string): Promise<string> =>
+  (await readDocument(file)).text;

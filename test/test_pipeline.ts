@@ -222,6 +222,18 @@ describe("formalizeStep", () => {
     assert.equal(prompts.length, 0);
   });
 
+  it("refuses answers saved in another layout of the same text, and keeps older saves", async () => {
+    const answered = loadExampleState("出張規程.tadashi.json");
+    const inLayout = { ...answered, sourceDigest: sourceDigest(sourceText, "<p") };
+    const refused = deps({ generate: fakeGenerate({ formalizations: [] }) });
+    await assert.rejects(formalizeStep(sourceText, inLayout, refused, "<table"), /前の文章/);
+    const rebuilt = loadExample("出張規程-修正版.tadashi.json");
+    const older = { ...answered, sourceDigest: sourceDigest(sourceText) };
+    const generate = fakeGenerate({ formalizations: [rebuilt] });
+    const after = await formalizeStep(sourceText, older, deps({ generate }), "<table");
+    assert.equal(after.sourceDigest, sourceDigest(sourceText, "<table"));
+  });
+
   it("rebuilds a formula for a changed text when no answers were saved", async () => {
     const rebuilt = loadExample("出張規程.tadashi.json");
     const generate = fakeGenerate({ formalizations: [rebuilt] });

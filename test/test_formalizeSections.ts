@@ -79,12 +79,17 @@ const longState = (overrides: Partial<State> = {}): State => ({
 const reloaded = (state: State | undefined): State =>
   stateSchema.parse(JSON.parse(JSON.stringify(state ?? longState())));
 
-const run = async (state: State, fake: Fake = {}, confirms: boolean[] = []) => {
+const run = async (
+  state: State,
+  fake: Fake = {},
+  confirms: boolean[] = [],
+  layout: string | null = null,
+) => {
   const prompts: Prompt[] = [];
   const { saved, save } = recorder();
   const io = fakeIo({ confirms, inputs: [] });
   const generate = formalizeGenerate(prompts, fake);
-  const result = await formalizeStep(longText, state, deps({ io, save, generate }));
+  const result = await formalizeStep(longText, state, deps({ io, save, generate }), layout);
   return { prompts, saved, io, result };
 };
 
@@ -256,6 +261,21 @@ describe("formalizeStep continuing a long document", () => {
     const first = await run(longState());
     const { prompts } = await run(reloaded(first.saved[1]), {}, [false]);
     assert.equal(prompts.length, 3);
+  });
+
+  it("continues from a checkpoint saved before layouts were kept", async () => {
+    const first = await run(longState());
+    const { prompts, io, result } = await run(reloaded(first.saved[0]), {}, [true], "<p");
+    assert.match(io.confirmed[0] ?? "", /続きから始めますか？/);
+    assert.equal(prompts.length, 2);
+    assert.equal(result.sourceDigest, sourceDigest(longText, "<p"));
+  });
+
+  it("starts over without asking when only the layout moved", async () => {
+    const first = await run(longState(), {}, [], "<p");
+    const { prompts, io } = await run(reloaded(first.saved[0]), {}, [], "<table");
+    assert.equal(prompts.length, 3);
+    assert.ok(!io.confirmed.some((message) => message.includes("続きから")));
   });
 
   it("starts over without asking when the text is not the one it was made from", async () => {

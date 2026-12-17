@@ -13,7 +13,7 @@ import {
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { sourceDigest } from "../src/core/sourceChange.js";
+import { compareSource, sourceDigest } from "../src/core/sourceChange.js";
 import { stateSchema } from "../src/core/state.js";
 import { childEnv, cli, ENOUGH_REPLIES, replies, runCli, runCliWithInput } from "./cliRun.js";
 import { examplePath, fixturePath, loadExample } from "./helpers.js";
@@ -234,8 +234,25 @@ describe("saved work", () => {
       const saved = stateSchema.parse(
         JSON.parse(readFileSync(path.join(dir, "rules.tadashi.json"), "utf8")),
       );
-      assert.equal(saved.sourceDigest, sourceDigest(originalText));
+      assert.equal(compareSource(saved.sourceDigest, originalText), "unchanged");
       assert.equal(saved.sourceFile, "rules.docx");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("check notices a table split in two, though the text read is the same", () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "tadashi-kun-test-"));
+    try {
+      const source = path.join(dir, "rules.md");
+      const top = "第1条 出張は申請する。\n\n| 国内 | 許可 |\n|---|---|\n| 出張 | ☑ |\n";
+      writeFileSync(source, `${top}| 海外 | 禁止 |\n`);
+      assert.equal(runCli("ask", source, "--no-llm", "--yes").status, 0);
+      const unchanged = runCli("check", source, "--no-llm", "--no-lean", "--yes");
+      assert.doesNotMatch(unchanged.stdout, /変わっています/);
+      writeFileSync(source, `${top}\n| 海外 | 禁止 |\n|---|---|\n`);
+      const result = runCli("check", source, "--no-llm", "--no-lean", "--yes");
+      assert.match(result.stdout, /文章が、保存したときから変わっています/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

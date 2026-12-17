@@ -17,7 +17,12 @@ import { candidatesToQuestions, renumberQuestions, toAnswer } from "../core/ques
 import { sectionName, sectionTasks, type SectionTask } from "../core/sections.js";
 import { formalizationSchema, type Formalization } from "../core/schema.js";
 import { analyze, type Analysis } from "../core/solve.js";
-import { hasStaleAnswers, sourceDigest, STALE_ANSWERS_MESSAGE } from "../core/sourceChange.js";
+import {
+  hasStaleAnswers,
+  sameSource,
+  sourceDigest,
+  STALE_ANSWERS_MESSAGE,
+} from "../core/sourceChange.js";
 import {
   questionListSchema,
   type Answer,
@@ -58,7 +63,8 @@ const announceKind = (articles: Article[], io: Io): DocumentKind => {
 // would not belong to the questions. A fresh start has no progress yet.
 const startingProgress = async (state: State, digest: string, deps: Deps): Promise<State> => {
   const { progress: __old, ...fresh } = { ...state, answers: [] };
-  if (state.sourceDigest !== digest || !canContinue(state, deps.generate !== null)) return fresh;
+  if (!sameSource(state.sourceDigest, digest) || !canContinue(state, deps.generate !== null))
+    return fresh;
   const answered = `答えた質問 ${state.answers.length} 問`;
   return (await deps.io.confirm(`前回の続きから始めますか？（${answered}）`)) ? state : fresh;
 };
@@ -188,8 +194,13 @@ const askRemaining = async (state: State, deps: Deps): Promise<State> => {
 
 const finished = ({ progress: __done, ...state }: State): State => state;
 
-export const askStep = async (text: string, state: State, deps: Deps): Promise<State> => {
-  const digest = sourceDigest(text);
+export const askStep = async (
+  text: string,
+  state: State,
+  deps: Deps,
+  layout: string | null = null,
+): Promise<State> => {
+  const digest = sourceDigest(text, layout);
   const { formalizing: __madeFromOldAnswers, ...started } = await startingProgress(
     state,
     digest,
@@ -296,7 +307,7 @@ const OTHER_CUT_MESSAGE =
 const startingFormalizing = async (state: State, digest: string, deps: Deps): Promise<State> => {
   const { formalizing: partial, ...fresh } = state;
   if (partial === undefined) return state;
-  if (state.sourceDigest !== digest) return fresh;
+  if (!sameSource(state.sourceDigest, digest)) return fresh;
   const done = `${partial.sectionCount} 区切りのうち ${partial.sectionsDone} 区切りを式に直し済み`;
   return (await deps.io.confirm(`式に直すのを、前回の続きから始めますか？（${done}）`))
     ? state
@@ -336,17 +347,17 @@ const formalizeSections = async (
 
 const readingOf = (
   text: string,
+  digest: string,
   state: State,
   generate: GenerateJson,
   deps: Deps,
 ): Promise<Formalization> => {
   const articles = splitArticles(text);
   const sections = sectionTasks(articles, [], guessDocumentKind(articles));
-  const digest = sourceDigest(text);
   const partial = state.formalizing;
   if (
     partial !== undefined &&
-    state.sourceDigest === digest &&
+    sameSource(state.sourceDigest, digest) &&
     partial.sectionCount !== sections.length
   )
     throw new Error(OTHER_CUT_MESSAGE);
@@ -355,14 +366,20 @@ const readingOf = (
     : formalizeSections(state, digest, sections, generate, deps);
 };
 
-export const formalizeStep = async (text: string, state: State, deps: Deps): Promise<State> => {
+export const formalizeStep = async (
+  text: string,
+  state: State,
+  deps: Deps,
+  layout: string | null = null,
+): Promise<State> => {
   if (deps.generate === null)
     throw new Error("論理式に直すには言語モデルが要ります（--no-llm は使えません）");
   if (isUnfinished(state)) throw new Error(UNFINISHED_MESSAGE);
-  if (hasStaleAnswers(state, text)) throw new Error(STALE_ANSWERS_MESSAGE);
-  const formalization = await readingOf(text, state, deps.generate, deps);
+  if (hasStaleAnswers(state, text, layout)) throw new Error(STALE_ANSWERS_MESSAGE);
+  const digest = sourceDigest(text, layout);
+  const formalization = await readingOf(text, digest, state, deps.generate, deps);
   const { formalizing: __finished, ...rest } = state;
-  return { ...rest, sourceDigest: sourceDigest(text), formalization };
+  return { ...rest, sourceDigest: digest, formalization };
 };
 
 const printLeanVerdict = (verdict: LeanVerdict, io: Io): void => {

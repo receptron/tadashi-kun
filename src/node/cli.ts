@@ -20,7 +20,7 @@ import {
 } from "../core/sourceChange.js";
 import { emptyState, stateSchema, type State } from "../core/state.js";
 import { findLean, runLean } from "./lean.js";
-import { readDocumentText, UnreadableDocument } from "./readDocument.js";
+import { readDocument, UnreadableDocument } from "./readDocument.js";
 import { siblingSourcePath } from "./sourcePath.js";
 import { replaceFile } from "./stateFile.js";
 import { createGenerator, isClaudeAvailable, type GenerateJson } from "./llm.js";
@@ -108,26 +108,31 @@ const sourcePath = (paths: Paths, state: State): string =>
     ? paths.source
     : siblingSourcePath(paths.state, state.sourceFile, path, process.cwd());
 
-type SourceRead = { file: string; text: string | null; problem: string | null; missing: boolean };
+type SourceRead = {
+  file: string;
+  text: string | null;
+  layout: string | null;
+  problem: string | null;
+  missing: boolean;
+};
+
+const unread = (file: string, problem: string, missing = false): SourceRead => ({
+  file,
+  text: null,
+  layout: null,
+  problem,
+  missing,
+});
 
 const readSource = async (file: string): Promise<SourceRead> => {
   try {
-    if (!statSync(file).isFile())
-      return { file, text: null, problem: `文章のファイルではありません: ${file}`, missing: false };
-    return { file, text: await readDocumentText(file), problem: null, missing: false };
+    if (!statSync(file).isFile()) return unread(file, `文章のファイルではありません: ${file}`);
+    return { file, ...(await readDocument(file)), problem: null, missing: false };
   } catch (error) {
-    if (error instanceof UnreadableDocument)
-      return { file, text: null, problem: error.message, missing: false };
-    if (isMissing(error))
-      return {
-        file,
-        text: null,
-        problem: `文章のファイルが見つかりません: ${file}`,
-        missing: true,
-      };
+    if (error instanceof UnreadableDocument) return unread(file, error.message);
+    if (isMissing(error)) return unread(file, `文章のファイルが見つかりません: ${file}`, true);
     const reason = error instanceof Error ? error.message : String(error);
-    const problem = `文章のファイルを読み込めません: ${file}（${reason}）`;
-    return { file, text: null, problem, missing: false };
+    return unread(file, `文章のファイルを読み込めません: ${file}（${reason}）`);
   }
 };
 
@@ -224,7 +229,7 @@ const reportReuse = (plan: StepPlan, command: Command, state: State, io: Io): vo
 const refuseEarly = (plan: StepPlan, state: State, source: SourceRead, values: Options): void => {
   if (plan.ask || plan.formalize) requireText(source);
   if (plan.formalize && !plan.ask && isUnfinished(state)) throw new Error(UNFINISHED_MESSAGE);
-  if (plan.formalize && !plan.ask && hasStaleAnswers(state, source.text))
+  if (plan.formalize && !plan.ask && hasStaleAnswers(state, source.text, source.layout))
     throw new Error(STALE_ANSWERS_MESSAGE);
   if (plan.formalize && values["no-llm"])
     throw new Error("論理式に直すには言語モデルが要ります（--no-llm は使えません）");
@@ -246,10 +251,12 @@ const runSteps = async (
   deps: Deps,
 ): Promise<number> => {
   const text = plan.ask || plan.formalize ? requireText(source) : "";
-  const asked = plan.ask ? withSourceFile(paths, await askStep(text, state, deps)) : state;
+  const asked = plan.ask
+    ? withSourceFile(paths, await askStep(text, state, deps, source.layout))
+    : state;
   if (plan.ask) await saveState(paths, asked);
   const formalized = plan.formalize
-    ? withSourceFile(paths, await formalizeStep(text, asked, deps))
+    ? withSourceFile(paths, await formalizeStep(text, asked, deps, source.layout))
     : asked;
   if (plan.formalize) await saveState(paths, formalized);
   return plan.verify ? exitCodeFor(await verifyStep(formalized, deps)) : 0;
@@ -263,7 +270,7 @@ const runCommand = async (
 ): Promise<number> => {
   const state = await loadState(paths);
   const source = await readSource(sourcePath(paths, state));
-  const status = compareSource(state.sourceDigest, source.text);
+  const status = compareSource(state.sourceDigest, source.text, source.layout);
   const plan = planSteps(command, state, status, !values["no-llm"]);
   refuseUnreadableCheck(command, source);
   reportUnreadable(source, io);

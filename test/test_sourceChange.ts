@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { splitArticles } from "../src/core/articles.js";
-import { compareSource, sourceDigest } from "../src/core/sourceChange.js";
+import {
+  compareSource,
+  hasStaleAnswers,
+  sameSource,
+  sourceDigest,
+} from "../src/core/sourceChange.js";
 import { examplePath } from "./helpers.js";
 
 const original = "第1条 出張する場合は、事前に申請する。\n第2条 日帰りの出張は、申請を要しない。\n";
@@ -64,7 +69,7 @@ describe("compareSource", () => {
     );
     const texts = [original, ...edited];
     const articleLists = new Set(texts.map((text) => JSON.stringify(splitArticles(text))));
-    const digests = new Set(texts.map(sourceDigest));
+    const digests = new Set(texts.map((text) => sourceDigest(text)));
     assert.equal(digests.size, articleLists.size);
   });
 
@@ -90,5 +95,58 @@ describe("compareSource against digests already saved", () => {
       ["手順\n１．準備する。\n（２）片付ける。", "articles-cyrb53-v2:1b730b0143d952"],
     ];
     saved.forEach(([text, digest]) => assert.equal(compareSource(digest, text), "unchanged"));
+  });
+});
+
+describe("compareSource with the layout a document was read in", () => {
+  const layout = '<table\n<tr\n<td  \nt"☑"';
+  const moved = '<table\n<tr\n<td 2 \nt"☑"';
+
+  it("notices a layout change when the text is the same, and a text change in the same layout", () => {
+    const saved = sourceDigest(original, layout);
+    assert.equal(compareSource(saved, original, layout), "unchanged");
+    assert.equal(compareSource(saved, original, moved), "changed");
+    assert.equal(compareSource(saved, original.replace("事前に", "事後に"), layout), "changed");
+  });
+
+  it("compares only the text when either side was read without a layout", () => {
+    const textOnly = sourceDigest(original);
+    assert.equal(compareSource(textOnly, original, layout), "unchanged");
+    assert.equal(compareSource(textOnly, original.replace("事前に", "事後に"), layout), "changed");
+    assert.equal(compareSource(sourceDigest(original, layout), original), "unchanged");
+    assert.equal(compareSource(sourceDigest(original, layout), "第1条 別。"), "changed");
+  });
+
+  it("keeps the text part as it was, so earlier digests still compare", () => {
+    assert.ok(sourceDigest(original, layout).startsWith(`${sourceDigest(original)};layout-`));
+    assert.notEqual(sourceDigest(original, layout), sourceDigest(original, moved));
+    assert.equal(sourceDigest(original, layout), sourceDigest(original, layout));
+  });
+
+  it("keeps no text of the layout in the digest", () => {
+    const digest = sourceDigest(original, `${layout}\nt"出張の申請"`);
+    assert.doesNotMatch(digest, /出張|申請|table|☑/);
+  });
+
+  it("treats an empty layout as a real layout", () => {
+    assert.equal(compareSource(sourceDigest(original, ""), original, ""), "unchanged");
+    assert.equal(compareSource(sourceDigest(original, ""), original, layout), "changed");
+  });
+
+  it("is not the same source when nothing was saved or the saved layout part is foreign", () => {
+    const current = sourceDigest(original, layout);
+    assert.equal(sameSource(undefined, current), false);
+    assert.equal(sameSource(`${sourceDigest(original)};other`, current), false);
+    assert.equal(
+      compareSource(`other;${current.split(";")[1] ?? ""}`, original, layout),
+      "unknown",
+    );
+  });
+
+  it("calls answers stale when only the layout moved", () => {
+    const saved = { sourceDigest: sourceDigest(original, layout), answers: [{}] };
+    assert.equal(hasStaleAnswers(saved, original, moved), true);
+    assert.equal(hasStaleAnswers(saved, original, layout), false);
+    assert.equal(hasStaleAnswers({ ...saved, answers: [] }, original, moved), false);
   });
 });
