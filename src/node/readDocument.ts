@@ -27,7 +27,12 @@ import {
   scanCheckboxes,
 } from "../core/wordCheckboxes.js";
 import { HIDDEN_STYLE_MESSAGE, HIDDEN_TEXT_MESSAGE, hasHiddenText } from "../core/wordHidden.js";
-import { droppedElements, droppedElementsMessage } from "../core/wordMessages.js";
+import {
+  CELL_MERGING_MESSAGE,
+  droppedElements,
+  droppedElementsMessage,
+  losesCellMerging,
+} from "../core/wordMessages.js";
 import { APART_STYLE_NAME, markApartTables } from "../core/wordTableJoins.js";
 import { hasCdataSection } from "../core/xmlCdata.js";
 import { hasStyledScript, STYLED_SCRIPT_MESSAGE } from "../core/wordStyles.js";
@@ -174,9 +179,19 @@ const WORD_READING = {
 } as const;
 
 // The text reading leaves tables as they are; only the layout marks where Word starts a new one.
+// A list paragraph stays its own paragraph, so an empty one before a box still counts.
+const LIST_LEVELS = 9;
+const listParagraphs = (kind: "ordered" | "unordered"): string[] =>
+  Array.from(
+    { length: LIST_LEVELS },
+    (_, index) => `p:${kind}-list(${index + 1}) => p.${kind}${index + 1}:fresh`,
+  );
+
 const LAYOUT_STYLE_MAP = [
   ...WORD_STYLE_MAP,
   `table[style-name='${APART_STYLE_NAME}'] => table.apart:fresh`,
+  ...listParagraphs("ordered"),
+  ...listParagraphs("unordered"),
 ];
 
 const wordHtml = (bytes: Uint8Array, forLayout: boolean) =>
@@ -200,6 +215,7 @@ const docxReading = async (bytes: Uint8Array): Promise<HtmlReading> => {
   const { value, messages } = await wordHtml(bytes, false);
   const dropped = droppedElements(messages);
   if (dropped.length > 0) throw new Error(droppedElementsMessage(dropped));
+  if (losesCellMerging(messages)) throw new Error(CELL_MERGING_MESSAGE);
   // Any box mammoth drew that the parts do not declare, or the other way round, is a box misread.
   if (!sameTally(checkboxes, drawnCheckboxes(value))) throw new Error(CHECKBOX_VALUE_MESSAGE);
   const withEmpty = await wordHtml(bytes, true);

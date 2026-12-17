@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { droppedElements, droppedElementsMessage } from "../src/core/wordMessages.js";
+import {
+  droppedElements,
+  droppedElementsMessage,
+  losesCellMerging,
+} from "../src/core/wordMessages.js";
 
 describe("droppedElements", () => {
   it("names each element mammoth dropped, once", () => {
@@ -23,5 +27,23 @@ describe("droppedElements", () => {
 
   it("explains how to get a readable file", () => {
     assert.match(droppedElementsMessage(["w:ruby"]), /w:ruby.*PDF かテキストで保存し直して/);
+  });
+});
+
+describe("losesCellMerging", () => {
+  const warning = (message: string) => ({ type: "warning", message });
+
+  it("tells when mammoth gave up on a table's merged cells", () => {
+    [
+      "unexpected non-row element in table, cell merging may be incorrect",
+      "unexpected non-cell element in table row, cell merging may be incorrect",
+    ].forEach((message) =>
+      assert.equal(losesCellMerging([warning("other"), warning(message)]), true),
+    );
+  });
+
+  it("passes other messages and none", () => {
+    assert.equal(losesCellMerging([]), false);
+    assert.equal(losesCellMerging([warning("An unrecognised element was ignored: w:ruby")]), false);
   });
 });

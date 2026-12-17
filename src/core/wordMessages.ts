@@ -14,5 +14,14 @@ export const droppedElements = (messages: readonly ConversionMessage[]): string[
   ...new Set(messages.flatMap((entry) => droppedName(entry.message) ?? [])),
 ];
 
+// mammoth gives up on a table's merged cells when anything but rows and cells sits between them.
+const MERGING_LOST = /cell merging may be incorrect/;
+
+export const losesCellMerging = (messages: readonly ConversionMessage[]): boolean =>
+  messages.some((entry) => MERGING_LOST.test(entry.message));
+
+export const CELL_MERGING_MESSAGE =
+  "Word の表の行やマスの間に、ただし君が表として読めない印（しおりなど）があり、つながったマスを正しく読めません。Word で表の中のしおりを消して保存し直すか、PDF で保存し直してください";
+
 export const droppedElementsMessage = (elements: readonly string[]): string =>
   `ただし君が読めない部分（${elements.join("、")}）があり、そこの文字が抜けてしまいます。ふりがな（ルビ）や特殊な記号などを外すか、PDF かテキストで保存し直してください`;
