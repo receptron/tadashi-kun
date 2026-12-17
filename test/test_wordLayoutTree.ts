@@ -125,3 +125,23 @@ describe("wordLayoutDocument note endings", () => {
     assert.deepEqual(bodyOf(resolve(prepared, "1")), [said]);
   });
 });
+
+describe("wordLayoutDocument links", () => {
+  it("joins neighbouring links whatever each points to", () => {
+    const run = { type: "run", children: [text] };
+    const linkTo = (href: string) => ({ type: "hyperlink", href, children: [run] });
+    const prepared = wordLayoutDocument(
+      documentOf([{ type: "paragraph", children: [linkTo("https://a.example/"), linkTo("#b")] }]),
+    );
+    const [paragraph] = childrenOf(prepared);
+    assert.deepEqual(childrenOf(paragraph), [
+      {
+        type: "hyperlink",
+        children: [run, run],
+        href: undefined,
+        anchor: "link",
+        targetFrame: undefined,
+      },
+    ]);
+  });
+});
