@@ -105,6 +105,35 @@ describe("answering the question about the read articles", () => {
       });
     },
   );
+});
+
+describe("the question before formalize, and verify", () => {
+  it(
+    "asks before formalize sends the text, even with every answer already saved",
+    { skip: process.platform === "win32" ? "the fake claude is a shebang script" : false },
+    () => {
+      inTempDir((dir) => {
+        const bin = markingClaude(dir);
+        const env = { ...childEnv, PATH: `${bin}${path.delimiter}${childEnv.PATH ?? ""}` };
+        const source = path.join(dir, "出張規程.txt");
+        const state = path.join(dir, "出張規程.tadashi.json");
+        copyFileSync(examplePath("出張規程.txt"), source);
+        copyFileSync(examplePath("出張規程.tadashi.json"), state);
+        const before = readFileSync(state, "utf8");
+        const args = ["--import", "tsx", cli, "formalize", source, "--llm", "claude"];
+        const result = spawnSync(process.execPath, args, {
+          encoding: "utf8",
+          env,
+          input: "y\nn\n",
+        });
+        assert.equal(result.status, 0, result.stderr);
+        assert.ok(result.stdout.includes(SEND_ARTICLES_QUESTION), result.stdout);
+        assert.ok(result.stdout.includes(NOTHING_SENT_MESSAGE), result.stdout);
+        assert.equal(existsSync(path.join(dir, "called")), false);
+        assert.equal(readFileSync(state, "utf8"), before);
+      });
+    },
+  );
 
   it("is not shown by verify, which sends nothing", () => {
     inTempDir((dir) => {
