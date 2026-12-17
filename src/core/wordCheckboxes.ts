@@ -1,6 +1,7 @@
 import { walkHtml } from "./htmlTree.js";
 import {
   attributeValues,
+  isMainElement,
   MAIN_NAMESPACES,
   MARKUP_COMPATIBILITY,
   walkXmlTree,
@@ -401,9 +402,6 @@ const RUN_PARTS = [
 const BOX_FIELD_PARTS = new Set([...RUN_PARTS, "fldChar", "instrText"]);
 const CONTENT_PARTS = new Set(RUN_PARTS);
 
-const isPartOf = (parts: Set<string>, element: Name): boolean =>
-  MAIN_NAMESPACES.has(element.namespace) && parts.has(element.local);
-
 const FIELD_PARTS = new Set(["fldChar", "instrText"]);
 
 // Word shows nothing before a field's separator, but mammoth prints any text, symbol, break or
@@ -419,7 +417,7 @@ const onFieldCodePart = (scan: CheckboxScan, frame: Frame, parent?: Frame): void
   // mammoth reads nothing in a namespace it does not know, so only its own elements count.
   const readByMammoth =
     MAIN_NAMESPACES.has(frame.name.namespace) || frame.name.namespace === MARKUP_COMPATIBILITY;
-  if (readByMammoth && !isPartOf(FIELD_CODE_PARTS, frame.name)) refuseFieldCode(scan);
+  if (readByMammoth && !isMainElement(frame.name, FIELD_CODE_PARTS)) refuseFieldCode(scan);
 };
 
 // mammoth drops a deleted table row whole; its mark sits in the row's properties.
@@ -443,9 +441,9 @@ const isMisplaced = (scan: CheckboxScan, element: Name, frame: Frame, parent?: F
   if (parent?.inBox === true && !isCheckbox(parent.name)) return true;
   if (frame.skipped || parent?.inProperties === true || parent?.inFieldCharacter === true)
     return false;
-  if (scan.openBoxFields > 0 && !isPartOf(BOX_FIELD_PARTS, element)) return true;
+  if (scan.openBoxFields > 0 && !isMainElement(element, BOX_FIELD_PARTS)) return true;
   if (parent?.content === undefined || parent.underProperties) return false;
-  return !isPartOf(CONTENT_PARTS, element) && !isBlockPart(element, parent);
+  return !isMainElement(element, CONTENT_PARTS) && !isBlockPart(element, parent);
 };
 
 // Word writes a box placed as a whole paragraph as one paragraph in the control's content.
@@ -525,7 +523,7 @@ const onFieldPartPlace = (scan: CheckboxScan, element: Name, parent?: Frame): vo
 // Both branches are scanned, so a note referred to from alternate content would be counted twice.
 const ALTERNATE_STRUCTURE = new Set(["footnoteReference", "endnoteReference"]);
 const onAlternateStructure = (scan: CheckboxScan, element: Name, parent?: Frame): void => {
-  if (parent?.alternate === true && isPartOf(ALTERNATE_STRUCTURE, element))
+  if (parent?.alternate === true && isMainElement(element, ALTERNATE_STRUCTURE))
     refuse(scan, ALTERNATE_STRUCTURE_MESSAGE);
 };
 
@@ -533,7 +531,7 @@ const onAlternateStructure = (scan: CheckboxScan, element: Name, parent?: Frame)
 const CONTENT_CONTROL_CHILDREN = new Set(["sdtPr", "sdtEndPr", "sdtContent"]);
 const onContentControlChild = (scan: CheckboxScan, element: Name, parent?: Frame): void => {
   if (parent === undefined || parent.skipped || !isMain(parent.name, "sdt")) return;
-  const allowed = isPartOf(CONTENT_CONTROL_CHILDREN, element);
+  const allowed = isMainElement(element, CONTENT_CONTROL_CHILDREN);
   if (!allowed || parent.seenOnce.includes(element.local))
     refuse(scan, CONTENT_CONTROL_SHAPE_MESSAGE);
   parent.seenOnce.push(element.local);
@@ -547,7 +545,7 @@ const onNoteReference = (
   attributes: Record<string, string>,
   parent?: Frame,
 ): void => {
-  if (!isPartOf(NOTE_REFERENCES, element) || parent?.skipped === true) return;
+  if (!isMainElement(element, NOTE_REFERENCES) || parent?.skipped === true) return;
   const ids = attributeValues(attributes, "id", MAIN_NAMESPACES);
   const key = `${element.local} ${ids.join(" ")}`;
   if (ids.length !== 1 || scan.noteReferences.has(key)) refuse(scan, NOTE_REFERENCE_MESSAGE);
@@ -603,10 +601,10 @@ const onOpen = (scan: CheckboxScan, element: Name, attributes: Record<string, st
 // field must begin and end in one story.
 const STORIES = new Set(["footnote", "endnote", "comment", "tc", "txbxContent", "body"]);
 const storyOf = (scan: CheckboxScan): Frame | undefined =>
-  scan.frames.filter((frame) => isPartOf(STORIES, frame.name)).at(-1);
+  scan.frames.filter((frame) => isMainElement(frame.name, STORIES)).at(-1);
 
 const onStoryClose = (scan: CheckboxScan, frame: Frame): void => {
-  if (isPartOf(STORIES, frame.name) && scan.fields.some((field) => field.story === frame))
+  if (isMainElement(frame.name, STORIES) && scan.fields.some((field) => field.story === frame))
     refuse(scan, FIELD_SHAPE_MESSAGE);
   if (frame.awaitsParagraph) refuse(scan, DELETED_MARK_MESSAGE);
 };
@@ -637,7 +635,7 @@ const onMovedMark = (scan: CheckboxScan, element: Name): void => {
 // only a plain next paragraph beside it is where Word joins it too.
 const QUIET_SIBLINGS = new Set(["bookmarkStart", "bookmarkEnd", "proofErr"]);
 const onAfterDeletedMark = (scan: CheckboxScan, element: Name, parent?: Frame): void => {
-  if (parent?.awaitsParagraph !== true || isPartOf(QUIET_SIBLINGS, element)) return;
+  if (parent?.awaitsParagraph !== true || isMainElement(element, QUIET_SIBLINGS)) return;
   if (!isMain(element, "p")) refuse(scan, DELETED_MARK_MESSAGE);
   parent.awaitsParagraph = false;
 };

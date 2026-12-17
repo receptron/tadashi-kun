@@ -2,16 +2,17 @@ import { attributeValues, isMainElement, MAIN_NAMESPACES, someElement } from "./
 
 // vanish hides text in Word while it stays in the file; a rule there is one the reader never sees.
 // mammoth reads Word's names by namespace, whatever prefix the file binds to it, and so does this.
+// Only one value that is plainly off turns it off; values that disagree are not guessed between.
 const HIDING = new Set(["vanish", "specVanish"]);
 const OFF_VALUES = new Set(["0", "false", "off"]);
 
+const isTurnedOff = (attributes: Record<string, string>): boolean => {
+  const values = attributeValues(attributes, "val", MAIN_NAMESPACES);
+  return values.length === 1 && OFF_VALUES.has(values[0] ?? "");
+};
+
 export const hasHiddenText = (part: unknown): boolean =>
-  someElement(
-    part,
-    (name, attributes) =>
-      isMainElement(name, HIDING) &&
-      !attributeValues(attributes, "val", MAIN_NAMESPACES).some((value) => OFF_VALUES.has(value)),
-  );
+  someElement(part, (name, attributes) => isMainElement(name, HIDING) && !isTurnedOff(attributes));
 
 export const HIDDEN_TEXT_MESSAGE =
   "Word で隠した文字（隠し文字）があります。画面に出ない文字が条文に混ざらないよう、隠し文字を消すか、PDF かテキストで保存し直してください";

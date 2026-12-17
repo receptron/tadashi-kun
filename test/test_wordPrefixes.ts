@@ -46,6 +46,36 @@ describe("hasHiddenText", () => {
   });
 });
 
+describe("hasHiddenText and hasStyledScript on the val attribute itself", () => {
+  const under = (inner: string) =>
+    readWordTree(
+      `<w:root xmlns:w="${MAIN}" xmlns:s="${STRICT}" xmlns:o="${OTHER}">${inner}</w:root>`,
+    );
+  it("reads val only in Word's namespace, decoded, and refuses values that disagree", async () => {
+    const hidden = [
+      '<w:vanish val="0"/>',
+      '<w:vanish o:val="0"/>',
+      '<w:vanish w:val="0" s:val="1"/>',
+      '<w:vanish w:val="0" s:val="0"/>',
+    ];
+    const read = await Promise.all(hidden.map(async (xml) => hasHiddenText(await under(xml))));
+    assert.deepEqual(read, [true, true, true, true]);
+    const off = ['<w:vanish w:val="&#48;"/>', '<w:vanish s:val="off"/>', "<!-- <w:vanish/> -->"];
+    const shown = await Promise.all(off.map(async (xml) => hasHiddenText(await under(xml))));
+    assert.deepEqual(shown, [false, false, false]);
+  });
+
+  it("finds a script value only when Word's namespace carries it", async () => {
+    const xmls = [
+      '<w:vertAlign val="superscript"/>',
+      '<w:vertAlign o:val="superscript"/>',
+      '<w:vertAlign w:val="super&#115;cript"/>',
+    ];
+    const read = await Promise.all(xmls.map(async (xml) => hasStyledScript(await under(xml))));
+    assert.deepEqual(read, [false, false, true]);
+  });
+});
+
 describe("hasStyledScript", () => {
   it("finds superscript or subscript under any prefix bound to Word's namespace", async () => {
     const set = ['<w:vertAlign w:val="superscript"/>', "<w:vertAlign w:val='subscript'/>"];
@@ -69,6 +99,15 @@ describe("readDocument with Word's names under another prefix", () => {
   const styles = (rPr: string) =>
     `<x:styles xmlns:x="${MAIN}"><x:docDefaults><x:rPrDefault><x:rPr>${rPr}</x:rPr></x:rPrDefault></x:docDefaults></x:styles>`;
   const shown = "<w:p><w:r><w:t>見える</w:t></w:r></w:p>";
+
+  it("names hidden text before CDATA when a body has both", () =>
+    inFolder(async (folder) => {
+      const both = `${hiddenRun}<w:p><w:r><w:t><![CDATA[見えない]]></w:t></w:r></w:p>`;
+      await assert.rejects(
+        readDocument(await wordWith(folder, shown + both)),
+        refusesWith(HIDDEN_TEXT_MESSAGE),
+      );
+    }));
 
   it("refuses hidden text in the body and hidden or raised text in the styles", () =>
     inFolder(async (folder) => {
