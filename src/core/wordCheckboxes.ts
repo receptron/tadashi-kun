@@ -20,7 +20,7 @@ const VML = "urn:schemas-microsoft-com:vml";
 const READ_ALIKE = new Set(["0", "1", "true", "false", "on"]);
 
 export const CHECKBOX_VALUE_MESSAGE =
-  "Word のチェックボックスに、チェックの有無を確かに読み取れないものがあります（チェックの値の書き方が珍しい、変更履歴で削除した部分やコメントの中にある、別のチェックボックスを参照している、など）。変更履歴を承諾し、そのチェックボックスを作り直して保存し直してから使ってください";
+  "Word のチェックボックスか、チェックボックスと取り違えられる参照の欄に、チェックの有無を確かに読み取れないものがあります（チェックの値の書き方が珍しい、変更履歴で削除した部分やコメントの中にある、別のチェックボックスを参照している、など）。変更履歴を承諾し、チェックボックスは作り直し、参照の欄は普通の文字に直して保存し直してから使ってください";
 
 export const ALTERNATE_FIELD_MESSAGE =
   "Word ファイルの中に、互換のための書き分け（代替の内容）の中に置かれたフィールドがあり、Word と同じに読めるか確かめられません。そのフィールドを普通の文字に直してから使ってください";
@@ -79,7 +79,8 @@ type Frame = {
   underProperties: boolean;
   // Inside a tracked change's record of how something was before.
   inHistory: boolean;
-  // Every element from the part's root down to here is one whose children mammoth reads.
+  // Every element from the part's root down to here is in READ_CHAIN; field parts and alternate
+  // text boxes count as read only then.
   readable: boolean;
   // Children met directly inside this element that may appear only once.
   seenOnce: string[];
@@ -147,8 +148,8 @@ const RUN_PARENTS = new Set([
   "moveFrom",
 ]);
 
-// The elements whose children mammoth reads (body-reader.js and the part readers); anything below
-// any other element, such as a proofing mark or a drawing, is never converted.
+// The ancestors a field's parts and an alternate text box must sit under to count as read; mammoth
+// itself reads into a few more (a drawing's inline or anchor, some range marks).
 const READ_CHAIN: [string, Set<string>][] = [
   ["main", new Set(["document", "body", "footnotes", "footnote", "endnotes", "endnote"])],
   ["main", new Set(["comments", "comment", "tbl", "tr", "tc", "p", "r", "hyperlink", "sdt"])],

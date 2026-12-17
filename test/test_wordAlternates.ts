@@ -213,6 +213,13 @@ describe("scanCheckboxes on review round 15's shapes", () => {
     );
   });
 
+  it("refuses a box inside alternate content, even the same ordinary box in both branches", async () => {
+    const tickBox =
+      '<w:p><w:sdt><w:sdtPr><w14:checkbox xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"><w14:checked w14:val="1"/></w14:checkbox></w:sdtPr><w:sdtContent><w:r><w:t>☒</w:t></w:r></w:sdtContent></w:sdt></w:p>';
+    await expectProblem([part(boxRun(tickBox, tickBox))], CHECKBOX_VALUE_MESSAGE);
+    await expectProblem([part(tickBox)], null);
+  });
+
   it("refuses two paragraphs in a box, a text box beside the drawing, and stray field marks", async () => {
     await expectProblem(
       [blockBox("<w:p><w:r><w:t>☒</w:t></w:r></w:p><w:p/>")].map(part),
