@@ -238,8 +238,12 @@ describe("layout of empty anchors and blank paragraphs", () => {
 
   it("keeps the layout when a blank paragraph follows a table", () => {
     const [a, b] = [
-      htmlToReading("<table><tr><td>a</table><p></p><p>b</p>"),
-      htmlToReading("<table><tr><td>a</table><p>b</p>"),
+      htmlToReading(
+        "<table><tr><td>a</table><p></p><p>b</p><table><tr><td>c</table><table><tr><td>d</table>",
+      ),
+      htmlToReading(
+        "<table><tr><td>a</table><p>b</p><table><tr><td>c</table><table><tr><td>d</table>",
+      ),
     ];
     assert.equal(a.layout, b.layout);
   });
