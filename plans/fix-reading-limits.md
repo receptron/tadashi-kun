@@ -9,7 +9,8 @@
 - フィールドの命令の長さと、続く空白の長さ（`LONG_FIELD_MESSAGE`）
 - フィールドの入れ子の深さ（`FIELDS_TOO_DEEP`）
 - 名前空間の宣言の長さ（`MAX_NAMESPACE_CHARS`、`LONG_NAMESPACE_MESSAGE`）
-- 部品を展開したときの大きさ（`PART_TOO_LARGE_MESSAGE`）
+- 部品を展開したときの大きさ（`PART_TOO_LARGE_MESSAGE`）。上限を超えた時点で読むのをやめ、部品の終わりを待たない
+- 部品の数（`MAX_PARTS`、`TOO_MANY_PARTS_MESSAGE`）。小さな部品でも一つごとに読む手間がかかり、数に比例して遅くなるため
 
 上限の値はコードの定数に置き、文章には書かない。普通の文書が当たらない大きさにする。
 

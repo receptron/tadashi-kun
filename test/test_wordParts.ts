@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { Readable } from "node:stream";
 import { describe, it } from "node:test";
 import JSZip from "jszip";
 import { CHECKBOX_VALUE_MESSAGE } from "../src/core/wordCheckboxes.js";
@@ -7,10 +8,12 @@ import { readDocumentText } from "../src/node/readDocument.js";
 import {
   MAX_PART_BYTES,
   MAX_PART_MEBIBYTES,
+  MAX_PARTS,
   PART_TOO_LARGE_MESSAGE,
   readWordPart,
   readWordTree,
   refuseHeavyParts,
+  TOO_MANY_PARTS_MESSAGE,
 } from "../src/node/wordParts.js";
 import { inFolder, MAIN, paragraphWith, refusesWith, wordWith } from "./wordFiles.js";
 
@@ -68,6 +71,34 @@ describe("readDocumentText on the Word parts mammoth reads", () => {
       });
       await assert.rejects(readDocumentText(file), refusesWith(HIDDEN_STYLE_MESSAGE));
     }));
+});
+
+describe("readWordPart and refuseHeavyParts limits", () => {
+  it(
+    "refuses a part as soon as it passes the limit, without waiting for its end",
+    { timeout: 5000 },
+    async () => {
+      const neverEnding = new Readable({ read: () => undefined });
+      neverEnding.push(Buffer.from("x".repeat(100)));
+      const zip = new JSZip();
+      zip.file("part.xml", neverEnding);
+      const entry = zip.file("part.xml");
+      assert.ok(entry !== null);
+      await assert.rejects(readWordPart(entry, 10), refusesWith(PART_TOO_LARGE_MESSAGE));
+    },
+  );
+
+  it("refuses a file with more parts than the limit, however small they are", async () => {
+    const zip = new JSZip();
+    zip.folder("word");
+    ["a", "b", "c"].forEach((name) => zip.file(`word/${name}.bin`, ""));
+    await refuseHeavyParts(zip, MAX_PART_BYTES, 3);
+    await assert.rejects(
+      refuseHeavyParts(zip, MAX_PART_BYTES, 2),
+      refusesWith(TOO_MANY_PARTS_MESSAGE),
+    );
+    assert.equal(MAX_PARTS, 5000);
+  });
 });
 
 describe("readWordPart", () => {

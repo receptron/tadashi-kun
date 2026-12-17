@@ -50,7 +50,7 @@ export const readWordPart = async (
 ): Promise<string> => (await readCapped(entry, maxBytes, true)).toString("utf8");
 
 export const LONG_NAMESPACE_MESSAGE =
-  "Word ファイルの中に、長すぎる名前空間の宣言があって読めません。Word で開いて保存し直してから使ってください";
+  "Word ファイルの内部に、長すぎる設定（名前空間の宣言）があるため読めません。Word で開いて保存し直してから使ってください";
 
 // mammoth unpacks every part it opens whole, relationships and numbering included, and expands
 // every name in an XML part with its namespace; both are checked before mammoth opens any. A part
@@ -60,13 +60,22 @@ const refuseHeavyPart = async (entry: JSZip.JSZipObject, maxBytes: number): Prom
   if (hasLongNamespace(bytes.toString("utf8"))) throw new Error(LONG_NAMESPACE_MESSAGE);
 };
 
-export const refuseHeavyParts = (zip: JSZip, maxBytes = MAX_PART_BYTES): Promise<void> =>
-  Object.values(zip.files)
-    .filter((entry) => !entry.dir)
-    .reduce<Promise<void>>(async (earlier, entry) => {
-      await earlier;
-      await refuseHeavyPart(entry, maxBytes);
-    }, Promise.resolve());
+// Every part costs a read however small it is; a Word file holds tens of parts, not thousands.
+export const MAX_PARTS = 5000;
+export const TOO_MANY_PARTS_MESSAGE = `Word ファイルの中のデータの数が ${MAX_PARTS} を超えていて読めません。画像や添付ファイルを減らすか、必要な文章だけを別のファイルに保存してください`;
+
+export const refuseHeavyParts = async (
+  zip: JSZip,
+  maxBytes = MAX_PART_BYTES,
+  maxParts = MAX_PARTS,
+): Promise<void> => {
+  const parts = Object.values(zip.files).filter((entry) => !entry.dir);
+  if (parts.length > maxParts) throw new Error(TOO_MANY_PARTS_MESSAGE);
+  await parts.reduce<Promise<void>>(async (earlier, entry) => {
+    await earlier;
+    await refuseHeavyPart(entry, maxBytes);
+  }, Promise.resolve());
+};
 
 // mammoth's own reader, with no names mapped: the checks see the same elements, attributes and
 // text mammoth converts (CDATA dropped, entities resolved), named {namespace}local.
