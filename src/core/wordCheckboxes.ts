@@ -42,6 +42,8 @@ export const NOTE_REFERENCE_MESSAGE =
 
 export const DELETED_MARK_MESSAGE =
   "Word ファイルの中に、段落の区切りを変更履歴で削除したのに、すぐ後に普通の段落が続かない箇所があり、Word と同じに読めるか確かめられません。変更履歴を承諾してから使ってください";
+export const MOVED_MARK_MESSAGE =
+  "Word ファイルの中に、段落の区切りを変更履歴で移動した箇所があり、Word と同じ段落の並びで読めるか確かめられません。元のファイルをコピーして、コピーで変更履歴を承諾し、Word 形式のまま保存し直してから使ってください";
 export const SHIFTED_ROW_MESSAGE =
   "Word の表に、行の先頭のマスを省いた行があり、列の位置を保って読めません。省いた先頭を空のマスで埋めてから使ってください";
 
@@ -592,6 +594,7 @@ const onOpen = (scan: CheckboxScan, element: Name, attributes: Record<string, st
   onContentControlChild(scan, element, parent);
   onNoteReference(scan, element, attributes, parent);
   onDeletedMark(scan, element);
+  onMovedMark(scan, element);
   onAfterDeletedMark(scan, element, parent);
   const frame = newFrame(scan, element, attributes, parent);
   const parents = [parent?.name, scan.frames.at(-2)?.name];
@@ -626,6 +629,18 @@ const onDeletedMark = (scan: CheckboxScan, element: Name): void => {
     isMain(paragraphProperties?.name, "pPr") &&
     isMain(paragraph?.name, "p");
   if (isMark && paragraph !== undefined) scan.deletedMarks.add(paragraph);
+};
+
+// Word takes a paragraph whose mark was moved away out of the final text, while mammoth keeps it as
+// an empty paragraph, so the paragraphs around it would be counted differently.
+const onMovedMark = (scan: CheckboxScan, element: Name): void => {
+  const [properties, paragraphProperties, paragraph] = [-1, -2, -3].map((at) => scan.frames.at(at));
+  const isMark =
+    isMain(element, "moveFrom") &&
+    isMain(properties?.name, "rPr") &&
+    isMain(paragraphProperties?.name, "pPr") &&
+    isMain(paragraph?.name, "p");
+  if (isMark && properties?.inHistory !== true) refuse(scan, MOVED_MARK_MESSAGE);
 };
 
 // mammoth joins a paragraph whose mark is deleted to the next paragraph it reads, wherever that is;

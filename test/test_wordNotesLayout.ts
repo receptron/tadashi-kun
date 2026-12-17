@@ -81,7 +81,7 @@ describe("Word links in the layout", () => {
       assert.notDeepEqual(a, c);
     }));
 
-  it("records every link alike, wherever it leads and however Word writes the target", () =>
+  it("keeps the layout whatever a link points to and however Word writes it", () =>
     inFolder(async (folder) => {
       const a = await readDocument(await wordWith(folder, linked("_Toc1")));
       const field = (switches: string): string =>

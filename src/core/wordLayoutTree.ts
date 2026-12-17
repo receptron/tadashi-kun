@@ -1,5 +1,3 @@
-import { joinLinks } from "./wordLinks.js";
-
 // The Word document mammoth reads, made ready for the layout only: what shows nothing is taken
 // out, and notes are numbered in the order they are referred to.
 type WordNode = { type: string; children?: unknown[] };
@@ -31,25 +29,19 @@ const withoutBookmarks = (node: unknown): unknown => {
   return { ...node, children: kept.map(withoutBookmarks) };
 };
 
-// Where a link leads is no part of the structure the layout compares, and Word spells one target
-// many ways (bookmark names, relationship targets, field switches, frames), so every link is
-// recorded with one target; that there is a link, and what it holds, still counts.
-const LINK_TARGET = "link";
-
-const withOneTarget = (node: unknown): unknown => {
-  if (!isNode(node)) return node;
-  const children = Array.isArray(node.children) ? node.children.map(withOneTarget) : node.children;
-  if (node.type !== "hyperlink") return Array.isArray(children) ? { ...node, children } : node;
-  return {
-    type: "hyperlink",
-    children,
-    href: undefined,
-    anchor: LINK_TARGET,
-    targetFrame: undefined,
-  };
+// A link is no part of the structure the layout compares, and mammoth keeps or loses one by how
+// Word wrote its target, so the layout keeps only what a link holds.
+const withoutLinks = (node: unknown): unknown => {
+  if (!isNode(node) || !Array.isArray(node.children)) return node;
+  const children = node.children.flatMap((child) =>
+    isNode(child) && child.type === "hyperlink" && Array.isArray(child.children)
+      ? child.children
+      : [child],
+  );
+  return { ...node, children: children.map(withoutLinks) };
 };
 
-const prepare = (node: unknown): unknown => joinLinks(withoutBookmarks(withOneTarget(node)));
+const prepare = (node: unknown): unknown => withoutLinks(withoutBookmarks(node));
 
 // Word's own note numbers are internal; the reader sees only their order.
 type NoteOrder = { numbers: Map<string, string>; counts: Map<string, number> };

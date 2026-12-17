@@ -127,21 +127,18 @@ describe("wordLayoutDocument note endings", () => {
 });
 
 describe("wordLayoutDocument links", () => {
-  it("joins neighbouring links whatever each points to", () => {
+  it("keeps what a link holds and leaves the link out, at any depth", () => {
     const run = { type: "run", children: [text] };
-    const linkTo = (href: string) => ({ type: "hyperlink", href, children: [run] });
+    const link = { type: "hyperlink", href: "https://a.example/", children: [run] };
+    const nested = {
+      type: "hyperlink",
+      anchor: "b",
+      children: [{ type: "run", children: [link] }],
+    };
     const prepared = wordLayoutDocument(
-      documentOf([{ type: "paragraph", children: [linkTo("https://a.example/"), linkTo("#b")] }]),
+      documentOf([{ type: "paragraph", children: [link, nested] }]),
     );
     const [paragraph] = childrenOf(prepared);
-    assert.deepEqual(childrenOf(paragraph), [
-      {
-        type: "hyperlink",
-        children: [run, run],
-        href: undefined,
-        anchor: "link",
-        targetFrame: undefined,
-      },
-    ]);
+    assert.deepEqual(childrenOf(paragraph), [run, { type: "run", children: [run] }]);
   });
 });

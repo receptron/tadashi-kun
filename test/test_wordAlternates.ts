@@ -5,6 +5,7 @@ import {
   CHECKBOX_VALUE_MESSAGE,
   DELETED_MARK_MESSAGE,
   FIELD_SHAPE_MESSAGE,
+  MOVED_MARK_MESSAGE,
   scanCheckboxes,
 } from "../src/core/wordCheckboxes.js";
 import { readWordTree } from "../src/node/wordParts.js";
@@ -402,6 +403,35 @@ describe("scanCheckboxes on review round 19's shapes", () => {
     await expectProblem(
       [...wrapped, ...references].map((inCode) => part(amount(inCode))),
       FIELD_SHAPE_MESSAGE,
+    );
+  });
+});
+
+describe("scanCheckboxes on moved paragraph marks", () => {
+  const movedMark = '<w:pPr><w:rPr><w:moveFrom w:id="1" w:author="a"/></w:rPr></w:pPr>';
+  const movedRun = '<w:moveFrom w:id="2" w:author="a"><w:r><w:t>旧</w:t></w:r></w:moveFrom>';
+
+  it("refuses a paragraph mark moved away, in the body, a cell or a note", async () => {
+    await expectProblem(
+      [
+        part(`<w:p>${movedMark}${movedRun}</w:p><w:p/>`),
+        part(`<w:tbl><w:tr><w:tc><w:p>${movedMark}</w:p><w:p/></w:tc></w:tr></w:tbl>`),
+        `<w:footnotes xmlns:w="${MAIN}"><w:footnote w:id="1"><w:p>${movedMark}</w:p><w:p/></w:footnote></w:footnotes>`,
+      ],
+      MOVED_MARK_MESSAGE,
+    );
+  });
+
+  it("passes moved-away text, and a moved mark kept only as history", async () => {
+    await expectProblem(
+      [
+        part(`<w:p>${movedRun}</w:p>`),
+        part(
+          '<w:p><w:pPr><w:pPrChange w:id="3" w:author="a"><w:pPr><w:rPr><w:moveFrom w:id="1" w:author="a"/></w:rPr></w:pPr></w:pPrChange></w:pPr></w:p>',
+        ),
+        part('<w:p><w:pPr><w:rPr><w:moveTo w:id="1" w:author="a"/></w:rPr></w:pPr></w:p>'),
+      ],
+      null,
     );
   });
 });

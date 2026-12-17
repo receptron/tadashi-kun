@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { readDocument } from "../src/node/readDocument.js";
 import { BOOKMARK, inFolder, MAIN, refusesWith, wordWith } from "./wordFiles.js";
+import { MOVED_MARK_MESSAGE } from "../src/core/wordCheckboxes.js";
 import { CELL_MERGING_MESSAGE } from "../src/core/wordMessages.js";
 
 const said = (text: string, bold = false): string =>
@@ -71,11 +72,34 @@ describe("Word field links in the layout", () => {
       assert.deepEqual(bolded, plain);
     }));
 
-  it("still tells a link from no link", () =>
+  it("treats a link and no link alike, and still tells a moved box", () =>
     inFolder(async (folder) => {
-      const linked = await readDocument(await wordWith(folder, fieldLink(said("国内"))));
-      const plain = await readDocument(await wordWith(folder, paragraph(said("国内"))));
-      assert.equal(linked.text, plain.text);
-      assert.notEqual(linked.layout, plain.layout);
+      const read = async (body: string) => readDocument(await wordWith(folder, body));
+      const plain = await read(paragraph(said("国内☑")));
+      const forms = [
+        fieldLink(said("国内☑")),
+        paragraph(`<w:hyperlink>${said("国内☑")}</w:hyperlink>`),
+        paragraph(`<w:hyperlink w:anchor="x">${said("国内☑")}</w:hyperlink>`),
+      ];
+      await Promise.all(forms.map(async (body) => assert.deepEqual(await read(body), plain, body)));
+      const moved = await read(paragraph(said("国内")) + paragraph(said("☑")));
+      assert.notEqual(moved.layout, plain.layout);
+    }));
+});
+
+describe("Word paragraph marks moved under tracked changes", () => {
+  it("refuses a cell whose paragraph mark was moved away, and reads it once accepted", () =>
+    inFolder(async (folder) => {
+      const moved =
+        '<w:p><w:pPr><w:rPr><w:moveFrom w:id="1" w:author="a"/></w:rPr></w:pPr>' +
+        '<w:moveFrom w:id="2" w:author="a"><w:r><w:t>旧規程を参照</w:t></w:r></w:moveFrom></w:p>';
+      const table = (cell: string): string =>
+        `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="1800"/></w:tblGrid><w:tr><w:tc>${cell}</w:tc></w:tr></w:tbl><w:p/>`;
+      await assert.rejects(
+        readDocument(await wordWith(folder, table(moved + paragraph(said("☑"))))),
+        refusesWith(MOVED_MARK_MESSAGE),
+      );
+      const accepted = await readDocument(await wordWith(folder, table(paragraph(said("☑")))));
+      assert.match(accepted.text, /☑/);
     }));
 });
