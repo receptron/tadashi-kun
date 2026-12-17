@@ -23,7 +23,7 @@ describe("tadashi-kun on the same text in another layout", () => {
       assert.doesNotMatch(unchanged.stdout, /変わっています/);
       writeFileSync(source, `${top}\n| 海外 | 禁止 |\n|---|---|\n`);
       const result = runCli("check", source, "--no-llm", "--no-lean", "--yes");
-      assert.match(result.stdout, /文章が、保存したときから変わっています/);
+      assert.match(result.stdout, /文章か並び方が、保存したときから変わっています/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

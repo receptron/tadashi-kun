@@ -213,11 +213,11 @@ const reportSourceChange = (status: SourceStatus, command: Command, state: State
   if (status !== "changed") return;
   if (command === "check")
     io.print(
-      "文章が、保存したときから変わっています。保存済みのものは前の文章についてのものなので、質問からやり直す必要があります。",
+      "文章か並び方が、保存したときから変わっています。保存済みのものは前の文章についてのものなので、質問からやり直す必要があります。",
     );
   if (command === "verify" && state.formalization !== null)
     io.print(
-      "注意: 文章が、論理式を作ったときから変わっています。この結果は前の文章についてのものです（作り直すには check を実行）。",
+      "注意: 文章か並び方が、論理式を作ったときから変わっています。この結果は前の文章についてのものです（作り直すには check を実行）。",
     );
 };
 

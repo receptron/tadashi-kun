@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { splitArticles } from "../src/core/articles.js";
+import { htmlToReading } from "../src/core/htmlText.js";
 import {
   compareSource,
   hasStaleAnswers,
@@ -14,6 +15,9 @@ const original = "第1条 出張する場合は、事前に申請する。\n第2
 
 // Saved files hold this string; computing it differently would make every saved answer look stale.
 const PINNED_DIGEST = "articles-cyrb53-v2:a05532c189bb4;layout-cyrb53-v1:d4d9050db67e2";
+const PINNED_PAGE =
+  "<p>第1条 申請する。</p><table><tr><td>国内<td colspan=2 align=right><p>許可</p><p>☑</p></table>";
+const PINNED_PAGE_DIGEST = "articles-cyrb53-v2:3d1a77b59832f;layout-cyrb53-v1:897ad5b291d7b";
 
 describe("compareSource", () => {
   it("is unknown when either side is missing", () => {
@@ -128,6 +132,11 @@ describe("compareSource with the layout a document was read in", () => {
 
   it("keeps the saved form of a digest", () => {
     assert.equal(sourceDigest("第1条 申請する。", "<p\n>p"), PINNED_DIGEST);
+  });
+
+  it("keeps the saved form of a digest read from a page", () => {
+    const { text, layout } = htmlToReading(PINNED_PAGE);
+    assert.equal(sourceDigest(text, layout), PINNED_PAGE_DIGEST);
   });
 
   it("keeps no text of the layout in the digest", () => {

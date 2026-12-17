@@ -1,9 +1,8 @@
 import { cellSpans } from "./htmlTable.js";
 
-// The layout keeps what the text can lose, and leaves out only what is known to show nothing:
-// every visible element with all its attributes, how far each cell spans, and the spacing a
-// reader sees. A styling tag with no attributes is left out, so restyling a word changes nothing;
-// anything not named below counts, so a new element or attribute cannot hide a move.
+// The layout keeps which table, row, cell and paragraph each piece of text is in. Of what reaches
+// this reader, it records every element and attribute but those named below, so one not foreseen
+// still counts. What the conversion or the visibility rules drop before this is not compared.
 const INLINE_TAGS = new Set([
   "a",
   "abbr",
@@ -113,8 +112,10 @@ const cellDepthChange = (entry: string): number => {
   return entry.startsWith(OPEN) ? 1 : -1;
 };
 
+// Styling around nothing, such as a Word bookmark's anchor, shows nothing anywhere.
 const dropsWhenEmpty = (opened: string, name: string, cells: number): boolean =>
   TABLE_PARTS.has(name) ||
+  name === INLINE_NAME ||
   (cells === 0 && COLLAPSING_TAGS.has(name) && opened === `${OPEN}${name}`);
 
 const addEntry = (kept: string[], depth: { cells: number }, entry: string): string[] => {

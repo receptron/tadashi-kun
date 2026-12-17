@@ -108,7 +108,7 @@ describe("saved work", () => {
       const before = readFileSync(state, "utf8");
       const result = runCli("check", source, "--llm", "api", "--no-lean", "--yes");
       assert.equal(result.status, 2);
-      assert.match(result.stdout, /文章が、保存したときから変わっています/);
+      assert.match(result.stdout, /文章か並び方が、保存したときから変わっています/);
       assert.match(result.stderr, /上書きしないよう止めました/);
       assert.equal(readFileSync(state, "utf8"), before);
     } finally {
@@ -135,7 +135,7 @@ describe("saved work", () => {
       writeFileSync(source, editedText);
       const result = runCli("verify", source, "--no-lean");
       assert.equal(result.status, 1, result.stderr);
-      assert.match(result.stdout, /注意: 文章が、論理式を作ったときから変わっています/);
+      assert.match(result.stdout, /注意: 文章か並び方が、論理式を作ったときから変わっています/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -181,7 +181,7 @@ describe("saved work", () => {
       const result = runCliWithInput(replies("y"), "check", source, "--no-llm", "--no-lean");
       assert.equal(result.status, 2);
       assert.match(result.stderr, /言語モデルが要ります/);
-      assert.match(result.stdout, /文章が、保存したときから変わっています/);
+      assert.match(result.stdout, /文章か並び方が、保存したときから変わっています/);
       assert.doesNotMatch(result.stdout, /捨てて/);
       assert.equal(readFileSync(state, "utf8"), before);
     } finally {
@@ -405,7 +405,7 @@ describe("saved work", () => {
         writeFileSync(source, `${editedText}第6条 追加の条文。\n`);
         const warned = run("", "verify", state, "--no-lean");
         assert.equal(warned.status, 1, warned.stderr);
-        assert.match(warned.stdout, /注意: 文章が、論理式を作ったときから変わっています/);
+        assert.match(warned.stdout, /注意: 文章か並び方が、論理式を作ったときから変わっています/);
         const refused = run("", "check", state, "--llm", "claude", "--no-lean", "--yes");
         assert.equal(refused.status, 2);
         assert.match(refused.stderr, /上書きしないよう止めました/);
@@ -468,7 +468,7 @@ describe("saved work", () => {
         symlinkSync(path.join("..", "b", "sub"), path.join(alias, "link"));
         const aliased = `${alias}${path.sep}link${path.sep}..${path.sep}${path.basename(state)}`;
         const result = runCli("verify", aliased, "--no-lean");
-        assert.match(result.stdout, /注意: 文章が、論理式を作ったときから変わっています/);
+        assert.match(result.stdout, /注意: 文章か並び方が、論理式を作ったときから変わっています/);
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }

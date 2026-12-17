@@ -334,6 +334,14 @@ describe("readDocument keeps where each box sits in a Word table", () => {
       }));
   });
 
+  it("keeps the layout when a bookmark is added", () =>
+    inFolder(async (folder) => {
+      const mark = '<w:bookmarkStart w:id="0" w:name="_Toc123"/><w:bookmarkEnd w:id="0"/>';
+      const a = await readDocument(await wordWith(folder, paragraph(said("☑"))));
+      const b = await readDocument(await wordWith(folder, paragraph(mark + said("☑"))));
+      assert.deepEqual(b, a);
+    }));
+
   it("keeps the layout when empty paragraphs come and go between paragraphs", () =>
     inFolder(async (folder) => {
       const rules = [paragraph(said("第1条 申請する。")), paragraph(said("第2条 承認する。"))];
