@@ -1,4 +1,5 @@
 import {
+  cellIndent,
   closeCell,
   closeRow,
   closeTable,
@@ -53,6 +54,7 @@ const BLOCK_TAGS = new Set([
   "ul",
 ]);
 const CELL_TAGS = new Set(["td", "th"]);
+const ROW_TAGS = new Set(["table", "caption", "tr"]);
 const ROW_GROUP_TAGS = new Set(["thead", "tbody", "tfoot"]);
 // A template's rows belong to no table on the page, so they get a table state of their own.
 const TABLE_SCOPES = new Set(["table", "template"]);
@@ -95,6 +97,7 @@ type Collector = {
   hiddenDepth: number;
   // One entry per open cell, so a cell nested inside does not reset the one around it.
   cellHasText: boolean[];
+  cellIndents: string[];
   preDepth: number;
   visibleText: number;
   scripts: OpenScript[];
@@ -115,10 +118,14 @@ const pushTablePart = (state: Collector, part: string): void => {
 };
 
 // A row is one line, but a second paragraph inside one cell is a line of its own.
-const blockBreak = (state: Collector): string => (state.cellHasText.at(-1) === false ? " " : "\n");
+// A nested table's rows are its own lines, so only a cell's own later lines keep its column.
+const blockBreak = (state: Collector, name: string): string => {
+  if (state.cellHasText.at(-1) === false) return " ";
+  return ROW_TAGS.has(name) ? "\n" : `\n${state.cellIndents.at(-1) ?? ""}`;
+};
 
 const breakFor = (state: Collector, name: string): string =>
-  name === "br" && state.options.lineBreak === "space" ? " " : blockBreak(state);
+  name === "br" && state.options.lineBreak === "space" ? " " : blockBreak(state, name);
 
 const onOpen = (state: Collector, name: string, attributes: Record<string, string>): void => {
   const hidden = hides(name, attributes);
@@ -133,6 +140,7 @@ const onOpen = (state: Collector, name: string, attributes: Record<string, strin
   if (CELL_TAGS.has(name)) {
     pushTablePart(state, openCell(state.table, isHidden(state), attributes));
     state.cellHasText.push(false);
+    state.cellIndents.push(cellIndent(state.table, isHidden(state)));
   } else if (BLOCK_TAGS.has(name)) push(state, breakFor(state, name));
 };
 
@@ -161,6 +169,7 @@ const closeScript = (state: Collector, name: string): void => {
 
 // Text seen in a cell nested inside counts for the cell around it too; hidden text never counts.
 const closeCellText = (state: Collector): void => {
+  state.cellIndents.pop();
   const inner = state.cellHasText.pop();
   const outer = state.cellHasText.length - 1;
   if (inner === true && outer >= 0) state.cellHasText[outer] = true;
@@ -207,6 +216,7 @@ const newCollector = (options: HtmlTextOptions): Collector => ({
   open: [],
   hiddenDepth: 0,
   cellHasText: [],
+  cellIndents: [],
   preDepth: 0,
   visibleText: 0,
   scripts: [],
