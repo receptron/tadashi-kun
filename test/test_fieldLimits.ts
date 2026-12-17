@@ -1,10 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import {
-  LONG_FIELD_MESSAGE,
-  scanCheckboxes,
-  type CheckboxScanResult,
-} from "../src/core/wordCheckboxes.js";
+import { scanCheckboxes, type CheckboxScanResult } from "../src/core/wordCheckboxes.js";
+import { LONG_FIELD_MESSAGE } from "../src/core/wordMessages.js";
 import { readWordTree } from "../src/node/wordParts.js";
 
 const MAIN = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";

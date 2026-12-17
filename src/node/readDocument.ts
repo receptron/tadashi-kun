@@ -20,7 +20,6 @@ import {
 } from "../core/pdfText.js";
 import {
   addTally,
-  CHECKBOX_VALUE_MESSAGE,
   type CheckboxTally,
   drawnCheckboxes,
   sameTally,
@@ -31,6 +30,7 @@ import { hasRowMerge } from "../core/wordMerges.js";
 import { hasTouchingTables } from "../core/wordTableJoins.js";
 import {
   CELL_MERGING_MESSAGE,
+  CHECKBOX_VALUE_MESSAGE,
   TOUCHING_TABLES_MESSAGE,
   droppedElements,
   droppedElementsMessage,
