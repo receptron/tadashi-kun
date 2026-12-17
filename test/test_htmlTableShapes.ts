@@ -46,9 +46,9 @@ describe("htmlToText and formProblem on tables written with end tags left out", 
     assert.equal(htmlToText("<table><tr><div hidden>A<tr><td>B</table>"), "B");
   });
 
-  it("leaves the cells of a table nested in a cell to that table", () => {
+  it("keeps the cells of a table nested in a cell inside brackets", () => {
     const nested = "<table><tr><td>A<table><tr><td>x<td>y</table><td>B</table>";
-    assert.equal(htmlToText(nested), "A\nx | y | B");
+    assert.equal(htmlToText(nested), "A [ x | y ] | B");
   });
 });
 
@@ -78,13 +78,13 @@ describe("htmlToText with rows outside the table they sit in", () => {
 });
 
 describe("htmlToText on a table nested in a cell", () => {
-  it("keeps a row of empty cells on its own line, nested or not", () => {
+  it("keeps a row of empty cells apart, on its own line or between brackets", () => {
     [
       "<table><tr><td colspan=2><tr><td>○<td>Z</table>",
       "<table><tr><td><td><tr><td>○<td>Z</table>",
     ].forEach((table) => {
       assert.equal(htmlToText(table), "|\n○ | Z", table);
-      assert.equal(htmlToText(`<table><tr><td>${table}</td></tr></table>`), "|\n○ | Z", table);
+      assert.equal(htmlToText(`<table><tr><td>${table}</td></tr></table>`), "[ | / ○ | Z ]", table);
     });
   });
 });

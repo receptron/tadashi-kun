@@ -180,7 +180,7 @@ describe("htmlToText and formProblem on tables a browser rebuilds", () => {
     const inner = "<table><td rowspan=3>I</table>";
     assert.equal(
       htmlToText(`<table><tr><td>O${inner}</td></tr><tr><td>P<td>Q</table>`),
-      "O\nI\nP | Q",
+      "O [ I ]\nP | Q",
     );
   });
 

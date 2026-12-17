@@ -632,7 +632,9 @@ const spaceRunAfter = (previous: number, text: string): number => {
 // mammoth keeps a box's shown result as text beside the box it draws, so a mark would be doubled.
 const onText = (scan: CheckboxScan, text: string): void => {
   const frame = scan.frames.at(-1);
-  alternateText(scan.alternates, text);
+  // Indentation between elements is layout of the file, not text Word shows.
+  if (frame?.inText === true || frame?.inInstruction === true || text.trim().length > 0)
+    alternateText(scan.alternates, text);
   if (frame?.inInstruction === true) {
     scan.instruction.push(text);
     scan.instructionChars += text.length;
@@ -643,6 +645,8 @@ const onText = (scan: CheckboxScan, text: string): void => {
   }
   if (frame?.inText !== true) return;
   if (text.trim().length > 0 && scan.openBoxFields > 0) refuse(scan);
+  // Text between a field's start and its separator is code to Word, but mammoth prints it.
+  else if (text.trim().length > 0 && scan.unseparated > 0) refuse(scan, FIELD_SHAPE_MESSAGE);
   if (frame.content !== undefined) frame.content.chars += [...text].length;
 };
 

@@ -244,3 +244,71 @@ describe("scanCheckboxes on review round 15's shapes", () => {
     );
   });
 });
+
+describe("scanCheckboxes on review round 16's shapes", () => {
+  const MATH_NS = "http://schemas.openxmlformats.org/officeDocument/2006/math";
+  const DRAWING_NS = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
+  const math = `<m:oMath xmlns:m="${MATH_NS}"><m:r><m:t>≦100</m:t></m:r></m:oMath>`;
+  const position = `<wp:positionH xmlns:wp="${DRAWING_NS}"/>`;
+  const inRun = (inside: string): string => `<w:p><w:r>${inside}</w:r></w:p>`;
+
+  it("reads a choice without text only for a drawing's own settings", async () => {
+    await expectProblem(
+      [
+        inRun(branches(["Choice", math], ["Fallback", ""])),
+        inRun(branches(["Choice", position], ["Fallback", position])),
+        `<w:p>${branches(["Choice", math], ["Fallback", ""])}</w:p>`,
+        inRun(
+          `<w:drawing><wp:anchor xmlns:wp="${DRAWING_NS}">${branches(["Choice", "<w:txbxContent><w:p><w:r><w:t>禁止</w:t></w:r></w:p></w:txbxContent>"], ["Fallback", position])}</wp:anchor></w:drawing>`,
+        ),
+      ].map(part),
+      ALTERNATE_STRUCTURE_MESSAGE,
+    );
+  });
+
+  it("refuses a text box placed in the alternate content itself, between its branches", async () => {
+    const text = said("ただし出張は禁止");
+    const between = `<mc:AlternateContent xmlns:mc="${MARKUP}"><mc:Choice Requires="wps">${choiceBox(text)}</mc:Choice><w:txbxContent><w:p/></w:txbxContent><mc:Fallback>${fallbackBox(text)}</mc:Fallback></mc:AlternateContent>`;
+    await expectProblem([part(`<w:p><w:r>${between}</w:r></w:p>`)], ALTERNATE_STRUCTURE_MESSAGE);
+  });
+});
+
+describe("scanCheckboxes on review round 17's shapes", () => {
+  const DRAWING_NS = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
+  const OTHER_NS = "urn:example:not-a-drawing";
+  const position = `<wp:positionH xmlns:wp="${DRAWING_NS}"/>`;
+  const settingsIn = (frame: string, namespace: string): string =>
+    `<w:p><w:r><w:drawing><wp:${frame} xmlns:wp="${namespace}">${branches(["Choice", position], ["Fallback", position])}</wp:${frame}></w:drawing></w:r></w:p>`;
+  const fieldChar = (type: string): string => `<w:r><w:fldChar w:fldCharType="${type}"/></w:r>`;
+  const page = `${fieldChar("begin")}<w:r><w:instrText> PAGE </w:instrText></w:r>${fieldChar("separate")}<w:r><w:t>1</w:t></w:r>${fieldChar("end")}`;
+
+  it("compares text boxes without the indentation between their elements", async () => {
+    const text = said("ただし出張は禁止");
+    const indented = text.replaceAll("><", ">\n    <");
+    await expectProblem([part(boxRun(indented, text)), part(boxRun(text, indented))], null);
+    await expectProblem(
+      [
+        part(boxRun(said(" 禁止"), said("禁止"))),
+        part(boxRun(said("禁止") + said(" "), said("禁止") + said(""))),
+      ],
+      ALTERNATE_STRUCTURE_MESSAGE,
+    );
+  });
+
+  it("reads a drawing's settings in an inline drawing too, and only in a drawing's namespace", async () => {
+    await expectProblem(
+      [part(settingsIn("inline", DRAWING_NS)), part(settingsIn("anchor", DRAWING_NS))],
+      null,
+    );
+    await expectProblem([part(settingsIn("anchor", OTHER_NS))], ALTERNATE_STRUCTURE_MESSAGE);
+  });
+
+  it("refuses words between a field's start and its separator, and reads a moved field", async () => {
+    const wordsInCode = `<w:p>${fieldChar("begin")}<w:r><w:instrText> IF </w:instrText></w:r><w:r><w:t>不</w:t></w:r>${fieldChar("separate")}<w:r><w:t>許可</w:t></w:r>${fieldChar("end")}</w:p>`;
+    await expectProblem([part(wordsInCode)], FIELD_SHAPE_MESSAGE);
+    await expectProblem(
+      [part(`<w:p><w:moveFrom w:id="1" w:author="a">${page}</w:moveFrom></w:p>`)],
+      null,
+    );
+  });
+});

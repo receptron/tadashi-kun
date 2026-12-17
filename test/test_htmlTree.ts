@@ -61,11 +61,11 @@ describe("htmlToText on what the browser treats specially", () => {
 
   it("counts text in a visible nested cell for the cell around it", () => {
     const nested = "<table><tr><td><table><tr><td>A</td></tr></table><p>B</p></td></tr></table>";
-    assert.equal(htmlToText(nested), "A\nB");
-    assert.equal(htmlToText(nested, { lineBreak: "space" }), "A\nB");
+    assert.equal(htmlToText(nested), "[ A ]\nB");
+    assert.equal(htmlToText(nested, { lineBreak: "space" }), "[ A ]\nB");
     const blankLast =
       "<table><tr><td><table><tr><td>A</td><td></td></tr></table><p>B</p></td></tr></table>";
-    assert.equal(htmlToText(blankLast), "A |\nB");
+    assert.equal(htmlToText(blankLast), "[ A | ]\nB");
   });
 
   it("reads nothing kept in the head", () => {

@@ -3,7 +3,7 @@ import { MAIN_NAMESPACES, MARKUP_COMPATIBILITY, type XmlName } from "./wordXmlTr
 // Word reads an alternate content's choice and mammoth its fallback. Word writes one shape only: in
 // a run, a choice then a fallback, each holding one drawing whose only Word content is in text boxes,
 // the same in both, with the fallback's boxes where mammoth reads them. Anything else is refused,
-// except alternate content holding nothing from Word's main namespace, such as a shape's position.
+// except a drawing's own settings, such as its position, chosen in alternate content with no text.
 
 const RELATIONSHIPS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const WORD_2010 = "http://schemas.microsoft.com/office/word/2010/wordml";
@@ -20,6 +20,7 @@ type Alternate = {
   boxDepth: number;
   drawings: number;
   wordContent: boolean;
+  inDrawingSettings: boolean;
   wellFormed: boolean;
 };
 export type AlternateTracker = Alternate[];
@@ -86,6 +87,9 @@ const onTextBox = (tracker: AlternateTracker, readable: boolean, parent?: XmlNam
   });
 };
 
+const DRAWING_NAMESPACE = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
+const DRAWING_FRAMES = new Set(["anchor", "inline"]);
+
 export const alternateOpen = (
   tracker: AlternateTracker,
   element: XmlName,
@@ -96,6 +100,8 @@ export const alternateOpen = (
   if (isCompatibility(element, "AlternateContent")) {
     record(tracker, openToken(element, attributes));
     const inRun = isMain(parents[0], "r");
+    const inDrawingSettings =
+      parents[0]?.namespace === DRAWING_NAMESPACE && DRAWING_FRAMES.has(parents[0].local);
     tracker.push({
       children: [],
       branches: [],
@@ -103,6 +109,7 @@ export const alternateOpen = (
       boxDepth: 0,
       drawings: 0,
       wordContent: false,
+      inDrawingSettings,
       wellFormed: inRun,
     });
     return;
@@ -129,7 +136,8 @@ const closeAlternate = (tracker: AlternateTracker): boolean => {
   const shape = alternate.children.join(" ") === BRANCHES.join(" ");
   const same = alternate.branches.every((content) => content === alternate.branches[0]);
   record(tracker, "</>");
-  return !alternate.wordContent || (alternate.wellFormed && shape && same);
+  if (alternate.inDrawingSettings && !alternate.wordContent) return true;
+  return alternate.wellFormed && shape && same;
 };
 
 // Whether everything closed so far is a shape Word and mammoth read alike.
