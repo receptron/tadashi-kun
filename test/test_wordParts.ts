@@ -1,9 +1,20 @@
 import assert from "node:assert/strict";
+import { Readable } from "node:stream";
 import { describe, it } from "node:test";
+import JSZip from "jszip";
 import { CHECKBOX_VALUE_MESSAGE } from "../src/core/wordCheckboxes.js";
 import { HIDDEN_STYLE_MESSAGE, HIDDEN_TEXT_MESSAGE } from "../src/core/wordHidden.js";
 import { readDocumentText } from "../src/node/readDocument.js";
-import { readWordTree } from "../src/node/wordParts.js";
+import {
+  MAX_PART_BYTES,
+  MAX_PART_MEBIBYTES,
+  MAX_PARTS,
+  PART_TOO_LARGE_MESSAGE,
+  readWordPart,
+  readWordTree,
+  refuseHeavyParts,
+  TOO_MANY_PARTS_MESSAGE,
+} from "../src/node/wordParts.js";
 import { inFolder, MAIN, paragraphWith, refusesWith, wordWith } from "./wordFiles.js";
 
 // Word reads "off" as unticked and mammoth as ticked, so this box always stops the read.
@@ -62,7 +73,105 @@ describe("readDocumentText on the Word parts mammoth reads", () => {
     }));
 });
 
-describe("readWordTree", () => {
+describe("readWordPart and refuseHeavyParts limits", () => {
+  it(
+    "refuses a part as soon as it passes the limit, without waiting for its end",
+    { timeout: 5000 },
+    async () => {
+      const neverEnding = new Readable({ read: () => undefined });
+      neverEnding.push(Buffer.from("x".repeat(100)));
+      const zip = new JSZip();
+      zip.file("part.xml", neverEnding);
+      const entry = zip.file("part.xml");
+      assert.ok(entry !== null);
+      await assert.rejects(readWordPart(entry, 10), refusesWith(PART_TOO_LARGE_MESSAGE));
+    },
+  );
+
+  it("refuses a file with more parts than the limit, however small they are", async () => {
+    const zip = new JSZip();
+    zip.folder("word");
+    ["a", "b", "c"].forEach((name) => zip.file(`word/${name}.bin`, ""));
+    await refuseHeavyParts(zip, MAX_PART_BYTES, 3);
+    await assert.rejects(
+      refuseHeavyParts(zip, MAX_PART_BYTES, 2),
+      refusesWith(TOO_MANY_PARTS_MESSAGE),
+    );
+    assert.equal(MAX_PARTS, 5000);
+  });
+
+  it("refuses a part past the default size, both when read and when checked", async () => {
+    const MEBIBYTE = Buffer.alloc(1024 * 1024);
+    const oneMoreThanLimit = MAX_PART_MEBIBYTES + 1;
+    const zipOfLargePart = (): JSZip => {
+      let pushed = 0;
+      const zip = new JSZip();
+      const stream = new Readable({
+        read() {
+          pushed += 1;
+          this.push(pushed > oneMoreThanLimit ? null : MEBIBYTE);
+        },
+      });
+      zip.file("large.bin", stream);
+      return zip;
+    };
+    const entry = zipOfLargePart().file("large.bin");
+    assert.ok(entry !== null);
+    await assert.rejects(readWordPart(entry), refusesWith(PART_TOO_LARGE_MESSAGE));
+    await assert.rejects(refuseHeavyParts(zipOfLargePart()), refusesWith(PART_TOO_LARGE_MESSAGE));
+  });
+
+  it("counts the parts by default, before opening any of them", async () => {
+    const zip = new JSZip();
+    Array.from({ length: MAX_PARTS + 1 }, (_, index) => zip.file(`p${index}.bin`, ""));
+    const opened: string[] = [];
+    Object.values(zip.files).forEach((entry) => {
+      entry.nodeStream = () => {
+        opened.push(entry.name);
+        throw new Error("opened");
+      };
+    });
+    await assert.rejects(refuseHeavyParts(zip), refusesWith(TOO_MANY_PARTS_MESSAGE));
+    assert.deepEqual(opened, []);
+  });
+});
+
+describe("readWordPart", () => {
+  it("reads a part up to the limit and refuses one past it", async () => {
+    const zip = new JSZip();
+    zip.file("part.xml", "あいう");
+    const entry = zip.file("part.xml");
+    assert.ok(entry !== null);
+    const size = Buffer.byteLength("あいう");
+    assert.equal(await readWordPart(entry, size), "あいう");
+    await assert.rejects(readWordPart(entry, size - 1), refusesWith(PART_TOO_LARGE_MESSAGE));
+  });
+
+  it("checks every part's unpacked size, not only the ones read for text", async () => {
+    const zip = new JSZip();
+    zip.file("word/_rels/document.xml.rels", "x".repeat(10));
+    zip.file("word/document.xml", "y");
+    await refuseHeavyParts(zip, 10);
+    await assert.rejects(refuseHeavyParts(zip, 9), refusesWith(PART_TOO_LARGE_MESSAGE));
+  });
+
+  it("counts a part's size across every piece it unpacks in, under a fixed default", async () => {
+    const text = "あ".repeat(6000);
+    const packed = new JSZip();
+    packed.file("word/document.xml", text);
+    const bytes = await packed.generateAsync({ type: "uint8array", compression: "DEFLATE" });
+    const zip = await JSZip.loadAsync(bytes);
+    const entry = zip.file("word/document.xml");
+    assert.ok(entry !== null);
+    const size = Buffer.byteLength(text);
+    assert.equal(await readWordPart(entry, size), text);
+    await assert.rejects(readWordPart(entry, size - 1), refusesWith(PART_TOO_LARGE_MESSAGE));
+    await refuseHeavyParts(zip, size);
+    await assert.rejects(refuseHeavyParts(zip, size - 1), refusesWith(PART_TOO_LARGE_MESSAGE));
+    assert.equal(MAX_PART_MEBIBYTES, 64);
+    assert.equal(MAX_PART_BYTES, 67_108_864);
+  });
+
   it("rejects a part mammoth's reader cannot parse, which it hands back instead of throwing", async () => {
     await assert.rejects(readWordTree("<a><b></a>"));
     await assert.rejects(readWordTree("<parsererror>bad</parsererror>"));

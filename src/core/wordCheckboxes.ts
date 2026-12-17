@@ -25,6 +25,9 @@ export const CHECKBOX_VALUE_MESSAGE =
 export const ALTERNATE_FIELD_MESSAGE =
   "Word ファイルの中に、互換のための書き分け（代替の内容）の中に置かれたフィールドがあり、Word と同じに読めるか確かめられません。そのフィールドを普通の文字に直してから使ってください";
 
+export const FIELDS_TOO_DEEP_MESSAGE =
+  "Word ファイルの中のフィールドの入れ子が多すぎて読めません。フィールドを普通の文字に直してから使ってください";
+
 export const CELL_LAYOUT_MESSAGE =
   "Word の表に、マスがまたがる列数や結合の書き方が珍しいマスや、変更履歴で削除・結合したマスがあり、列の位置を保って読めません。変更履歴を承諾し、その表を作り直してから使ってください";
 
@@ -44,6 +47,19 @@ export const SHIFTED_ROW_MESSAGE =
 
 export const FIELD_SHAPE_MESSAGE =
   "Word ファイルの中に、普通でない形のフィールドがあり、Word と同じに読めるか確かめられません。そのフィールドを普通の文字に直してから使ってください";
+
+export const LONG_FIELD_MESSAGE =
+  "Word ファイルの中に、命令が長すぎるか、空白が続きすぎているフィールド（ページ番号や参照など）があって読めません。そのフィールドを普通の文字に直してから使ってください";
+
+// One field's instruction. mammoth copies a link's target into every run the link covers, and
+// searches the instruction with a pattern that is slow on long runs of spaces, so both are capped.
+const MAX_INSTRUCTION_CHARS = 2048;
+const MAX_SPACE_RUN = 64;
+const LONG_SPACE_RUN = new RegExp(`\\s{${MAX_SPACE_RUN + 1}}`);
+
+// Fields open at once. Each field end re-reads the instruction collected since the last field
+// start, and mammoth looks through every open field for each run, so this keeps both linear.
+const MAX_FIELD_DEPTH = 32;
 
 export type CheckboxTally = { ticked: number; clear: number };
 
@@ -95,6 +111,8 @@ type CheckboxScan = {
   frames: Frame[];
   fields: Field[];
   instruction: string[];
+  instructionChars: number;
+  spaceRun: number;
   facts: InstructionFacts | undefined;
   // Fields still in their instruction, and checkbox fields between their start and end.
   unseparated: number;
@@ -243,11 +261,14 @@ const parseField = (scan: CheckboxScan, field: Field): void => {
 };
 
 const beginField = (scan: CheckboxScan): void => {
+  if (scan.fields.length >= MAX_FIELD_DEPTH) refuse(scan, FIELDS_TOO_DEEP_MESSAGE);
   // A field begun inside a legacy box would reset the instruction the box is read from.
   if (scan.openBoxFields > 0) refuse(scan, FIELD_SHAPE_MESSAGE);
   scan.fields.push({ parsed: false, isCheckbox: false, separated: false, story: storyOf(scan) });
   scan.unseparated += 1;
   scan.instruction = [];
+  scan.instructionChars = 0;
+  scan.spaceRun = 0;
   scan.facts = undefined;
 };
 
@@ -623,6 +644,16 @@ const onClose = (scan: CheckboxScan): void => {
   if (shown !== undefined && (shown.runs > 1 || shown.chars > 1)) refuse(scan);
 };
 
+// The run of spaces the instruction ends with once text is added, or more than the limit when
+// the text holds a longer run inside it.
+const spaceRunAfter = (previous: number, text: string): number => {
+  // trim removes exactly the characters \s matches, and in linear time.
+  const leading = text.length - text.trimStart().length;
+  if (leading === text.length) return previous + leading;
+  if (previous + leading > MAX_SPACE_RUN || LONG_SPACE_RUN.test(text)) return MAX_SPACE_RUN + 1;
+  return text.length - text.trimEnd().length;
+};
+
 // mammoth keeps a box's shown result as text beside the box it draws, so a mark would be doubled.
 const onText = (scan: CheckboxScan, text: string): void => {
   const frame = scan.frames.at(-1);
@@ -631,6 +662,10 @@ const onText = (scan: CheckboxScan, text: string): void => {
     alternateText(scan.alternates, text);
   if (frame?.inInstruction === true) {
     scan.instruction.push(text);
+    scan.instructionChars += text.length;
+    scan.spaceRun = spaceRunAfter(scan.spaceRun, text);
+    if (scan.instructionChars > MAX_INSTRUCTION_CHARS || scan.spaceRun > MAX_SPACE_RUN)
+      refuse(scan, LONG_FIELD_MESSAGE);
     scan.facts = undefined;
   }
   if (frame?.inText !== true) return;
@@ -644,6 +679,8 @@ const newScan = (): CheckboxScan => ({
   frames: [],
   fields: [],
   instruction: [],
+  instructionChars: 0,
+  spaceRun: 0,
   facts: undefined,
   unseparated: 0,
   openBoxFields: 0,
