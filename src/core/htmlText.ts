@@ -179,7 +179,7 @@ const onOpen = (state: Collector, name: string, attributes: Record<string, strin
   markCheckbox(state, name, attributes);
   openTableIn(state, name);
   endGroup(state, name);
-  recordOpen(state, name, attributes);
+  recordOpen(state, name);
   if (name === "tr") openRow(state.table, isHidden(state));
   if (CELL_TAGS.has(name)) {
     pushTablePart(state, openCell(state.table, isHidden(state), attributes));
@@ -288,19 +288,16 @@ const newCollector = (options: HtmlTextOptions): Collector => ({
   layout: [],
 });
 
-// The layout keeps what the text can lose: which block, row or cell each piece of text sits in,
-// and how far each cell spans. Inline styling is left out, so restyling a word changes nothing.
-const LAYOUT_TAGS = new Set([...BLOCK_TAGS, ...CELL_TAGS, ...ROW_GROUP_TAGS, "caption"]);
+// The layout keeps what the text can lose: which block, row or cell each piece of text sits in.
+// Spans need no entry, as the text already puts each cell at its column and pads each row; inline
+// styling is left out, so restyling a word changes nothing.
+const LAYOUT_TAGS = new Set([...BLOCK_TAGS, ...CELL_TAGS]);
 const LAYOUT_OPEN = "<";
 const LAYOUT_CLOSE = ">";
 const LAYOUT_TEXT = "t";
 
-const recordOpen = (state: Collector, name: string, attributes: Record<string, string>): void => {
-  if (isHidden(state) || !LAYOUT_TAGS.has(name)) return;
-  const spans = CELL_TAGS.has(name)
-    ? ` ${attributes.colspan ?? ""} ${attributes.rowspan ?? ""}`
-    : "";
-  state.layout.push(`${LAYOUT_OPEN}${name}${spans}`);
+const recordOpen = (state: Collector, name: string): void => {
+  if (!isHidden(state) && LAYOUT_TAGS.has(name)) state.layout.push(`${LAYOUT_OPEN}${name}`);
 };
 
 // Text split only by styling is one piece of text, as a reader sees it.

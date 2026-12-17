@@ -176,6 +176,16 @@ describe("askStep continuing in another layout", () => {
     assert.ok(!io.confirmed.some((message) => message.includes("続きから")));
     assert.equal(state.sourceDigest, sourceDigest(longText, "<table"));
   });
+
+  it("offers to continue questions saved before layouts were kept", async () => {
+    const { saved, save } = recorder();
+    await askStep(longText, emptyState("x"), deps({ save, generate: unevenGenerate() }));
+    const afterEmpty = saved.find((state) => state.progress?.sectionsRead === 2);
+    assert.ok(afterEmpty);
+    const io = fakeIo({ confirms: [true], inputs: [] });
+    await askStep(longText, afterEmpty, deps({ io, generate: unevenGenerate() }), "<table");
+    assert.match(io.confirmed[0] ?? "", /前回の続きから始めますか/);
+  });
 });
 
 describe("askStep waiting for its checkpoints", () => {

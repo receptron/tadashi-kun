@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { writeFile } from "node:fs/promises";
+import path from "node:path";
 import { describe, it } from "node:test";
 import { htmlToReading, htmlToText } from "../src/core/htmlText.js";
 import { markdownToReading } from "../src/core/markdownText.js";
@@ -59,12 +61,12 @@ describe("htmlToReading keeps where each piece of text sits", () => {
   });
 
   it("keeps the layout when only styling, source line breaks or hidden parts change", () => {
-    const page = "<table><tr><td>国内<td><p>申請する</p><p>☑</p></table>";
+    const page = "<table><tr><td>国内<td><p>申請 する</p><p>☑</p></table>";
     const same = [
-      "<table><tr><td><b>国</b>内<td><p>申請<span>する</span></p><p><em>☑</em></p></table>",
-      "<table>\n  <tr>\n    <td>国内\n    <td><p>申請する</p>\n<p>☑</p>\n</table>",
-      "<table><tr><td>国内<span hidden>旧</span><td><p>申請する</p><p>☑</p><p hidden>☐</p></table>",
-      "<table><tr><td>国内<td><p>申請する</p><p>☑</p><tr hidden><td>古い行</table>",
+      "<table><tr><td><b>国</b>内<td><p>申請 <span>する</span></p><p><em>☑</em></p></table>",
+      "<table>\n  <tr>\n    <td>国内\n    <td><p>申請\n      する</p>\n<p>☑</p>\n</table>",
+      "<table><tr><td>国内<span hidden>旧</span><td><p>申請 する</p><p>☑</p><p hidden>☐</p></table>",
+      "<table><tr><td>国内<td><p>申請 する</p><p>☑</p><tr hidden><td>古い行</table>",
     ];
     same.forEach((html) => assert.equal(htmlToReading(html).layout, htmlToReading(page).layout));
   });
@@ -150,8 +152,16 @@ describe("readDocument keeps where each box sits in a Word table", () => {
       }));
   });
 
-  it("reads a layout for Word, and none for text or PDF", async () => {
+  it("reads a layout for Word and web pages, and none for text or PDF", async () => {
     assert.equal(typeof (await readDocument(fixturePath("丸の表.docx"))).layout, "string");
+    await inFolder(async (folder) => {
+      const page = path.join(folder, "rules.html");
+      await writeFile(page, "<p>第1条 申請する。</p>");
+      assert.equal(
+        (await readDocument(page)).layout,
+        htmlToReading("<p>第1条 申請する。</p>").layout,
+      );
+    });
     assert.equal((await readDocument(fixturePath("出張規程.pdf"))).layout, null);
     assert.equal((await readDocument(fixturePath("出張規程-sjis.txt"))).layout, null);
   });

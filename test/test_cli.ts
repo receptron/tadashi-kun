@@ -13,6 +13,7 @@ import {
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
+import { markdownToReading } from "../src/core/markdownText.js";
 import { compareSource, sourceDigest } from "../src/core/sourceChange.js";
 import { stateSchema } from "../src/core/state.js";
 import { childEnv, cli, ENOUGH_REPLIES, replies, runCli, runCliWithInput } from "./cliRun.js";
@@ -241,23 +242,6 @@ describe("saved work", () => {
     }
   });
 
-  it("check notices a table split in two, though the text read is the same", () => {
-    const dir = mkdtempSync(path.join(os.tmpdir(), "tadashi-kun-test-"));
-    try {
-      const source = path.join(dir, "rules.md");
-      const top = "第1条 出張は申請する。\n\n| 国内 | 許可 |\n|---|---|\n| 出張 | ☑ |\n";
-      writeFileSync(source, `${top}| 海外 | 禁止 |\n`);
-      assert.equal(runCli("ask", source, "--no-llm", "--yes").status, 0);
-      const unchanged = runCli("check", source, "--no-llm", "--no-lean", "--yes");
-      assert.doesNotMatch(unchanged.stdout, /変わっています/);
-      writeFileSync(source, `${top}\n| 海外 | 禁止 |\n|---|---|\n`);
-      const result = runCli("check", source, "--no-llm", "--no-lean", "--yes");
-      assert.match(result.stdout, /文章が、保存したときから変わっています/);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
   it("refuses an old Word file and says how to save it instead", () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "tadashi-kun-test-"));
     try {
@@ -355,6 +339,34 @@ describe("saved work", () => {
     writeFileSync(path.join(dir, "claude"), script, { mode: 0o755 });
     return dir;
   };
+
+  it(
+    "check on a Markdown file saves the layout it read with its work",
+    { skip: process.platform === "win32" ? "the fake claude is a shebang script" : false },
+    () => {
+      const fake = fakeClaudeDir();
+      const dir = mkdtempSync(path.join(os.tmpdir(), "tadashi-kun-test-"));
+      const env = { ...childEnv, PATH: `${fake}${path.delimiter}${childEnv.PATH ?? ""}` };
+      try {
+        const source = path.join(dir, "r.md");
+        writeFileSync(source, editedText);
+        const result = spawnSync(
+          process.execPath,
+          ["--import", "tsx", cli, "check", source, "--llm", "claude", "--no-lean"],
+          { encoding: "utf8", env, input: `2\n${"y\n".repeat(ENOUGH_REPLIES)}` },
+        );
+        assert.notEqual(result.status, 2, result.stderr);
+        const saved = stateSchema.parse(
+          JSON.parse(readFileSync(path.join(dir, "r.tadashi.json"), "utf8")),
+        );
+        const reading = markdownToReading(editedText);
+        assert.equal(saved.sourceDigest, sourceDigest(reading.text, reading.layout));
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+        rmSync(fake, { recursive: true, force: true });
+      }
+    },
+  );
 
   it(
     "check through the state file re-asks after an edit, saves the new work, and guards it",

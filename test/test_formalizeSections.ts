@@ -404,6 +404,11 @@ describe("formalizeStep refusing what it cannot continue", () => {
           formalizeStep(text, state, deps({ generate: formalizeGenerate(prompts) })),
           /区切り方の違う版/,
         );
+        // A checkpoint saved before layouts were kept still belongs to the same text.
+        await assert.rejects(
+          formalizeStep(text, state, deps({ generate: formalizeGenerate(prompts) }), "<p"),
+          /区切り方の違う版/,
+        );
         assert.equal(prompts.length, 0);
       }),
     );
