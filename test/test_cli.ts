@@ -353,7 +353,7 @@ describe("saved work", () => {
         const result = spawnSync(
           process.execPath,
           ["--import", "tsx", cli, "check", source, "--llm", "claude", "--no-lean"],
-          { encoding: "utf8", env, input: `2\n${"y\n".repeat(ENOUGH_REPLIES)}` },
+          { encoding: "utf8", env, input: `y\n2\n${"y\n".repeat(ENOUGH_REPLIES)}` },
         );
         assert.notEqual(result.status, 2, result.stderr);
         const saved = stateSchema.parse(
@@ -384,7 +384,7 @@ describe("saved work", () => {
       try {
         writeFileSync(source, editedText);
         const rerun = run(
-          `y\n2\n${"y\n".repeat(ENOUGH_REPLIES)}`,
+          `y\ny\n2\n${"y\n".repeat(ENOUGH_REPLIES)}`,
           "check",
           state,
           "--llm",
@@ -488,7 +488,7 @@ describe("saved work", () => {
       };
       try {
         writeFileSync(source, editedText);
-        const input = `y\n2\n${"y\n".repeat(ENOUGH_REPLIES)}`;
+        const input = `y\ny\n2\n${"y\n".repeat(ENOUGH_REPLIES)}`;
         const result = spawnSync(
           process.execPath,
           ["--import", "tsx", cli, "check", state, "--llm", "claude", "--no-lean"],

@@ -20,6 +20,12 @@ import {
 } from "../core/sourceChange.js";
 import { emptyState, stateSchema, type State } from "../core/state.js";
 import { doctorReport, type LeanFound } from "../core/doctor.js";
+import { splitArticles } from "../core/articles.js";
+import {
+  articleListLines,
+  NOTHING_SENT_MESSAGE,
+  SEND_ARTICLES_QUESTION,
+} from "../core/articleList.js";
 import { findLean, locateLean, runLean } from "./lean.js";
 import { readDocument, UnreadableDocument } from "./readDocument.js";
 import { siblingSourcePath } from "./sourcePath.js";
@@ -237,6 +243,28 @@ const refuseEarly = (plan: StepPlan, state: State, source: SourceRead, values: O
     throw new Error("論理式に直すには言語モデルが要ります（--no-llm は使えません）");
 };
 
+const sendsToModel = (plan: StepPlan, values: Options): boolean =>
+  plan.formalize || (plan.ask && !values["no-llm"]);
+
+// Text a converter dropped without a warning cannot be caught here, so the reader sees what was read.
+const confirmArticles = async (
+  plan: StepPlan,
+  command: Command,
+  source: SourceRead,
+  values: Options,
+  io: Io,
+): Promise<boolean> => {
+  if (source.text === null || (!plan.ask && !plan.formalize && command !== "check")) return true;
+  const sends = sendsToModel(plan, values);
+  articleListLines(splitArticles(source.text), sends).forEach((line) => io.print(line));
+  return !sends || io.confirm(SEND_ARTICLES_QUESTION);
+};
+
+const stopped = (command: Command, message: string, io: Io): number => {
+  io.print(message);
+  return command === "check" ? CANCELLED_CHECK_EXIT_CODE : 0;
+};
+
 const buildDeps = async (plan: StepPlan, values: Options, io: Io, paths: Paths): Promise<Deps> => ({
   io,
   save: (state) => saveState(paths, withSourceFile(paths, state)),
@@ -278,11 +306,11 @@ const runCommand = async (
   reportUnreadable(source, io);
   reportSourceChange(status, command, state, io);
   refuseEarly(plan, state, source, values);
-  if (!(await confirmDiscard(plan, paths, values, io))) {
-    io.print("やめました。保存済みのものはそのままです。");
-    return command === "check" ? CANCELLED_CHECK_EXIT_CODE : 0;
-  }
+  if (!(await confirmDiscard(plan, paths, values, io)))
+    return stopped(command, "やめました。保存済みのものはそのままです。", io);
   reportReuse(plan, command, state, io);
+  if (!(await confirmArticles(plan, command, source, values, io)))
+    return stopped(command, NOTHING_SENT_MESSAGE, io);
   return runSteps(plan, paths, source, state, await buildDeps(plan, values, io, paths));
 };
 
