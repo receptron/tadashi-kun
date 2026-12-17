@@ -162,7 +162,7 @@ const WORD_READING = {
   lineBreak: "space",
   checkboxes: "mark",
   rowGroups: "joined",
-  layoutTabs: "keep",
+  layoutSpaces: "verbatim",
 } as const;
 
 const wordHtml = (bytes: Uint8Array, keepEmptyParagraphs: boolean) =>

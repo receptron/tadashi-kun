@@ -98,6 +98,42 @@ const SAME_TEXT_PAIRS: [string, string, string][] = [
     "<p>国内　海外</p><p><span>☑　☐</span></p>",
   ],
   [
+    "a box aligned to either end of a merged cell",
+    "<table><tr><td>国内<td>海外<tr><td colspan=2 align=left>☑</table>",
+    "<table><tr><td>国内<td>海外<tr><td colspan=2 align=right>☑</table>",
+  ],
+  [
+    "a box at the top or bottom of a tall cell",
+    "<table><tr><td>国内<br>海外<td valign=top>☑</table>",
+    "<table><tr><td>国内<br>海外<td valign=bottom>☑</table>",
+  ],
+  [
+    "a box one line lower in a text box",
+    "<textarea>国内\n☑</textarea>",
+    "<textarea>国内\n\n☑</textarea>",
+  ],
+  [
+    "a box in the second or the first item of a list",
+    "<ol><li>国内<li><li>☑</ol>",
+    "<ol><li>国内<li>☑<li></ol>",
+  ],
+  [
+    "a box before or after an empty checkbox",
+    "<p><input type=checkbox>☑</p>",
+    "<p>☑<input type=checkbox></p>",
+  ],
+  [
+    "a box placed elsewhere in a drawing",
+    "<svg><text x=10 y=25>☑</text></svg>",
+    "<svg><text x=80 y=25>☑</text></svg>",
+  ],
+  [
+    "a box below a rule in a caption",
+    "<table><caption><hr>☑</caption><tr><td>x</table>",
+    "<table><caption>☑</caption><tr><td>x</table>",
+  ],
+  ["a box isolated from the text before it", "<p>a<bdi>☑ b</bdi></p>", "<p>a☑ b</p>"],
+  [
     "a box in a table's caption or its first row",
     "<table><tr><td>O<td><table><caption> ☑</caption><tr><td>X</table></table>",
     "<table><tr><td>O<td><table><tr><td>☑ X</table></table>",
@@ -131,9 +167,18 @@ describe("htmlToReading keeps where each piece of text sits", () => {
       '<table><tr><td colspan="01">国内<td rowspan=x><p>申請 する</p><p>☑</p></table>',
       "<p></p><table><tr><td>国内<td><p>申請 する</p><p>☑</p></table><div></div>",
       '<table><tr><td>国内<input type="hidden" value="x"><td><p>申請 する</p><p>☑</p></table>',
+      '<table><tr><td>国<meta itemprop="n" content="x">内<link itemprop="u" href="x"><td><p>申請 する</p><p>☑</p></table>',
       "<table><tr><td>国内<td><p>申請\t\tする</p><p>☑</p><table><tbody><tr hidden><td>旧</table></table>",
     ];
     same.forEach((html) => assert.equal(htmlToReading(html).layout, htmlToReading(page).layout));
+  });
+
+  it("keeps the layout when a styling tag carrying the same attributes changes", () => {
+    const [a, b] = [
+      htmlToReading("<p><span dir=rtl>☑☐</span></p>"),
+      htmlToReading("<p><b dir=rtl>☑☐</b></p>"),
+    ];
+    assert.equal(a.layout, b.layout);
   });
 
   it("changes the layout when visible text moves between blocks", () => {
@@ -144,6 +189,12 @@ describe("htmlToReading keeps where each piece of text sits", () => {
 });
 
 describe("markdownToReading keeps where each table ends", () => {
+  it("tells a box in the third item from one in the second", () => {
+    const [a, b] = [markdownToReading("1. 国内\n2.\n3. ☑"), markdownToReading("1. 国内\n2. ☑\n3.")];
+    assert.equal(a.text, b.text);
+    assert.notEqual(a.layout, b.layout);
+  });
+
   it("tells a box after no-break spaces from one without", () => {
     const [a, b] = [
       markdownToReading("|国内海外|\n|---|\n|&nbsp;&nbsp;&nbsp;&nbsp;☑|"),
@@ -220,6 +271,15 @@ const WORD_PAIRS: [string, string, string][] = [
     "a box pushed right by a tab",
     table(row(textCell("国内")) + row(cell(paragraph("<w:r><w:tab/></w:r>" + tick))), 1),
     table(row(textCell("国内")) + row(cell(paragraph(tick))), 1),
+  ],
+  [
+    "a box pushed right by spaces",
+    table(
+      row(textCell("国内      海外")) +
+        row(cell(paragraph('<w:r><w:t xml:space="preserve">               ☑</w:t></w:r>'))),
+      1,
+    ),
+    table(row(textCell("国内      海外")) + row(cell(paragraph(said("☑")))), 1),
   ],
   [
     "a box above or below an empty paragraph in its cell",

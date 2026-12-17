@@ -10,7 +10,15 @@ import {
   openTable,
   type TableState,
 } from "./htmlTable.js";
-import { finishLayout, recordClose, recordOpen, recordText, showsInLayout } from "./htmlLayout.js";
+import {
+  finishLayout,
+  recordClose,
+  recordOpen,
+  recordText,
+  showsInLayout,
+  VERBATIM_TAGS,
+  type LayoutSpaces,
+} from "./htmlLayout.js";
 import { walkHtml } from "./htmlTree.js";
 import { hides } from "./htmlVisibility.js";
 
@@ -78,15 +86,15 @@ export type HtmlTextOptions = {
   // A Word table has no row groups: mammoth's thead is only its header rows, and a merged cell
   // reaches down past it as it does in Word.
   rowGroups: "separate" | "joined";
-  // A Word tab sets where the text after it sits; in a web page a tab is only source spacing.
-  layoutTabs: "keep" | "fold";
+  // Word's spaces and tabs set where the text after them sits; in a web page they fold.
+  layoutSpaces: LayoutSpaces;
 };
 
 const HTML_DEFAULTS: HtmlTextOptions = {
   lineBreak: "newline",
   checkboxes: "skip",
   rowGroups: "separate",
-  layoutTabs: "fold",
+  layoutSpaces: "html",
 };
 
 const endGroup = (state: Collector, name: string): void => {
@@ -111,6 +119,7 @@ type Collector = {
   layout: string[];
   // One entry per open element: whether the layout recorded it.
   laidOut: boolean[];
+  verbatimDepth: number;
 };
 
 const isHidden = (state: Collector): boolean => state.hiddenDepth > 0;
@@ -187,6 +196,7 @@ const onOpen = (state: Collector, name: string, attributes: Record<string, strin
   endGroup(state, name);
   const shown = !isHidden(state) && showsInLayout(name, attributes);
   state.laidOut.push(shown && recordOpen(state.layout, name, attributes));
+  if (VERBATIM_TAGS.has(name)) state.verbatimDepth += 1;
   if (name === "tr") openRow(state.table, isHidden(state));
   if (CELL_TAGS.has(name)) {
     pushTablePart(state, openCell(state.table, isHidden(state), attributes));
@@ -247,6 +257,7 @@ const onClose = (state: Collector, name: string): void => {
   const wasHidden = isHidden(state);
   if (state.open.pop() === true) state.hiddenDepth -= 1;
   if (state.laidOut.pop() === true) recordClose(state.layout, name);
+  if (VERBATIM_TAGS.has(name)) state.verbatimDepth = Math.max(0, state.verbatimDepth - 1);
   if (name === "pre") state.preDepth = Math.max(0, state.preDepth - 1);
   if (CELL_TAGS.has(name)) closeCellText(state);
   else if (BLOCK_TAGS.has(name) && name !== "br" && !wasHidden)
@@ -256,7 +267,7 @@ const onClose = (state: Collector, name: string): void => {
 // Line breaks in the source are layout, except inside <pre>.
 const onText = (state: Collector, text: string): void => {
   if (state.hiddenDepth > 0) return;
-  recordText(state.layout, text, state.preDepth > 0);
+  recordText(state.layout, text, state.verbatimDepth > 0);
   if (text.trim().length > 0) state.visibleText += 1;
   const cell = state.cellHasText.length - 1;
   if (cell >= 0 && text.trim().length > 0) state.cellHasText[cell] = true;
@@ -294,6 +305,7 @@ const newCollector = (options: HtmlTextOptions): Collector => ({
   table: newTableState(),
   layout: [],
   laidOut: [],
+  verbatimDepth: 0,
 });
 
 export type HtmlReading = { text: string; layout: string };
@@ -311,7 +323,7 @@ export const htmlToReading = (
   });
   return {
     text: collapseLines(state.parts.join("")),
-    layout: finishLayout(state.layout, { keepTabs: state.options.layoutTabs === "keep" }),
+    layout: finishLayout(state.layout, state.options.layoutSpaces),
   };
 };
 
