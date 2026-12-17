@@ -1,3 +1,4 @@
+import { joinLinks } from "./wordLinks.js";
 import { markApartTables } from "./wordTableJoins.js";
 
 // The Word document mammoth reads, made ready for the layout only: what shows nothing is taken
@@ -31,7 +32,7 @@ const withoutBookmarks = (node: unknown): unknown => {
   return { ...node, children: kept.map(withoutBookmarks) };
 };
 
-const prepare = (node: unknown): unknown => markApartTables(withoutBookmarks(node));
+const prepare = (node: unknown): unknown => markApartTables(joinLinks(withoutBookmarks(node)));
 
 // Word's own note numbers are internal; the reader sees only their order.
 const referenceOrder = (node: unknown, order: Map<string, string>): Map<string, string> => {

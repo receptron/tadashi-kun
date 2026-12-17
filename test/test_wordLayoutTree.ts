@@ -3,7 +3,12 @@ import { describe, it } from "node:test";
 import { wordLayoutDocument } from "../src/core/wordLayoutTree.js";
 import { APART_STYLE_NAME } from "../src/core/wordTableJoins.js";
 
-const table = (styleId: string) => ({ type: "table", styleId, styleName: null, children: [] });
+const table = (styleId: string) => ({
+  type: "table",
+  styleId,
+  styleName: `style ${styleId}`,
+  children: [],
+});
 const bookmark = { type: "bookmarkStart", name: "x" };
 const reference = (noteId: string) => ({ type: "noteReference", noteType: "footnote", noteId });
 const note = (noteId: string, body: unknown[]) => ({

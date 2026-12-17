@@ -1,14 +1,19 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { APART_STYLE_NAME, markApartTables } from "../src/core/wordTableJoins.js";
+import {
+  APART_STYLE_NAME,
+  JOINED_STYLE_NAME,
+  markApartTables,
+} from "../src/core/wordTableJoins.js";
 import { readDocument } from "../src/node/readDocument.js";
 import { CELL_MERGING_MESSAGE } from "../src/core/wordMessages.js";
 import { BOOKMARK, inFolder, MAIN, refusesWith, tableStyles, wordWith } from "./wordFiles.js";
 
-const table = (styleId: string | null) => ({
+// A table whose style the file defines carries its name; one naming an undefined style has none.
+const table = (styleId: string | null, defined = styleId !== null) => ({
   type: "table",
   styleId,
-  styleName: null,
+  styleName: defined ? `style ${styleId ?? ""}` : null,
   children: [],
 });
 const paragraph = { type: "paragraph", children: [] };
@@ -17,28 +22,43 @@ const marks = (children: unknown[]): unknown[] => {
   if (typeof marked !== "object" || marked === null || !("children" in marked)) return [];
   return Array.isArray(marked.children) ? marked.children : [];
 };
-const apart = (element: unknown): boolean =>
+const MARKS: Record<string, string> = {
+  [APART_STYLE_NAME]: "apart",
+  [JOINED_STYLE_NAME]: "joined",
+};
+const markOf = (element: unknown): string =>
   typeof element === "object" &&
   element !== null &&
   "styleName" in element &&
-  element.styleName === APART_STYLE_NAME;
+  typeof element.styleName === "string"
+    ? (MARKS[element.styleName] ?? "other")
+    : "-";
 
 describe("markApartTables", () => {
-  it("marks a table whose neighbour above has another style", () => {
-    assert.deepEqual(marks([table("A"), table("B"), table("B")]).map(apart), [false, true, false]);
-  });
-
-  it("leaves tables with the same style, or with something between, unmarked", () => {
-    assert.deepEqual(marks([table("A"), table("A"), paragraph, table("B")]).map(apart), [
-      false,
-      false,
-      false,
-      false,
+  it("marks each table touching the one above as joined or apart by style", () => {
+    assert.deepEqual(marks([table("A"), table("B"), table("B")]).map(markOf), [
+      "-",
+      "apart",
+      "joined",
     ]);
   });
 
-  it("treats a table with no style as its own style", () => {
-    assert.deepEqual(marks([table(null), table("A"), table(null)]).map(apart), [false, true, true]);
+  it("leaves a table with something above it unmarked", () => {
+    assert.deepEqual(marks([table("A"), paragraph, table("A")]).map(markOf), ["-", "-", "-"]);
+  });
+
+  it("joins tables with no style, and parts them from a styled one", () => {
+    assert.deepEqual(marks([table(null), table(null), table("A"), table(null)]).map(markOf), [
+      "-",
+      "joined",
+      "apart",
+      "apart",
+    ]);
+  });
+
+  it("treats a style the file does not define as no style", () => {
+    assert.deepEqual(marks([table(null), table("Grid", false)]).map(markOf), ["-", "joined"]);
+    assert.deepEqual(marks([table("Grid", false), table("Grid")]).map(markOf), ["-", "apart"]);
   });
 
   it("marks tables nested in cells", () => {
@@ -47,9 +67,12 @@ describe("markApartTables", () => {
     assert.deepEqual(JSON.stringify(outer).split(APART_STYLE_NAME).length - 1, 1);
   });
 
-  it("does not take a style that shares the mark's name for the mark", () => {
-    const named = { ...table("A"), styleName: APART_STYLE_NAME };
-    assert.deepEqual(marks([table("A"), named]).map(apart), [false, false]);
+  it("does not take a style that shares a mark's name for the mark", () => {
+    const named = (name: string) => ({ ...table("A"), styleName: name });
+    assert.deepEqual(marks([named(APART_STYLE_NAME), named(JOINED_STYLE_NAME)]).map(markOf), [
+      "-",
+      "joined",
+    ]);
   });
 
   it("returns anything that is not an element as it was", () => {
@@ -61,7 +84,7 @@ describe("markApartTables", () => {
   it("leaves the element passed in untouched", () => {
     const children = [table("A"), table("B")];
     marks(children);
-    assert.equal(children[1]?.styleName, null);
+    assert.equal(children[1]?.styleName, "style B");
   });
 });
 
