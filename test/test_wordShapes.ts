@@ -46,6 +46,15 @@ describe("hasUnreadShapeText on text mammoth reads", () => {
     const compared = run(alternate(drawing(shapeBox("禁止")), vmlBox("禁止")));
     assert.equal(await unreadIn(compared), false);
     assert.equal(await unreadIn(run(drawing("<a:t> </a:t>"))), false);
+    const relative =
+      '<wp14:sizeRelH xmlns:wp14="http://schemas.microsoft.com/office/word/2010/wordprocessingDrawing" relativeFrom="margin"><wp14:pctWidth>0</wp14:pctWidth></wp14:sizeRelH>';
+    assert.equal(await unreadIn(run(drawing(relative))), false);
+  });
+
+  it("passes a VML box mammoth reaches from an embedded object or a drawing", async () => {
+    const shape = `<v:shape xmlns:v="${VML}"><v:textbox>${box("箱の中")}</v:textbox></v:shape>`;
+    assert.equal(await unreadIn(run(`<w:object>${shape}</w:object>`)), false);
+    assert.equal(await unreadIn(run(`<w:drawing>${shape}</w:drawing>`)), false);
   });
 
   it("passes a textpath of another namespace, which holds its words only in an attribute", async () => {
@@ -80,6 +89,18 @@ describe("hasUnreadShapeText on text mammoth drops", () => {
         `<w:pict><v:shapetype xmlns:v="${VML}"><v:textbox>${box("禁止")}</v:textbox></v:shapetype></w:pict>`,
       ),
       run(drawing(shapeBox("禁止"))),
+      run(`<v:shapetype xmlns:v="${VML}"><v:textbox>${box("禁止")}</v:textbox></v:shapetype>`),
+      run(
+        alternate(
+          drawing(
+            `<wps:wsp xmlns:wps="${SHAPES}"><wps:bodyPr>${box("禁止")}</wps:bodyPr></wps:wsp>`,
+          ),
+          vmlBox("禁止"),
+        ),
+      ),
+      run(
+        alternate(drawing(`<x:txbx xmlns:x="urn:example">${box("禁止")}</x:txbx>`), vmlBox("禁止")),
+      ),
       run(
         alternate(
           drawing("<a:txBody><a:p><a:r><a:t>禁止</a:t></a:r></a:p></a:txBody>"),

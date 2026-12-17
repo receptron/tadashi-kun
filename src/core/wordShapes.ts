@@ -27,10 +27,10 @@ const isVml = (name: XmlName, locals: string[]): boolean =>
 
 // The elements mammoth's body reader follows from a picture down to v:textbox.
 const CHAIN_SHAPES = ["shape", "rect", "roundrect", "group"];
+const CHAIN_FRAMES = ["pict", "object", "drawing"];
 const opensChain = (name: XmlName): boolean =>
-  isMain(name, "pict") || isMain(name, "object") || isVml(name, CHAIN_SHAPES);
-const opensShape = (name: XmlName): boolean =>
-  opensChain(name) || isMain(name, "drawing") || name.namespace === VML;
+  CHAIN_FRAMES.some((local) => isMain(name, local)) || isVml(name, CHAIN_SHAPES);
+const opensShape = (name: XmlName): boolean => opensChain(name) || name.namespace === VML;
 
 // A newer-style box in a Choice is compared with its fallback before it counts as read.
 const isComparedBox = (open: XmlName[]): boolean =>
@@ -54,11 +54,11 @@ type Step = { place: Place; refused: boolean };
 
 const insideShape = (place: Place, name: XmlName, open: XmlName[]): Step => {
   const box = isMain(name, "txbxContent");
-  if (box && (place === "textbox" || (place === "frame" && isComparedBox(open))))
+  if (box && (place === "textbox" || isComparedBox(open)))
     return { place: "story", refused: false };
   if (place === "chain" && opensChain(name)) return { place: "chain", refused: false };
   if (place === "chain" && isVml(name, ["textbox"])) return { place: "textbox", refused: false };
-  return { place: "frame", refused: box || MAIN_NAMESPACES.has(name.namespace) };
+  return { place: "frame", refused: MAIN_NAMESPACES.has(name.namespace) };
 };
 
 const stepInto = (place: Place, name: XmlName, open: XmlName[]): Step => {
