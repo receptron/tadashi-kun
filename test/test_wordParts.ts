@@ -99,6 +99,20 @@ describe("readWordPart and refuseHeavyParts limits", () => {
     );
     assert.equal(MAX_PARTS, 5000);
   });
+
+  it("counts the parts by default, before opening any of them", async () => {
+    const zip = new JSZip();
+    Array.from({ length: MAX_PARTS + 1 }, (_, index) => zip.file(`p${index}.bin`, ""));
+    const opened: string[] = [];
+    Object.values(zip.files).forEach((entry) => {
+      entry.nodeStream = () => {
+        opened.push(entry.name);
+        throw new Error("opened");
+      };
+    });
+    await assert.rejects(refuseHeavyParts(zip), refusesWith(TOO_MANY_PARTS_MESSAGE));
+    assert.deepEqual(opened, []);
+  });
 });
 
 describe("readWordPart", () => {
