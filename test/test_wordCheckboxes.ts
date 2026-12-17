@@ -5,6 +5,7 @@ import {
   CELL_LAYOUT_MESSAGE,
   CONTENT_CONTROL_SHAPE_MESSAGE,
   FIELD_SHAPE_MESSAGE,
+  FIELDS_TOO_DEEP_MESSAGE,
   NOTE_REFERENCE_MESSAGE,
   SHIFTED_ROW_MESSAGE,
   sameTally,
@@ -255,7 +256,7 @@ describe("scanCheckboxes on fields mammoth reads apart from Word", () => {
     );
   });
 
-  it("passes many fields, and fields nested inside one another", async () => {
+  it("refuses fields nested deeper than Word documents nest them", async () => {
     const nested = (depth: number): string =>
       part(
         [
@@ -263,6 +264,7 @@ describe("scanCheckboxes on fields mammoth reads apart from Word", () => {
           ...Array.from({ length: depth }, () => instruction(" PAGE ") + end()),
         ].join(""),
       );
+    assert.equal((await scanXml(nested(33))).problem, FIELDS_TOO_DEEP_MESSAGE);
     assert.equal((await scanXml(nested(32))).problem, null);
     assert.equal((await scanXml(part(field([" PAGE "]).repeat(3000)))).problem, null);
   });

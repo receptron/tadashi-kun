@@ -19,7 +19,8 @@ import {
   type SourceStatus,
 } from "../core/sourceChange.js";
 import { emptyState, stateSchema, type State } from "../core/state.js";
-import { findLean, runLean } from "./lean.js";
+import { doctorReport, type LeanFound } from "../core/doctor.js";
+import { findLean, locateLean, runLean } from "./lean.js";
 import { readDocument, UnreadableDocument } from "./readDocument.js";
 import { siblingSourcePath } from "./sourcePath.js";
 import { replaceFile } from "./stateFile.js";
@@ -35,6 +36,7 @@ const CANCELLED_CHECK_EXIT_CODE = 2;
 const USAGE = `使い方: tadashi-kun <コマンド> <ファイル> [オプション]
 
 コマンド:
+  doctor              使う前に要るものがそろっているかを確かめる（ファイルは要らない。詳しくは doctor --help）
   check <文章>        ask → formalize → verify を続けて行う（文章が変わっていなければ保存済みの答えと論理式を使い回す）
   ask <文章>          曖昧な箇所を拾って質問し、答えを保存する
   formalize <文章>    答えをもとに論理式に直し、読み方を確かめる
@@ -50,7 +52,7 @@ const USAGE = `使い方: tadashi-kun <コマンド> <ファイル> [オプシ�
   --yes                   質問に最初の候補で答え、確認を「はい」にする（保存済みのものを捨てる場面では止まる）
   -h, --help              この説明を出す
 
-終了値: 0 矛盾なし（調べる規則がない場合も含む） / 1 矛盾あり / 2 エラー、Lean の検査に失敗、または check の取りやめ`;
+終了値（doctor 以外）: 0 矛盾なし（調べる規則がない場合も含む） / 1 矛盾あり / 2 エラー、Lean の検査に失敗、または check の取りやめ`;
 
 const OPTIONS = {
   llm: { type: "string", default: "auto" },
@@ -284,9 +286,41 @@ const runCommand = async (
   return runSteps(plan, paths, source, state, await buildDeps(plan, values, io, paths));
 };
 
+const DOCTOR_USAGE = `使い方: tadashi-kun doctor [--llm auto|api|claude] [--lean <パス>]
+
+使う前に要るもの（Node.js・言語モデル・Lean）がそろっているかを確かめる。ファイルは要らない。
+--llm と --lean は、調べるときと同じように選んで確かめる。ほかのオプションは使わない。
+
+終了値: 0 × なし（？ があれば、そこはここでは確かめていない） / 2 × あり`;
+
+const leanFor = (explicit: string | undefined): LeanFound => {
+  const lean = locateLean(explicit, process.env);
+  return lean === null ? { found: false } : { found: true, ...lean };
+};
+
+const runDoctor = (values: Options, extra: string[]): number => {
+  if (extra.length > 0 || !isBackendRequest(values.llm)) {
+    process.stdout.write(`${DOCTOR_USAGE}\n`);
+    return 2;
+  }
+  const report = doctorReport({
+    nodeVersion: process.versions.node,
+    lean: leanFor(values.lean),
+    request: values.llm,
+    env: process.env,
+    claudeAvailable: values.llm === "api" ? false : isClaudeAvailable(),
+  });
+  process.stdout.write(`${report.text}\n`);
+  return report.ready ? 0 : 2;
+};
+
 const main = async (): Promise<number> => {
   const { values, positionals } = parseArgs({ options: OPTIONS, allowPositionals: true });
   const [command, file] = positionals;
+  if (command === "doctor") {
+    if (values.help) process.stdout.write(`${DOCTOR_USAGE}\n`);
+    return values.help ? 0 : runDoctor(values, positionals.slice(1));
+  }
   if (values.help || !isCommand(command) || file === undefined) {
     process.stdout.write(`${USAGE}\n`);
     return values.help ? 0 : 2;
