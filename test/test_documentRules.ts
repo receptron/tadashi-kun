@@ -100,6 +100,10 @@ describe("htmlToText table cells", () => {
       "a | b\n| c",
     );
     assert.equal(
+      htmlToText("<table><tr><td colspan=2>A<td><p>B</p><p>☑</p></table>"),
+      "A | | B\n| | ☑",
+    );
+    assert.equal(
       htmlToText("<table><tr><td><p>a</p><p>b</p></td><td>c</td></tr></table>"),
       "a\nb | c",
     );

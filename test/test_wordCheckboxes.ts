@@ -308,8 +308,11 @@ describe("scanCheckboxes on what a box shows beside it", () => {
   it("refuses text anywhere between a legacy box's start and end, separated or not", async () => {
     const noSeparator = (inside: string): string =>
       [begin(ticked), instruction(" FORMCHECKBOX "), inside, end()].join("");
-    await expectEach([noSeparator(run("☐")), noSeparator(run("A"))].map(part), true);
-    await expectEach([noSeparator(""), noSeparator(run(" "))].map(part), false);
+    await expectEach(
+      [noSeparator(run("☐")), noSeparator(run("A")), noSeparator(run(" "))].map(part),
+      true,
+    );
+    await expectEach([noSeparator("")].map(part), false);
   });
 
   it("refuses a state element of the other kind of box", async () => {
@@ -507,6 +510,19 @@ describe("scanCheckboxes on where a field part sits", () => {
       `<w:p><w:r><w:drawing><w:txbxContent><w:p>${read}</w:p></w:txbxContent></w:drawing></w:r></w:p>`,
     ];
     const results = await Promise.all(shapes.map((xml) => scanXml(inField(xml))));
+    results.forEach((result, index) =>
+      assert.equal(result.problem, FIELD_SHAPE_MESSAGE, shapes[index]),
+    );
+  });
+
+  it("refuses a whole field below an element whose children mammoth does not read", async () => {
+    const whole = [begin(), instruction(" PAGE "), end()].join("");
+    const shapes = [
+      `<w:p><w:proofErr w:type="spellStart"><w:smartTag>${whole}</w:smartTag></w:proofErr></w:p>`,
+      `<w:p><w:bookmarkStart w:id="0" w:name="a"><w:ins>${whole}</w:ins></w:bookmarkStart></w:p>`,
+      `<w:tbl><w:tr><w:tc>${whole}</w:tc></w:tr></w:tbl>`,
+    ];
+    const results = await Promise.all(shapes.map((xml) => scanXml(part(xml))));
     results.forEach((result, index) =>
       assert.equal(result.problem, FIELD_SHAPE_MESSAGE, shapes[index]),
     );
