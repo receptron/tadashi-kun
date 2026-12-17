@@ -1,10 +1,29 @@
-// <w:vanish/> hides text in Word while it stays in the file; a rule there is one the reader never sees.
-// An explicit off value (w:val="0", "false" or "off") turns it back off.
-const VANISH = /<w:(?:vanish|specVanish)\b([^>]*)\/?>/g;
-const OFF = /w:val\s*=\s*"(?:0|false|off)"/;
+import {
+  attributeValues,
+  isMainElement,
+  MAIN_NAMESPACES,
+  someElement,
+  type XmlName,
+} from "./wordXmlTree.js";
 
-export const hasHiddenText = (xml: string): boolean =>
-  Array.from(xml.matchAll(VANISH)).some((match) => !OFF.test(match[1] ?? ""));
+// vanish hides text in Word while it stays in the file; a rule there is one the reader never sees.
+// mammoth reads Word's names by namespace, whatever prefix the file binds to it, and so does this.
+// Only one value that is plainly off, in the element's own namespace, turns it off; anything less
+// certain is not guessed at.
+const HIDING = new Set(["vanish", "specVanish"]);
+const OFF_VALUES = new Set(["0", "false", "off"]);
+
+const isTurnedOff = (name: XmlName, attributes: Record<string, string>): boolean => {
+  const values = attributeValues(attributes, "val", MAIN_NAMESPACES);
+  const own = attributeValues(attributes, "val", new Set([name.namespace]));
+  return values.length === 1 && own.length === 1 && OFF_VALUES.has(own[0] ?? "");
+};
+
+export const hasHiddenText = (part: unknown): boolean =>
+  someElement(
+    part,
+    (name, attributes) => isMainElement(name, HIDING) && !isTurnedOff(name, attributes),
+  );
 
 export const HIDDEN_TEXT_MESSAGE =
   "Word で隠した文字（隠し文字）があります。画面に出ない文字が条文に混ざらないよう、隠し文字を消すか、PDF かテキストで保存し直してください";

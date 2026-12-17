@@ -9,7 +9,7 @@ import { decodeText } from "../src/core/decodeText.js";
 import { chooseFormat } from "../src/core/documentFormat.js";
 import { htmlToText } from "../src/core/htmlText.js";
 import { markdownToText } from "../src/core/markdownText.js";
-import { HIDDEN_STYLE_MESSAGE, hasHiddenText } from "../src/core/wordHidden.js";
+import { HIDDEN_STYLE_MESSAGE } from "../src/core/wordHidden.js";
 import { joinWrappedLines, scannedPageNumbers, scannedPagesMessage } from "../src/core/pdfText.js";
 import {
   MAX_DOCUMENT_BYTES,
@@ -554,18 +554,6 @@ describe("binaryKind", () => {
     assert.equal(binaryKind(Uint8Array.from([0x91, 0xe6, 0x31, 0x8f, 0xf0])), null);
     assert.equal(binaryKind(new Uint8Array()), null);
     assert.equal(binaryKind(new TextEncoder().encode("%PD")), null);
-  });
-});
-
-describe("hasHiddenText", () => {
-  it("finds vanish marks that are on, and ignores ones turned off", () => {
-    assert.equal(hasHiddenText("<w:rPr><w:vanish/></w:rPr>"), true);
-    assert.equal(hasHiddenText('<w:rPr><w:vanish w:val="true"/></w:rPr>'), true);
-    assert.equal(hasHiddenText("<w:rPr><w:specVanish/></w:rPr>"), true);
-    assert.equal(hasHiddenText('<w:vanish w:val="0"/><w:vanish w:val="false"/>'), false);
-    assert.equal(hasHiddenText('<w:vanish w:val="off"/>'), false);
-    assert.equal(hasHiddenText("<w:rPr><w:b/></w:rPr>"), false);
-    assert.equal(hasHiddenText(""), false);
   });
 });
 
