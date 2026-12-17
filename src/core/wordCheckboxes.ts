@@ -147,8 +147,8 @@ const RUN_PARENTS = new Set([
   "moveFrom",
 ]);
 
-// The elements whose children mammoth reads (body-reader.js and the part readers); anything below
-// any other element, such as a proofing mark or a drawing, is never converted.
+// The ancestors this scan lets a box or a field sit under; a box below anything else is refused,
+// though mammoth itself reads into a few more (a drawing's inline or anchor, some range marks).
 const READ_CHAIN: [string, Set<string>][] = [
   ["main", new Set(["document", "body", "footnotes", "footnote", "endnotes", "endnote"])],
   ["main", new Set(["comments", "comment", "tbl", "tr", "tc", "p", "r", "hyperlink", "sdt"])],

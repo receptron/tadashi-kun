@@ -36,15 +36,18 @@ describe("readDocumentText on a table inside a table cell", () => {
 });
 
 describe("readDocumentText on articles written in table cells", () => {
-  it("keeps the number of a cell's later paragraph at the start of its article", () =>
+  it("numbers articles in the first column, and lines in later columns, keeping each line whole", () =>
     inFolder(async (folder) => {
       const articles = paragraph(said("第1条 申請する。")) + paragraph(said("第2条 承認する。"));
-      const text = await readDocumentText(
-        await wordWith(folder, table(row(textCell("規程") + cell(articles)), 2)),
-      );
+      const read = async (cells: string, columns: number) =>
+        splitArticles(await readDocumentText(await wordWith(folder, table(row(cells), columns))));
       assert.deepEqual(
-        splitArticles(text).map((article) => article.label),
-        ["1行目", "第2条"],
+        (await read(cell(articles), 1)).map((article) => article.label),
+        ["第1条", "第2条"],
       );
+      assert.deepEqual(await read(textCell("規程") + cell(articles), 2), [
+        { label: "1行目", text: "規程 | 第1条 申請する。" },
+        { label: "2行目", text: "| 第2条 承認する。" },
+      ]);
     }));
 });
