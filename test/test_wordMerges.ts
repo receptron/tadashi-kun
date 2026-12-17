@@ -51,6 +51,12 @@ describe("losesRowMerges", () => {
       element("tr", [element("tc", [table([BOOKMARK], true)])]),
     ]);
     assert.equal(losesRowMerges(body(mergedInside)), true);
+    const mergedAround = element("tbl", [
+      row(true),
+      element("tr", [element("tc", [nested])]),
+      row(true),
+    ]);
+    assert.equal(losesRowMerges(body(mergedAround)), false);
   });
 
   it("counts an element from another namespace as an interruption", () => {
