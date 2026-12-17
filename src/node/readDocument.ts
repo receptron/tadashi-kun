@@ -158,7 +158,12 @@ const webPageReading = (html: string): HtmlReading => {
   return htmlToReading(html);
 };
 
-const WORD_READING = { lineBreak: "space", checkboxes: "mark", rowGroups: "joined" } as const;
+const WORD_READING = {
+  lineBreak: "space",
+  checkboxes: "mark",
+  rowGroups: "joined",
+  layoutTabs: "keep",
+} as const;
 
 const wordHtml = (bytes: Uint8Array, keepEmptyParagraphs: boolean) =>
   mammoth.convertToHtml(

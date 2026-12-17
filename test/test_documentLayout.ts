@@ -63,6 +63,36 @@ const SAME_TEXT_PAIRS: [string, string, string][] = [
     "<p>許可☑</p>",
   ],
   [
+    "a box one line lower in preformatted text",
+    "<table><tr><td><pre>国内\n海外</pre><td><pre>\n☑\n</pre></table>",
+    "<table><tr><td><pre>国内\n海外</pre><td><pre>\n\n☑</pre></table>",
+  ],
+  [
+    "a box pushed right by full-width spaces",
+    "<p>国内海外</p><p>　　☑</p>",
+    "<p>国内海外</p><p>☑</p>",
+  ],
+  [
+    "a box pushed right by no-break spaces",
+    "<p>国内海外</p><p>&nbsp;&nbsp;☑</p>",
+    "<p>国内海外</p><p>☑</p>",
+  ],
+  [
+    "a box below an empty row a merged cell reaches across",
+    "<table><tr><td rowspan=3>国内<td>A<tr height=30></tr><tr><td>☑</table>",
+    "<table><tr><td rowspan=3>国内<td>A<tr><td>☑<tr height=30></tr></table>",
+  ],
+  [
+    "a box after a line break in a caption",
+    "<table><caption><br>☑</caption><tr><td>x</table>",
+    "<table><caption>☑</caption><tr><td>x</table>",
+  ],
+  [
+    "marks written left to right or right to left",
+    "<p>国内　海外</p><p><bdo dir=ltr>☑　☐</bdo></p>",
+    "<p>国内　海外</p><p><bdo dir=rtl>☑　☐</bdo></p>",
+  ],
+  [
     "a box in a table's caption or its first row",
     "<table><tr><td>O<td><table><caption> ☑</caption><tr><td>X</table></table>",
     "<table><tr><td>O<td><table><tr><td>☑ X</table></table>",
@@ -94,7 +124,9 @@ describe("htmlToReading keeps where each piece of text sits", () => {
       "<table><tr><td>国内<td><p>申請 する</p><p>☑</p><tr hidden><td>古い行</table>",
       "<table><tbody><tr><td>国内<td><p>申請 する</p><p>☑</p></tbody><tbody><tr hidden><td>古</table>",
       '<table><tr><td colspan="01">国内<td rowspan=x><p>申請 する</p><p>☑</p></table>',
-      "<p></p><table><tr><td>国内<td><p>申請 する</p><p>☑</p></table><div><br></div>",
+      "<p></p><table><tr><td>国内<td><p>申請 する</p><p>☑</p></table><div></div>",
+      '<table><tr><td>国内<input type="hidden" value="x"><td><p>申請 する</p><p>☑</p></table>',
+      "<table><tr><td>国内<td><p>申請\t\tする</p><p>☑</p><table><tbody><tr hidden><td>旧</table></table>",
     ];
     same.forEach((html) => assert.equal(htmlToReading(html).layout, htmlToReading(page).layout));
   });
@@ -107,6 +139,15 @@ describe("htmlToReading keeps where each piece of text sits", () => {
 });
 
 describe("markdownToReading keeps where each table ends", () => {
+  it("tells a box after no-break spaces from one without", () => {
+    const [a, b] = [
+      markdownToReading("|国内海外|\n|---|\n|&nbsp;&nbsp;&nbsp;&nbsp;☑|"),
+      markdownToReading("|国内海外|\n|---|\n|☑|"),
+    ];
+    assert.equal(a.text, b.text);
+    assert.notEqual(a.layout, b.layout);
+  });
+
   it("tells one table from two with the same rows", () => {
     const header = "| 国内 | 許可 |\n|---|---|";
     const one = `${header}\n| 出張 | ☑ |\n| 海外 | 禁止 |`;
@@ -169,6 +210,11 @@ const WORD_PAIRS: [string, string, string][] = [
         row(cell(paragraph(tick)) + textCell("", '<w:gridSpan w:val="2"/>')),
       3,
     ),
+  ],
+  [
+    "a box pushed right by a tab",
+    table(row(textCell("国内")) + row(cell(paragraph("<w:r><w:tab/></w:r>" + tick))), 1),
+    table(row(textCell("国内")) + row(cell(paragraph(tick))), 1),
   ],
   [
     "a box above or below an empty paragraph in its cell",

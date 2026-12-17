@@ -1,14 +1,13 @@
 import { cellSpans } from "./htmlTable.js";
 
-// The layout keeps what the text can lose: every visible element a piece of text sits in, and how
-// far each cell spans. Only styling inside a line is left out, so restyling a word changes
-// nothing; an element not listed here counts, so a new kind of element cannot hide a move.
+// The layout keeps what the text can lose: every visible element a piece of text sits in, how far
+// each cell spans, which way text runs, and the spacing that sets where a mark sits. Only styling
+// inside a line is left out, so restyling a word changes nothing; an element not listed here
+// counts, so a new kind of element cannot hide a move.
 const INLINE_TAGS = new Set([
   "a",
   "abbr",
   "b",
-  "bdi",
-  "bdo",
   "big",
   "cite",
   "code",
@@ -39,48 +38,83 @@ const INLINE_TAGS = new Set([
   "wbr",
 ]);
 const CELL_TAGS = new Set(["td", "th"]);
+// A table or row group with no row shown shows nothing, inside a cell or not.
+const TABLE_PARTS = new Set(["table", "thead", "tbody", "tfoot"]);
+// A row keeps its place in a span and a line break moves what follows, even with nothing in them.
+const SHOWN_EMPTY = new Set(["tr", "br", "hr"]);
 const OPEN = "<";
 const CLOSE = ">";
 const TEXT = "t";
+const VERBATIM = "v";
 
+export type LayoutOptions = { keepTabs: boolean };
+
+// A hidden input shows nothing, wherever it sits.
+export const showsInLayout = (name: string, attributes: Record<string, string>): boolean =>
+  name !== "input" || (attributes.type ?? "").toLowerCase() !== "hidden";
+
+const recordsTag = (name: string, attributes: Record<string, string>): boolean =>
+  !INLINE_TAGS.has(name) || attributes.dir !== undefined;
+
+const describe = (name: string, attributes: Record<string, string>): string => {
+  const spans = CELL_TAGS.has(name) ? ` ${cellSpans(attributes)}` : "";
+  const direction = attributes.dir === undefined ? "" : ` dir=${attributes.dir.toLowerCase()}`;
+  return `${name}${spans}${direction}`;
+};
+
+// Returns whether the element was recorded, so its close is recorded the same way.
 export const recordOpen = (
   layout: string[],
   name: string,
   attributes: Record<string, string>,
-): void => {
-  if (INLINE_TAGS.has(name)) return;
-  const spans = CELL_TAGS.has(name) ? ` ${cellSpans(attributes)}` : "";
-  layout.push(`${OPEN}${name}${spans}`);
+): boolean => {
+  if (!recordsTag(name, attributes)) return false;
+  layout.push(`${OPEN}${describe(name, attributes)}`);
+  return true;
 };
 
 export const recordClose = (layout: string[], name: string): void => {
-  if (!INLINE_TAGS.has(name)) layout.push(`${CLOSE}${name}`);
+  layout.push(`${CLOSE}${name}`);
 };
 
-// Text split only by styling is one piece of text, as a reader sees it.
-export const recordText = (layout: string[], text: string): void => {
+// Text split only by styling is one piece of text, as a reader sees it; text in <pre> keeps its
+// spacing, as a reader sees that too.
+export const recordText = (layout: string[], text: string, verbatim: boolean): void => {
+  const kind = verbatim ? VERBATIM : TEXT;
   const last = layout.length - 1;
-  if (layout[last]?.startsWith(TEXT) === true) layout[last] += text;
-  else layout.push(`${TEXT}${text}`);
+  if (layout[last]?.startsWith(kind) === true) layout[last] += text;
+  else layout.push(`${kind}${text}`);
 };
 
-const entryOf = (entry: string): string => {
+// HTML folds only ASCII spaces; a full-width space or a no-break space still moves what follows,
+// and so does a Word tab.
+const foldedSpaces = (keepTabs: boolean): RegExp => (keepTabs ? /[\n\f\r ]+/g : /[\t\n\f\r ]+/g);
+
+const entryOf = (entry: string, options: LayoutOptions): string => {
+  if (entry.startsWith(VERBATIM)) return `${TEXT}${JSON.stringify(entry.slice(VERBATIM.length))}`;
   if (!entry.startsWith(TEXT)) return entry;
-  const text = entry.slice(TEXT.length).replace(/\s+/g, " ").trim();
+  const folded = entry.slice(TEXT.length).replace(foldedSpaces(options.keepTabs), " ");
+  const text = folded.replace(/^ | $/g, "");
   return text.length === 0 ? "" : `${TEXT}${JSON.stringify(text)}`;
 };
 
+const nameOf = (entry: string): string => entry.slice(1).split(" ")[0] ?? "";
+
 const cellDepthChange = (entry: string): number => {
-  const name = entry.slice(1).split(" ")[0] ?? "";
-  if (!CELL_TAGS.has(name)) return 0;
+  if (!CELL_TAGS.has(nameOf(entry))) return 0;
   return entry.startsWith(OPEN) ? 1 : -1;
 };
 
-// Outside a cell an element with nothing in it shows nothing, so a blank line or a row group
-// of hidden rows changes nothing; inside a cell an empty paragraph still moves what follows down.
+// An empty paragraph outside a cell shows nothing, so a blank line changes nothing; inside a cell
+// it moves what follows down.
+const dropsWhenEmpty = (name: string, cells: number): boolean =>
+  !SHOWN_EMPTY.has(name) && (cells === 0 || TABLE_PARTS.has(name));
+
 const addEntry = (kept: string[], depth: { cells: number }, entry: string): string[] => {
-  const name = entry.slice(1);
-  if (entry.startsWith(CLOSE) && depth.cells === 0 && kept.at(-1) === `${OPEN}${name}`) {
+  const name = nameOf(entry);
+  const opened = kept.at(-1);
+  const isOwnOpen = opened !== undefined && opened.startsWith(OPEN) && nameOf(opened) === name;
+  if (entry.startsWith(CLOSE) && isOwnOpen && dropsWhenEmpty(name, depth.cells)) {
     kept.pop();
     return kept;
   }
@@ -89,10 +123,10 @@ const addEntry = (kept: string[], depth: { cells: number }, entry: string): stri
   return kept;
 };
 
-export const finishLayout = (layout: string[]): string => {
+export const finishLayout = (layout: string[], options: LayoutOptions): string => {
   const depth = { cells: 0 };
   return layout
-    .map(entryOf)
+    .map((entry) => entryOf(entry, options))
     .filter((entry) => entry.length > 0)
     .reduce((kept: string[], entry) => addEntry(kept, depth, entry), [])
     .join("\n");
