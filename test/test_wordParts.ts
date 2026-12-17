@@ -100,6 +100,27 @@ describe("readWordPart and refuseHeavyParts limits", () => {
     assert.equal(MAX_PARTS, 5000);
   });
 
+  it("refuses a part past the default size, both when read and when checked", async () => {
+    const MEBIBYTE = Buffer.alloc(1024 * 1024);
+    const oneMoreThanLimit = MAX_PART_MEBIBYTES + 1;
+    const zipOfLargePart = (): JSZip => {
+      let pushed = 0;
+      const zip = new JSZip();
+      const stream = new Readable({
+        read() {
+          pushed += 1;
+          this.push(pushed > oneMoreThanLimit ? null : MEBIBYTE);
+        },
+      });
+      zip.file("large.bin", stream);
+      return zip;
+    };
+    const entry = zipOfLargePart().file("large.bin");
+    assert.ok(entry !== null);
+    await assert.rejects(readWordPart(entry), refusesWith(PART_TOO_LARGE_MESSAGE));
+    await assert.rejects(refuseHeavyParts(zipOfLargePart()), refusesWith(PART_TOO_LARGE_MESSAGE));
+  });
+
   it("counts the parts by default, before opening any of them", async () => {
     const zip = new JSZip();
     Array.from({ length: MAX_PARTS + 1 }, (_, index) => zip.file(`p${index}.bin`, ""));
