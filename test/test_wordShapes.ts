@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { droppedElements, droppedElementsMessage } from "../src/core/wordMessages.js";
-import { filledShapeDetail } from "../src/core/wordShapes.js";
+import { unreadShapeText } from "../src/core/wordShapes.js";
 import { readDocument } from "../src/node/readDocument.js";
 import { readWordTree } from "../src/node/wordParts.js";
 import { inFolder, MAIN, refusesWith, wordWith } from "./wordFiles.js";
@@ -10,7 +10,7 @@ const VML = "urn:schemas-microsoft-com:vml";
 const part = (body: string): string =>
   `<w:document xmlns:w="${MAIN}"><w:body>${body}</w:body></w:document>`;
 const detailOf = async (body: string): Promise<string | null> =>
-  filledShapeDetail(await readWordTree(part(body)));
+  unreadShapeText(await readWordTree(part(body)));
 
 // An old-style shape as Word writes it beside a text box, with its outline and line.
 const SHAPE_DETAILS =
@@ -18,7 +18,7 @@ const SHAPE_DETAILS =
 const shapeWith = (details: string, prefix = "v"): string =>
   `<w:p><w:r><w:pict><${prefix}:shape xmlns:${prefix}="${VML}" style="width:100pt">${details}<${prefix}:textbox><w:txbxContent><w:p><w:r><w:t>箱の中</w:t></w:r></w:p></w:txbxContent></${prefix}:textbox></${prefix}:shape></w:pict></w:r></w:p>`;
 
-describe("filledShapeDetail", () => {
+describe("unreadShapeText", () => {
   it("passes the outline, line, fill and formulas Word writes, whatever the prefix", async () => {
     assert.equal(await detailOf(shapeWith(SHAPE_DETAILS)), null);
     assert.equal(await detailOf(shapeWith(SHAPE_DETAILS.replaceAll("v:", "x:"), "x")), null);
@@ -47,6 +47,39 @@ describe("filledShapeDetail", () => {
   it("leaves elements of the same names in other namespaces to mammoth's warning", async () => {
     const other = '<p:path xmlns:p="urn:example">文字</p:path>';
     assert.equal(await detailOf(shapeWith(other)), null);
+  });
+});
+
+describe("unreadShapeText on text mammoth skips without a warning", () => {
+  const MARKUP = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+  const drawingText = (namespace: string, text: string): string =>
+    `<w:p><w:r><w:drawing><a:graphic xmlns:a="${namespace}"><a:graphicData><a:txBody><a:p><a:r><a:t>${text}</a:t></a:r></a:p></a:txBody></a:graphicData></a:graphic></w:drawing></w:r></w:p>`;
+
+  it("names WordArt in a shape type or a shape, and drawing text in either namespace", async () => {
+    const cases: [string, string][] = [
+      [
+        `<w:p><w:r><w:pict><v:shapetype xmlns:v="${VML}" id="s"><v:textpath on="t" string="禁止"/></v:shapetype></w:pict></w:r></w:p>`,
+        "v:textpath",
+      ],
+      [shapeWith('<v:path textpathok="t"/><v:textpath on="t"/>'), "v:textpath"],
+      [drawingText("http://schemas.openxmlformats.org/drawingml/2006/main", "禁止"), "a:t"],
+      [drawingText("http://purl.oclc.org/ooxml/drawingml/main", "禁止"), "a:t"],
+      [
+        `<w:p><w:r><mc:AlternateContent xmlns:mc="${MARKUP}"><mc:Choice Requires="a">${drawingText("http://schemas.openxmlformats.org/drawingml/2006/main", "禁止")}</mc:Choice><mc:Fallback/></mc:AlternateContent></w:r></w:p>`,
+        "a:t",
+      ],
+    ];
+    await Promise.all(
+      cases.map(async ([body, name]) => assert.equal(await detailOf(body), name, body)),
+    );
+  });
+
+  it("passes blank drawing text and a t element of another namespace", async () => {
+    assert.equal(
+      await detailOf(drawingText("http://schemas.openxmlformats.org/drawingml/2006/main", " ")),
+      null,
+    );
+    assert.equal(await detailOf(drawingText("urn:example", "文字")), null);
   });
 });
 
@@ -118,6 +151,19 @@ describe("readDocument on old-style shapes", () => {
       const wordArt = shapeWith('<v:textpath string="ワードアート"/>');
       const art = await wordWith(folder, wordArt);
       await assert.rejects(readDocument(art), refusesWith(droppedElementsMessage(["v:textpath"])));
+    });
+  });
+});
+
+describe("readDocument on text mammoth skips without a warning", () => {
+  it("refuses WordArt and drawing text mammoth skips beside a shape it reads", async () => {
+    const shapeType = `<w:p><w:r><w:t>出張可</w:t><w:pict><v:shapetype xmlns:v="${VML}" id="s"><v:textpath on="t" string="出張は禁止"/></v:shapetype><v:shape xmlns:v="${VML}" type="#s"><v:path textpathok="t"/></v:shape></w:pict></w:r></w:p>`;
+    const choice = `<w:p><w:r><w:t>出張可</w:t><mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice Requires="a"><w:drawing><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData><a:txBody><a:p><a:r><a:t>出張は禁止</a:t></a:r></a:p></a:txBody></a:graphicData></a:graphic></w:drawing></mc:Choice><mc:Fallback><w:pict><v:shape xmlns:v="${VML}"><v:path/></v:shape></w:pict></mc:Fallback></mc:AlternateContent></w:r></w:p>`;
+    await inFolder(async (folder) => {
+      const files = await Promise.all([shapeType, choice].map((body) => wordWith(folder, body)));
+      await Promise.all(
+        files.map((file) => assert.rejects(readDocument(file), refusesWith("読めない部分"))),
+      );
     });
   });
 });
