@@ -518,6 +518,7 @@ describe("scanCheckboxes on where a field part sits", () => {
     const shapes = [
       `<w:p><w:proofErr w:type="spellStart"><w:smartTag>${whole}</w:smartTag></w:proofErr></w:p>`,
       `<w:p><w:bookmarkStart w:id="0" w:name="a"><w:ins>${whole}</w:ins></w:bookmarkStart></w:p>`,
+      `<w:tbl><w:tr><w:tc>${whole}</w:tc></w:tr></w:tbl>`,
     ];
     const results = await Promise.all(shapes.map((xml) => scanXml(part(xml))));
     results.forEach((result, index) =>

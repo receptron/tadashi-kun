@@ -219,7 +219,7 @@ describe("readDocumentText on Word checkboxes Word and mammoth read apart", () =
       );
     }));
 
-  it("checks every part on its own, so a box in one cannot balance a misread in another", () =>
+  it("refuses a REF to a checkbox whose instruction is split across runs", () =>
     inFolder(async (folder) => {
       const split = fieldOf([" REF FORMCHE", "CKBOX1 "], "", "☒");
       const file = await wordWith(folder, paragraphWith(split));
@@ -348,7 +348,7 @@ describe("readDocumentText on field parts Word and mammoth place differently", (
       await assert.rejects(readDocumentText(file), refusesWith(FIELD_SHAPE_MESSAGE));
     }));
 
-  it("reads text that only looks like a namespace declaration", () =>
+  it("keeps text that only looks like a namespace declaration as text", () =>
     inFolder(async (folder) => {
       const file = await wordWith(folder, paragraphWith('<w:r><w:t>xmlns="</w:t></w:r>'));
       assert.match(await readDocumentText(file), /xmlns="/);

@@ -79,7 +79,8 @@ type Frame = {
   underProperties: boolean;
   // Inside a tracked change's record of how something was before.
   inHistory: boolean;
-  // Every element from the part's root down to here is one whose children mammoth reads.
+  // Every element from the part's root down to here is in READ_CHAIN; field parts and alternate
+  // text boxes count as read only then.
   readable: boolean;
   // Children met directly inside this element that may appear only once.
   seenOnce: string[];
@@ -147,8 +148,8 @@ const RUN_PARENTS = new Set([
   "moveFrom",
 ]);
 
-// The ancestors this scan lets a box or a field sit under; a box below anything else is refused,
-// though mammoth itself reads into a few more (a drawing's inline or anchor, some range marks).
+// The ancestors a field's parts and an alternate text box must sit under to count as read; mammoth
+// itself reads into a few more (a drawing's inline or anchor, some range marks).
 const READ_CHAIN: [string, Set<string>][] = [
   ["main", new Set(["document", "body", "footnotes", "footnote", "endnotes", "endnote"])],
   ["main", new Set(["comments", "comment", "tbl", "tr", "tc", "p", "r", "hyperlink", "sdt"])],
