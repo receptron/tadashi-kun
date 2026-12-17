@@ -10,10 +10,6 @@ const isWordElement = (value: unknown): value is WordElement =>
 const isTable = (value: unknown): value is WordElement =>
   isWordElement(value) && value.type === "table";
 
-// A bookmark shows nothing, so it neither joins nor parts the tables either side of it.
-const isBookmark = (value: unknown): boolean =>
-  isWordElement(value) && value.type === "bookmarkStart";
-
 const startsApart = (previous: unknown, element: unknown): boolean =>
   isTable(previous) && isTable(element) && previous.styleId !== element.styleId;
 
@@ -28,11 +24,7 @@ const markChildren = (children: unknown[]): unknown[] =>
   children.map((child, index) => {
     const marked = markApartTables(child);
     if (!isTable(marked)) return marked;
-    const previous = children
-      .slice(0, index)
-      .filter((sibling) => !isBookmark(sibling))
-      .at(-1);
-    return markTable(marked, startsApart(previous, child));
+    return markTable(marked, startsApart(children[index - 1], child));
   });
 
 export const markApartTables = (element: unknown): unknown => {

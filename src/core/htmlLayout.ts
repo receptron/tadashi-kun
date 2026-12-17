@@ -57,6 +57,9 @@ export const VERBATIM_TAGS = new Set(["pre", "textarea"]);
 
 // Word text is spacing as written; in a web page, runs of ASCII spaces fold to one.
 export type LayoutSpaces = "verbatim" | "html";
+// Word joins two tables with nothing between them, so a blank paragraph between them counts;
+// a web page draws them apart either way.
+export type TouchingTables = "join" | "apart";
 
 export const showsInLayout = (name: string, attributes: Record<string, string>): boolean =>
   !METADATA_TAGS.has(name) &&
@@ -134,13 +137,13 @@ const dropsWhenEmpty = (opened: string, name: string, cells: number): boolean =>
   name === INLINE_NAME ||
   (cells === 0 && COLLAPSING_TAGS.has(name) && opened === `${OPEN}${name}`);
 
-type LayoutState = { cells: number; blankAfterTable: boolean };
+type LayoutState = { cells: number; blankAfterTable: boolean; joinsTables: boolean };
 
 const TABLE_END = `${CLOSE}table`;
 
 const keepEntry = (kept: string[], state: LayoutState, entry: string): string[] => {
   const joinsTable = entry.startsWith(`${OPEN}table`) && kept.at(-1) === TABLE_END;
-  if (joinsTable && state.blankAfterTable) kept.push(TABLE_GAP);
+  if (joinsTable && state.blankAfterTable && state.joinsTables) kept.push(TABLE_GAP);
   state.blankAfterTable = false;
   state.cells += cellDepthChange(entry);
   kept.push(entry);
@@ -159,8 +162,16 @@ const addEntry = (kept: string[], state: LayoutState, entry: string): string[] =
   return kept;
 };
 
-export const finishLayout = (layout: string[], spaces: LayoutSpaces): string => {
-  const state: LayoutState = { cells: 0, blankAfterTable: false };
+export const finishLayout = (
+  layout: string[],
+  spaces: LayoutSpaces,
+  touchingTables: TouchingTables,
+): string => {
+  const state: LayoutState = {
+    cells: 0,
+    blankAfterTable: false,
+    joinsTables: touchingTables === "join",
+  };
   return withoutEmptyStyling(layout)
     .map((entry) => entryOf(entry, spaces))
     .filter((entry) => entry.length > 0)
