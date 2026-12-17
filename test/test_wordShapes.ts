@@ -119,6 +119,7 @@ describe("hasUnreadShapeText on text mammoth drops", () => {
       ),
       run(`<w:pict><v:shape xmlns:v="${VML}"><v:textbox>文字</v:textbox></v:shape></w:pict>`),
       run('<w:pict><x:t xmlns:x="urn:example">文字</x:t></w:pict>'),
+      run('<w:object><x:t xmlns:x="urn:example">文字</x:t></w:object>'),
     ];
     await Promise.all(bodies.map(async (body) => assert.equal(await unreadIn(body), true, body)));
   });
