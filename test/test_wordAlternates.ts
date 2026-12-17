@@ -439,6 +439,22 @@ describe("scanCheckboxes on moved paragraph marks", () => {
     );
   });
 
+  it("still refuses a moved mark where mammoth may write the part after all", async () => {
+    const strict = "http://purl.oclc.org/ooxml/wordprocessingml/main";
+    const typed = (types: string) =>
+      `<w:footnotes xmlns:w="${MAIN}" xmlns:s="${strict}"><w:footnote w:id="1"${types}><w:p>${movedMark}</w:p></w:footnote></w:footnotes>`;
+    await expectProblem(
+      [
+        typed(' w:type="separator" s:type="normal"'),
+        typed(' s:type="normal" w:type="separator"'),
+        `<w:comment xmlns:w="${MAIN}"><w:body><w:p>${movedMark}</w:p></w:body></w:comment>`,
+        `<w:comment xmlns:w="${MAIN}"><w:footnote w:id="1"><w:p>${movedMark}</w:p></w:footnote></w:comment>`,
+        `<w:footnote xmlns:w="${MAIN}" w:type="separator"><w:footnote w:id="1"><w:p>${movedMark}</w:p></w:footnote></w:footnote>`,
+      ],
+      MOVED_MARK_MESSAGE,
+    );
+  });
+
   it("passes moved-away text, and a moved mark kept only as history", async () => {
     await expectProblem(
       [

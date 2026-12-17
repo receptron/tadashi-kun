@@ -21,7 +21,7 @@ export const losesCellMerging = (messages: readonly ConversionMessage[]): boolea
   messages.some((entry) => MERGING_LOST.test(entry.message));
 
 export const CELL_MERGING_MESSAGE =
-  "この Word の文書には縦につながったマスがあり、どこかの表の行やマスの間に、ただし君が表として読めない印（しおりなど）があるため、つながったマスを正しく読めるか確かめられません。元のファイルをコピーして、コピーのすべての表で行やマスの間にあるしおりを消し、Word 形式のまま保存し直してください";
+  "この Word の文書には縦につながったマスがあり、どこかの表の行やマスの間に、ただし君が表として読めない印（しおりなど）があるため、つながったマスを正しく読めるか確かめられません。元のファイルをコピーして、コピーのすべての表で、行やマスの間から始まっているしおりを消し、Word 形式のまま保存し直してください（行やマスの間で終わっているだけのしおりと、Word が自分で付ける最後に編集していた場所の印は、残してかまいません）";
 
 // Word may draw two tables with nothing between them as one; the reader does not guess how.
 export const TOUCHING_TABLES_MESSAGE =

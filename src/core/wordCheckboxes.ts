@@ -90,10 +90,18 @@ type Frame = {
   inText: boolean;
 };
 const SEPARATOR_TYPES = new Set(["separator", "continuationSeparator"]);
-const isUnwritten = (element: Name, attributes: Record<string, string>): boolean =>
-  isMain(element, "comment") ||
-  ((isMain(element, "footnote") || isMain(element, "endnote")) &&
-    attributeValues(attributes, "type", MAIN_NAMESPACES).some((type) => SEPARATOR_TYPES.has(type)));
+// mammoth keeps one of several type attributes and reads a part's root by position, not name, so
+// only a single separator type below the root counts as unwritten.
+const isSeparatorNote = (element: Name, attributes: Record<string, string>): boolean => {
+  const types = attributeValues(attributes, "type", MAIN_NAMESPACES);
+  return (
+    (isMain(element, "footnote") || isMain(element, "endnote")) &&
+    types.length === 1 &&
+    SEPARATOR_TYPES.has(types[0] ?? "")
+  );
+};
+const isUnwritten = (element: Name, attributes: Record<string, string>, parent?: Frame): boolean =>
+  parent !== undefined && (isMain(element, "comment") || isSeparatorNote(element, attributes));
 
 // What the instruction buffer says, worked out once per change so many field ends stay linear.
 type InstructionFacts = { isCheckbox: boolean; plain: boolean };
@@ -380,7 +388,7 @@ const newFrame = (
     beginsField: fieldCharacterType(element, attributes) === "begin",
     box: skipped ? undefined : newBox(scan, element, parent, scan.frames.at(-2)),
     skipped,
-    unwritten: parent?.unwritten === true || isUnwritten(element, attributes),
+    unwritten: parent?.unwritten === true || isUnwritten(element, attributes, parent),
     seenOnce: [],
     awaitsParagraph: false,
     ...enclosing(element, skipped, parent),
