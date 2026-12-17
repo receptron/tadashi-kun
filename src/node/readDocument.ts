@@ -28,6 +28,7 @@ import {
 } from "../core/wordCheckboxes.js";
 import { HIDDEN_STYLE_MESSAGE, HIDDEN_TEXT_MESSAGE, hasHiddenText } from "../core/wordHidden.js";
 import { droppedElements, droppedElementsMessage } from "../core/wordMessages.js";
+import { APART_STYLE_NAME, markApartTables } from "../core/wordTableJoins.js";
 import { hasCdataSection } from "../core/xmlCdata.js";
 import { hasStyledScript, STYLED_SCRIPT_MESSAGE } from "../core/wordStyles.js";
 import {
@@ -172,15 +173,22 @@ const WORD_READING = {
   layoutSpaces: "verbatim",
 } as const;
 
-const wordHtml = (bytes: Uint8Array, keepEmptyParagraphs: boolean) =>
+// The text reading leaves tables as they are; only the layout marks where Word starts a new one.
+const LAYOUT_STYLE_MAP = [
+  ...WORD_STYLE_MAP,
+  `table[style-name='${APART_STYLE_NAME}'] => table.apart:fresh`,
+];
+
+const wordHtml = (bytes: Uint8Array, forLayout: boolean) =>
   mammoth.convertToHtml(
     { buffer: Buffer.from(bytes) },
     // A style map embedded in the file could map words to nothing; read the text as written.
     {
       convertImage: skipImage,
       includeEmbeddedStyleMap: false,
-      styleMap: WORD_STYLE_MAP,
-      ignoreEmptyParagraphs: !keepEmptyParagraphs,
+      styleMap: forLayout ? LAYOUT_STYLE_MAP : WORD_STYLE_MAP,
+      ignoreEmptyParagraphs: !forLayout,
+      transformDocument: forLayout ? markApartTables : (element: unknown) => element,
     },
   );
 
