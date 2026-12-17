@@ -512,6 +512,18 @@ describe("scanCheckboxes on where a field part sits", () => {
       assert.equal(result.problem, FIELD_SHAPE_MESSAGE, shapes[index]),
     );
   });
+
+  it("refuses a whole field below an element whose children mammoth does not read", async () => {
+    const whole = [begin(), instruction(" PAGE "), end()].join("");
+    const shapes = [
+      `<w:p><w:proofErr w:type="spellStart"><w:smartTag>${whole}</w:smartTag></w:proofErr></w:p>`,
+      `<w:p><w:bookmarkStart w:id="0" w:name="a"><w:ins>${whole}</w:ins></w:bookmarkStart></w:p>`,
+    ];
+    const results = await Promise.all(shapes.map((xml) => scanXml(part(xml))));
+    results.forEach((result, index) =>
+      assert.equal(result.problem, FIELD_SHAPE_MESSAGE, shapes[index]),
+    );
+  });
 });
 
 const problemsOf = async (xmls: string[]): Promise<(string | null)[]> =>

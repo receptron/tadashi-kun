@@ -90,14 +90,17 @@ describe("htmlToText table cells", () => {
 
   it("starts a cell's later paragraph under its own column, once however its blocks nest", () => {
     const cells = (middle: string): string => `<table><tr><td>A<td><p>B</p>${middle}<td>D</table>`;
-    assert.equal(htmlToText(cells("<div><p>C</p></div>")), "A | B\n| C | D");
-    assert.equal(htmlToText(cells("<p><sup></sup></p><p>C</p>")), "A | B\n| C | D");
+    assert.equal(htmlToText(cells("<div><p>C</p></div>")), "A | B\n\\ | C | D");
+    assert.equal(htmlToText(cells("<p><sup></sup></p><p>C</p>")), "A | B\n\\ | C | D");
     const first = "<table><tr><td><p>B</p><div><p>C</p></div><td>D</table>";
     assert.equal(htmlToText(first), "B\nC | D");
-    assert.equal(htmlToText(cells("<div><span hidden>X</span></div><p>C</p>")), "A | B\n| C | D");
+    assert.equal(
+      htmlToText(cells("<div><span hidden>X</span></div><p>C</p>")),
+      "A | B\n\\ | C | D",
+    );
     assert.equal(
       htmlToText("<table><tr><td>a</td><td><p>b</p><p>c</p></td></tr></table>"),
-      "a | b\n| c",
+      "a | b\n\\ | c",
     );
     assert.equal(
       htmlToText("<table><tr><td><p>a</p><p>b</p></td><td>c</td></tr></table>"),

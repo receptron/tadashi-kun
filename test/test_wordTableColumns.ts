@@ -33,3 +33,22 @@ describe("readDocumentText on a table inside a table cell", () => {
       assert.equal(flatText.split("\n").at(-1), "Y | ☑");
     }));
 });
+
+describe("readDocumentText on a box moved to the next row of a merged column", () => {
+  it("tells a cell's later paragraph from a row whose first column is covered", () =>
+    inFolder(async (folder) => {
+      const left = (first: boolean): string =>
+        `<w:tc><w:tcPr>${first ? '<w:vMerge w:val="restart"/>' : "<w:vMerge/>"}</w:tcPr>${paragraph(first ? said("出張") : "")}</w:tc>`;
+      const withBoxIn = async (domestic: boolean): Promise<string> => {
+        const body = table(
+          row(textCell("対象") + textCell("許可区分")) +
+            row(left(true) + cell(paragraph(said("国内")) + paragraph(domestic ? tick : ""))) +
+            row(left(false) + cell(paragraph(domestic ? "" : tick) + paragraph(said("海外")))),
+          2,
+        );
+        return readDocumentText(await wordWith(folder, body));
+      };
+      assert.equal(await withBoxIn(true), "対象 | 許可区分\n出張 | 国内\n\\ | ☑\n| 海外");
+      assert.notEqual(await withBoxIn(true), await withBoxIn(false));
+    }));
+});

@@ -358,6 +358,22 @@ describe("scanCheckboxes on review round 19's shapes", () => {
     await expectProblem([part(amount("")), part(amount(run("<w:lastRenderedPageBreak/>")))], null);
   });
 
+  it("reads each listed part between pieces of a field's code", async () => {
+    const piece = code("1 = 2");
+    const shapes = [
+      '<w:bookmarkStart w:id="0" w:name="a"/><w:bookmarkEnd w:id="0"/>',
+      '<w:proofErr w:type="spellStart"/>',
+      `<w:ins w:id="1" w:author="a">${piece}</w:ins>`,
+      `<w:moveTo w:id="1" w:author="a">${piece}</w:moveTo>`,
+      `<w:customXml w:element="e">${piece}</w:customXml>`,
+      `<w:smartTag w:element="e">${piece}</w:smartTag>`,
+    ];
+    await expectProblem(
+      shapes.map((inCode) => part(amount(inCode))),
+      null,
+    );
+  });
+
   it("reads deleted text and wrapper properties in field code, and refuses a link around it", async () => {
     const deleted = `<w:del w:id="1" w:author="a">${run(`<w:delText>x</w:delText>${SYMBOL}`)}</w:del>`;
     const tagged = `<w:smartTag w:uri="u" w:element="e"><w:smartTagPr><w:attr w:name="a" w:val="b"/></w:smartTagPr>${code("X")}</w:smartTag>`;
