@@ -256,6 +256,8 @@ const parseField = (scan: CheckboxScan, field: Field): void => {
 
 const beginField = (scan: CheckboxScan): void => {
   if (scan.fields.length >= MAX_FIELD_DEPTH) refuse(scan, FIELDS_TOO_DEEP_MESSAGE);
+  // A field begun inside a legacy box would reset the instruction the box is read from.
+  if (scan.openBoxFields > 0) refuse(scan, FIELD_SHAPE_MESSAGE);
   scan.fields.push({ parsed: false, isCheckbox: false, separated: false, story: storyOf(scan) });
   scan.unseparated += 1;
   scan.instruction = [];
@@ -405,6 +407,15 @@ const isPartOf = (parts: Set<string>, element: Name): boolean =>
   MAIN_NAMESPACES.has(element.namespace) && parts.has(element.local);
 
 const FIELD_PARTS = new Set(["fldChar", "instrText"]);
+
+// Word shows nothing of a run before its field's separator; mammoth prints any symbol, break or
+// reference there, so only these parts may sit in such a run (text is checked to be blank).
+const FIELD_CODE_RUN_PARTS = new Set(["rPr", "fldChar", "instrText", "t", "lastRenderedPageBreak"]);
+const onFieldCodeRunPart = (scan: CheckboxScan, element: Name, parent?: Frame): void => {
+  if (scan.unseparated === 0 || parent === undefined || parent.skipped) return;
+  if (isMain(parent.name, "r") && !isPartOf(FIELD_CODE_RUN_PARTS, element))
+    refuse(scan, FIELD_SHAPE_MESSAGE);
+};
 
 // mammoth drops a deleted table row whole; its mark sits in the row's properties.
 const dropDeletedRow = (scan: CheckboxScan, element: Name, parent?: Frame): void => {
@@ -568,6 +579,7 @@ const onOpen = (scan: CheckboxScan, element: Name, attributes: Record<string, st
   alternateOpen(scan.alternates, element, attributes, parents, frame.readable);
   onContentPart(scan, frame, parent);
   if (isMisplaced(scan, element, frame, parent)) refuse(scan);
+  onFieldCodeRunPart(scan, element, parent);
   if (frame.alternate && isFieldPart(element)) refuse(scan, ALTERNATE_FIELD_MESSAGE);
   if (frame.box?.kind === "content" && scan.unseparated > 0) refuse(scan);
   recordState(scan, element, attributes, parent);
