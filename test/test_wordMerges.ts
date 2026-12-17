@@ -36,6 +36,17 @@ describe("hasRowMerge", () => {
     assert.equal(hasRowMerge(body(table(deletedRow(cellWith([])), row(cellWith([merge]))))), true);
   });
 
+  it("ignores a merge inside deleted or moved-away content", () => {
+    const nested = table(row(cellWith([merge])), row(cellWith([merge])));
+    ["del", "moveFrom"].forEach((local) => {
+      const skipped = element("p", [
+        element(local, [element("r", [element("txbxContent", [nested])])]),
+      ]);
+      assert.equal(hasRowMerge(body(skipped)), false, local);
+    });
+    assert.equal(hasRowMerge(body(element("p", [element("ins", [nested])]))), true);
+  });
+
   it("does not take a deletion kept as history for a deleted row", () => {
     const oldDeletion = element("trPrChange", [element("trPr", [element("del")])]);
     const row_ = element("tr", [element("trPr", [oldDeletion]), cellWith([merge])]);

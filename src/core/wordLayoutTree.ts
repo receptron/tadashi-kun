@@ -31,7 +31,33 @@ const withoutBookmarks = (node: unknown): unknown => {
   return { ...node, children: kept.map(withoutBookmarks) };
 };
 
-const prepare = (node: unknown): unknown => joinLinks(withoutBookmarks(node));
+// A link inside the document names a bookmark Word never shows; only which one it is counts.
+type Anchors = ReadonlyMap<string, string>;
+
+const bookmarkNames = (node: unknown, names: Map<string, string>): Map<string, string> => {
+  if (isNode(node) && node.type === "bookmarkStart" && typeof node.name === "string")
+    if (!names.has(node.name)) names.set(node.name, `bookmark-${names.size + 1}`);
+  if (isNode(node) && Array.isArray(node.children))
+    node.children.forEach((child) => bookmarkNames(child, names));
+  return names;
+};
+
+const withNumberedAnchors = (node: unknown, anchors: Anchors): unknown => {
+  if (!isNode(node)) return node;
+  const anchor =
+    node.type === "hyperlink" && typeof node.anchor === "string"
+      ? anchors.get(node.anchor)
+      : undefined;
+  const renamed = anchor === undefined ? node : { ...node, anchor };
+  if (!Array.isArray(renamed.children)) return renamed;
+  return {
+    ...renamed,
+    children: renamed.children.map((child) => withNumberedAnchors(child, anchors)),
+  };
+};
+
+const prepare = (node: unknown, anchors: Anchors): unknown =>
+  joinLinks(withoutBookmarks(withNumberedAnchors(node, anchors)));
 
 // Word's own note numbers are internal; the reader sees only their order.
 type NoteOrder = { numbers: Map<string, string>; counts: Map<string, number> };
@@ -60,17 +86,21 @@ export const storedNotes = (document: unknown): Note[] => {
   return Object.values(notes._notes).filter(isNote);
 };
 
-const preparedBody = (body: unknown[]): unknown[] => {
-  const wrapped = prepare({ type: "body", children: body });
+const preparedBody = (body: unknown[], anchors: Anchors): unknown[] => {
+  const wrapped = prepare({ type: "body", children: body }, anchors);
   return isNode(wrapped) && Array.isArray(wrapped.children) ? wrapped.children : body;
 };
 
-const noteResolver = (document: Record<string, unknown>, order: Map<string, string>) => {
+const noteResolver = (
+  document: Record<string, unknown>,
+  order: Map<string, string>,
+  anchors: Anchors,
+) => {
   const byKey = new Map(
     storedNotes(document).flatMap((note): [string, Note][] => {
       const noteId = order.get(noteKey(note));
       if (noteId === undefined) return [];
-      const renumbered = { ...note, noteId, body: preparedBody(note.body) };
+      const renumbered = { ...note, noteId, body: preparedBody(note.body, anchors) };
       return [[noteKey(renumbered), renumbered]];
     }),
   );
@@ -83,6 +113,12 @@ const noteResolver = (document: Record<string, unknown>, order: Map<string, stri
 export const wordLayoutDocument = (document: unknown): unknown => {
   if (!isNode(document)) return document;
   const order = referenceOrder(document, { numbers: new Map(), counts: new Map() });
-  const prepared = renumber(prepare(document), order);
-  return isNode(prepared) ? { ...prepared, notes: noteResolver(document, order) } : prepared;
+  const anchors = storedNotes(document).reduce(
+    (names, note) => bookmarkNames({ type: "body", children: note.body }, names),
+    bookmarkNames(document, new Map()),
+  );
+  const prepared = renumber(prepare(document, anchors), order);
+  return isNode(prepared)
+    ? { ...prepared, notes: noteResolver(document, order, anchors) }
+    : prepared;
 };

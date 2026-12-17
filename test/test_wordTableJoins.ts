@@ -27,8 +27,12 @@ describe("hasTouchingTables", () => {
     assert.equal(hasTouchingTables(documentOf([table, bookmark, table])), true);
   });
 
-  it("passes tables with a paragraph between them", () => {
+  it("passes tables with a paragraph, or anything else shown, between them", () => {
     assert.equal(hasTouchingTables(documentOf([table, paragraph, table])), false);
+    assert.equal(
+      hasTouchingTables(documentOf([table, { type: "run", children: [] }, table])),
+      false,
+    );
   });
 
   it("finds them nested in a cell, and in a note", () => {
@@ -37,6 +41,23 @@ describe("hasTouchingTables", () => {
     assert.equal(hasTouchingTables(documentOf([outer])), true);
     assert.equal(hasTouchingTables(documentOf([paragraph], [[table, table]])), true);
     assert.equal(hasTouchingTables(documentOf([paragraph], [[table, paragraph, table]])), false);
+    const nestedPair = (between: unknown[]) => ({
+      type: "table",
+      children: [
+        {
+          type: "tableRow",
+          children: [{ type: "tableCell", children: [table, ...between, table] }],
+        },
+      ],
+    });
+    assert.equal(
+      hasTouchingTables(documentOf([paragraph], [[nestedPair([bookmark, bookmark])]])),
+      true,
+    );
+    assert.equal(
+      hasTouchingTables(documentOf([paragraph], [[nestedPair([bookmark, paragraph])]])),
+      false,
+    );
   });
 
   it("passes anything that is not a document", () => {

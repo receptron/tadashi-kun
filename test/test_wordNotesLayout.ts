@@ -38,6 +38,30 @@ describe("Word notes in the layout", () => {
 });
 
 describe("Word bookmarks in the layout", () => {
+  const linked = (name: string, target = name): string =>
+    paragraph(`<w:hyperlink w:anchor="${target}">${said("国内")}</w:hyperlink>`) +
+    paragraph(
+      `<w:bookmarkStart w:id="0" w:name="${name}"/>${said("第1条 国内")}<w:bookmarkEnd w:id="0"/>`,
+    ) +
+    paragraph(
+      '<w:bookmarkStart w:id="1" w:name="other"/><w:bookmarkEnd w:id="1"/>' + said("第2条"),
+    );
+
+  it("keeps the layout when a linked bookmark and its link are renamed together", () =>
+    inFolder(async (folder) => {
+      const a = await readDocument(await wordWith(folder, linked("_Toc1")));
+      const b = await readDocument(await wordWith(folder, linked("_Toc2")));
+      assert.deepEqual(b, a);
+    }));
+
+  it("still tells a link to one bookmark from a link to another", () =>
+    inFolder(async (folder) => {
+      const a = await readDocument(await wordWith(folder, linked("_Toc1")));
+      const b = await readDocument(await wordWith(folder, linked("_Toc1", "other")));
+      assert.equal(a.text, b.text);
+      assert.notEqual(a.layout, b.layout);
+    }));
+
   it("keeps the layout when a bookmark sits inside a link", () =>
     inFolder(async (folder) => {
       const link = (inside: string): string =>
