@@ -9,14 +9,20 @@ const SHAPE_DETAILS = new Set(["path", "stroke", "fill", "formulas"]);
 const FORMULAS = "formulas";
 const FORMULA = "f";
 
-// mammoth names a VML element with the v: prefix whatever the file wrote.
-export const SHAPE_DETAIL_NAMES = new Set([...SHAPE_DETAILS].map((local) => `v:${local}`));
+// mammoth names a VML element with the v: prefix whatever the file wrote. The whole warning is
+// matched, as a name may hold characters JavaScript reads as spaces.
+export const SHAPE_DETAIL_WARNINGS = new Set(
+  [...SHAPE_DETAILS].map((local) => `An unrecognised element was ignored: v:${local}`),
+);
 
 const isDetail = (name: XmlName): boolean =>
   name.namespace === VML && SHAPE_DETAILS.has(name.local);
 
-const isFormulaIn = (detail: XmlName, name: XmlName): boolean =>
-  detail.local === FORMULAS && name.namespace === VML && name.local === FORMULA;
+const isFormulaOf = (parent: XmlName | undefined, name: XmlName): boolean =>
+  parent?.namespace === VML &&
+  parent.local === FORMULAS &&
+  name.namespace === VML &&
+  name.local === FORMULA;
 
 // A detail holding anything but formulas, or text, would lose that content with it.
 export const filledShapeDetail = (part: unknown): string | null => {
@@ -26,7 +32,7 @@ export const filledShapeDetail = (part: unknown): string | null => {
   walkXmlTree(part, {
     onOpen: (name) => {
       const detail = insideDetail();
-      if (detail !== undefined && !isFormulaIn(detail, name)) found.push(`v:${detail.local}`);
+      if (detail !== undefined && !isFormulaOf(open.at(-1), name)) found.push(`v:${detail.local}`);
       open.push(name);
     },
     onClose: () => void open.pop(),

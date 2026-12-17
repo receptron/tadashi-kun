@@ -34,6 +34,7 @@ describe("filledShapeDetail", () => {
       ["<v:formulas><v:g/></v:formulas>", "v:formulas"],
       ['<v:formulas><x:f xmlns:x="urn:example"/></v:formulas>', "v:formulas"],
       ["<v:path><v:f/></v:path>", "v:path"],
+      ["<v:formulas><v:f><v:f/></v:f></v:formulas>", "v:formulas"],
       ["<v:fill><v:path/></v:fill>", "v:fill"],
     ];
     await Promise.all(
@@ -59,6 +60,11 @@ describe("droppedElements on shape details", () => {
     const names = ["v:path", "v:stroke", "v:fill", "v:formulas", "v:textpath", "v:oval", "w:ruby"];
     assert.deepEqual(droppedElements(names.map(ignored)), ["v:textpath", "v:oval", "w:ruby"]);
   });
+
+  it("still refuses a warning whose name only starts with a detail's name", () => {
+    const names = ["v:path\u1680x", "v:stroke x", "v:fills"];
+    assert.deepEqual(droppedElements(names.map(ignored)), ["v:path", "v:stroke", "v:fills"]);
+  });
 });
 
 describe("readDocument on old-style shapes", () => {
@@ -66,6 +72,42 @@ describe("readDocument on old-style shapes", () => {
     await inFolder(async (folder) => {
       const reading = await readDocument(await wordWith(folder, shapeWith(SHAPE_DETAILS)));
       assert.match(reading.text, /箱の中/);
+    });
+  });
+
+  it("refuses a filled detail in every part mammoth reads, whatever the spelling", async () => {
+    const spellings = [
+      shapeWith("<x:path>文字</x:path>", "x"),
+      `<w:p><w:r><w:pict><shape xmlns="${VML}"><stroke><w:t>文字</w:t></stroke></shape></w:pict></w:r></w:p>`,
+    ];
+    const stories = (body: string): [string, Record<string, string>][] => [
+      [
+        "<w:p/>",
+        {
+          "word/footnotes.xml": `<w:footnotes xmlns:w="${MAIN}"><w:footnote w:id="1">${body}</w:footnote></w:footnotes>`,
+        },
+      ],
+      [
+        "<w:p/>",
+        {
+          "word/endnotes.xml": `<w:endnotes xmlns:w="${MAIN}"><w:endnote w:id="1">${body}</w:endnote></w:endnotes>`,
+        },
+      ],
+      [
+        "<w:p/>",
+        {
+          "word/comments.xml": `<w:comments xmlns:w="${MAIN}"><w:comment w:id="0">${body}</w:comment></w:comments>`,
+        },
+      ],
+      [body, {}],
+    ];
+    await inFolder(async (folder) => {
+      const files = await Promise.all(
+        spellings.flatMap(stories).map(([body, parts]) => wordWith(folder, body, parts)),
+      );
+      await Promise.all(
+        files.map((file) => assert.rejects(readDocument(file), refusesWith("読めない部分"), file)),
+      );
     });
   });
 
