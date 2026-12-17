@@ -1,14 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { wordLayoutDocument } from "../src/core/wordLayoutTree.js";
-import { APART_STYLE_NAME } from "../src/core/wordTableJoins.js";
 
-const table = (styleId: string) => ({
-  type: "table",
-  styleId,
-  styleName: `style ${styleId}`,
-  children: [],
-});
 const bookmark = { type: "bookmarkStart", name: "x" };
 const reference = (noteId: string) => ({ type: "noteReference", noteType: "footnote", noteId });
 const note = (noteId: string, body: unknown[]) => ({
@@ -38,10 +31,6 @@ const resolve = (document: unknown, noteId: string, noteType = "footnote"): unkn
     ? Reflect.apply(notes.resolve, notes, [{ ...reference(noteId), noteType }])
     : null;
 };
-const styleNames = (children: unknown[]): unknown[] =>
-  children.map((child) =>
-    typeof child === "object" && child !== null && "styleName" in child ? child.styleName : "-",
-  );
 
 describe("wordLayoutDocument", () => {
   it("takes bookmarks out, at any depth", () => {
@@ -49,11 +38,6 @@ describe("wordLayoutDocument", () => {
       documentOf([bookmark, { type: "paragraph", children: [bookmark] }]),
     );
     assert.deepEqual(childrenOf(prepared), [{ type: "paragraph", children: [] }]);
-  });
-
-  it("marks touching tables across a bookmark between them", () => {
-    const prepared = wordLayoutDocument(documentOf([table("A"), bookmark, table("B")]));
-    assert.deepEqual(styleNames(childrenOf(prepared)), [null, APART_STYLE_NAME]);
   });
 
   it("drops a note nothing refers to, and returns a non-element as it was", () => {
@@ -82,14 +66,14 @@ describe("wordLayoutDocument notes", () => {
     assert.deepEqual(ids, ["1", "2", "1"]);
   });
 
-  it("resolves a renumbered note with its tables marked", () => {
+  it("resolves a renumbered note with its bookmarks taken out", () => {
     const prepared = wordLayoutDocument(
-      documentOf([reference("7")], [note("7", [table("A"), table("B")])]),
+      documentOf([reference("7")], [note("7", [bookmark, { type: "paragraph", children: [] }])]),
     );
     const resolved = resolve(prepared, "1");
     const body =
       typeof resolved === "object" && resolved !== null && "body" in resolved ? resolved.body : [];
-    assert.deepEqual(styleNames(Array.isArray(body) ? body : []), [null, APART_STYLE_NAME]);
+    assert.deepEqual(body, [{ type: "paragraph", children: [] }]);
     assert.equal(resolve(prepared, "7"), null);
   });
 

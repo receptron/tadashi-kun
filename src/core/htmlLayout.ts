@@ -1,5 +1,4 @@
 import { cellSpans } from "./htmlTable.js";
-import { JOINED_CLASS } from "./wordTableJoins.js";
 
 // The layout keeps which table, row, cell and paragraph each piece of text is in. Of what reaches
 // this reader, it records every element and attribute but those named below, so one not foreseen
@@ -44,26 +43,19 @@ const SPAN_ATTRIBUTES = new Set(["colspan", "rowspan"]);
 // Data for machines, never shown.
 const METADATA_TAGS = new Set(["meta", "link", "base"]);
 // A bare paragraph or division with nothing in it has no height, so a blank line changes nothing;
-// inside a cell it still moves what follows down, and between two tables Word joins them without it.
+// inside a cell it still moves what follows down.
 const COLLAPSING_TAGS = new Set(["p", "div"]);
 // A table or row group with no row shown shows nothing, inside a cell or not.
 const TABLE_PARTS = new Set(["table", "thead", "tbody", "tfoot"]);
 const OPEN = "<";
 const CLOSE = ">";
 const TEXT = "t";
-const TABLE_GAP = "|";
-// A web page cannot write this entry, so no class it sets can pass for a table Word joins.
-const TABLE_JOIN = "+";
-const JOINED_TABLE = `${OPEN}table class=${JSON.stringify(JOINED_CLASS)}`;
 const VERBATIM = "v";
 // Text a reader sees as written, line breaks and all.
 export const VERBATIM_TAGS = new Set(["pre", "textarea"]);
 
 // Word text is spacing as written; in a web page, runs of ASCII spaces fold to one.
 export type LayoutSpaces = "verbatim" | "html";
-// Word joins two tables with nothing between them, so a blank paragraph between them counts;
-// a web page draws them apart either way.
-export type TouchingTables = "join" | "apart";
 
 export const showsInLayout = (name: string, attributes: Record<string, string>): boolean =>
   !METADATA_TAGS.has(name) &&
@@ -146,15 +138,9 @@ const dropsWhenEmpty = (opened: string, name: string, cells: number): boolean =>
   name === INLINE_NAME ||
   (cells === 0 && COLLAPSING_TAGS.has(name) && opened === `${OPEN}${name}`);
 
-type LayoutState = { cells: number; blankAfterTable: boolean; joinsTables: boolean };
-
-const TABLE_END = `${CLOSE}table`;
+type LayoutState = { cells: number };
 
 const keepEntry = (kept: string[], state: LayoutState, entry: string): string[] => {
-  const joinsTable = entry.startsWith(`${OPEN}table`) && kept.at(-1) === TABLE_END;
-  if (joinsTable && state.blankAfterTable && state.joinsTables) kept.push(TABLE_GAP);
-  if (state.joinsTables && entry === JOINED_TABLE) kept.push(TABLE_JOIN);
-  state.blankAfterTable = false;
   state.cells += cellDepthChange(entry);
   kept.push(entry);
   return kept;
@@ -168,20 +154,11 @@ const addEntry = (kept: string[], state: LayoutState, entry: string): string[] =
     return keepEntry(kept, state, entry);
   }
   kept.pop();
-  if (kept.at(-1) === TABLE_END && COLLAPSING_TAGS.has(name)) state.blankAfterTable = true;
   return kept;
 };
 
-export const finishLayout = (
-  layout: string[],
-  spaces: LayoutSpaces,
-  touchingTables: TouchingTables,
-): string => {
-  const state: LayoutState = {
-    cells: 0,
-    blankAfterTable: false,
-    joinsTables: touchingTables === "join",
-  };
+export const finishLayout = (layout: string[], spaces: LayoutSpaces): string => {
+  const state: LayoutState = { cells: 0 };
   return withoutEmptyStyling(layout)
     .map((entry) => entryOf(entry, spaces))
     .filter((entry) => entry.length > 0)

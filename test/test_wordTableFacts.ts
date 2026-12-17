@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { htmlToReading } from "../src/core/htmlText.js";
-import { MERGE_ACROSS_TABLES_MESSAGE } from "../src/core/wordMessages.js";
 import { readDocument } from "../src/node/readDocument.js";
-import { BOOKMARK, inFolder, MAIN, refusesWith, wordWith } from "./wordFiles.js";
+import { BOOKMARK, inFolder, wordWith } from "./wordFiles.js";
 
 const said = (text: string): string => `<w:r><w:t>${text}</w:t></w:r>`;
 const paragraph = (inside: string): string => `<w:p>${inside}</w:p>`;
@@ -13,57 +12,8 @@ const table = (properties: string, rows: string[][]): string =>
   `<w:tbl><w:tblPr>${properties}</w:tblPr><w:tblGrid><w:gridCol w:w="1800"/><w:gridCol w:w="1800"/></w:tblGrid>` +
   rows.map((cells) => `<w:tr>${cells.join("")}</w:tr>`).join("") +
   "</w:tbl>";
-const FLOATING =
-  '<w:tblpPr w:vertAnchor="page" w:horzAnchor="page" w:tblpX="1440" w:tblpY="3600"/>';
-const unnamed = (ids: string[]): string =>
-  `<w:styles xmlns:w="${MAIN}">${ids.map((id) => `<w:style w:type="table" w:styleId="${id}"/>`).join("")}</w:styles>`;
-
-describe("Word tables Word keeps apart or joins", () => {
-  it("tells which table a box joins when a floating table moves", () =>
-    inFolder(async (folder) => {
-      const three = (floats: number) =>
-        ["国内", "☑", "海外"].map((text, index) =>
-          table(index === floats ? FLOATING : "", [[cell(text), cell("")]]),
-        );
-      const read = async (floats: number) =>
-        readDocument(await wordWith(folder, three(floats).join("") + paragraph("")));
-      const [first, last] = [await read(0), await read(2)];
-      assert.equal(first.text, last.text);
-      assert.notEqual(first.layout, last.layout);
-    }));
-
-  it("joins by table styles the file defines without a name", () =>
-    inFolder(async (folder) => {
-      const read = async (second: string) =>
-        readDocument(
-          await wordWith(
-            folder,
-            table('<w:tblStyle w:val="X"/>', [[cell("国内"), cell("許可")]]) +
-              table(`<w:tblStyle w:val="${second}"/>`, [[cell("海外"), cell("☑")]]) +
-              paragraph(""),
-            { "word/styles.xml": unnamed(["X", "Y"]) },
-          ),
-        );
-      const [same, other] = [await read("X"), await read("Y")];
-      assert.equal(same.text, other.text);
-      assert.notEqual(same.layout, other.layout);
-    }));
-});
-
-describe("Word merges across tables and deleted rows", () => {
+describe("Word merges in deleted rows", () => {
   const restart = '<w:vMerge w:val="restart"/>';
-  it("refuses a merge that continues into a table right after another", () =>
-    inFolder(async (folder) => {
-      const body =
-        table("", [[cell("国内", restart), cell("許可")]]) +
-        table("", [[cell("", "<w:vMerge/>"), cell("☑")]]) +
-        paragraph("");
-      await assert.rejects(
-        readDocument(await wordWith(folder, body)),
-        refusesWith(MERGE_ACROSS_TABLES_MESSAGE),
-      );
-    }));
-
   it("reads a bookmark between rows when the only merge is in deleted rows", () =>
     inFolder(async (folder) => {
       const plain = table("", [[cell("国内"), cell("許可")]]).replace(

@@ -1,50 +1,31 @@
-// Word draws two tables with nothing between them as one table when they share a style, and
-// as two otherwise. Every such boundary is marked with what Word does there, so a move across it
-// counts whichever way it goes; the layout turns the joined mark into an entry of Word's own.
-export const APART_STYLE_NAME = "tadashi-kun table apart";
-export const JOINED_STYLE_NAME = "tadashi-kun table joined";
-export const APART_CLASS = "apart";
-export const JOINED_CLASS = "joined";
+import { storedNotes } from "./wordLayoutTree.js";
 
-type WordElement = { type: string; children?: unknown[]; styleId?: unknown; styleName?: unknown };
+// Word may draw two tables with nothing between them as one, by rules that depend on their
+// styles, their position on the page and more; the reader does not imitate them and asks for a
+// paragraph between the tables instead. Read in mammoth's own tree, so what mammoth leaves out
+// (deleted rows, comment marks, content-control wrappers) counts as nothing, as it does in Word.
+type WordElement = { type: string; children?: unknown[] };
 
 const isWordElement = (value: unknown): value is WordElement =>
   typeof value === "object" && value !== null && "type" in value && typeof value.type === "string";
 
-const isTable = (value: unknown): value is WordElement =>
-  isWordElement(value) && value.type === "table";
+const isTable = (value: unknown): boolean => isWordElement(value) && value.type === "table";
 
-// mammoth keeps the ID of a style the file does not define, which Word treats as no style, and
-// gives no name to a defined style without one, which Word still joins by.
-const effectiveStyle = (table: WordElement, defined: ReadonlySet<string>): unknown =>
-  typeof table.styleName === "string" ||
-  (typeof table.styleId === "string" && defined.has(table.styleId))
-    ? table.styleId
-    : null;
+// A bookmark shows nothing, so tables either side of one still touch.
+const isBookmark = (value: unknown): boolean =>
+  isWordElement(value) && value.type === "bookmarkStart";
 
-const boundaryName = (
-  previous: unknown,
-  table: WordElement,
-  defined: ReadonlySet<string>,
-): string | null => {
-  if (!isTable(previous)) return null;
-  const same = effectiveStyle(previous, defined) === effectiveStyle(table, defined);
-  return same ? JOINED_STYLE_NAME : APART_STYLE_NAME;
+const touchesAmong = (children: unknown[]): boolean => {
+  const shown = children.filter((child) => !isBookmark(child));
+  return shown.some((child, index) => index > 0 && isTable(child) && isTable(shown[index - 1]));
 };
 
-// Every table's own style name is replaced, so a style that happens to share a mark's name
-// cannot pass for it.
-const markChildren = (children: unknown[], defined: ReadonlySet<string>): unknown[] =>
-  children.map((child, index) => {
-    const marked = markApartTables(child, defined);
-    if (!isTable(marked) || !isTable(child)) return marked;
-    return { ...marked, styleName: boundaryName(children[index - 1], child, defined) };
-  });
-
-export const markApartTables = (
-  element: unknown,
-  defined: ReadonlySet<string> = new Set(),
-): unknown => {
-  if (!isWordElement(element) || !Array.isArray(element.children)) return element;
-  return { ...element, children: markChildren(element.children, defined) };
+const touchesIn = (element: unknown): boolean => {
+  if (!isWordElement(element) || !Array.isArray(element.children)) return false;
+  return touchesAmong(element.children) || element.children.some(touchesIn);
 };
+
+// Whether the document, or any footnote or endnote in it, has two tables with nothing between.
+export const hasTouchingTables = (document: unknown): boolean =>
+  touchesIn(document) ||
+  storedNotes(document).some((note) => touchesAmong(note.body) || note.body.some(touchesIn));

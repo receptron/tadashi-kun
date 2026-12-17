@@ -7,9 +7,6 @@ import { BOOKMARK, inFolder, MAIN, tableStyles, wordWith } from "./wordFiles.js"
 const STYLES = tableStyles(["Grid", "Plain"]);
 const said = (text: string): string => `<w:r><w:t>${text}</w:t></w:r>`;
 const paragraph = (inside: string): string => `<w:p>${inside}</w:p>`;
-const oneCell = (style: string, text: string): string =>
-  `<w:tbl><w:tblPr><w:tblStyle w:val="${style}"/></w:tblPr><w:tblGrid><w:gridCol w:w="1800"/></w:tblGrid>` +
-  `<w:tr><w:tc>${paragraph(said(text))}</w:tc></w:tr></w:tbl>`;
 
 type NoteKind = { kind: "footnote" | "endnote"; part: string };
 const KINDS: NoteKind[] = [
@@ -27,21 +24,8 @@ const withNote = (folder: string, { kind, part }: NoteKind, id: string, noteBody
     },
   ).then(readDocument);
 
-const tablesIn = (styles: string[]): string =>
-  paragraph(said("注")) +
-  ["国内", "☑", "海外"].map((text, index) => oneCell(styles[index] ?? "", text)).join("") +
-  paragraph(said("以上"));
-
 describe("Word notes in the layout", () => {
   KINDS.forEach((note) => {
-    void it(`tells which table a box joins in a ${note.kind}`, () =>
-      inFolder(async (folder) => {
-        const a = await withNote(folder, note, "1", tablesIn(["Grid", "Grid", "Plain"]));
-        const b = await withNote(folder, note, "1", tablesIn(["Grid", "Plain", "Plain"]));
-        assert.equal(a.text, b.text);
-        assert.notEqual(a.layout, b.layout);
-      }));
-
     void it(`keeps the layout when only a ${note.kind}'s own number changes`, () =>
       inFolder(async (folder) => {
         const body = paragraph(said("国内☑"));

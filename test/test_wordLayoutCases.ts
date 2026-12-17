@@ -1,56 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { htmlToReading } from "../src/core/htmlText.js";
 import { readDocument } from "../src/node/readDocument.js";
-import { BOOKMARK, inFolder, MAIN, refusesWith, tableStyles, wordWith } from "./wordFiles.js";
+import { BOOKMARK, inFolder, MAIN, refusesWith, wordWith } from "./wordFiles.js";
 import { CELL_MERGING_MESSAGE } from "../src/core/wordMessages.js";
 
 const said = (text: string, bold = false): string =>
   `<w:r>${bold ? "<w:rPr><w:b/></w:rPr>" : ""}<w:t>${text}</w:t></w:r>`;
 const paragraph = (inside: string): string => `<w:p>${inside}</w:p>`;
-const styleOf = (style: string): string =>
-  style === "" ? "<w:tblPr/>" : `<w:tblPr><w:tblStyle w:val="${style}"/></w:tblPr>`;
-const oneCell = (style: string, text: string): string =>
-  `<w:tbl>${styleOf(style)}<w:tblGrid><w:gridCol w:w="1800"/></w:tblGrid>` +
-  `<w:tr><w:tc>${paragraph(said(text))}</w:tc></w:tr></w:tbl>`;
-const twoTables = (first: string, second: string): string =>
-  oneCell(first, "国内") + oneCell(second, "☑") + paragraph("");
-
-describe("Word tables against other formats", () => {
-  it("tells two touching Word tables Word joins from two web tables", () =>
-    inFolder(async (folder) => {
-      const word = await readDocument(await wordWith(folder, twoTables("", "")));
-      const web = htmlToReading(
-        "<table><tr><td><p>国内</p></td></tr></table><table><tr><td><p>☑</p></td></tr></table>",
-      );
-      assert.equal(word.text, web.text);
-      assert.notEqual(word.layout, web.layout);
-    }));
-
-  it("tells them from two web tables marked with the same class the reader uses", () =>
-    inFolder(async (folder) => {
-      const word = await readDocument(await wordWith(folder, twoTables("", "")));
-      const web = htmlToReading(
-        '<table><tr><td><p>国内</p></td></tr></table><table class="joined"><tr><td><p>☑</p></td></tr></table>',
-      );
-      assert.equal(word.text, web.text);
-      assert.notEqual(word.layout, web.layout);
-    }));
-
-  it("tells a table style the file starts to define from the same name undefined", () =>
-    inFolder(async (folder) => {
-      const read = async (ids: string[]) =>
-        readDocument(
-          await wordWith(folder, twoTables("", "Grid"), { "word/styles.xml": tableStyles(ids) }),
-        );
-      const [undefinedStyle, definedStyle] = [
-        await read(["Normal"]),
-        await read(["Normal", "Grid"]),
-      ];
-      assert.equal(undefinedStyle.text, definedStyle.text);
-      assert.notEqual(undefinedStyle.layout, definedStyle.layout);
-    }));
-});
 
 const plainRows = (between: string): string => {
   const row = (text: string): string => `<w:tr><w:tc>${paragraph(said(text))}</w:tc></w:tr>`;

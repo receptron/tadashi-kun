@@ -18,7 +18,6 @@ import {
   showsInLayout,
   VERBATIM_TAGS,
   type LayoutSpaces,
-  type TouchingTables,
 } from "./htmlLayout.js";
 import { walkHtml } from "./htmlTree.js";
 import { hides } from "./htmlVisibility.js";
@@ -89,7 +88,6 @@ export type HtmlTextOptions = {
   rowGroups: "separate" | "joined";
   // Word's spaces and tabs set where the text after them sits; in a web page they fold.
   layoutSpaces: LayoutSpaces;
-  touchingTables: TouchingTables;
 };
 
 const HTML_DEFAULTS: HtmlTextOptions = {
@@ -97,7 +95,6 @@ const HTML_DEFAULTS: HtmlTextOptions = {
   checkboxes: "skip",
   rowGroups: "separate",
   layoutSpaces: "html",
-  touchingTables: "apart",
 };
 
 const endGroup = (state: Collector, name: string): void => {
@@ -326,7 +323,7 @@ export const htmlToReading = (
   });
   return {
     text: collapseLines(state.parts.join("")),
-    layout: finishLayout(state.layout, state.options.layoutSpaces, state.options.touchingTables),
+    layout: finishLayout(state.layout, state.options.layoutSpaces),
   };
 };
 

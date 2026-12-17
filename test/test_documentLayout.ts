@@ -4,9 +4,10 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { htmlToReading, htmlToText } from "../src/core/htmlText.js";
 import { markdownToReading } from "../src/core/markdownText.js";
+import { TOUCHING_TABLES_MESSAGE } from "../src/core/wordMessages.js";
 import { readDocument } from "../src/node/readDocument.js";
 import { fixturePath } from "./helpers.js";
-import { inFolder, wordWith } from "./wordFiles.js";
+import { inFolder, refusesWith, wordWith } from "./wordFiles.js";
 
 const tableRow = (first: string, second: string): string => `<tr><td>${first}<td>${second}`;
 
@@ -366,18 +367,21 @@ describe("readDocument keeps where each box sits in a Word table", () => {
       assert.deepEqual(b, a);
     }));
 
-  it("tells a box in the table Word joins to the one above from one joined below", () =>
+  it("refuses Word tables with nothing between them, whichever pair touches", () =>
     inFolder(async (folder) => {
       const one = (text: string): string => table(row(textCell(text)), 1);
       const blank = paragraph("");
-      const a = await readDocument(
-        await wordWith(folder, one("国内") + one("☑") + blank + one("海外")),
+      await Promise.all(
+        [
+          one("国内") + one("☑") + blank + one("海外"),
+          one("国内") + blank + one("☑") + one("海外"),
+        ].map(async (body) =>
+          assert.rejects(
+            readDocument(await wordWith(folder, body)),
+            refusesWith(TOUCHING_TABLES_MESSAGE),
+          ),
+        ),
       );
-      const b = await readDocument(
-        await wordWith(folder, one("国内") + blank + one("☑") + one("海外")),
-      );
-      assert.equal(a.text, b.text);
-      assert.notEqual(a.layout, b.layout);
     }));
 
   it("keeps the layout when empty paragraphs come and go between paragraphs", () =>
