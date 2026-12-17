@@ -25,7 +25,8 @@ const linkOutside = (node: unknown): unknown => {
   return { ...only, children: [{ ...node, children: only.children }] };
 };
 
-// Builds into arrays it owns, so a long run of siblings is not copied once per child.
+// Appends in place: every child here was already rebuilt by joinLinks, so the caller's tree is
+// never touched, and a long run of siblings is not copied once per child.
 const mergeNeighbours = (children: unknown[]): unknown[] => {
   const merged: unknown[] = [];
   children.forEach((child) => {
@@ -33,7 +34,7 @@ const mergeNeighbours = (children: unknown[]): unknown[] => {
     if (isLink(previous) && isLink(child) && sameTarget(previous, child)) {
       previous.children.push(...child.children);
     } else {
-      merged.push(isLink(child) ? { ...child, children: [...child.children] } : child);
+      merged.push(child);
     }
   });
   return merged;

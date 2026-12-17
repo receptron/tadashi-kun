@@ -47,7 +47,11 @@ describe("joinLinks", () => {
 
   it("returns a non-element as it was, and leaves its input untouched", () => {
     [null, 3, "text", { children: [] }].forEach((value) => assert.equal(joinLinks(value), value));
-    const input = paragraphOf([run([link("x", [text("国")])])]);
+    const input = paragraphOf([
+      link("x", [text("国")]),
+      run([link("x", [text("内")])]),
+      link("x", [text("外")]),
+    ]);
     const before = JSON.stringify(input);
     joinLinks(input);
     assert.equal(JSON.stringify(input), before);
