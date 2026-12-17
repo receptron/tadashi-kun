@@ -57,10 +57,11 @@ describe("hasHiddenText and hasStyledScript on the val attribute itself", () => 
       '<w:vanish o:val="0"/>',
       '<w:vanish w:val="0" s:val="1"/>',
       '<w:vanish w:val="0" s:val="0"/>',
+      '<w:vanish s:val="off"/>',
     ];
     const read = await Promise.all(hidden.map(async (xml) => hasHiddenText(await under(xml))));
-    assert.deepEqual(read, [true, true, true, true]);
-    const off = ['<w:vanish w:val="&#48;"/>', '<w:vanish s:val="off"/>', "<!-- <w:vanish/> -->"];
+    assert.deepEqual(read, [true, true, true, true, true]);
+    const off = ['<w:vanish w:val="&#48;"/>', '<s:vanish s:val="off"/>', "<!-- <w:vanish/> -->"];
     const shown = await Promise.all(off.map(async (xml) => hasHiddenText(await under(xml))));
     assert.deepEqual(shown, [false, false, false]);
   });
@@ -70,9 +71,11 @@ describe("hasHiddenText and hasStyledScript on the val attribute itself", () => 
       '<w:vertAlign val="superscript"/>',
       '<w:vertAlign o:val="superscript"/>',
       '<w:vertAlign w:val="super&#115;cript"/>',
+      '<w:vertAlign w:val="baseline" s:val="superscript"/>',
+      '<w:vertAlign w:val="superscript" s:val="baseline"/>',
     ];
     const read = await Promise.all(xmls.map(async (xml) => hasStyledScript(await under(xml))));
-    assert.deepEqual(read, [false, false, true]);
+    assert.deepEqual(read, [false, false, true, true, true]);
   });
 });
 
