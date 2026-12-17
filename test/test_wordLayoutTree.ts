@@ -118,4 +118,10 @@ describe("wordLayoutDocument note endings", () => {
     );
     assert.deepEqual(bodyOf(resolve(prepared, "1")), [blank, shown, listed]);
   });
+
+  it("keeps a last paragraph whose run holds text", () => {
+    const said = { type: "paragraph", children: [{ type: "run", children: [text] }] };
+    const prepared = wordLayoutDocument(documentOf([reference("1")], [note("1", [said])]));
+    assert.deepEqual(bodyOf(resolve(prepared, "1")), [said]);
+  });
 });
