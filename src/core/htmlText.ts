@@ -10,6 +10,7 @@ import {
   openTable,
   type TableState,
 } from "./htmlTable.js";
+import { finishLayout, recordClose, recordOpen, recordText } from "./htmlLayout.js";
 import { walkHtml } from "./htmlTree.js";
 import { hides } from "./htmlVisibility.js";
 
@@ -179,7 +180,7 @@ const onOpen = (state: Collector, name: string, attributes: Record<string, strin
   markCheckbox(state, name, attributes);
   openTableIn(state, name);
   endGroup(state, name);
-  recordOpen(state, name);
+  if (!isHidden(state)) recordOpen(state.layout, name, attributes);
   if (name === "tr") openRow(state.table, isHidden(state));
   if (CELL_TAGS.has(name)) {
     pushTablePart(state, openCell(state.table, isHidden(state), attributes));
@@ -239,7 +240,7 @@ const onClose = (state: Collector, name: string): void => {
   closeTableParts(state, name);
   const wasHidden = isHidden(state);
   if (state.open.pop() === true) state.hiddenDepth -= 1;
-  if (!wasHidden && LAYOUT_TAGS.has(name)) state.layout.push(`${LAYOUT_CLOSE}${name}`);
+  if (!wasHidden) recordClose(state.layout, name);
   if (name === "pre") state.preDepth = Math.max(0, state.preDepth - 1);
   if (CELL_TAGS.has(name)) closeCellText(state);
   else if (BLOCK_TAGS.has(name) && name !== "br" && !wasHidden)
@@ -249,7 +250,7 @@ const onClose = (state: Collector, name: string): void => {
 // Line breaks in the source are layout, except inside <pre>.
 const onText = (state: Collector, text: string): void => {
   if (state.hiddenDepth > 0) return;
-  recordText(state, text);
+  recordText(state.layout, text);
   if (text.trim().length > 0) state.visibleText += 1;
   const cell = state.cellHasText.length - 1;
   if (cell >= 0 && text.trim().length > 0) state.cellHasText[cell] = true;
@@ -288,31 +289,6 @@ const newCollector = (options: HtmlTextOptions): Collector => ({
   layout: [],
 });
 
-// The layout keeps what the text can lose: which block, row or cell each piece of text sits in.
-// Spans need no entry, as the text already puts each cell at its column and pads each row; inline
-// styling is left out, so restyling a word changes nothing.
-const LAYOUT_TAGS = new Set([...BLOCK_TAGS, ...CELL_TAGS]);
-const LAYOUT_OPEN = "<";
-const LAYOUT_CLOSE = ">";
-const LAYOUT_TEXT = "t";
-
-const recordOpen = (state: Collector, name: string): void => {
-  if (!isHidden(state) && LAYOUT_TAGS.has(name)) state.layout.push(`${LAYOUT_OPEN}${name}`);
-};
-
-// Text split only by styling is one piece of text, as a reader sees it.
-const recordText = (state: Collector, text: string): void => {
-  const last = state.layout.length - 1;
-  if (state.layout[last]?.startsWith(LAYOUT_TEXT) === true) state.layout[last] += text;
-  else state.layout.push(`${LAYOUT_TEXT}${text}`);
-};
-
-const layoutEntry = (entry: string): string => {
-  if (!entry.startsWith(LAYOUT_TEXT)) return entry;
-  const text = entry.slice(LAYOUT_TEXT.length).replace(/\s+/g, " ").trim();
-  return text.length === 0 ? "" : `${LAYOUT_TEXT}${JSON.stringify(text)}`;
-};
-
 export type HtmlReading = { text: string; layout: string };
 
 // One line per block element, so each paragraph, heading, list item and table row stays apart.
@@ -326,8 +302,7 @@ export const htmlToReading = (
     onClose: (name) => onClose(state, name),
     onText: (text) => onText(state, text),
   });
-  const layout = state.layout.map(layoutEntry).filter((entry) => entry.length > 0);
-  return { text: collapseLines(state.parts.join("")), layout: layout.join("\n") };
+  return { text: collapseLines(state.parts.join("")), layout: finishLayout(state.layout) };
 };
 
 export const htmlToText = (html: string, options: Partial<HtmlTextOptions> = {}): string =>

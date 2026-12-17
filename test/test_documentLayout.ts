@@ -38,6 +38,31 @@ const SAME_TEXT_PAIRS: [string, string, string][] = [
     "<table><tr><td><p>国内</p><p></p><tr><td><p>☑</p><p>海外</p></table>",
   ],
   [
+    "which of two cells spans two columns",
+    "<table><tr><td>国内<td>海外<td>その他<tr><td colspan=2>☑<td></table>",
+    "<table><tr><td>国内<td>海外<td>その他<tr><td>☑<td colspan=2></table>",
+  ],
+  [
+    "which of two cells reaches down a row",
+    "<table><tr><td rowspan=2>☑<td><tr><td></table>",
+    "<table><tr><td>☑<td rowspan=2><tr><td></table>",
+  ],
+  [
+    "a row on either side of a row group boundary",
+    "<table><tbody><tr><th scope=rowgroup>国内<td>許可<tr><td>出張<td>☑</tbody><tbody><tr><td>海外<td>禁止</table>",
+    "<table><tbody><tr><th scope=rowgroup>国内<td>許可</tbody><tbody><tr><td>出張<td>☑<tr><td>海外<td>禁止</table>",
+  ],
+  [
+    "a footer row written first or an ordinary first row",
+    "<table><tfoot><tr><td>☑</tfoot><tbody><tr><td>海外</table>",
+    "<table><tbody><tr><td>☑<tr><td>海外</table>",
+  ],
+  [
+    "a box inside an element this reader does not know",
+    "<p>許可<x-box>☑</x-box></p>",
+    "<p>許可☑</p>",
+  ],
+  [
     "a box in a table's caption or its first row",
     "<table><tr><td>O<td><table><caption> ☑</caption><tr><td>X</table></table>",
     "<table><tr><td>O<td><table><tr><td>☑ X</table></table>",
@@ -67,6 +92,9 @@ describe("htmlToReading keeps where each piece of text sits", () => {
       "<table>\n  <tr>\n    <td>国内\n    <td><p>申請\n      する</p>\n<p>☑</p>\n</table>",
       "<table><tr><td>国内<span hidden>旧</span><td><p>申請 する</p><p>☑</p><p hidden>☐</p></table>",
       "<table><tr><td>国内<td><p>申請 する</p><p>☑</p><tr hidden><td>古い行</table>",
+      "<table><tbody><tr><td>国内<td><p>申請 する</p><p>☑</p></tbody><tbody><tr hidden><td>古</table>",
+      '<table><tr><td colspan="01">国内<td rowspan=x><p>申請 する</p><p>☑</p></table>',
+      "<p></p><table><tr><td>国内<td><p>申請 する</p><p>☑</p></table><div><br></div>",
     ];
     same.forEach((html) => assert.equal(htmlToReading(html).layout, htmlToReading(page).layout));
   });
@@ -130,6 +158,36 @@ const WORD_PAIRS: [string, string, string][] = [
     ),
   ],
   [
+    "which of two cells spans two columns",
+    table(
+      row(textCell("国内") + textCell("海外") + textCell("その他")) +
+        row(cell(paragraph(tick), '<w:gridSpan w:val="2"/>') + textCell("")),
+      3,
+    ),
+    table(
+      row(textCell("国内") + textCell("海外") + textCell("その他")) +
+        row(cell(paragraph(tick)) + textCell("", '<w:gridSpan w:val="2"/>')),
+      3,
+    ),
+  ],
+  [
+    "a box above or below an empty paragraph in its cell",
+    table(
+      row(
+        cell(paragraph(said("国内")) + paragraph(said("海外"))) +
+          cell(paragraph(tick) + paragraph("")),
+      ),
+      2,
+    ),
+    table(
+      row(
+        cell(paragraph(said("国内")) + paragraph(said("海外"))) +
+          cell(paragraph("") + paragraph(tick)),
+      ),
+      2,
+    ),
+  ],
+  [
     "a column merged downwards or left empty",
     table(
       row(textCell("国内", '<w:vMerge w:val="restart"/>') + textCell("A")) +
@@ -151,6 +209,15 @@ describe("readDocument keeps where each box sits in a Word table", () => {
         assert.deepEqual(await readDocument(await wordWith(folder, first)), a);
       }));
   });
+
+  it("keeps the layout when empty paragraphs come and go between paragraphs", () =>
+    inFolder(async (folder) => {
+      const rules = [paragraph(said("第1条 申請する。")), paragraph(said("第2条 承認する。"))];
+      const spaced = [paragraph(""), rules[0], paragraph(""), paragraph(""), rules[1]];
+      const a = await readDocument(await wordWith(folder, rules.join("")));
+      const b = await readDocument(await wordWith(folder, spaced.join("")));
+      assert.deepEqual(b, a);
+    }));
 
   it("reads a layout for Word and web pages, and none for text or PDF", async () => {
     assert.equal(typeof (await readDocument(fixturePath("丸の表.docx"))).layout, "string");

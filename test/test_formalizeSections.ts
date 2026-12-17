@@ -414,6 +414,17 @@ describe("formalizeStep refusing what it cannot continue", () => {
     );
   });
 
+  it("starts afresh instead when the sections were saved for another layout", async () => {
+    const first = await run(longState());
+    const checkpoint = reloaded(first.saved[0]);
+    const formalizing = checkpoint.formalizing && { ...checkpoint.formalizing, sectionCount: 3 };
+    const sourceDigestBefore = sourceDigest(pairedText, "<div");
+    const state = { ...checkpoint, answers: [], sourceDigest: sourceDigestBefore, formalizing };
+    const prompts: Prompt[] = [];
+    await formalizeStep(pairedText, state, deps({ generate: formalizeGenerate(prompts) }), "<p");
+    assert.ok(prompts.length > 0);
+  });
+
   it("does not claim anything was saved when nothing saves", async () => {
     const generate = formalizeGenerate([], { failIn: "2" });
     const { save: __none, ...unsaved } = deps({ generate });

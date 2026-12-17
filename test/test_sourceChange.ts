@@ -12,6 +12,9 @@ import { examplePath } from "./helpers.js";
 
 const original = "第1条 出張する場合は、事前に申請する。\n第2条 日帰りの出張は、申請を要しない。\n";
 
+// Saved files hold this string; computing it differently would make every saved answer look stale.
+const PINNED_DIGEST = "articles-cyrb53-v2:a05532c189bb4;layout-cyrb53-v1:d4d9050db67e2";
+
 describe("compareSource", () => {
   it("is unknown when either side is missing", () => {
     assert.equal(compareSource(undefined, original), "unknown");
@@ -121,6 +124,10 @@ describe("compareSource with the layout a document was read in", () => {
     assert.ok(sourceDigest(original, layout).startsWith(`${sourceDigest(original)};layout-`));
     assert.notEqual(sourceDigest(original, layout), sourceDigest(original, moved));
     assert.equal(sourceDigest(original, layout), sourceDigest(original, layout));
+  });
+
+  it("keeps the saved form of a digest", () => {
+    assert.equal(sourceDigest("第1条 申請する。", "<p\n>p"), PINNED_DIGEST);
   });
 
   it("keeps no text of the layout in the digest", () => {

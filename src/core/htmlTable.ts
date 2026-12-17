@@ -53,6 +53,10 @@ const spanOf = (value: string | undefined, max: number): number => {
 const rowSpanOf = (value: string | undefined): number =>
   integerOf(value) === 0 ? REST_OF_GROUP : spanOf(value, MAX_ROWSPAN);
 
+// The columns and rows a cell covers, as the table counts them.
+export const cellSpans = (attributes: Record<string, string>): string =>
+  `${spanOf(attributes.colspan, MAX_COLSPAN)} ${rowSpanOf(attributes.rowspan)}`;
+
 export const openTable = (table: TableState): void => {
   table.grids.push({ rowsLeft: new Map() });
 };

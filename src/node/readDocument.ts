@@ -158,19 +158,33 @@ const webPageReading = (html: string): HtmlReading => {
   return htmlToReading(html);
 };
 
+const WORD_READING = { lineBreak: "space", checkboxes: "mark", rowGroups: "joined" } as const;
+
+const wordHtml = (bytes: Uint8Array, keepEmptyParagraphs: boolean) =>
+  mammoth.convertToHtml(
+    { buffer: Buffer.from(bytes) },
+    // A style map embedded in the file could map words to nothing; read the text as written.
+    {
+      convertImage: skipImage,
+      includeEmbeddedStyleMap: false,
+      styleMap: WORD_STYLE_MAP,
+      ignoreEmptyParagraphs: !keepEmptyParagraphs,
+    },
+  );
+
+// An empty paragraph in a cell moves the box below it down a line, so the layout keeps it; the
+// text leaves it out, as it would add a line of bare separators.
 const docxReading = async (bytes: Uint8Array): Promise<HtmlReading> => {
   const { problem, checkboxes } = await checkWordParts(bytes);
   if (problem !== null) throw new Error(problem);
-  const { value, messages } = await mammoth.convertToHtml(
-    { buffer: Buffer.from(bytes) },
-    // A style map embedded in the file could map words to nothing; read the text as written.
-    { convertImage: skipImage, includeEmbeddedStyleMap: false, styleMap: WORD_STYLE_MAP },
-  );
+  const { value, messages } = await wordHtml(bytes, false);
   const dropped = droppedElements(messages);
   if (dropped.length > 0) throw new Error(droppedElementsMessage(dropped));
   // Any box mammoth drew that the parts do not declare, or the other way round, is a box misread.
   if (!sameTally(checkboxes, drawnCheckboxes(value))) throw new Error(CHECKBOX_VALUE_MESSAGE);
-  return htmlToReading(value, { lineBreak: "space", checkboxes: "mark", rowGroups: "joined" });
+  const withEmpty = await wordHtml(bytes, true);
+  const { layout } = htmlToReading(withEmpty.value, WORD_READING);
+  return { text: htmlToReading(value, WORD_READING).text, layout };
 };
 
 const BINARY_NAMES: Partial<Record<DocumentFormat, string>> = { pdf: "PDF", docx: "Word" };
