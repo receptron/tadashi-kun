@@ -13,7 +13,7 @@ const onOpen = (frames: Frame[], name: XmlName): boolean => {
   const [grandparent, parent] = frames.slice(-2);
   const history = parent?.history === true || HISTORY_NAME.test(local);
   frames.push({ local, history, deleted: parent?.deleted === true });
-  if (!history && local === "del" && parent?.local === "trPr" && grandparent !== undefined)
+  if (local === "del" && parent?.local === "trPr" && grandparent?.local === "tr")
     grandparent.deleted = true;
   return !history && local === "vMerge" && parent?.deleted !== true;
 };
