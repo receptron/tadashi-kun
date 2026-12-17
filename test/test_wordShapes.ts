@@ -32,6 +32,7 @@ describe("filledShapeDetail", () => {
       ["<v:fill><v:textbox/></v:fill>", "v:fill"],
       ["<v:formulas><v:f>文字</v:f></v:formulas>", "v:formulas"],
       ["<v:formulas><v:g/></v:formulas>", "v:formulas"],
+      ['<v:formulas><x:f xmlns:x="urn:example"/></v:formulas>', "v:formulas"],
       ["<v:path><v:f/></v:path>", "v:path"],
       ["<v:fill><v:path/></v:fill>", "v:fill"],
     ];
