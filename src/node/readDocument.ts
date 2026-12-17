@@ -7,8 +7,8 @@ import { binaryKind, binaryKindMessage } from "../core/binarySignature.js";
 import { decodeText } from "../core/decodeText.js";
 import { chooseFormat, type DocumentFormat } from "../core/documentFormat.js";
 import { formProblem } from "../core/htmlForms.js";
-import { htmlToText } from "../core/htmlText.js";
-import { markdownToText } from "../core/markdownText.js";
+import { htmlToReading, type HtmlReading } from "../core/htmlText.js";
+import { markdownToReading } from "../core/markdownText.js";
 import {
   filledFieldNames,
   filledFieldsMessage,
@@ -27,7 +27,16 @@ import {
   scanCheckboxes,
 } from "../core/wordCheckboxes.js";
 import { HIDDEN_STYLE_MESSAGE, HIDDEN_TEXT_MESSAGE, hasHiddenText } from "../core/wordHidden.js";
-import { droppedElements, droppedElementsMessage } from "../core/wordMessages.js";
+import { hasRowMerge } from "../core/wordMerges.js";
+import { hasTouchingTables } from "../core/wordTableJoins.js";
+import {
+  CELL_MERGING_MESSAGE,
+  TOUCHING_TABLES_MESSAGE,
+  droppedElements,
+  droppedElementsMessage,
+  losesCellMerging,
+} from "../core/wordMessages.js";
+import { wordLayoutDocument } from "../core/wordLayoutTree.js";
 import { hasCdataSection } from "../core/xmlCdata.js";
 import { hasStyledScript, STYLED_SCRIPT_MESSAGE } from "../core/wordStyles.js";
 import {
@@ -97,7 +106,8 @@ const skipImage = mammoth.images.imgElement(() => Promise.resolve({ src: "" }));
 
 const NO_CHECKBOXES: CheckboxTally = { ticked: 0, clear: 0 };
 
-type PartCheck = { problem: string | null; checkboxes: CheckboxTally };
+// Whether a part has a vertical merge in force, which mammoth can lose; absent means none.
+type PartCheck = { problem: string | null; checkboxes: CheckboxTally; mergesRows?: boolean };
 
 export const CDATA_MESSAGE =
   "Word ファイルの中に、変換の道具が読み飛ばす書き方（CDATA）の文字があって読めません。Word で開いて保存し直してから使ってください";
@@ -107,8 +117,9 @@ const storyCheck = async (xml: string): Promise<PartCheck> => {
   if (hasHiddenText(xml)) return { problem: HIDDEN_TEXT_MESSAGE, checkboxes: NO_CHECKBOXES };
   // mammoth's reader drops CDATA text, which Word reads.
   if (hasCdataSection(xml)) return { problem: CDATA_MESSAGE, checkboxes: NO_CHECKBOXES };
-  const { problem, tally } = scanCheckboxes(await readWordTree(xml));
-  return { problem, checkboxes: tally };
+  const tree = await readWordTree(xml);
+  const { problem, tally } = scanCheckboxes(tree);
+  return { problem, checkboxes: tally, mergesRows: hasRowMerge(tree) };
 };
 
 // mammoth does not show comments, so a box in one would only be counted, never read.
@@ -145,7 +156,11 @@ const checkWordParts = async (bytes: Uint8Array): Promise<PartCheck> => {
       const entry = zip.file(path);
       if (earlier.problem !== null || entry === null) return earlier;
       const part = await check(await readWordPart(entry));
-      return { problem: part.problem, checkboxes: addTally(earlier.checkboxes, part.checkboxes) };
+      return {
+        problem: part.problem,
+        checkboxes: addTally(earlier.checkboxes, part.checkboxes),
+        mergesRows: earlier.mergesRows === true || part.mergesRows === true,
+      };
     },
     Promise.resolve({ problem: null, checkboxes: NO_CHECKBOXES }),
   );
@@ -154,35 +169,80 @@ const checkWordParts = async (bytes: Uint8Array): Promise<PartCheck> => {
 // A page or column break separates words as much as a line break does.
 const WORD_STYLE_MAP = ["br[type='page'] => br:fresh", "br[type='column'] => br:fresh"];
 
-const webPageText = (html: string): string => {
+// Text and PDF files carry no layout to keep.
+export type DocumentReading = { text: string; layout: string | null };
+
+const plainReading = (text: string): DocumentReading => ({ text, layout: null });
+
+const webPageReading = (html: string): HtmlReading => {
   const problem = formProblem(html);
   if (problem !== null) throw new Error(problem);
-  return htmlToText(html);
+  return htmlToReading(html);
 };
 
-const docxText = async (bytes: Uint8Array): Promise<string> => {
-  const { problem, checkboxes } = await checkWordParts(bytes);
-  if (problem !== null) throw new Error(problem);
-  const { value, messages } = await mammoth.convertToHtml(
+const WORD_READING = {
+  lineBreak: "space",
+  checkboxes: "mark",
+  rowGroups: "joined",
+  layoutSpaces: "verbatim",
+} as const;
+
+// A list paragraph stays its own paragraph, so an empty one before a box still counts.
+const LIST_LEVELS = 9;
+const listParagraphs = (kind: "ordered" | "unordered"): string[] =>
+  Array.from(
+    { length: LIST_LEVELS },
+    (_, index) => `p:${kind}-list(${index + 1}) => p.${kind}${index + 1}:fresh`,
+  );
+
+const LAYOUT_STYLE_MAP = [
+  ...WORD_STYLE_MAP,
+  ...listParagraphs("ordered"),
+  ...listParagraphs("unordered"),
+];
+
+const refuseTouchingTables = (document: unknown): unknown => {
+  if (hasTouchingTables(document)) throw new Error(TOUCHING_TABLES_MESSAGE);
+  return document;
+};
+
+const wordHtml = (bytes: Uint8Array, forLayout: boolean) =>
+  mammoth.convertToHtml(
     { buffer: Buffer.from(bytes) },
     // A style map embedded in the file could map words to nothing; read the text as written.
-    { convertImage: skipImage, includeEmbeddedStyleMap: false, styleMap: WORD_STYLE_MAP },
+    {
+      convertImage: skipImage,
+      includeEmbeddedStyleMap: false,
+      styleMap: forLayout ? LAYOUT_STYLE_MAP : WORD_STYLE_MAP,
+      ignoreEmptyParagraphs: !forLayout,
+      transformDocument: forLayout ? wordLayoutDocument : refuseTouchingTables,
+    },
   );
+
+// An empty paragraph in a cell moves the box below it down a line, so the layout keeps it; the
+// text leaves it out, as it would add a line of bare separators.
+const docxReading = async (bytes: Uint8Array): Promise<HtmlReading> => {
+  const { problem, checkboxes, mergesRows } = await checkWordParts(bytes);
+  if (problem !== null) throw new Error(problem);
+  const { value, messages } = await wordHtml(bytes, false);
   const dropped = droppedElements(messages);
   if (dropped.length > 0) throw new Error(droppedElementsMessage(dropped));
+  if (mergesRows === true && losesCellMerging(messages)) throw new Error(CELL_MERGING_MESSAGE);
   // Any box mammoth drew that the parts do not declare, or the other way round, is a box misread.
   if (!sameTally(checkboxes, drawnCheckboxes(value))) throw new Error(CHECKBOX_VALUE_MESSAGE);
-  return htmlToText(value, { lineBreak: "space", checkboxes: "mark", rowGroups: "joined" });
+  const withEmpty = await wordHtml(bytes, true);
+  const { layout } = htmlToReading(withEmpty.value, WORD_READING);
+  return { text: htmlToReading(value, WORD_READING).text, layout };
 };
 
 const BINARY_NAMES: Partial<Record<DocumentFormat, string>> = { pdf: "PDF", docx: "Word" };
 
 // A broken or mislabelled file surfaces as a library error; say which format was expected.
-const binaryText = async (
-  read: () => Promise<string>,
+const binaryReading = async (
+  read: () => Promise<DocumentReading>,
   format: DocumentFormat,
   file: string,
-): Promise<string> => {
+): Promise<DocumentReading> => {
   try {
     return await read();
   } catch (error) {
@@ -198,16 +258,21 @@ const convert = async (
   format: DocumentFormat,
   bytes: Uint8Array,
   file: string,
-): Promise<string> => {
-  if (format === "pdf") return binaryText(() => pdfText(bytes), format, file);
-  if (format === "docx") return binaryText(() => docxText(bytes), format, file);
+): Promise<DocumentReading> => {
+  if (format === "pdf")
+    return binaryReading(async () => plainReading(await pdfText(bytes)), format, file);
+  if (format === "docx") return binaryReading(() => docxReading(bytes), format, file);
   const text = textOf(bytes, file);
-  if (format === "markdown") return markdownToText(text);
-  return format === "html" ? webPageText(text) : text;
+  if (format === "markdown") return markdownToReading(text);
+  return format === "html" ? webPageReading(text) : plainReading(text);
 };
 
-const requireWords = (text: string, format: DocumentFormat, file: string): string => {
-  if (format === "text" || text.trim().length > 0) return text;
+const requireWords = (
+  reading: DocumentReading,
+  format: DocumentFormat,
+  file: string,
+): DocumentReading => {
+  if (format === "text" || reading.text.trim().length > 0) return reading;
   const hint = format === "pdf" ? "（画像だけの PDF かもしれません）" : "";
   throw new UnreadableDocument(`文章から文字を取り出せませんでした: ${file}${hint}`);
 };
@@ -220,10 +285,13 @@ const refuseOversized = async (file: string): Promise<void> => {
     );
 };
 
-export const readDocumentText = async (file: string): Promise<string> => {
+export const readDocument = async (file: string): Promise<DocumentReading> => {
   const choice = chooseFormat(file);
   if (!choice.ok) throw new UnreadableDocument(choice.message);
   await refuseOversized(file);
   const bytes = new Uint8Array(await readFile(file));
   return requireWords(await convert(choice.format, bytes, file), choice.format, file);
 };
+
+export const readDocumentText = async (file: string): Promise<string> =>
+  (await readDocument(file)).text;

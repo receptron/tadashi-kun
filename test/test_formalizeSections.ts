@@ -79,12 +79,17 @@ const longState = (overrides: Partial<State> = {}): State => ({
 const reloaded = (state: State | undefined): State =>
   stateSchema.parse(JSON.parse(JSON.stringify(state ?? longState())));
 
-const run = async (state: State, fake: Fake = {}, confirms: boolean[] = []) => {
+const run = async (
+  state: State,
+  fake: Fake = {},
+  confirms: boolean[] = [],
+  layout: string | null = null,
+) => {
   const prompts: Prompt[] = [];
   const { saved, save } = recorder();
   const io = fakeIo({ confirms, inputs: [] });
   const generate = formalizeGenerate(prompts, fake);
-  const result = await formalizeStep(longText, state, deps({ io, save, generate }));
+  const result = await formalizeStep(longText, state, deps({ io, save, generate }), layout);
   return { prompts, saved, io, result };
 };
 
@@ -258,6 +263,21 @@ describe("formalizeStep continuing a long document", () => {
     assert.equal(prompts.length, 3);
   });
 
+  it("continues from a checkpoint saved before layouts were kept", async () => {
+    const first = await run(longState());
+    const { prompts, io, result } = await run(reloaded(first.saved[0]), {}, [true], "<p");
+    assert.match(io.confirmed[0] ?? "", /続きから始めますか？/);
+    assert.equal(prompts.length, 2);
+    assert.equal(result.sourceDigest, sourceDigest(longText, "<p"));
+  });
+
+  it("starts over without asking when only the layout moved", async () => {
+    const first = await run(longState(), {}, [], "<p");
+    const { prompts, io } = await run(reloaded(first.saved[0]), {}, [], "<table");
+    assert.equal(prompts.length, 3);
+    assert.ok(!io.confirmed.some((message) => message.includes("続きから")));
+  });
+
   it("starts over without asking when the text is not the one it was made from", async () => {
     const first = await run(longState());
     const partial = { ...reloaded(first.saved[0]), sourceDigest: sourceDigest("別の文章") };
@@ -384,9 +404,25 @@ describe("formalizeStep refusing what it cannot continue", () => {
           formalizeStep(text, state, deps({ generate: formalizeGenerate(prompts) })),
           /区切り方の違う版/,
         );
+        // A checkpoint saved before layouts were kept still belongs to the same text.
+        await assert.rejects(
+          formalizeStep(text, state, deps({ generate: formalizeGenerate(prompts) }), "<p"),
+          /区切り方の違う版/,
+        );
         assert.equal(prompts.length, 0);
       }),
     );
+  });
+
+  it("starts afresh instead when the sections were saved for another layout", async () => {
+    const first = await run(longState());
+    const checkpoint = reloaded(first.saved[0]);
+    const formalizing = checkpoint.formalizing && { ...checkpoint.formalizing, sectionCount: 3 };
+    const sourceDigestBefore = sourceDigest(pairedText, "<div");
+    const state = { ...checkpoint, answers: [], sourceDigest: sourceDigestBefore, formalizing };
+    const prompts: Prompt[] = [];
+    await formalizeStep(pairedText, state, deps({ generate: formalizeGenerate(prompts) }), "<p");
+    assert.ok(prompts.length > 0);
   });
 
   it("does not claim anything was saved when nothing saves", async () => {

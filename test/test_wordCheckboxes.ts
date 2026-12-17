@@ -442,6 +442,7 @@ describe("scanCheckboxes on cell layout", () => {
       "<w:vMerge/><w:vMerge/>",
       "<w:hMerge/>",
       '<w:hMerge w:val="restart"/>',
+      '<w:gridSpan w:val="1001"/>',
     ];
     await Promise.all(
       refused.map(async (properties) =>
@@ -468,6 +469,7 @@ describe("scanCheckboxes on cell layout", () => {
     const passed = [
       '<w:gridSpan w:val="2"/>',
       '<w:gridSpan w:val="02"/>',
+      '<w:gridSpan w:val="1000"/>',
       "<w:vMerge/>",
       '<w:vMerge w:val="restart"/>',
       '<w:vMerge w:val="continue"/>',

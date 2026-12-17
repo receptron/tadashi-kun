@@ -5,6 +5,7 @@ import { describe, it } from "node:test";
 import type { z } from "zod";
 import type { Prompt } from "../src/core/prompts.js";
 import { SECTION_CHARS } from "../src/core/sections.js";
+import { sourceDigest } from "../src/core/sourceChange.js";
 import { emptyState, type State } from "../src/core/state.js";
 import type { GenerateJson } from "../src/node/llm.js";
 import { askStep, formalizeStep } from "../src/node/pipeline.js";
@@ -100,18 +101,19 @@ describe("askStep requests and ids", () => {
   });
 });
 
+// Questions made before the last section (3) differ from sections read (2), so numbering by
+// section would collide.
+const QUESTIONS_PER_SECTION = [3, 0, 1];
+const unevenGenerate = (prompts: Prompt[] = []): GenerateJson =>
+  (async <Schema extends z.ZodType>(schema: Schema, prompt: Prompt): Promise<z.infer<Schema>> => {
+    prompts.push(prompt);
+    const index = Number(/、([0-9]+) 番目の区切り/.exec(prompt.user)?.[1] ?? "1") - 1;
+    const [question] = questionFor(`第${index + 1}条`).questions;
+    const count = QUESTIONS_PER_SECTION[index] ?? 0;
+    return schema.parse({ questions: Array.from({ length: count }, () => question) });
+  }) satisfies GenerateJson;
+
 describe("askStep numbering when sections give different numbers of questions", () => {
-  // Questions made before the last section (3) differ from sections read (2), so numbering by
-  // section would collide.
-  const QUESTIONS_PER_SECTION = [3, 0, 1];
-  const unevenGenerate = (prompts: Prompt[] = []): GenerateJson =>
-    (async <Schema extends z.ZodType>(schema: Schema, prompt: Prompt): Promise<z.infer<Schema>> => {
-      prompts.push(prompt);
-      const index = Number(/、([0-9]+) 番目の区切り/.exec(prompt.user)?.[1] ?? "1") - 1;
-      const [question] = questionFor(`第${index + 1}条`).questions;
-      const count = QUESTIONS_PER_SECTION[index] ?? 0;
-      return schema.parse({ questions: Array.from({ length: count }, () => question) });
-    }) satisfies GenerateJson;
   const ids = (state: State): string[] => state.answers.map((answer) => answer.questionId);
 
   it("numbers by the questions made so far, not by the section", async () => {
@@ -159,6 +161,30 @@ describe("askStep numbering when sections give different numbers of questions", 
     assert.deepEqual(ids(state), ["q1", "q2", "q3", "q4"]);
     assert.equal(requests.length, 1);
     assert.match(requests[0]?.user ?? "", /3 番目の区切り/);
+  });
+});
+
+describe("askStep continuing in another layout", () => {
+  it("does not offer to continue questions asked in another layout", async () => {
+    const { saved, save } = recorder();
+    await askStep(longText, emptyState("x"), deps({ save, generate: unevenGenerate() }), "<p");
+    const afterEmpty = saved.find((state) => state.progress?.sectionsRead === 2);
+    assert.ok(afterEmpty);
+    const io = fakeIo();
+    const generate = unevenGenerate();
+    const state = await askStep(longText, afterEmpty, deps({ io, generate }), "<table");
+    assert.ok(!io.confirmed.some((message) => message.includes("続きから")));
+    assert.equal(state.sourceDigest, sourceDigest(longText, "<table"));
+  });
+
+  it("offers to continue questions saved before layouts were kept", async () => {
+    const { saved, save } = recorder();
+    await askStep(longText, emptyState("x"), deps({ save, generate: unevenGenerate() }));
+    const afterEmpty = saved.find((state) => state.progress?.sectionsRead === 2);
+    assert.ok(afterEmpty);
+    const io = fakeIo({ confirms: [true], inputs: [] });
+    await askStep(longText, afterEmpty, deps({ io, generate: unevenGenerate() }), "<table");
+    assert.match(io.confirmed[0] ?? "", /前回の続きから始めますか/);
   });
 });
 

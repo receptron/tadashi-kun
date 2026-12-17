@@ -11,6 +11,14 @@ export const W14 = `xmlns:w14="${WORD_2010}"`;
 export const paragraphWith = (checkbox: string): string =>
   `<w:p>${checkbox}<w:r><w:t>出張を許可する</w:t></w:r></w:p>`;
 
+// The styles part a real Word file always has; mammoth cannot look up a table style without it.
+export const tableStyles = (ids: string[]): string =>
+  `<w:styles xmlns:w="${MAIN}">${ids
+    .map((id) => `<w:style w:type="table" w:styleId="${id}"><w:name w:val="${id}"/></w:style>`)
+    .join("")}</w:styles>`;
+
+export const BOOKMARK = '<w:bookmarkStart w:id="0" w:name="Example"/><w:bookmarkEnd w:id="0"/>';
+
 // A real Word file with its body swapped, so only what is under test differs between runs.
 export const BODY_PATH = "word/document.xml";
 

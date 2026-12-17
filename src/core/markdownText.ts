@@ -1,5 +1,5 @@
 import MarkdownItParser, { type MarkdownIt, type StateBlock, type Token } from "markdown-it";
-import { htmlToText } from "./htmlText.js";
+import { htmlToReading, type HtmlReading } from "./htmlText.js";
 import { cellsInTableRow } from "./markdownTableRow.js";
 
 export const EXTRA_CELLS_MESSAGE =
@@ -49,4 +49,7 @@ const markdown = withTableWidthCheck(
   new MarkdownItParser({ html: false, breaks: true, linkify: false }),
 );
 
-export const markdownToText = (source: string): string => htmlToText(markdown.render(source));
+export const markdownToReading = (source: string): HtmlReading =>
+  htmlToReading(markdown.render(source));
+
+export const markdownToText = (source: string): string => markdownToReading(source).text;

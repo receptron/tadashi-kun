@@ -13,7 +13,8 @@ import {
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { sourceDigest } from "../src/core/sourceChange.js";
+import { markdownToReading } from "../src/core/markdownText.js";
+import { compareSource, sourceDigest } from "../src/core/sourceChange.js";
 import { stateSchema } from "../src/core/state.js";
 import { childEnv, cli, ENOUGH_REPLIES, replies, runCli, runCliWithInput } from "./cliRun.js";
 import { examplePath, fixturePath, loadExample } from "./helpers.js";
@@ -107,7 +108,7 @@ describe("saved work", () => {
       const before = readFileSync(state, "utf8");
       const result = runCli("check", source, "--llm", "api", "--no-lean", "--yes");
       assert.equal(result.status, 2);
-      assert.match(result.stdout, /文章が、保存したときから変わっています/);
+      assert.match(result.stdout, /文章か並び方が、保存したときから変わっています/);
       assert.match(result.stderr, /上書きしないよう止めました/);
       assert.equal(readFileSync(state, "utf8"), before);
     } finally {
@@ -134,7 +135,7 @@ describe("saved work", () => {
       writeFileSync(source, editedText);
       const result = runCli("verify", source, "--no-lean");
       assert.equal(result.status, 1, result.stderr);
-      assert.match(result.stdout, /注意: 文章が、論理式を作ったときから変わっています/);
+      assert.match(result.stdout, /注意: 文章か並び方が、論理式を作ったときから変わっています/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -180,7 +181,7 @@ describe("saved work", () => {
       const result = runCliWithInput(replies("y"), "check", source, "--no-llm", "--no-lean");
       assert.equal(result.status, 2);
       assert.match(result.stderr, /言語モデルが要ります/);
-      assert.match(result.stdout, /文章が、保存したときから変わっています/);
+      assert.match(result.stdout, /文章か並び方が、保存したときから変わっています/);
       assert.doesNotMatch(result.stdout, /捨てて/);
       assert.equal(readFileSync(state, "utf8"), before);
     } finally {
@@ -234,7 +235,7 @@ describe("saved work", () => {
       const saved = stateSchema.parse(
         JSON.parse(readFileSync(path.join(dir, "rules.tadashi.json"), "utf8")),
       );
-      assert.equal(saved.sourceDigest, sourceDigest(originalText));
+      assert.equal(compareSource(saved.sourceDigest, originalText), "unchanged");
       assert.equal(saved.sourceFile, "rules.docx");
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -340,6 +341,34 @@ describe("saved work", () => {
   };
 
   it(
+    "check on a Markdown file saves the layout it read with its work",
+    { skip: process.platform === "win32" ? "the fake claude is a shebang script" : false },
+    () => {
+      const fake = fakeClaudeDir();
+      const dir = mkdtempSync(path.join(os.tmpdir(), "tadashi-kun-test-"));
+      const env = { ...childEnv, PATH: `${fake}${path.delimiter}${childEnv.PATH ?? ""}` };
+      try {
+        const source = path.join(dir, "r.md");
+        writeFileSync(source, editedText);
+        const result = spawnSync(
+          process.execPath,
+          ["--import", "tsx", cli, "check", source, "--llm", "claude", "--no-lean"],
+          { encoding: "utf8", env, input: `2\n${"y\n".repeat(ENOUGH_REPLIES)}` },
+        );
+        assert.notEqual(result.status, 2, result.stderr);
+        const saved = stateSchema.parse(
+          JSON.parse(readFileSync(path.join(dir, "r.tadashi.json"), "utf8")),
+        );
+        const reading = markdownToReading(editedText);
+        assert.equal(saved.sourceDigest, sourceDigest(reading.text, reading.layout));
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+        rmSync(fake, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it(
     "check through the state file re-asks after an edit, saves the new work, and guards it",
     { skip: process.platform === "win32" ? "the fake claude is a shebang script" : false },
     () => {
@@ -376,7 +405,7 @@ describe("saved work", () => {
         writeFileSync(source, `${editedText}第6条 追加の条文。\n`);
         const warned = run("", "verify", state, "--no-lean");
         assert.equal(warned.status, 1, warned.stderr);
-        assert.match(warned.stdout, /注意: 文章が、論理式を作ったときから変わっています/);
+        assert.match(warned.stdout, /注意: 文章か並び方が、論理式を作ったときから変わっています/);
         const refused = run("", "check", state, "--llm", "claude", "--no-lean", "--yes");
         assert.equal(refused.status, 2);
         assert.match(refused.stderr, /上書きしないよう止めました/);
@@ -439,7 +468,7 @@ describe("saved work", () => {
         symlinkSync(path.join("..", "b", "sub"), path.join(alias, "link"));
         const aliased = `${alias}${path.sep}link${path.sep}..${path.sep}${path.basename(state)}`;
         const result = runCli("verify", aliased, "--no-lean");
-        assert.match(result.stdout, /注意: 文章が、論理式を作ったときから変わっています/);
+        assert.match(result.stdout, /注意: 文章か並び方が、論理式を作ったときから変わっています/);
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }

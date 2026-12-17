@@ -30,16 +30,41 @@ const cyrb53 = (text: string): number => {
   return TWO_TO_32 * (high & HIGH_LANE_MASK) + (low >>> 0);
 };
 
-export const sourceDigest = (text: string): string =>
+const LAYOUT_PREFIX = "layout-cyrb53-v1:";
+const PART_SEPARATOR = ";";
+
+const textDigest = (text: string): string =>
   `${DIGEST_PREFIX}${cyrb53(JSON.stringify(splitArticleLines(text))).toString(HEX_RADIX)}`;
+
+// A document read with its layout gets a second part, so a box moved without changing the text
+// still reads as a change.
+export const sourceDigest = (text: string, layout: string | null = null): string =>
+  layout === null
+    ? textDigest(text)
+    : [textDigest(text), `${LAYOUT_PREFIX}${cyrb53(layout).toString(HEX_RADIX)}`].join(
+        PART_SEPARATOR,
+      );
+
+// A digest saved before layouts were kept says nothing about where boxes sat, so then only the
+// text parts are compared, as before.
+export const sameSource = (savedDigest: string | undefined, currentDigest: string): boolean => {
+  if (savedDigest === undefined) return false;
+  const [savedText, savedLayout] = savedDigest.split(PART_SEPARATOR);
+  const [currentText, currentLayout] = currentDigest.split(PART_SEPARATOR);
+  if (savedText !== currentText) return false;
+  return savedLayout === undefined || currentLayout === undefined || savedLayout === currentLayout;
+};
 
 export const compareSource = (
   savedDigest: string | undefined,
   currentText: string | null,
+  currentLayout: string | null = null,
 ): SourceStatus => {
   if (savedDigest === undefined || currentText === null) return "unknown";
   if (!savedDigest.startsWith(DIGEST_PREFIX)) return "unknown";
-  return savedDigest === sourceDigest(currentText) ? "unchanged" : "changed";
+  return sameSource(savedDigest, sourceDigest(currentText, currentLayout))
+    ? "unchanged"
+    : "changed";
 };
 
 export const STALE_ANSWERS_MESSAGE =
@@ -48,5 +73,7 @@ export const STALE_ANSWERS_MESSAGE =
 export const hasStaleAnswers = (
   saved: { sourceDigest?: string | undefined; answers: readonly unknown[] },
   currentText: string | null,
+  currentLayout: string | null = null,
 ): boolean =>
-  saved.answers.length > 0 && compareSource(saved.sourceDigest, currentText) === "changed";
+  saved.answers.length > 0 &&
+  compareSource(saved.sourceDigest, currentText, currentLayout) === "changed";
