@@ -174,7 +174,7 @@ describe("readDocumentText on a Word file with checkboxes", () => {
   it("reads a merged Word table with each covered column counted", () =>
     inFolder(async (folder) => {
       const text = await readDocumentText(await wordWith(folder, MERGED_TABLE));
-      assert.equal(text, "出張 | | ○ \\\nA | | B \\\n| | C \\");
+      assert.equal(text, "出張 | | ○\nA | | B\n| | C");
     }));
 
   it("keeps a cell merged down from a header row in its column", () =>
@@ -185,7 +185,7 @@ describe("readDocumentText on a Word file with checkboxes", () => {
         `<w:tr>${cell("", "<w:vMerge/>")}${cell("○")}</w:tr>`,
         "</w:tbl>",
       ].join("");
-      assert.equal(await readDocumentText(await wordWith(folder, table)), "A | B \\\n| ○ \\");
+      assert.equal(await readDocumentText(await wordWith(folder, table)), "A | B\n| ○");
     }));
 });
 
@@ -390,10 +390,7 @@ describe("readDocumentText on cells mammoth would put in another column", () => 
         `<w:tr>${cell("", "<w:vMerge/>")}<w:tc><w:p>${contentControl(true)}</w:p></w:tc></w:tr>`,
         "</w:tbl>",
       ].join("");
-      assert.match(
-        await readDocumentText(await wordWith(folder, table)),
-        /許可 \| 禁止 \\\n.*\| ☑ \\$/,
-      );
+      assert.match(await readDocumentText(await wordWith(folder, table)), /許可 \| 禁止\n.*\| ☑/);
     }));
 });
 

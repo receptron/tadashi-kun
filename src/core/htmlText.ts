@@ -229,13 +229,8 @@ const closeTableParts = (state: Collector, name: string): void => {
   if (CELL_TAGS.has(name)) pushTablePart(state, closeCell(state.table, isHidden(state)));
   endGroup(state, name);
   if (name === "tr") pushTablePart(state, closeRow(state.table));
-  if (name === "tr" && state.rowsInCellTables.length === 0) push(state, ROW_END);
   closeTableIn(state, name);
 };
-
-// Every row of a table ends with a lone backslash, which cell text never yields (it doubles its
-// own), so a cell's later paragraph can never pass for the next row, empty rows included.
-const ROW_END = " \\";
 
 const onClose = (state: Collector, name: string): void => {
   closeScript(state, name);

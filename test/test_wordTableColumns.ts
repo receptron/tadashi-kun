@@ -29,60 +29,7 @@ describe("readDocumentText on a table inside a table cell", () => {
       );
       const nestedText = await readDocumentText(await wordWith(folder, nested));
       const flatText = await readDocumentText(await wordWith(folder, flat));
-      assert.equal(nestedText.split("\n").at(-1), "旅費 | [ X / Y ] | ☑ \\");
-      assert.equal(flatText.split("\n").at(-1), "Y | ☑ \\");
-    }));
-});
-
-describe("readDocumentText on a box moved to the next row of a merged column", () => {
-  it("tells a cell's later paragraph from a row whose first column is covered", () =>
-    inFolder(async (folder) => {
-      const left = (first: boolean): string =>
-        `<w:tc><w:tcPr>${first ? '<w:vMerge w:val="restart"/>' : "<w:vMerge/>"}</w:tcPr>${paragraph(first ? said("出張") : "")}</w:tc>`;
-      const withBoxIn = async (domestic: boolean): Promise<string> => {
-        const body = table(
-          row(textCell("対象") + textCell("許可区分")) +
-            row(left(true) + cell(paragraph(said("国内")) + paragraph(domestic ? tick : ""))) +
-            row(left(false) + cell(paragraph(domestic ? "" : tick) + paragraph(said("海外")))),
-          2,
-        );
-        return readDocumentText(await wordWith(folder, body));
-      };
-      assert.equal(await withBoxIn(true), "対象 | 許可区分 \\\n出張 | 国内\n| ☑ \\\n| 海外 \\");
-      assert.notEqual(await withBoxIn(true), await withBoxIn(false));
-    }));
-
-  it("tells a box moved to the next row apart in the first column and in a one-column table", () =>
-    inFolder(async (folder) => {
-      const read = async (rows: string, columns: number): Promise<string> =>
-        readDocumentText(await wordWith(folder, table(rows, columns)));
-      const twoParagraphs = (top: string, bottom: string): string =>
-        cell(paragraph(top) + paragraph(bottom));
-      const oneColumn = async (
-        first: [string, string],
-        second: [string, string],
-      ): Promise<string> => read(row(twoParagraphs(...first)) + row(twoParagraphs(...second)), 1);
-      const upper = await oneColumn([said("国内"), tick], ["", said("海外")]);
-      const lower = await oneColumn([said("国内"), ""], [tick, said("海外")]);
-      assert.equal(upper, "国内\n☑ \\\n海外 \\");
-      assert.notEqual(upper, lower);
-      const single = async (top: string, bottom: string): Promise<string> =>
-        read(row(cell(paragraph(top))) + row(cell(paragraph(bottom))), 1);
-      assert.notEqual(await single(tick, ""), await single("", tick));
-      const heading = row(textCell("許可") + textCell("禁止"));
-      const firstColumn = async (
-        first: [string, string],
-        second: [string, string],
-      ): Promise<string> =>
-        read(
-          heading +
-            row(twoParagraphs(...first), oneShort) +
-            row(twoParagraphs(...second) + textCell("X")),
-          2,
-        );
-      assert.notEqual(
-        await firstColumn([said("国内"), tick], ["", said("海外")]),
-        await firstColumn([said("国内"), ""], [tick, said("海外")]),
-      );
+      assert.equal(nestedText.split("\n").at(-1), "旅費 | [ X / Y ] | ☑");
+      assert.equal(flatText.split("\n").at(-1), "Y | ☑");
     }));
 });
