@@ -43,13 +43,14 @@ const SPAN_ATTRIBUTES = new Set(["colspan", "rowspan"]);
 // Data for machines, never shown.
 const METADATA_TAGS = new Set(["meta", "link", "base"]);
 // A bare paragraph or division with nothing in it has no height, so a blank line changes nothing;
-// inside a cell it still moves what follows down.
+// inside a cell it still moves what follows down, and between two tables Word joins them without it.
 const COLLAPSING_TAGS = new Set(["p", "div"]);
 // A table or row group with no row shown shows nothing, inside a cell or not.
 const TABLE_PARTS = new Set(["table", "thead", "tbody", "tfoot"]);
 const OPEN = "<";
 const CLOSE = ">";
 const TEXT = "t";
+const TABLE_GAP = "|";
 const VERBATIM = "v";
 // Text a reader sees as written, line breaks and all.
 export const VERBATIM_TAGS = new Set(["pre", "textarea"]);
@@ -94,6 +95,21 @@ export const recordText = (layout: string[], text: string, verbatim: boolean): v
   else layout.push(`${kind}${text}`);
 };
 
+const isText = (entry: string): boolean => entry.startsWith(TEXT) || entry.startsWith(VERBATIM);
+
+// An anchor with nothing in it, such as a Word bookmark, is taken out before the text around it
+// is joined, so a bookmark inside a word leaves the word whole.
+const withoutEmptyStyling = (layout: string[]): string[] =>
+  layout.reduce((kept: string[], entry) => {
+    const last = kept.at(-1);
+    if (entry === `${CLOSE}${INLINE_NAME}` && last?.startsWith(`${OPEN}${INLINE_NAME}`) === true) {
+      kept.pop();
+    } else if (last !== undefined && isText(entry) && last[0] === entry[0]) {
+      kept[kept.length - 1] = last + entry.slice(1);
+    } else kept.push(entry);
+    return kept;
+  }, []);
+
 // HTML folds only ASCII spaces; a full-width or no-break space still moves what follows.
 const ASCII_SPACES = /[\t\n\f\r ]+/g;
 
@@ -118,24 +134,36 @@ const dropsWhenEmpty = (opened: string, name: string, cells: number): boolean =>
   name === INLINE_NAME ||
   (cells === 0 && COLLAPSING_TAGS.has(name) && opened === `${OPEN}${name}`);
 
-const addEntry = (kept: string[], depth: { cells: number }, entry: string): string[] => {
-  const name = nameOf(entry);
-  const opened = kept.at(-1);
-  const isOwnOpen = opened !== undefined && opened.startsWith(OPEN) && nameOf(opened) === name;
-  if (entry.startsWith(CLOSE) && isOwnOpen && dropsWhenEmpty(opened, name, depth.cells)) {
-    kept.pop();
-    return kept;
-  }
-  depth.cells += cellDepthChange(entry);
+type LayoutState = { cells: number; blankAfterTable: boolean };
+
+const TABLE_END = `${CLOSE}table`;
+
+const keepEntry = (kept: string[], state: LayoutState, entry: string): string[] => {
+  const joinsTable = entry.startsWith(`${OPEN}table`) && kept.at(-1) === TABLE_END;
+  if (joinsTable && state.blankAfterTable) kept.push(TABLE_GAP);
+  state.blankAfterTable = false;
+  state.cells += cellDepthChange(entry);
   kept.push(entry);
   return kept;
 };
 
+const addEntry = (kept: string[], state: LayoutState, entry: string): string[] => {
+  const name = nameOf(entry);
+  const opened = kept.at(-1);
+  const isOwnOpen = opened !== undefined && opened.startsWith(OPEN) && nameOf(opened) === name;
+  if (!(entry.startsWith(CLOSE) && isOwnOpen && dropsWhenEmpty(opened, name, state.cells))) {
+    return keepEntry(kept, state, entry);
+  }
+  kept.pop();
+  if (kept.at(-1) === TABLE_END && COLLAPSING_TAGS.has(name)) state.blankAfterTable = true;
+  return kept;
+};
+
 export const finishLayout = (layout: string[], spaces: LayoutSpaces): string => {
-  const depth = { cells: 0 };
-  return layout
+  const state: LayoutState = { cells: 0, blankAfterTable: false };
+  return withoutEmptyStyling(layout)
     .map((entry) => entryOf(entry, spaces))
     .filter((entry) => entry.length > 0)
-    .reduce((kept: string[], entry) => addEntry(kept, depth, entry), [])
+    .reduce((kept: string[], entry) => addEntry(kept, state, entry), [])
     .join("\n");
 };

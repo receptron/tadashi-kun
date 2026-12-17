@@ -173,6 +173,7 @@ describe("htmlToReading keeps where each piece of text sits", () => {
       "<p></p><table><tr><td>国内<td><p>申請 する</p><p>☑</p></table><div></div>",
       '<table><tr><td>国内<input type="hidden" value="x"><td><p>申請 する</p><p>☑</p></table>',
       '<table><tr><td>国<meta itemprop="n" content="x">内<link itemprop="u" href="x"><td><p>申請 する</p><p>☑</p></table>',
+      // The read text still shows the nested table's brackets; only the layout is the same.
       "<table><tr><td>国内<td><p>申請\t\tする</p><p>☑</p><table><tbody><tr hidden><td>旧</table></table>",
     ];
     same.forEach((html) => assert.equal(htmlToReading(html).layout, htmlToReading(page).layout));
@@ -224,6 +225,23 @@ describe("markdownToReading keeps where each table ends", () => {
     const [a, b] = [markdownToReading(one), markdownToReading(two)];
     assert.equal(a.text, b.text);
     assert.notEqual(a.layout, b.layout);
+  });
+});
+
+describe("layout of empty anchors and blank paragraphs", () => {
+  it("keeps the layout when an empty anchor sits inside a word", () => {
+    assert.equal(
+      htmlToReading("<p>国<span id=a></span>内</p>").layout,
+      htmlToReading("<p>国内</p>").layout,
+    );
+  });
+
+  it("keeps the layout when a blank paragraph follows a table", () => {
+    const [a, b] = [
+      htmlToReading("<table><tr><td>a</table><p></p><p>b</p>"),
+      htmlToReading("<table><tr><td>a</table><p>b</p>"),
+    ];
+    assert.equal(a.layout, b.layout);
   });
 });
 
@@ -337,9 +355,25 @@ describe("readDocument keeps where each box sits in a Word table", () => {
   it("keeps the layout when a bookmark is added", () =>
     inFolder(async (folder) => {
       const mark = '<w:bookmarkStart w:id="0" w:name="_Toc123"/><w:bookmarkEnd w:id="0"/>';
-      const a = await readDocument(await wordWith(folder, paragraph(said("☑"))));
-      const b = await readDocument(await wordWith(folder, paragraph(mark + said("☑"))));
+      const a = await readDocument(await wordWith(folder, paragraph(said("国内") + said("☑"))));
+      const b = await readDocument(
+        await wordWith(folder, paragraph(mark + said("国") + mark + said("内") + said("☑"))),
+      );
       assert.deepEqual(b, a);
+    }));
+
+  it("tells a box in the table Word joins to the one above from one joined below", () =>
+    inFolder(async (folder) => {
+      const one = (text: string): string => table(row(textCell(text)), 1);
+      const blank = paragraph("");
+      const a = await readDocument(
+        await wordWith(folder, one("国内") + one("☑") + blank + one("海外")),
+      );
+      const b = await readDocument(
+        await wordWith(folder, one("国内") + blank + one("☑") + one("海外")),
+      );
+      assert.equal(a.text, b.text);
+      assert.notEqual(a.layout, b.layout);
     }));
 
   it("keeps the layout when empty paragraphs come and go between paragraphs", () =>
