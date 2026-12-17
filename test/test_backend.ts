@@ -24,7 +24,24 @@ describe("chooseBackend", () => {
       ok: true,
       backend: "claude",
     });
+    ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"].forEach((name) =>
+      assert.deepEqual(chooseBackend("auto", { [name]: " \t\n" }, true), {
+        ok: true,
+        backend: "claude",
+      }),
+    );
     assert.equal(chooseBackend("auto", {}, false).ok, false);
+  });
+
+  it("says, when nothing is found, only what makes the default choice work", () => {
+    const choice = chooseBackend("auto", {}, false);
+    assert.equal(choice.ok, false);
+    const message = choice.ok ? "" : choice.message;
+    ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "Claude Code", "--llm api"].forEach((part) =>
+      assert.ok(message.includes(part), part),
+    );
+    // A saved login is not read by the default choice, and --no-llm cannot check a new document.
+    assert.ok(!/ant auth login か|--no-llm/.test(message), message);
   });
 
   it("recognizes only the three requests", () => {
