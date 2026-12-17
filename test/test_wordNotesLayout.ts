@@ -34,6 +34,15 @@ describe("Word notes in the layout", () => {
           await withNote(folder, note, "1", body),
         );
       }));
+
+    void it(`keeps the layout when empty paragraphs are typed at the end of a ${note.kind}`, () =>
+      inFolder(async (folder) => {
+        const body = paragraph(said("注"));
+        assert.deepEqual(
+          await withNote(folder, note, "1", body + "<w:p/><w:p/>"),
+          await withNote(folder, note, "1", body),
+        );
+      }));
   });
 });
 
@@ -52,6 +61,19 @@ describe("Word bookmarks in the layout", () => {
       const a = await readDocument(await wordWith(folder, linked("_Toc1")));
       const b = await readDocument(await wordWith(folder, linked("_Toc2")));
       assert.deepEqual(b, a);
+    }));
+
+  it("keeps the layout when a bookmark no link points to is added", () =>
+    inFolder(async (folder) => {
+      const a = await readDocument(await wordWith(folder, linked("_Toc1")));
+      const b = await readDocument(
+        await wordWith(folder, paragraph(BOOKMARK + said("前文")) + linked("_Toc1")),
+      );
+      const c = await readDocument(
+        await wordWith(folder, paragraph(said("前文")) + linked("_Toc1")),
+      );
+      assert.deepEqual(b, c);
+      assert.notDeepEqual(a, c);
     }));
 
   it("still tells a link to one bookmark from a link to another", () =>

@@ -466,8 +466,14 @@ const NO_COLUMNS = /^0+$/;
 // The one place and value form each cell layout element may take; mammoth reads only the first
 // of each directly in the properties, parses spans with parseInt, and skips alternate content.
 type LayoutForm = { properties: string; owner: string; value: RegExp; valueOptional: boolean };
+// A wider span than 1000 columns reads the same as 1000, as a web page caps colspan there.
 const LAYOUT_FORMS: Record<string, LayoutForm> = {
-  gridSpan: { properties: "tcPr", owner: "tc", value: /^0*[1-9][0-9]*$/, valueOptional: false },
+  gridSpan: {
+    properties: "tcPr",
+    owner: "tc",
+    value: /^0*(?:[1-9][0-9]{0,2}|1000)$/,
+    valueOptional: false,
+  },
   vMerge: { properties: "tcPr", owner: "tc", value: /^(restart|continue)$/, valueOptional: true },
 };
 // mammoth reads no horizontal merge, which Word draws as one wide cell, and no tracked deletion or

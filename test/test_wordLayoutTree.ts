@@ -55,6 +55,11 @@ describe("wordLayoutDocument", () => {
   });
 });
 
+const text = { type: "text", value: "注" };
+const blank = { type: "paragraph", children: [] };
+const bodyOf = (resolved: unknown): unknown =>
+  typeof resolved === "object" && resolved !== null && "body" in resolved ? resolved.body : [];
+
 describe("wordLayoutDocument notes", () => {
   it("numbers notes in the order they are referred to", () => {
     const prepared = wordLayoutDocument(
@@ -66,14 +71,14 @@ describe("wordLayoutDocument notes", () => {
     assert.deepEqual(ids, ["1", "2", "1"]);
   });
 
-  it("resolves a renumbered note with its bookmarks taken out", () => {
+  it("resolves a renumbered note with its bookmarks and trailing blank paragraphs taken out", () => {
     const prepared = wordLayoutDocument(
-      documentOf([reference("7")], [note("7", [bookmark, { type: "paragraph", children: [] }])]),
+      documentOf(
+        [reference("7")],
+        [note("7", [bookmark, { type: "paragraph", children: [bookmark, text] }, blank, blank])],
+      ),
     );
-    const resolved = resolve(prepared, "1");
-    const body =
-      typeof resolved === "object" && resolved !== null && "body" in resolved ? resolved.body : [];
-    assert.deepEqual(body, [{ type: "paragraph", children: [] }]);
+    assert.deepEqual(bodyOf(resolve(prepared, "1")), [{ type: "paragraph", children: [text] }]);
     assert.equal(resolve(prepared, "7"), null);
   });
 
@@ -101,5 +106,16 @@ describe("wordLayoutDocument notes", () => {
         : null,
       "endnote",
     );
+  });
+});
+
+describe("wordLayoutDocument note endings", () => {
+  it("keeps a blank paragraph between others, and a blank numbered paragraph at the end", () => {
+    const listed = { type: "paragraph", children: [], numbering: { level: "0" } };
+    const shown = { type: "paragraph", children: [text] };
+    const prepared = wordLayoutDocument(
+      documentOf([reference("1")], [note("1", [blank, shown, listed])]),
+    );
+    assert.deepEqual(bodyOf(resolve(prepared, "1")), [blank, shown, listed]);
   });
 });

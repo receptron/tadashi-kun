@@ -31,15 +31,24 @@ const withoutBookmarks = (node: unknown): unknown => {
   return { ...node, children: kept.map(withoutBookmarks) };
 };
 
-// A link inside the document names a bookmark Word never shows; only which one it is counts.
+// A link inside the document names a bookmark Word never shows; what counts is where it leads,
+// so a bookmark is named by the paragraph it sits in, counted through the body and then the notes.
 type Anchors = ReadonlyMap<string, string>;
+type AnchorWalk = { paragraphs: number; names: Map<string, string> };
 
-const bookmarkNames = (node: unknown, names: Map<string, string>): Map<string, string> => {
-  if (isNode(node) && node.type === "bookmarkStart" && typeof node.name === "string")
-    if (!names.has(node.name)) names.set(node.name, `bookmark-${names.size + 1}`);
-  if (isNode(node) && Array.isArray(node.children))
-    node.children.forEach((child) => bookmarkNames(child, names));
-  return names;
+const placeBookmarks = (node: unknown, walk: AnchorWalk): void => {
+  if (!isNode(node)) return;
+  if (node.type === "paragraph") walk.paragraphs += 1;
+  if (node.type === "bookmarkStart" && typeof node.name === "string" && !walk.names.has(node.name))
+    walk.names.set(node.name, `paragraph-${walk.paragraphs}`);
+  if (Array.isArray(node.children)) node.children.forEach((child) => placeBookmarks(child, walk));
+};
+
+const numberedAnchors = (document: unknown): Anchors => {
+  const notes = storedNotes(document).map((note) => ({ type: "body", children: note.body }));
+  const walk: AnchorWalk = { paragraphs: 0, names: new Map() };
+  [document, ...notes].forEach((part) => placeBookmarks(part, walk));
+  return walk.names;
 };
 
 const withNumberedAnchors = (node: unknown, anchors: Anchors): unknown => {
@@ -86,9 +95,28 @@ export const storedNotes = (document: unknown): Note[] => {
   return Object.values(notes._notes).filter(isNote);
 };
 
+// mammoth hangs a note's return link on its last paragraph, so an empty paragraph typed at the end
+// of a note would otherwise carry the link and count as a change.
+const isBlankParagraph = (node: unknown): boolean =>
+  isNode(node) &&
+  node.type === "paragraph" &&
+  Array.isArray(node.children) &&
+  node.children.length === 0 &&
+  (node.numbering === null || node.numbering === undefined);
+
+const withoutTrailingBlanks = (children: unknown[]): unknown[] => {
+  const shownEnd = children.reduce(
+    (end: number, child, index) => (isBlankParagraph(child) ? end : index + 1),
+    0,
+  );
+  return children.slice(0, shownEnd);
+};
+
 const preparedBody = (body: unknown[], anchors: Anchors): unknown[] => {
   const wrapped = prepare({ type: "body", children: body }, anchors);
-  return isNode(wrapped) && Array.isArray(wrapped.children) ? wrapped.children : body;
+  return isNode(wrapped) && Array.isArray(wrapped.children)
+    ? withoutTrailingBlanks(wrapped.children)
+    : body;
 };
 
 const noteResolver = (
@@ -113,10 +141,7 @@ const noteResolver = (
 export const wordLayoutDocument = (document: unknown): unknown => {
   if (!isNode(document)) return document;
   const order = referenceOrder(document, { numbers: new Map(), counts: new Map() });
-  const anchors = storedNotes(document).reduce(
-    (names, note) => bookmarkNames({ type: "body", children: note.body }, names),
-    bookmarkNames(document, new Map()),
-  );
+  const anchors = numberedAnchors(document);
   const prepared = renumber(prepare(document, anchors), order);
   return isNode(prepared)
     ? { ...prepared, notes: noteResolver(document, order, anchors) }
