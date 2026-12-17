@@ -58,6 +58,8 @@ describe("hasStyledScript", () => {
     const found = await Promise.all(none.map((inner) => allRead(inner, hasStyledScript)));
     found.forEach((each) => assert.deepEqual(each, [false, false, false, false]));
     assert.equal(await foreign('<w:vertAlign w:val="superscript"/>', hasStyledScript), false);
+    const foreignElement = `<w:root xmlns:w="${MAIN}" xmlns:o="${OTHER}"><o:vertAlign w:val="superscript"/></w:root>`;
+    assert.equal(hasStyledScript(await readWordTree(foreignElement)), false);
     assert.match(STYLED_SCRIPT_MESSAGE, /スタイル.*直接/);
   });
 });
