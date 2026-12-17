@@ -21,7 +21,12 @@ export const losesCellMerging = (messages: readonly ConversionMessage[]): boolea
   messages.some((entry) => MERGING_LOST.test(entry.message));
 
 export const CELL_MERGING_MESSAGE =
-  "この Word の文書には縦につながったマスがあり、どこかの表の行やマスの間に、ただし君が表として読めない印（しおりなど）があるため、つながったマスを正しく読めません。元のファイルをコピーして、コピーのすべての表で行やマスの間にあるしおりを消し、Word 形式のまま保存し直してください";
+  "この Word の文書には縦につながったマスがあり、どこかの表の行やマスの間に、ただし君が表として読めない印（しおりなど）があるため、つながったマスを正しく読めるか確かめられません。元のファイルをコピーして、コピーのすべての表で行やマスの間にあるしおりを消し、Word 形式のまま保存し直してください";
+
+// Word may draw a table right after another as one with it and carry a merged cell on; mammoth
+// starts every table afresh.
+export const MERGE_ACROSS_TABLES_MESSAGE =
+  "この Word の文書には、すぐ上の表から縦につながっているように書かれたマスがあり、ただし君にはどのマスとつながるかを正しく読めません。元のファイルをコピーして、コピーで二つの表の間に空の段落を入れるか、つながりを外して、Word 形式のまま保存し直してください";
 
 export const droppedElementsMessage = (elements: readonly string[]): string =>
   `ただし君が読めない部分（${elements.join("、")}）があり、そこの文字が抜けてしまいます。ふりがな（ルビ）や特殊な記号などを外すか、PDF かテキストで保存し直してください`;

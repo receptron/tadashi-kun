@@ -32,7 +32,8 @@ const withoutBookmarks = (node: unknown): unknown => {
   return { ...node, children: kept.map(withoutBookmarks) };
 };
 
-const prepare = (node: unknown): unknown => markApartTables(joinLinks(withoutBookmarks(node)));
+const prepare = (node: unknown, defined: ReadonlySet<string>): unknown =>
+  markApartTables(joinLinks(withoutBookmarks(node)), defined);
 
 // Word's own note numbers are internal; the reader sees only their order.
 type NoteOrder = { numbers: Map<string, string>; counts: Map<string, number> };
@@ -60,17 +61,21 @@ const storedNotes = (document: Record<string, unknown>): Note[] => {
   return Object.values(notes._notes).filter(isNote);
 };
 
-const preparedBody = (body: unknown[]): unknown[] => {
-  const wrapped = prepare({ type: "body", children: body });
+const preparedBody = (body: unknown[], defined: ReadonlySet<string>): unknown[] => {
+  const wrapped = prepare({ type: "body", children: body }, defined);
   return isNode(wrapped) && Array.isArray(wrapped.children) ? wrapped.children : body;
 };
 
-const noteResolver = (document: Record<string, unknown>, order: Map<string, string>) => {
+const noteResolver = (
+  document: Record<string, unknown>,
+  order: Map<string, string>,
+  defined: ReadonlySet<string>,
+) => {
   const byKey = new Map(
     storedNotes(document).flatMap((note): [string, Note][] => {
       const noteId = order.get(noteKey(note));
       if (noteId === undefined) return [];
-      const renumbered = { ...note, noteId, body: preparedBody(note.body) };
+      const renumbered = { ...note, noteId, body: preparedBody(note.body, defined) };
       return [[noteKey(renumbered), renumbered]];
     }),
   );
@@ -80,9 +85,15 @@ const noteResolver = (document: Record<string, unknown>, order: Map<string, stri
   };
 };
 
-export const wordLayoutDocument = (document: unknown): unknown => {
+// The table styles the file defines decide which touching tables Word joins.
+export const wordLayoutDocument = (
+  document: unknown,
+  defined: ReadonlySet<string> = new Set(),
+): unknown => {
   if (!isNode(document)) return document;
   const order = referenceOrder(document, { numbers: new Map(), counts: new Map() });
-  const prepared = renumber(prepare(document), order);
-  return isNode(prepared) ? { ...prepared, notes: noteResolver(document, order) } : prepared;
+  const prepared = renumber(prepare(document, defined), order);
+  return isNode(prepared)
+    ? { ...prepared, notes: noteResolver(document, order, defined) }
+    : prepared;
 };

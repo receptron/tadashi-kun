@@ -72,7 +72,8 @@ export const endRowGroup = (table: TableState): void => {
 };
 
 // A hidden row is still a row the cell above covers, though its own cells are not counted.
-export const openRow = (table: TableState, hidden: boolean): void => {
+// Returns the columns a cell above still covers in this row, for the layout.
+export const openRow = (table: TableState, hidden: boolean): number[] => {
   const grid = table.grids.at(-1) ?? { rowsLeft: new Map() };
   spend(table, grid.rowsLeft.size);
   const taken = new Set<number>(hidden ? [] : grid.rowsLeft.keys());
@@ -82,6 +83,7 @@ export const openRow = (table: TableState, hidden: boolean): void => {
     ),
   );
   table.rows.push({ grid, column: 0, slots: 0, taken, pending: 0 });
+  return [...taken].sort((a, b) => a - b);
 };
 
 // Columns still covered from above at the end of the row are cells of this row too.

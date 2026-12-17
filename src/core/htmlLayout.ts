@@ -78,15 +78,20 @@ const attributeList = (name: string, attributes: Record<string, string>): string
     .map(([key, value]) => `${key}=${JSON.stringify(value)}`);
 
 // Returns whether the element was recorded, so its close is recorded the same way.
+// A row lists the columns a cell above still covers: which ones a box sits beside can differ
+// where the text cannot show it, as at a hidden row or a Word header row.
 export const recordOpen = (
   layout: string[],
   name: string,
   attributes: Record<string, string>,
+  coveredColumns: number[] = [],
 ): boolean => {
   const listed = attributeList(name, attributes);
   if (INLINE_TAGS.has(name) && listed.length === 0) return false;
   const spans = CELL_TAGS.has(name) ? [cellSpans(attributes)] : [];
-  layout.push([`${OPEN}${layoutName(name)}`, ...spans, ...listed].join(" "));
+  // No attribute is written without "=", so this cannot pass for one.
+  const covered = coveredColumns.length > 0 ? [`^${coveredColumns.join(",")}`] : [];
+  layout.push([`${OPEN}${layoutName(name)}`, ...spans, ...covered, ...listed].join(" "));
   return true;
 };
 

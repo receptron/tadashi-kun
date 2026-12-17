@@ -198,9 +198,9 @@ const onOpen = (state: Collector, name: string, attributes: Record<string, strin
   openTableIn(state, name);
   endGroup(state, name);
   const shown = !isHidden(state) && showsInLayout(name, attributes);
-  state.laidOut.push(shown && recordOpen(state.layout, name, attributes));
+  const covered = name === "tr" ? openRow(state.table, isHidden(state)) : [];
+  state.laidOut.push(shown && recordOpen(state.layout, name, attributes, covered));
   if (VERBATIM_TAGS.has(name)) state.verbatimDepth += 1;
-  if (name === "tr") openRow(state.table, isHidden(state));
   if (CELL_TAGS.has(name)) {
     pushTablePart(state, openCell(state.table, isHidden(state), attributes));
     state.cellHasText.push(false);

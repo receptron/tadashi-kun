@@ -14,25 +14,37 @@ const isWordElement = (value: unknown): value is WordElement =>
 const isTable = (value: unknown): value is WordElement =>
   isWordElement(value) && value.type === "table";
 
-// mammoth keeps the ID of a style the file does not define, which Word treats as no style.
-const effectiveStyle = (table: WordElement): unknown =>
-  typeof table.styleName === "string" ? table.styleId : null;
+// mammoth keeps the ID of a style the file does not define, which Word treats as no style, and
+// gives no name to a defined style without one, which Word still joins by.
+const effectiveStyle = (table: WordElement, defined: ReadonlySet<string>): unknown =>
+  typeof table.styleName === "string" ||
+  (typeof table.styleId === "string" && defined.has(table.styleId))
+    ? table.styleId
+    : null;
 
-const boundaryName = (previous: unknown, table: WordElement): string | null => {
+const boundaryName = (
+  previous: unknown,
+  table: WordElement,
+  defined: ReadonlySet<string>,
+): string | null => {
   if (!isTable(previous)) return null;
-  return effectiveStyle(previous) === effectiveStyle(table) ? JOINED_STYLE_NAME : APART_STYLE_NAME;
+  const same = effectiveStyle(previous, defined) === effectiveStyle(table, defined);
+  return same ? JOINED_STYLE_NAME : APART_STYLE_NAME;
 };
 
 // Every table's own style name is replaced, so a style that happens to share a mark's name
 // cannot pass for it.
-const markChildren = (children: unknown[]): unknown[] =>
+const markChildren = (children: unknown[], defined: ReadonlySet<string>): unknown[] =>
   children.map((child, index) => {
-    const marked = markApartTables(child);
+    const marked = markApartTables(child, defined);
     if (!isTable(marked) || !isTable(child)) return marked;
-    return { ...marked, styleName: boundaryName(children[index - 1], child) };
+    return { ...marked, styleName: boundaryName(children[index - 1], child, defined) };
   });
 
-export const markApartTables = (element: unknown): unknown => {
+export const markApartTables = (
+  element: unknown,
+  defined: ReadonlySet<string> = new Set(),
+): unknown => {
   if (!isWordElement(element) || !Array.isArray(element.children)) return element;
-  return { ...element, children: markChildren(element.children) };
+  return { ...element, children: markChildren(element.children, defined) };
 };

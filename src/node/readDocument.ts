@@ -27,9 +27,11 @@ import {
   scanCheckboxes,
 } from "../core/wordCheckboxes.js";
 import { HIDDEN_STYLE_MESSAGE, HIDDEN_TEXT_MESSAGE, hasHiddenText } from "../core/wordHidden.js";
-import { hasRowMerge } from "../core/wordMerges.js";
+import { scanTables, type TableFacts } from "../core/wordMerges.js";
+import { definedTableStyles } from "../core/wordTableStyles.js";
 import {
   CELL_MERGING_MESSAGE,
+  MERGE_ACROSS_TABLES_MESSAGE,
   droppedElements,
   droppedElementsMessage,
   losesCellMerging,
@@ -110,8 +112,21 @@ const skipImage = mammoth.images.imgElement(() => Promise.resolve({ src: "" }));
 
 const NO_CHECKBOXES: CheckboxTally = { ticked: 0, clear: 0 };
 
-// Whether a part has a vertical merge in force, which mammoth can lose; absent means none.
-type PartCheck = { problem: string | null; checkboxes: CheckboxTally; mergesRows?: boolean };
+// What the parts' tables say (absent means no table), and the table styles the file defines.
+type PartCheck = {
+  problem: string | null;
+  checkboxes: CheckboxTally;
+  tables?: TableFacts;
+  tableStyles?: string[];
+};
+
+const NO_TABLES: TableFacts = { mergesRows: false, continuesAcrossTables: false, floating: "" };
+
+const addTables = (a: TableFacts = NO_TABLES, b: TableFacts = NO_TABLES): TableFacts => ({
+  mergesRows: a.mergesRows || b.mergesRows,
+  continuesAcrossTables: a.continuesAcrossTables || b.continuesAcrossTables,
+  floating: a.floating + b.floating,
+});
 
 export const CDATA_MESSAGE =
   "Word ファイルの中に、変換の道具が読み飛ばす書き方（CDATA）の文字があって読めません。Word で開いて保存し直してから使ってください";
@@ -123,7 +138,7 @@ const storyCheck = async (xml: string): Promise<PartCheck> => {
   if (hasCdataSection(xml)) return { problem: CDATA_MESSAGE, checkboxes: NO_CHECKBOXES };
   const tree = await readWordTree(xml);
   const { problem, tally } = scanCheckboxes(tree);
-  return { problem, checkboxes: tally, mergesRows: hasRowMerge(tree) };
+  return { problem, checkboxes: tally, tables: scanTables(tree) };
 };
 
 // mammoth does not show comments, so a box in one would only be counted, never read.
@@ -137,7 +152,8 @@ const commentsCheck = async (xml: string): Promise<PartCheck> => {
 const stylesCheck = async (xml: string): Promise<PartCheck> => {
   if (hasHiddenText(xml)) return { problem: HIDDEN_STYLE_MESSAGE, checkboxes: NO_CHECKBOXES };
   const problem = hasStyledScript(xml) ? STYLED_SCRIPT_MESSAGE : null;
-  return { problem, checkboxes: NO_CHECKBOXES };
+  const tableStyles = definedTableStyles(await readWordTree(xml));
+  return { problem, checkboxes: NO_CHECKBOXES, tableStyles };
 };
 
 // Comments first, so a box there is named as such before a count elsewhere could balance it.
@@ -163,7 +179,8 @@ const checkWordParts = async (bytes: Uint8Array): Promise<PartCheck> => {
       return {
         problem: part.problem,
         checkboxes: addTally(earlier.checkboxes, part.checkboxes),
-        mergesRows: earlier.mergesRows === true || part.mergesRows === true,
+        tables: addTables(earlier.tables, part.tables),
+        tableStyles: [...(earlier.tableStyles ?? []), ...(part.tableStyles ?? [])],
       };
     },
     Promise.resolve({ problem: null, checkboxes: NO_CHECKBOXES }),
@@ -209,33 +226,44 @@ const LAYOUT_STYLE_MAP = [
   ...listParagraphs("unordered"),
 ];
 
-const wordHtml = (bytes: Uint8Array, forLayout: boolean) =>
+// The layout reading gets the table styles the file defines; the text reading needs none.
+const wordHtml = (bytes: Uint8Array, layoutStyles: ReadonlySet<string> | null) =>
   mammoth.convertToHtml(
     { buffer: Buffer.from(bytes) },
     // A style map embedded in the file could map words to nothing; read the text as written.
     {
       convertImage: skipImage,
       includeEmbeddedStyleMap: false,
-      styleMap: forLayout ? LAYOUT_STYLE_MAP : WORD_STYLE_MAP,
-      ignoreEmptyParagraphs: !forLayout,
-      transformDocument: forLayout ? wordLayoutDocument : (element: unknown) => element,
+      styleMap: layoutStyles === null ? WORD_STYLE_MAP : LAYOUT_STYLE_MAP,
+      ignoreEmptyParagraphs: layoutStyles === null,
+      transformDocument: (element: unknown) =>
+        layoutStyles === null ? element : wordLayoutDocument(element, layoutStyles),
     },
   );
+
+// Which tables sit at a set place on the page, where Word keeps a table apart from the next.
+const FLOATING_ENTRY = "#floating";
+const withFloating = (layout: string, floating: string): string =>
+  floating.includes("f") ? `${layout}\n${FLOATING_ENTRY} ${floating}` : layout;
 
 // An empty paragraph in a cell moves the box below it down a line, so the layout keeps it; the
 // text leaves it out, as it would add a line of bare separators.
 const docxReading = async (bytes: Uint8Array): Promise<HtmlReading> => {
-  const { problem, checkboxes, mergesRows } = await checkWordParts(bytes);
+  const { problem, checkboxes, tables = NO_TABLES, tableStyles } = await checkWordParts(bytes);
   if (problem !== null) throw new Error(problem);
-  const { value, messages } = await wordHtml(bytes, false);
+  if (tables.continuesAcrossTables) throw new Error(MERGE_ACROSS_TABLES_MESSAGE);
+  const { value, messages } = await wordHtml(bytes, null);
   const dropped = droppedElements(messages);
   if (dropped.length > 0) throw new Error(droppedElementsMessage(dropped));
-  if (mergesRows === true && losesCellMerging(messages)) throw new Error(CELL_MERGING_MESSAGE);
+  if (tables.mergesRows && losesCellMerging(messages)) throw new Error(CELL_MERGING_MESSAGE);
   // Any box mammoth drew that the parts do not declare, or the other way round, is a box misread.
   if (!sameTally(checkboxes, drawnCheckboxes(value))) throw new Error(CHECKBOX_VALUE_MESSAGE);
-  const withEmpty = await wordHtml(bytes, true);
+  const withEmpty = await wordHtml(bytes, new Set(tableStyles));
   const { layout } = htmlToReading(withEmpty.value, WORD_READING);
-  return { text: htmlToReading(value, WORD_READING).text, layout };
+  return {
+    text: htmlToReading(value, WORD_READING).text,
+    layout: withFloating(layout, tables.floating),
+  };
 };
 
 const BINARY_NAMES: Partial<Record<DocumentFormat, string>> = { pdf: "PDF", docx: "Word" };
