@@ -2,8 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { readDocument } from "../src/node/readDocument.js";
 import { BOOKMARK, inFolder, MAIN, refusesWith, wordWith } from "./wordFiles.js";
-import { MOVED_MARK_MESSAGE } from "../src/core/wordCheckboxes.js";
-import { CELL_MERGING_MESSAGE } from "../src/core/wordMessages.js";
+import { CELL_MERGING_MESSAGE, MOVED_MARK_MESSAGE } from "../src/core/wordMessages.js";
 
 const said = (text: string, bold = false): string =>
   `<w:r>${bold ? "<w:rPr><w:b/></w:rPr>" : ""}<w:t>${text}</w:t></w:r>`;

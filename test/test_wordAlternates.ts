@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { scanCheckboxes } from "../src/core/wordCheckboxes.js";
 import {
   ALTERNATE_STRUCTURE_MESSAGE,
   CHECKBOX_VALUE_MESSAGE,
   DELETED_MARK_MESSAGE,
   FIELD_SHAPE_MESSAGE,
   MOVED_MARK_MESSAGE,
-  scanCheckboxes,
-} from "../src/core/wordCheckboxes.js";
+} from "../src/core/wordMessages.js";
 import { readWordTree } from "../src/node/wordParts.js";
 
 const MAIN = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
@@ -418,6 +418,23 @@ describe("scanCheckboxes on moved paragraph marks", () => {
         part(`<w:tbl><w:tr><w:tc><w:p>${movedMark}</w:p><w:p/></w:tc></w:tr></w:tbl>`),
         `<w:footnotes xmlns:w="${MAIN}"><w:footnote w:id="1"><w:p>${movedMark}</w:p><w:p/></w:footnote></w:footnotes>`,
       ],
+      MOVED_MARK_MESSAGE,
+    );
+  });
+
+  it("passes a moved mark in a comment or a note separator, which mammoth does not write", async () => {
+    const note = (kind: string, type: string) =>
+      `<w:${kind}s xmlns:w="${MAIN}"><w:${kind} w:id="0"${type}><w:p>${movedMark}</w:p></w:${kind}></w:${kind}s>`;
+    await expectProblem(
+      [
+        `<w:comments xmlns:w="${MAIN}"><w:comment w:id="0"><w:p>${movedMark}</w:p></w:comment></w:comments>`,
+        note("footnote", ' w:type="separator"'),
+        note("endnote", ' w:type="continuationSeparator"'),
+      ],
+      null,
+    );
+    await expectProblem(
+      [note("footnote", ""), note("endnote", ' w:type="normal"')],
       MOVED_MARK_MESSAGE,
     );
   });

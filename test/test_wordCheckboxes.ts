@@ -1,17 +1,15 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { sameTally, scanCheckboxes, type CheckboxScanResult } from "../src/core/wordCheckboxes.js";
 import {
   ALTERNATE_STRUCTURE_MESSAGE,
   CELL_LAYOUT_MESSAGE,
   CONTENT_CONTROL_SHAPE_MESSAGE,
-  FIELD_SHAPE_MESSAGE,
   FIELDS_TOO_DEEP_MESSAGE,
+  FIELD_SHAPE_MESSAGE,
   NOTE_REFERENCE_MESSAGE,
   SHIFTED_ROW_MESSAGE,
-  sameTally,
-  scanCheckboxes,
-  type CheckboxScanResult,
-} from "../src/core/wordCheckboxes.js";
+} from "../src/core/wordMessages.js";
 import { readWordTree } from "../src/node/wordParts.js";
 
 const scanXml = async (xml: string): Promise<CheckboxScanResult> =>

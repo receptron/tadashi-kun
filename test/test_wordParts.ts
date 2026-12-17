@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
+import { CHECKBOX_VALUE_MESSAGE } from "../src/core/wordMessages.js";
 import { Readable } from "node:stream";
 import { describe, it } from "node:test";
 import JSZip from "jszip";
-import { CHECKBOX_VALUE_MESSAGE } from "../src/core/wordCheckboxes.js";
 import { HIDDEN_STYLE_MESSAGE, HIDDEN_TEXT_MESSAGE } from "../src/core/wordHidden.js";
 import { readDocumentText } from "../src/node/readDocument.js";
 import {

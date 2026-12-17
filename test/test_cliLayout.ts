@@ -54,3 +54,33 @@ describe("tadashi-kun on the same text in another layout", () => {
     }
   });
 });
+
+describe("tadashi-kun verify on the same text in another layout", () => {
+  it("verify warns when only the layout changed, and leaves the saved answers alone", () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "tadashi-kun-test-"));
+    try {
+      const source = path.join(dir, "出張規程.md");
+      const state = path.join(dir, "出張規程.tadashi.json");
+      const { text, layout } = markdownToReading(originalText);
+      const saved = stateSchema.parse(
+        JSON.parse(readFileSync(examplePath("出張規程.tadashi.json"), "utf8")),
+      );
+      const before = JSON.stringify({
+        ...saved,
+        sourceFile: "出張規程.md",
+        sourceDigest: sourceDigest(text, layout),
+      });
+      writeFileSync(state, before);
+      writeFileSync(source, originalText);
+      const same = runCli("verify", state, "--no-lean");
+      assert.doesNotMatch(same.stdout, /変わっています/);
+      writeFileSync(source, originalText.replace(/\n/g, "\n\n"));
+      const result = runCli("verify", state, "--no-lean");
+      assert.equal(result.status, 1, result.stderr);
+      assert.match(result.stdout, /注意: 文章か並び方が、論理式を作ったときから変わっています/);
+      assert.equal(readFileSync(state, "utf8"), before);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

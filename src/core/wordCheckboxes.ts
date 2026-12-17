@@ -12,46 +12,26 @@ import {
   alternateText,
   type AlternateTracker,
 } from "./wordAlternates.js";
+import {
+  ALTERNATE_FIELD_MESSAGE,
+  ALTERNATE_STRUCTURE_MESSAGE,
+  CELL_LAYOUT_MESSAGE,
+  CHECKBOX_VALUE_MESSAGE,
+  CONTENT_CONTROL_SHAPE_MESSAGE,
+  DELETED_MARK_MESSAGE,
+  FIELDS_TOO_DEEP_MESSAGE,
+  FIELD_SHAPE_MESSAGE,
+  LONG_FIELD_MESSAGE,
+  MOVED_MARK_MESSAGE,
+  NOTE_REFERENCE_MESSAGE,
+  SHIFTED_ROW_MESSAGE,
+} from "./wordMessages.js";
 
 const WORD_2010_NAMESPACES = new Set(["http://schemas.microsoft.com/office/word/2010/wordml"]);
 const VML = "urn:schemas-microsoft-com:vml";
 // mammoth reads every value but "0" and "false" as ticked, while Word also accepts "off" for
 // unticked; any value outside the ones both read alike is refused rather than guessed.
 const READ_ALIKE = new Set(["0", "1", "true", "false", "on"]);
-
-export const CHECKBOX_VALUE_MESSAGE =
-  "Word のチェックボックスか、チェックボックスと取り違えられる参照の欄に、チェックの有無を確かに読み取れないものがあります（チェックの値の書き方が珍しい、変更履歴で削除した部分やコメントの中にある、別のチェックボックスを参照している、など）。変更履歴を承諾し、チェックボックスは作り直し、参照の欄は普通の文字に直して保存し直してから使ってください";
-
-export const ALTERNATE_FIELD_MESSAGE =
-  "Word ファイルの中に、互換のための書き分け（代替の内容）の中に置かれたフィールドがあり、Word と同じに読めるか確かめられません。そのフィールドを普通の文字に直してから使ってください";
-
-export const FIELDS_TOO_DEEP_MESSAGE =
-  "Word ファイルの中のフィールドの入れ子が多すぎて読めません。フィールドを普通の文字に直してから使ってください";
-
-export const CELL_LAYOUT_MESSAGE =
-  "Word の表に、マスがまたがる列数や結合の書き方が珍しいマスや、変更履歴で削除・結合したマスがあり、列の位置を保って読めません。変更履歴を承諾し、その表を作り直してから使ってください";
-
-export const ALTERNATE_STRUCTURE_MESSAGE =
-  "Word ファイルの中に、互換のための書き分け（代替の内容）で、このツールが読める形（文字の中の図形で、どの書き分けにも図形が一つだけあり、テキストボックスがあれば同じ中身のもの）と違うものか、書き分けの中に脚注や文末脚注の参照があるものがあり、Word と同じに読めるか確かめられません。その部分を普通の文字や表に直してから使ってください";
-
-export const CONTENT_CONTROL_SHAPE_MESSAGE =
-  "Word の内容コントロール（入力欄など）に、中身の書き方が珍しいものがあり、Word と同じに読めるか確かめられません。その内容コントロールを作り直してから使ってください";
-
-export const NOTE_REFERENCE_MESSAGE =
-  "Word ファイルの中に、同じ脚注や文末脚注を二度以上参照している箇所か、どの注を指すか読み取れない参照があり、注を正しく読めません。注の参照を入れ直してから使ってください";
-
-export const DELETED_MARK_MESSAGE =
-  "Word ファイルの中に、段落の区切りを変更履歴で削除したのに、すぐ後に普通の段落が続かない箇所があり、Word と同じに読めるか確かめられません。変更履歴を承諾してから使ってください";
-export const MOVED_MARK_MESSAGE =
-  "Word ファイルの中に、段落の区切りを変更履歴で移動した箇所があり、Word と同じ段落の並びで読めるか確かめられません。元のファイルをコピーして、コピーで変更履歴を承諾し、Word 形式のまま保存し直してから使ってください";
-export const SHIFTED_ROW_MESSAGE =
-  "Word の表に、行の先頭のマスを省いた行があり、列の位置を保って読めません。省いた先頭を空のマスで埋めてから使ってください";
-
-export const FIELD_SHAPE_MESSAGE =
-  "Word ファイルの中に、普通でない形のフィールドがあり、Word と同じに読めるか確かめられません。そのフィールドを普通の文字に直してから使ってください";
-
-export const LONG_FIELD_MESSAGE =
-  "Word ファイルの中に、命令が長すぎるか、空白が続きすぎているフィールド（ページ番号や参照など）があって読めません。そのフィールドを普通の文字に直してから使ってください";
 
 // One field's instruction. mammoth copies a link's target into every run the link covers, and
 // searches the instruction with a pattern that is slow on long runs of spaces, so both are capped.
@@ -97,6 +77,8 @@ type Frame = {
   underProperties: boolean;
   // Inside a tracked change's record of how something was before.
   inHistory: boolean;
+  // Inside a comment or a note separator, which mammoth leaves out of what it writes.
+  unwritten: boolean;
   // Every element from the part's root down to here is in READ_CHAIN; field parts and alternate
   // text boxes count as read only then.
   readable: boolean;
@@ -107,6 +89,12 @@ type Frame = {
   inInstruction: boolean;
   inText: boolean;
 };
+const SEPARATOR_TYPES = new Set(["separator", "continuationSeparator"]);
+const isUnwritten = (element: Name, attributes: Record<string, string>): boolean =>
+  isMain(element, "comment") ||
+  ((isMain(element, "footnote") || isMain(element, "endnote")) &&
+    attributeValues(attributes, "type", MAIN_NAMESPACES).some((type) => SEPARATOR_TYPES.has(type)));
+
 // What the instruction buffer says, worked out once per change so many field ends stay linear.
 type InstructionFacts = { isCheckbox: boolean; plain: boolean };
 type CheckboxScan = {
@@ -392,6 +380,7 @@ const newFrame = (
     beginsField: fieldCharacterType(element, attributes) === "begin",
     box: skipped ? undefined : newBox(scan, element, parent, scan.frames.at(-2)),
     skipped,
+    unwritten: parent?.unwritten === true || isUnwritten(element, attributes),
     seenOnce: [],
     awaitsParagraph: false,
     ...enclosing(element, skipped, parent),
@@ -640,7 +629,8 @@ const onMovedMark = (scan: CheckboxScan, element: Name): void => {
     isMain(properties?.name, "rPr") &&
     isMain(paragraphProperties?.name, "pPr") &&
     isMain(paragraph?.name, "p");
-  if (isMark && paragraph?.skipped !== true) refuse(scan, MOVED_MARK_MESSAGE);
+  if (isMark && paragraph?.skipped !== true && paragraph?.unwritten !== true)
+    refuse(scan, MOVED_MARK_MESSAGE);
 };
 
 // mammoth joins a paragraph whose mark is deleted to the next paragraph it reads, wherever that is;
