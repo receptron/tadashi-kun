@@ -43,7 +43,9 @@ describe("Word notes in the layout", () => {
             folder,
             note,
             "1",
-            body + "<w:p/><w:p><w:r><w:rPr><w:b/></w:rPr></w:r></w:p>",
+            body +
+              "<w:p/><w:p><w:r><w:rPr><w:b/></w:rPr></w:r></w:p><w:p><w:r><w:t/></w:r></w:p>" +
+              '<w:p><w:r><w:commentReference w:id="0"/></w:r></w:p>',
           ),
           await withNote(folder, note, "1", body),
         );
@@ -51,16 +53,14 @@ describe("Word notes in the layout", () => {
   });
 });
 
-describe("Word bookmarks in the layout", () => {
-  const linked = (name: string, target = name): string =>
-    paragraph(`<w:hyperlink w:anchor="${target}">${said("国内")}</w:hyperlink>`) +
-    paragraph(
-      `<w:bookmarkStart w:id="0" w:name="${name}"/>${said("第1条 国内")}<w:bookmarkEnd w:id="0"/>`,
-    ) +
-    paragraph(
-      '<w:bookmarkStart w:id="1" w:name="other"/><w:bookmarkEnd w:id="1"/>' + said("第2条"),
-    );
+const linked = (name: string, target = name): string =>
+  paragraph(`<w:hyperlink w:anchor="${target}">${said("国内")}</w:hyperlink>`) +
+  paragraph(
+    `<w:bookmarkStart w:id="0" w:name="${name}"/>${said("第1条 国内")}<w:bookmarkEnd w:id="0"/>`,
+  ) +
+  paragraph('<w:bookmarkStart w:id="1" w:name="other"/><w:bookmarkEnd w:id="1"/>' + said("第2条"));
 
+describe("Word links in the layout", () => {
   it("keeps the layout when a linked bookmark and its link are renamed together", () =>
     inFolder(async (folder) => {
       const a = await readDocument(await wordWith(folder, linked("_Toc1")));
@@ -81,15 +81,32 @@ describe("Word bookmarks in the layout", () => {
       assert.notDeepEqual(a, c);
     }));
 
-  it("records every link inside the document alike, wherever it leads", () =>
+  it("records every link alike, wherever it leads and however Word writes the target", () =>
     inFolder(async (folder) => {
       const a = await readDocument(await wordWith(folder, linked("_Toc1")));
-      const retargeted = await readDocument(await wordWith(folder, linked("_Toc1", "other")));
-      const spaced = linked("_Toc1").replace("</w:hyperlink></w:p>", "</w:hyperlink></w:p><w:p/>");
-      assert.deepEqual(retargeted, a);
-      assert.deepEqual(await readDocument(await wordWith(folder, spaced)), a);
+      const field = (switches: string): string =>
+        paragraph(
+          `<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> HYPERLINK ${switches} </w:instrText></w:r>` +
+            `<w:r><w:fldChar w:fldCharType="separate"/></w:r>${said("国内")}<w:r><w:fldChar w:fldCharType="end"/></w:r>`,
+        );
+      const rest = linked("_Toc1").slice(linked("_Toc1").indexOf("</w:p>") + "</w:p>".length);
+      const variants = [
+        linked("_Toc1", "other"),
+        linked("_Toc1").replace("</w:hyperlink></w:p>", "</w:hyperlink></w:p><w:p/>"),
+        linked("_Toc1").replace('w:anchor="_Toc1"', 'w:anchor="_Toc1" w:tgtFrame="_blank"'),
+        field('"" \\l "_Toc1"') + rest,
+        field('"" \\l "other"') + rest,
+        field('"https://example.org/"') + rest,
+      ];
+      await Promise.all(
+        variants.map(async (body) =>
+          assert.deepEqual(await readDocument(await wordWith(folder, body)), a, body),
+        ),
+      );
     }));
+});
 
+describe("Word bookmarks in the layout", () => {
   it("keeps the layout when a bookmark sits inside a link", () =>
     inFolder(async (folder) => {
       const link = (inside: string): string =>

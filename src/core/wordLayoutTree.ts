@@ -31,19 +31,25 @@ const withoutBookmarks = (node: unknown): unknown => {
   return { ...node, children: kept.map(withoutBookmarks) };
 };
 
-// A link inside the document names a bookmark Word never shows, and where it leads is no part of
-// the structure the layout compares, so every such link is recorded alike.
-const INTERNAL_TARGET = "document";
+// Where a link leads is no part of the structure the layout compares, and Word spells one target
+// many ways (bookmark names, relationship targets, field switches, frames), so every link is
+// recorded with one target; that there is a link, and what it holds, still counts.
+const LINK_TARGET = "link";
 
-const withInternalTarget = (node: unknown): unknown => {
+const withOneTarget = (node: unknown): unknown => {
   if (!isNode(node)) return node;
-  const internal = node.type === "hyperlink" && typeof node.anchor === "string";
-  const retargeted = internal ? { ...node, anchor: INTERNAL_TARGET } : node;
-  if (!Array.isArray(retargeted.children)) return retargeted;
-  return { ...retargeted, children: retargeted.children.map(withInternalTarget) };
+  const children = Array.isArray(node.children) ? node.children.map(withOneTarget) : node.children;
+  if (node.type !== "hyperlink") return Array.isArray(children) ? { ...node, children } : node;
+  return {
+    type: "hyperlink",
+    children,
+    href: undefined,
+    anchor: LINK_TARGET,
+    targetFrame: undefined,
+  };
 };
 
-const prepare = (node: unknown): unknown => joinLinks(withoutBookmarks(withInternalTarget(node)));
+const prepare = (node: unknown): unknown => joinLinks(withoutBookmarks(withOneTarget(node)));
 
 // Word's own note numbers are internal; the reader sees only their order.
 type NoteOrder = { numbers: Map<string, string>; counts: Map<string, number> };
@@ -74,8 +80,15 @@ export const storedNotes = (document: unknown): Note[] => {
 
 // mammoth hangs a note's return link on its last paragraph, so an empty paragraph typed at the end
 // of a note would otherwise carry the link and count as a change.
+// What a run may hold and still show nothing: empty text, and comment marks mammoth does not write.
+const isShownNothing = (node: unknown): boolean =>
+  isNode(node) && ((node.type === "text" && node.value === "") || node.type === "commentReference");
+
 const isEmptyRun = (node: unknown): boolean =>
-  isNode(node) && node.type === "run" && Array.isArray(node.children) && node.children.length === 0;
+  isNode(node) &&
+  node.type === "run" &&
+  Array.isArray(node.children) &&
+  node.children.every(isShownNothing);
 
 const isBlankParagraph = (node: unknown): boolean =>
   isNode(node) &&
