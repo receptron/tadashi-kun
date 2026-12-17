@@ -331,11 +331,54 @@ describe("scanCheckboxes on review round 18's shapes", () => {
       shown.map((inside) => part(field("", inside))),
       null,
     );
-    await expectProblem([part(field(run("<w:rPr><w:b/></w:rPr><w:t> </w:t>"), ""))], null);
+    await expectProblem([part(field(run("<w:rPr><w:b/></w:rPr><w:t></w:t>"), ""))], null);
+    await expectProblem([part(field(run("<w:t> </w:t>"), ""))], FIELD_SHAPE_MESSAGE);
   });
 
   it("refuses a field begun inside a legacy box", async () => {
     const legacy = `<w:p>${run('<w:fldChar w:fldCharType="begin"><w:ffData><w:checkBox><w:default w:val="1"/></w:checkBox></w:ffData></w:fldChar>')}${code(" REF ")}${mark("begin")}${mark("end")}${code(" FORMCHECKBOX ")}${mark("end")}</w:p>`;
     await expectProblem([part(legacy)], FIELD_SHAPE_MESSAGE);
+  });
+});
+
+describe("scanCheckboxes on review round 19's shapes", () => {
+  const run = (inside: string): string => `<w:r>${inside}</w:r>`;
+  const mark = (type: string): string => run(`<w:fldChar w:fldCharType="${type}"/>`);
+  const code = (text: string): string => run(`<w:instrText>${text}</w:instrText>`);
+  const SYMBOL = '<w:sym w:font="Wingdings" w:char="F0FE"/>';
+  const amount = (inCode: string): string =>
+    `<w:p>${run("<w:t>上限1</w:t>")}${mark("begin")}${code(' IF 1 = 2 "')}${inCode}${code('" "00" ')}${mark("separate")}${run("<w:t>00</w:t>")}${mark("end")}</w:p>`;
+
+  it("refuses blank text or a paragraph's end before a field's separator", async () => {
+    const shapes = [run('<w:t xml:space="preserve"> </w:t>'), "</w:p><w:p>"];
+    await expectProblem(
+      shapes.map((inCode) => part(amount(inCode))),
+      FIELD_SHAPE_MESSAGE,
+    );
+    await expectProblem([part(amount("")), part(amount(run("<w:lastRenderedPageBreak/>")))], null);
+  });
+
+  it("reads deleted text and wrapper properties in field code, and refuses a link around it", async () => {
+    const deleted = `<w:del w:id="1" w:author="a">${run(`<w:delText>x</w:delText>${SYMBOL}`)}</w:del>`;
+    const tagged = `<w:smartTag w:uri="u" w:element="e"><w:smartTagPr><w:attr w:name="a" w:val="b"/></w:smartTagPr>${code("X")}</w:smartTag>`;
+    await expectProblem([part(amount(deleted)), part(amount(tagged))], null);
+    // Word never writes a link around field code, so it is refused even holding only code.
+    await expectProblem(
+      [part(amount(`<w:hyperlink>${code("X")}</w:hyperlink>`))],
+      FIELD_SHAPE_MESSAGE,
+    );
+  });
+
+  it("refuses a symbol or a note reference in field code, with or without a run around it", async () => {
+    const wrapped = ["smartTag", "customXml", "hyperlink"].map(
+      (tag) => `<w:${tag}>${SYMBOL}</w:${tag}>`,
+    );
+    const references = ["footnoteReference", "endnoteReference"].map((name) =>
+      run(`<w:${name} w:id="1"/>`),
+    );
+    await expectProblem(
+      [...wrapped, ...references].map((inCode) => part(amount(inCode))),
+      FIELD_SHAPE_MESSAGE,
+    );
   });
 });

@@ -306,8 +306,11 @@ describe("scanCheckboxes on what a box shows beside it", () => {
   it("refuses text anywhere between a legacy box's start and end, separated or not", async () => {
     const noSeparator = (inside: string): string =>
       [begin(ticked), instruction(" FORMCHECKBOX "), inside, end()].join("");
-    await expectEach([noSeparator(run("☐")), noSeparator(run("A"))].map(part), true);
-    await expectEach([noSeparator(""), noSeparator(run(" "))].map(part), false);
+    await expectEach(
+      [noSeparator(run("☐")), noSeparator(run("A")), noSeparator(run(" "))].map(part),
+      true,
+    );
+    await expectEach([noSeparator("")].map(part), false);
   });
 
   it("refuses a state element of the other kind of box", async () => {

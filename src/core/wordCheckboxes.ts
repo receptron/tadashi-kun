@@ -104,10 +104,15 @@ type CheckboxScan = {
   // Paragraphs whose mark is deleted, which mammoth joins to whatever paragraph comes next.
   deletedMarks: WeakSet<Frame>;
   problem: string | null;
+  // Shown field code is reported only when no more specific reason is found later in the part.
+  fieldCodeProblem: string | null;
 };
 
 const refuse = (scan: CheckboxScan, message: string = CHECKBOX_VALUE_MESSAGE): void => {
   scan.problem ??= message;
+};
+const refuseFieldCode = (scan: CheckboxScan): void => {
+  scan.fieldCodeProblem ??= FIELD_SHAPE_MESSAGE;
 };
 
 const isMain = (name: Name | undefined, local: string): boolean =>
@@ -387,13 +392,20 @@ const isPartOf = (parts: Set<string>, element: Name): boolean =>
 
 const FIELD_PARTS = new Set(["fldChar", "instrText"]);
 
-// Word shows nothing of a run before its field's separator; mammoth prints any symbol, break or
-// reference there, so only these parts may sit in such a run (text is checked to be blank).
-const FIELD_CODE_RUN_PARTS = new Set(["rPr", "fldChar", "instrText", "t", "lastRenderedPageBreak"]);
-const onFieldCodeRunPart = (scan: CheckboxScan, element: Name, parent?: Frame): void => {
-  if (scan.unseparated === 0 || parent === undefined || parent.skipped) return;
-  if (isMain(parent.name, "r") && !isPartOf(FIELD_CODE_RUN_PARTS, element))
-    refuse(scan, FIELD_SHAPE_MESSAGE);
+// Word shows nothing before a field's separator, but mammoth prints any text, symbol, break or
+// reference there, so only these may open in that span (properties and deleted parts aside).
+const FIELD_CODE_PARTS = new Set([
+  ...["r", "fldChar", "instrText", "t", "lastRenderedPageBreak", "bookmarkStart", "bookmarkEnd"],
+  ...["proofErr", "ins", "moveTo", "smartTag", "customXml"],
+]);
+const onFieldCodePart = (scan: CheckboxScan, frame: Frame, parent?: Frame): void => {
+  if (scan.unseparated === 0 || frame.skipped || frame.inProperties || frame.inFieldCharacter)
+    return;
+  if (isProperties(frame.name) || (parent !== undefined && isProperties(parent.name))) return;
+  // mammoth reads nothing in a namespace it does not know, so only its own elements count.
+  const readByMammoth =
+    MAIN_NAMESPACES.has(frame.name.namespace) || frame.name.namespace === MARKUP_COMPATIBILITY;
+  if (readByMammoth && !isPartOf(FIELD_CODE_PARTS, frame.name)) refuseFieldCode(scan);
 };
 
 // mammoth drops a deleted table row whole; its mark sits in the row's properties.
@@ -558,7 +570,7 @@ const onOpen = (scan: CheckboxScan, element: Name, attributes: Record<string, st
   alternateOpen(scan.alternates, element, attributes, parents, frame.readable);
   onContentPart(scan, frame, parent);
   if (isMisplaced(scan, element, frame, parent)) refuse(scan);
-  onFieldCodeRunPart(scan, element, parent);
+  onFieldCodePart(scan, frame, parent);
   if (frame.alternate && isFieldPart(element)) refuse(scan, ALTERNATE_FIELD_MESSAGE);
   if (frame.box?.kind === "content" && scan.unseparated > 0) refuse(scan);
   recordState(scan, element, attributes, parent);
@@ -623,7 +635,7 @@ const onText = (scan: CheckboxScan, text: string): void => {
   if (frame?.inText !== true) return;
   if (text.trim().length > 0 && scan.openBoxFields > 0) refuse(scan);
   // Text between a field's start and its separator is code to Word, but mammoth prints it.
-  else if (text.trim().length > 0 && scan.unseparated > 0) refuse(scan, FIELD_SHAPE_MESSAGE);
+  else if (text.length > 0 && scan.unseparated > 0) refuseFieldCode(scan);
   if (frame.content !== undefined) frame.content.chars += [...text].length;
 };
 
@@ -639,6 +651,7 @@ const newScan = (): CheckboxScan => ({
   alternates: [],
   deletedMarks: new WeakSet(),
   problem: null,
+  fieldCodeProblem: null,
 });
 
 // The checkboxes mammoth will draw from a Word part read by mammoth's own XML reader, and the
@@ -656,7 +669,7 @@ export const scanCheckboxes = (part: unknown): CheckboxScanResult => {
       if (scan.problem === null) onText(scan, text);
     },
   });
-  return { problem: scan.problem, tally: scan.tally };
+  return { problem: scan.problem ?? scan.fieldCodeProblem, tally: scan.tally };
 };
 
 const isDrawnCheckbox = (name: string, attributes: Record<string, string>): boolean =>
