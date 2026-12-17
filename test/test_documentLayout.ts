@@ -93,6 +93,11 @@ const SAME_TEXT_PAIRS: [string, string, string][] = [
     "<p>国内　海外</p><p><bdo dir=rtl>☑　☐</bdo></p>",
   ],
   [
+    "marks in a run of text turned right to left",
+    "<p>国内　海外</p><p><span dir=rtl>☑　☐</span></p>",
+    "<p>国内　海外</p><p><span>☑　☐</span></p>",
+  ],
+  [
     "a box in a table's caption or its first row",
     "<table><tr><td>O<td><table><caption> ☑</caption><tr><td>X</table></table>",
     "<table><tr><td>O<td><table><tr><td>☑ X</table></table>",
