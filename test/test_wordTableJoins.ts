@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { APART_STYLE_NAME, markApartTables } from "../src/core/wordTableJoins.js";
 import { readDocument } from "../src/node/readDocument.js";
 import { CELL_MERGING_MESSAGE } from "../src/core/wordMessages.js";
-import { BOOKMARK, inFolder, refusesWith, tableStyles, wordWith } from "./wordFiles.js";
+import { BOOKMARK, inFolder, MAIN, refusesWith, tableStyles, wordWith } from "./wordFiles.js";
 
 const table = (styleId: string | null) => ({
   type: "table",
@@ -130,6 +130,15 @@ describe("Word tables mammoth cannot merge", () => {
     inFolder(async (folder) => {
       await assert.rejects(
         readDocument(await wordWith(folder, mergedRows(BOOKMARK))),
+        refusesWith(CELL_MERGING_MESSAGE),
+      );
+    }));
+
+  it("refuses it when a later part has no merge of its own", () =>
+    inFolder(async (folder) => {
+      const notes = `<w:footnotes xmlns:w="${MAIN}"><w:footnote w:id="1"><w:p/></w:footnote></w:footnotes>`;
+      await assert.rejects(
+        readDocument(await wordWith(folder, mergedRows(BOOKMARK), { "word/footnotes.xml": notes })),
         refusesWith(CELL_MERGING_MESSAGE),
       );
     }));

@@ -25,12 +25,12 @@ const childrenOf = (value: unknown): unknown[] =>
   Array.isArray(value.children)
     ? value.children
     : [];
-const resolve = (document: unknown, noteId: string): unknown => {
+const resolve = (document: unknown, noteId: string, noteType = "footnote"): unknown => {
   if (typeof document !== "object" || document === null || !("notes" in document)) return null;
   const notes = document.notes;
   if (typeof notes !== "object" || notes === null || !("resolve" in notes)) return null;
   return typeof notes.resolve === "function"
-    ? Reflect.apply(notes.resolve, notes, [reference(noteId)])
+    ? Reflect.apply(notes.resolve, notes, [{ ...reference(noteId), noteType }])
     : null;
 };
 const styleNames = (children: unknown[]): unknown[] =>
@@ -70,6 +70,32 @@ describe("wordLayoutDocument", () => {
       typeof resolved === "object" && resolved !== null && "body" in resolved ? resolved.body : [];
     assert.deepEqual(styleNames(Array.isArray(body) ? body : []), [null, APART_STYLE_NAME]);
     assert.equal(resolve(prepared, "7"), null);
+  });
+
+  it("numbers footnotes and endnotes apart, and resolves each by its kind", () => {
+    const endnoteReference = { ...reference("9"), noteType: "endnote" };
+    const endnote = { ...note("9", [{ type: "paragraph", children: [] }]), noteType: "endnote" };
+    const prepared = wordLayoutDocument(
+      documentOf([reference("5"), endnoteReference], [note("5", []), endnote]),
+    );
+    const ids = childrenOf(prepared).map((child) =>
+      typeof child === "object" && child !== null && "noteId" in child ? child.noteId : null,
+    );
+    assert.deepEqual(ids, ["1", "1"]);
+    const resolved = resolve(prepared, "1");
+    assert.equal(
+      typeof resolved === "object" && resolved !== null && "noteType" in resolved
+        ? resolved.noteType
+        : null,
+      "footnote",
+    );
+    const endnoteFound = resolve(prepared, "1", "endnote");
+    assert.equal(
+      typeof endnoteFound === "object" && endnoteFound !== null && "noteType" in endnoteFound
+        ? endnoteFound.noteType
+        : null,
+      "endnote",
+    );
   });
 
   it("drops a note nothing refers to, and returns a non-element as it was", () => {
