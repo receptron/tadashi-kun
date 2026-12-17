@@ -51,6 +51,22 @@ describe("wordLayoutDocument", () => {
     assert.deepEqual(styleNames(childrenOf(prepared)), [null, APART_STYLE_NAME]);
   });
 
+  it("drops a note nothing refers to, and returns a non-element as it was", () => {
+    assert.equal(resolve(wordLayoutDocument(documentOf([], [note("1", [])])), "1"), null);
+    [null, 3, "text", { children: [] }].forEach((value) =>
+      assert.equal(wordLayoutDocument(value), value),
+    );
+  });
+
+  it("leaves the document passed in untouched", () => {
+    const document = documentOf([reference("7"), bookmark], [note("7", [])]);
+    const before = JSON.stringify(document);
+    wordLayoutDocument(document);
+    assert.equal(JSON.stringify(document), before);
+  });
+});
+
+describe("wordLayoutDocument notes", () => {
   it("numbers notes in the order they are referred to", () => {
     const prepared = wordLayoutDocument(
       documentOf([reference("7"), reference("3"), reference("7")], [note("3", []), note("7", [])]),
@@ -96,19 +112,5 @@ describe("wordLayoutDocument", () => {
         : null,
       "endnote",
     );
-  });
-
-  it("drops a note nothing refers to, and returns a non-element as it was", () => {
-    assert.equal(resolve(wordLayoutDocument(documentOf([], [note("1", [])])), "1"), null);
-    [null, 3, "text", { children: [] }].forEach((value) =>
-      assert.equal(wordLayoutDocument(value), value),
-    );
-  });
-
-  it("leaves the document passed in untouched", () => {
-    const document = documentOf([reference("7"), bookmark], [note("7", [])]);
-    const before = JSON.stringify(document);
-    wordLayoutDocument(document);
-    assert.equal(JSON.stringify(document), before);
   });
 });
