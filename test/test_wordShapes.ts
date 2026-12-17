@@ -81,6 +81,17 @@ describe("unreadShapeText on text mammoth skips without a warning", () => {
     );
     assert.equal(await detailOf(drawingText("urn:example", "文字")), null);
   });
+
+  it("passes a textpath of another namespace and drawing text outside a t element", async () => {
+    const otherArt =
+      '<w:p><w:r><w:pict><x:textpath xmlns:x="urn:example" string="文字"/></w:pict></w:r></w:p>';
+    assert.equal(await detailOf(otherArt), null);
+    const loose = drawingText("http://schemas.openxmlformats.org/drawingml/2006/main", "").replace(
+      "<a:r><a:t></a:t></a:r>",
+      "<a:fld>文字</a:fld>",
+    );
+    assert.equal(await detailOf(loose), null);
+  });
 });
 
 describe("droppedElements on shape details", () => {
