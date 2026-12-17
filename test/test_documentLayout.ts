@@ -134,6 +134,11 @@ const SAME_TEXT_PAIRS: [string, string, string][] = [
   ],
   ["a box isolated from the text before it", "<p>a<bdi>☑ b</bdi></p>", "<p>a☑ b</p>"],
   [
+    "a box below an empty paragraph given a height",
+    '<p>国内</p><p style="height:3em"></p><p>☑</p>',
+    "<p>国内</p><p>☑</p>",
+  ],
+  [
     "a box in a table's caption or its first row",
     "<table><tr><td>O<td><table><caption> ☑</caption><tr><td>X</table></table>",
     "<table><tr><td>O<td><table><tr><td>☑ X</table></table>",
@@ -171,6 +176,14 @@ describe("htmlToReading keeps where each piece of text sits", () => {
       "<table><tr><td>国内<td><p>申請\t\tする</p><p>☑</p><table><tbody><tr hidden><td>旧</table></table>",
     ];
     same.forEach((html) => assert.equal(htmlToReading(html).layout, htmlToReading(page).layout));
+  });
+
+  it("keeps the layout when the same attributes are written in another order", () => {
+    const [a, b] = [
+      htmlToReading("<table><tr><td align=left valign=top>☑</table>"),
+      htmlToReading("<table><tr><td valign=top align=left>☑</table>"),
+    ];
+    assert.equal(a.layout, b.layout);
   });
 
   it("keeps the layout when a styling tag carrying the same attributes changes", () => {
