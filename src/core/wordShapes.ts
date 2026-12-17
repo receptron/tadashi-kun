@@ -18,11 +18,9 @@ export const SHAPE_DETAIL_WARNINGS = new Set(
 const isDetail = (name: XmlName): boolean =>
   name.namespace === VML && SHAPE_DETAILS.has(name.local);
 
+// Any other parent inside a detail is already reported, so only the local name needs checking.
 const isFormulaOf = (parent: XmlName | undefined, name: XmlName): boolean =>
-  parent?.namespace === VML &&
-  parent.local === FORMULAS &&
-  name.namespace === VML &&
-  name.local === FORMULA;
+  parent?.local === FORMULAS && name.namespace === VML && name.local === FORMULA;
 
 // A detail holding anything but formulas, or text, would lose that content with it.
 export const filledShapeDetail = (part: unknown): string | null => {
