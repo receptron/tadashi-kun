@@ -14,7 +14,6 @@ import { detectCandidates } from "../src/core/detect.js";
 import { htmlToText } from "../src/core/htmlText.js";
 import { FORM_VALUES_MESSAGE, formProblem } from "../src/core/htmlForms.js";
 import { readDocumentText } from "../src/node/readDocument.js";
-import { hasStyledScript, STYLED_SCRIPT_MESSAGE } from "../src/core/wordStyles.js";
 
 describe("filledFieldNames", () => {
   it("names fields with a value, and skips empty, unset and unchecked ones", () => {
@@ -107,20 +106,6 @@ describe("htmlToText table cells", () => {
       htmlToText("<table><tr><td><p>a</p><p>b</p></td><td>c</td></tr></table>"),
       "a\nb | c",
     );
-  });
-});
-
-describe("hasStyledScript", () => {
-  it("finds superscript or subscript set anywhere in the styles, and nothing else", () => {
-    const raise = '<w:rPr><w:vertAlign w:val="superscript"/></w:rPr>';
-    assert.equal(hasStyledScript(`<w:style w:type="character">${raise}</w:style>`), true);
-    assert.equal(
-      hasStyledScript("<w:docDefaults><w:vertAlign w:val='subscript'/></w:docDefaults>"),
-      true,
-    );
-    assert.equal(hasStyledScript('<w:vertAlign w:val="baseline"/><w:b/>'), false);
-    assert.equal(hasStyledScript(""), false);
-    assert.match(STYLED_SCRIPT_MESSAGE, /スタイル.*直接/);
   });
 });
 

@@ -1,9 +1,9 @@
 import { walkHtml } from "./htmlTree.js";
 import {
+  attributeValues,
   MAIN_NAMESPACES,
   MARKUP_COMPATIBILITY,
   walkXmlTree,
-  xmlName,
   type XmlName,
 } from "./wordXmlTree.js";
 import {
@@ -208,16 +208,6 @@ const valueNamespaces = (name: Name): Set<string> | undefined => {
   if (isMain(name, "checked") || isMain(name, "default")) return MAIN_NAMESPACES;
   return isWord2010(name, "checked") ? WORD_2010_NAMESPACES : undefined;
 };
-
-const attributeValues = (
-  attributes: Record<string, string>,
-  local: string,
-  namespaces: Set<string>,
-): string[] =>
-  Object.entries(attributes).flatMap(([key, value]) => {
-    const attribute = xmlName(key);
-    return attribute.local === local && namespaces.has(attribute.namespace) ? [value] : [];
-  });
 
 const readsTicked = (values: string[]): boolean => {
   const [value] = values;

@@ -48,3 +48,30 @@ export const walkXmlTree = (node: unknown, visitor: XmlVisitor): void => {
   node.children.forEach((child) => walkXmlTree(child, visitor));
   visitor.onClose();
 };
+
+export const attributeValues = (
+  attributes: Record<string, string>,
+  local: string,
+  namespaces: Set<string>,
+): string[] =>
+  Object.entries(attributes).flatMap(([key, value]) => {
+    const attribute = xmlName(key);
+    return attribute.local === local && namespaces.has(attribute.namespace) ? [value] : [];
+  });
+
+export const isMainElement = (name: XmlName, locals: Set<string>): boolean =>
+  MAIN_NAMESPACES.has(name.namespace) && locals.has(name.local);
+
+export type ElementTest = (name: XmlName, attributes: Record<string, string>) => boolean;
+
+export const someElement = (part: unknown, matches: ElementTest): boolean => {
+  const found = { any: false };
+  walkXmlTree(part, {
+    onOpen: (name, attributes) => {
+      if (matches(name, attributes)) found.any = true;
+    },
+    onClose: () => undefined,
+    onText: () => undefined,
+  });
+  return found.any;
+};
