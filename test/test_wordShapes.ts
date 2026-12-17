@@ -60,6 +60,7 @@ describe("hasUnreadShapeText on text mammoth reads", () => {
     const shape = `<v:shape xmlns:v="${VML}"><v:textbox>${box("箱の中")}</v:textbox></v:shape>`;
     assert.equal(await unreadIn(run(`<w:object>${shape}</w:object>`)), false);
     assert.equal(await unreadIn(run(`<w:drawing>${shape}</w:drawing>`)), false);
+    assert.equal(await unreadIn(run(shape)), false);
   });
 
   it("passes a box in a grouped round rectangle and a plain rectangle", async () => {
@@ -132,6 +133,21 @@ describe("hasUnreadShapeText on text mammoth drops", () => {
       run(`<w:pict><v:shape xmlns:v="${VML}"><v:textbox>文字</v:textbox></v:shape></w:pict>`),
       run('<w:pict><x:t xmlns:x="urn:example">文字</x:t></w:pict>'),
       run('<w:object><x:t xmlns:x="urn:example">文字</x:t></w:object>'),
+    ];
+    await Promise.all(bodies.map(async (body) => assert.equal(await unreadIn(body), true, body)));
+  });
+});
+
+describe("hasUnreadShapeText on a Choice outside alternate content", () => {
+  it("refuses a box in a Choice that no fallback is compared with, or in a fallback", async () => {
+    const bodies = [
+      run(alternate("", drawing(shapeBox("禁止")))),
+      run(
+        `<w:pict><v:shape xmlns:v="${VML}"><v:path><mc:Choice xmlns:mc="${MARKUP}" Requires="wps">${shapeBox("禁止")}</mc:Choice></v:path></v:shape></w:pict>`,
+      ),
+      run(
+        `<mc:Choice xmlns:mc="${MARKUP}" Requires="wps">${drawing(shapeBox("禁止"))}</mc:Choice>`,
+      ),
     ];
     await Promise.all(bodies.map(async (body) => assert.equal(await unreadIn(body), true, body)));
   });

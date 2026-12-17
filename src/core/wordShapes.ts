@@ -38,10 +38,16 @@ const opensChain = (name: XmlName): boolean =>
 const opensShape = (name: XmlName): boolean => opensChain(name) || name.namespace === VML;
 
 // A newer-style box in a Choice is compared with its fallback before it counts as read.
+// Only a Choice directly in AlternateContent goes through that comparison.
+const isCompatibility = (name: XmlName | undefined, local: string): boolean =>
+  name?.namespace === MARKUP_COMPATIBILITY && name.local === local;
 const isComparedBox = (open: XmlName[]): boolean =>
   open.at(-1)?.namespace === WORD_SHAPES &&
   open.at(-1)?.local === "txbx" &&
-  open.some((outer) => outer.namespace === MARKUP_COMPATIBILITY && outer.local === "Choice");
+  open.some(
+    (outer, index) =>
+      isCompatibility(outer, "Choice") && isCompatibility(open[index - 1], "AlternateContent"),
+  );
 
 // Where a drawing places itself; these elements hold numbers and keywords, never shown text.
 const PLACEMENT_NAMESPACES = new Set([
