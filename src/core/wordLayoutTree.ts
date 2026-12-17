@@ -33,12 +33,14 @@ const withoutBookmarks = (node: unknown): unknown => {
 // Word wrote its target, so the layout keeps only what a link holds.
 const withoutLinks = (node: unknown): unknown => {
   if (!isNode(node) || !Array.isArray(node.children)) return node;
-  const children = node.children.flatMap((child) =>
-    isNode(child) && child.type === "hyperlink" && Array.isArray(child.children)
-      ? child.children
-      : [child],
-  );
-  return { ...node, children: children.map(withoutLinks) };
+  const children = node.children
+    .map(withoutLinks)
+    .flatMap((child) =>
+      isNode(child) && child.type === "hyperlink" && Array.isArray(child.children)
+        ? child.children
+        : [child],
+    );
+  return { ...node, children };
 };
 
 const prepare = (node: unknown): unknown => withoutLinks(withoutBookmarks(node));

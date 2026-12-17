@@ -431,6 +431,9 @@ describe("scanCheckboxes on moved paragraph marks", () => {
         ),
         part('<w:p><w:pPr><w:rPr><w:moveTo w:id="1" w:author="a"/></w:rPr></w:pPr></w:p>'),
         part('<w:p><w:pPr><w:numPr><w:moveFrom w:id="1" w:author="a"/></w:numPr></w:pPr></w:p>'),
+        part(
+          `<w:tbl><w:tr><w:trPr><w:del w:id="7" w:author="b"/></w:trPr><w:tc><w:p>${movedMark}</w:p><w:p/></w:tc></w:tr><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>`,
+        ),
       ],
       null,
     );

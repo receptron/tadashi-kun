@@ -135,10 +135,11 @@ describe("wordLayoutDocument links", () => {
       anchor: "b",
       children: [{ type: "run", children: [link] }],
     };
+    const direct = { type: "hyperlink", anchor: "c", children: [link] };
     const prepared = wordLayoutDocument(
-      documentOf([{ type: "paragraph", children: [link, nested] }]),
+      documentOf([{ type: "paragraph", children: [link, nested, direct] }]),
     );
     const [paragraph] = childrenOf(prepared);
-    assert.deepEqual(childrenOf(paragraph), [run, { type: "run", children: [run] }]);
+    assert.deepEqual(childrenOf(paragraph), [run, { type: "run", children: [run] }, run]);
   });
 });
