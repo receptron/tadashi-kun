@@ -246,6 +246,10 @@ describe("layout of empty anchors and blank paragraphs", () => {
       htmlToReading('<pre>国<a id="x">\n</a> 内</pre>').layout,
       htmlToReading('<pre>国<a id="x"></a> 内</pre>').layout,
     );
+    assert.notEqual(
+      htmlToReading('<p>国<a href="#x"> </a>内</p>', { layoutSpaces: "verbatim" }).layout,
+      htmlToReading("<p>国 内</p>", { layoutSpaces: "verbatim" }).layout,
+    );
   });
 
   it("keeps the layout when a blank paragraph follows a table", () => {
