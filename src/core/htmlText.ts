@@ -66,7 +66,7 @@ const SCRIPT_MARKS = new Map([
 ]);
 const SCRIPT_END = ")";
 
-type OpenScript = { index: number; visibleTextAt: number };
+type OpenScript = { index: number; visibleTextAt: number; laidOutBefore: string | undefined };
 
 export type HtmlTextOptions = {
   // Word writes a soft line break as <br>; it continues the same paragraph.
@@ -97,6 +97,7 @@ type Collector = {
   // One entry per open cell, so a cell nested inside does not reset the one around it.
   cellHasText: boolean[];
   cellIndents: string[];
+  lastLaidOut: string | undefined;
   tablesInCells: boolean[];
   rowsInCellTables: number[];
   preDepth: number;
@@ -107,8 +108,13 @@ type Collector = {
 
 const isHidden = (state: Collector): boolean => state.hiddenDepth > 0;
 
+const isSpacing = (part: string): boolean => part.trim().length === 0;
+
+// The last part with anything to see is kept as parts are added, so no break looks back.
 const push = (state: Collector, text: string): void => {
-  if (!isHidden(state)) state.parts.push(text);
+  if (isHidden(state)) return;
+  state.parts.push(text);
+  if (!isSpacing(text)) state.lastLaidOut = text;
 };
 
 // A cell separator is shown like text, so a row of empty cells still ends its line.
@@ -126,7 +132,7 @@ const IN_CELL_ROW_SEPARATOR = " / ";
 
 const inCellTableBreak = (state: Collector, name: string): string => {
   const rows = state.rowsInCellTables.length - 1;
-  if (name !== "tr") return " ";
+  if (name !== "tr" || isHidden(state)) return " ";
   state.rowsInCellTables[rows] = (state.rowsInCellTables[rows] ?? 0) + 1;
   return state.rowsInCellTables[rows] > 1 ? IN_CELL_ROW_SEPARATOR : "";
 };
@@ -136,16 +142,7 @@ const blockBreak = (state: Collector, name: string): string => {
   if (state.cellHasText.at(-1) === false) return " ";
   const cellBreak = `\n${state.cellIndents.at(-1) ?? ""}`;
   // Nested blocks with nothing visible between them start one line, not one each.
-  return lastLaidOut(state) === cellBreak ? "" : cellBreak;
-};
-
-const isSpacing = (part: string): boolean => part.trim().length === 0;
-
-// Scanned from the end, so a long document does not pay for every part on each break.
-const lastLaidOut = (state: Collector): string | undefined => {
-  let index = state.parts.length - 1;
-  while (index >= 0 && isSpacing(state.parts[index] ?? "")) index -= 1;
-  return state.parts[index];
+  return state.lastLaidOut === cellBreak ? "" : cellBreak;
 };
 
 const openTableIn = (state: Collector, name: string): void => {
@@ -202,7 +199,11 @@ const markCheckbox = (state: Collector, name: string, attributes: Record<string,
 const openScript = (state: Collector, name: string): void => {
   const mark = SCRIPT_MARKS.get(name);
   if (mark === undefined) return;
-  state.scripts.push({ index: state.parts.length, visibleTextAt: state.visibleText });
+  state.scripts.push({
+    index: state.parts.length,
+    visibleTextAt: state.visibleText,
+    laidOutBefore: state.lastLaidOut,
+  });
   push(state, mark);
 };
 
@@ -210,7 +211,10 @@ const closeScript = (state: Collector, name: string): void => {
   const open = SCRIPT_MARKS.has(name) ? state.scripts.pop() : undefined;
   if (open === undefined) return;
   if (state.visibleText > open.visibleTextAt) push(state, SCRIPT_END);
-  else state.parts[open.index] = "";
+  else {
+    state.parts[open.index] = "";
+    state.lastLaidOut = open.laidOutBefore;
+  }
 };
 
 // Text seen in a cell nested inside counts for the cell around it too; hidden text never counts.
@@ -245,9 +249,16 @@ const onText = (state: Collector, text: string): void => {
   if (text.trim().length > 0) state.visibleText += 1;
   const cell = state.cellHasText.length - 1;
   if (cell >= 0 && text.trim().length > 0) state.cellHasText[cell] = true;
-  if (state.preDepth > 0 && cell < 0) state.parts.push(text);
-  else state.parts.push(text.replace(/\s+/g, " "));
+  if (state.preDepth > 0 && cell < 0) push(state, text);
+  else if (cell < 0) push(state, text.replace(/\s+/g, " "));
+  else push(state, escapeCellText(text.replace(/\s+/g, " "), state.rowsInCellTables.length > 0));
 };
+
+// Text in a cell cannot pass for a separator: \ | [ ] are escaped, and / inside a table in a cell.
+const CELL_SPECIALS = /[\\|[\]]/g;
+const IN_CELL_TABLE_SPECIALS = /[\\|[\]/]/g;
+const escapeCellText = (text: string, inCellTable: boolean): string =>
+  text.replace(inCellTable ? IN_CELL_TABLE_SPECIALS : CELL_SPECIALS, (special) => `\\${special}`);
 
 const collapseLines = (raw: string): string =>
   raw
@@ -263,6 +274,7 @@ const newCollector = (options: HtmlTextOptions): Collector => ({
   hiddenDepth: 0,
   cellHasText: [],
   cellIndents: [],
+  lastLaidOut: undefined,
   tablesInCells: [],
   rowsInCellTables: [],
   preDepth: 0,
