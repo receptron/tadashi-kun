@@ -1,6 +1,4 @@
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
-import mammoth from "mammoth";
 import {
   ALTERNATE_FIELD_MESSAGE,
   ALTERNATE_STRUCTURE_MESSAGE,
@@ -10,7 +8,9 @@ import {
   FIELD_SHAPE_MESSAGE,
   NOTE_REFERENCE_MESSAGE,
   SHIFTED_ROW_MESSAGE,
-} from "../src/core/wordCheckboxes.js";
+} from "../src/core/wordMessages.js";
+import { describe, it } from "node:test";
+import mammoth from "mammoth";
 import { CDATA_MESSAGE } from "../src/node/readDocument.js";
 import { LONG_NAMESPACE_MESSAGE } from "../src/node/wordParts.js";
 import { readDocumentText } from "../src/node/readDocument.js";

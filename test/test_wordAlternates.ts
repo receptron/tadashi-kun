@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { scanCheckboxes } from "../src/core/wordCheckboxes.js";
 import {
   ALTERNATE_STRUCTURE_MESSAGE,
   CHECKBOX_VALUE_MESSAGE,
   DELETED_MARK_MESSAGE,
   FIELD_SHAPE_MESSAGE,
   MOVED_MARK_MESSAGE,
-  scanCheckboxes,
-} from "../src/core/wordCheckboxes.js";
+} from "../src/core/wordMessages.js";
 import { readWordTree } from "../src/node/wordParts.js";
 
 const MAIN = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
@@ -422,6 +422,23 @@ describe("scanCheckboxes on moved paragraph marks", () => {
     );
   });
 
+  it("passes a moved mark in a comment or a note separator, which mammoth does not write", async () => {
+    const note = (kind: string, type: string) =>
+      `<w:${kind}s xmlns:w="${MAIN}"><w:${kind} w:id="0"${type}><w:p>${movedMark}</w:p></w:${kind}></w:${kind}s>`;
+    await expectProblem(
+      [
+        `<w:comments xmlns:w="${MAIN}"><w:comment w:id="0"><w:p>${movedMark}</w:p></w:comment></w:comments>`,
+        note("footnote", ' w:type="separator"'),
+        note("endnote", ' w:type="continuationSeparator"'),
+      ],
+      null,
+    );
+    await expectProblem(
+      [note("footnote", ""), note("endnote", ' w:type="normal"')],
+      MOVED_MARK_MESSAGE,
+    );
+  });
+
   it("passes moved-away text, and a moved mark kept only as history", async () => {
     await expectProblem(
       [
@@ -436,6 +453,25 @@ describe("scanCheckboxes on moved paragraph marks", () => {
         ),
       ],
       null,
+    );
+  });
+});
+
+describe("scanCheckboxes on moved marks in parts mammoth may still write", () => {
+  it("still refuses a moved mark where mammoth may write the part after all", async () => {
+    const movedMark = '<w:pPr><w:rPr><w:moveFrom w:id="1" w:author="a"/></w:rPr></w:pPr>';
+    const strict = "http://purl.oclc.org/ooxml/wordprocessingml/main";
+    const typed = (types: string) =>
+      `<w:footnotes xmlns:w="${MAIN}" xmlns:s="${strict}"><w:footnote w:id="1"${types}><w:p>${movedMark}</w:p></w:footnote></w:footnotes>`;
+    await expectProblem(
+      [
+        typed(' w:type="separator" s:type="normal"'),
+        typed(' s:type="normal" w:type="separator"'),
+        `<w:comment xmlns:w="${MAIN}"><w:body><w:p>${movedMark}</w:p></w:body></w:comment>`,
+        `<w:comment xmlns:w="${MAIN}"><w:footnote w:id="1"><w:p>${movedMark}</w:p></w:footnote></w:comment>`,
+        `<w:footnote xmlns:w="${MAIN}" w:type="separator"><w:footnote w:id="1"><w:p>${movedMark}</w:p></w:footnote></w:footnote>`,
+      ],
+      MOVED_MARK_MESSAGE,
     );
   });
 });
