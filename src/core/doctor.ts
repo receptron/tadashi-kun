@@ -1,3 +1,4 @@
+import { sentences } from "./sentences.js";
 import { chooseBackend, hasApiCredential, type BackendRequest } from "./backend.js";
 
 // Kept in step with "engines" in package.json; a test compares the two.
@@ -99,7 +100,7 @@ const silentLean = (leanPath: string): Item => ({
 const brokenLean = (problem: string): Item => ({
   name: "Lean",
   status: "missing",
-  lines: [`${problem}。このままでは Lean での確認で止まります`, SKIP_LEAN, LEAN_INSTALL],
+  lines: [sentences(problem, "このままでは Lean での確認で止まります"), SKIP_LEAN, LEAN_INSTALL],
 });
 
 const leanItem = (lean: LeanFound): Item => {

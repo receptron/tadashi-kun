@@ -14,32 +14,37 @@ export const fileErrorAdvice = (code: string | null): string => {
   return PATH_CODES.has(code) ? PATH_ADVICE : RETRY_ADVICE;
 };
 
-const adviceFor = (code: string | null): string => {
-  const advice = fileErrorAdvice(code);
-  return advice.length > 0 ? `。${advice}` : "";
-};
+const START_FRESH =
+  "新しく始めるときは文章のファイルを指定し、質問だけなら ask、検査までなら check を実行してください";
 
 export const unreadableStateMessage = (file: string, reason: string, code: string | null) =>
-  `保存ファイルを読み込めません: ${file}（${reason}）${adviceFor(code)}`;
+  sentences(`保存ファイルを読み込めません: ${file}（${reason}）`, fileErrorAdvice(code));
 
 export const missingStateMessage = (file: string): string =>
-  `保存ファイルが見つかりません: ${file}。保存ファイルの名前と場所を確かめてください。新しく始めるときは文章のファイルを指定し、質問だけなら ask、検査までなら check を実行してください`;
+  sentences(
+    `保存ファイルが見つかりません: ${file}`,
+    "保存ファイルの名前と場所を確かめてください",
+    START_FRESH,
+  );
 
 // A same-named save remembers the old text, so a re-saved document needs a name of its own.
 export const RESAVE_NOTE =
-  "保存し直した文章を調べるときは、.txt などの前の部分も新しい名前にして、そのファイルを指定して check を実行してください";
+  "保存し直した文章を調べるときは、.txt などの前の部分も新しい名前にして、そのファイルを指定してください（質問だけなら ask、検査までなら check を実行します）";
 
 export const unreadableDocumentMessage = (problem: string): string =>
   sentences(problem, RESAVE_NOTE);
 
 export const notAFileMessage = (file: string): string =>
-  `文章のファイルではありません: ${file}。文章を保存したファイル（.txt・.docx・.pdf など）を指定してください`;
+  sentences(
+    `文章のファイルではありません: ${file}`,
+    "文章を保存したファイル（.txt・.docx・.pdf など）を指定してください",
+  );
 
 export const missingSourceMessage = (file: string): string =>
-  `文章のファイルが見つかりません: ${file}。${PATH_ADVICE}`;
+  sentences(`文章のファイルが見つかりません: ${file}`, PATH_ADVICE);
 
 export const unreadableSourceMessage = (file: string, reason: string, code: string | null) =>
-  `文章のファイルを読み込めません: ${file}（${reason}）${adviceFor(code)}`;
+  sentences(`文章のファイルを読み込めません: ${file}（${reason}）`, fileErrorAdvice(code));
 
 const REINSTALL_ADVICE = "tadashi-kun を入れ直してください";
 
@@ -49,5 +54,5 @@ const DAMAGED_DICTIONARY_CODES = new Set(["ENOENT", "Z_DATA_ERROR", "Z_BUF_ERROR
 export const dictionaryMessage = (place: string, reason: string, code: string | null): string => {
   const damaged = code === null || DAMAGED_DICTIONARY_CODES.has(code);
   const advice = damaged ? REINSTALL_ADVICE : fileErrorAdvice(code);
-  return `形態素解析の辞書を読めませんでした（${place}）: ${reason}。${advice}`;
+  return sentences(`形態素解析の辞書を読めませんでした（${place}）: ${reason}`, advice);
 };
