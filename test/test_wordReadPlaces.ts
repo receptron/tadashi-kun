@@ -75,8 +75,8 @@ describe("dropsStoryText refuses text mammoth drops without a warning", () => {
     "a run inside a content control's properties": paragraph(
       `<w:sdt><w:sdtPr>${TEXT}</w:sdtPr><w:sdtContent/></w:sdt>`,
     ),
-    "a text element straight in a content control's properties": paragraph(
-      "<w:sdt><w:sdtPr><w:t>隠れた第2条</w:t></w:sdtPr><w:sdtContent/></w:sdt>",
+    "a text element straight in a content control, outside its content": paragraph(
+      "<w:sdt><w:sdtPr/><w:t>隠れた第2条</w:t><w:sdtContent/></w:sdt>",
     ),
     "a symbol inside run properties": paragraph(
       '<w:r><w:rPr><w:sym w:font="Symbol" w:char="F0A3"/></w:rPr></w:r>',
