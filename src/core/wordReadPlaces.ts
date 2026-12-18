@@ -41,12 +41,23 @@ const isMain = (name: XmlName, local: string): boolean =>
   MAIN_NAMESPACES.has(name.namespace) && name.local === local;
 const isCompatibility = (name: XmlName, local: string): boolean =>
   name.namespace === MARKUP_COMPATIBILITY && name.local === local;
-const keyOf = (name: XmlName): string => `{${name.namespace}}${name.local}`;
+// mammoth reads both Word namespaces as one, so a strict and a transitional body are the same name.
+const keyOf = (name: XmlName): string =>
+  MAIN_NAMESPACES.has(name.namespace) ? `{w}${name.local}` : `{${name.namespace}}${name.local}`;
 
 // read: mammoth reads it. unread: mammoth drops it with whatever it holds. choice: Word's own
 // branch of alternate content, which the alternate-content check compares with mammoth's.
 type Place = "read" | "unread" | "choice";
-type Frame = { name: XmlName; place: Place; inParagraph: boolean; seen: Set<string> };
+// A table cell mammoth merges into the one above; it keeps the span and drops what the cell holds.
+type Cell = { continues: boolean; holdsContent: boolean };
+type Frame = {
+  name: XmlName;
+  place: Place;
+  inParagraph: boolean;
+  seen: Set<string>;
+  cells: Cell[];
+};
+export type StoryRole = "document" | "footnotes" | "endnotes" | "comments";
 type Attributes = Record<string, string>;
 
 const isSeparator = (attributes: Attributes): boolean =>
@@ -71,8 +82,14 @@ const readsChild = (parent: Frame, child: XmlName, attributes: Attributes): bool
 };
 
 // A picture's content is placed by the paragraph around it; outside a paragraph mammoth drops it.
-const placeOf = (parent: Frame | undefined, child: XmlName, attributes: Attributes): Place => {
-  if (parent === undefined) return "read";
+// Each part is read for its role, so a root of another kind is not read at all.
+const placeOf = (
+  parent: Frame | undefined,
+  child: XmlName,
+  attributes: Attributes,
+  role: StoryRole,
+): Place => {
+  if (parent === undefined) return isMain(child, role) ? "read" : "unread";
   if (parent.place !== "read") return parent.place;
   if (isCompatibility(parent.name, "AlternateContent") && isCompatibility(child, "Choice"))
     return "choice";
@@ -90,31 +107,66 @@ const isShownText = (frame: Frame | undefined, text: string): boolean => {
   );
 };
 
-const opened = (parent: Frame | undefined, name: XmlName, attributes: Attributes): Frame => {
+const isContinuation = (attributes: Attributes): boolean => {
+  const values = attributeValues(attributes, "val", MAIN_NAMESPACES);
+  return values.length === 0 || values.some((value) => value === "" || value === "continue");
+};
+
+const markMerge = (frames: Frame[], name: XmlName, attributes: Attributes): void => {
+  const [cell, properties] = frames.slice(-2);
+  if (!isMain(name, "vMerge") || properties === undefined || !isMain(properties.name, "tcPr"))
+    return;
+  const own = isMain(cell.name, "tc") ? cell.cells.at(-1) : undefined;
+  if (own !== undefined && isContinuation(attributes)) own.continues = true;
+};
+
+const opened = (frames: Frame[], name: XmlName, attributes: Attributes, role: StoryRole): Frame => {
+  const parent = frames.at(-1);
+  const cells = parent?.cells ?? [];
   const frame = {
     name,
-    place: placeOf(parent, name, attributes),
+    place: placeOf(parent, name, attributes, role),
     inParagraph: (parent?.inParagraph ?? false) || isMain(name, "p"),
     seen: new Set<string>(),
+    cells: isMain(name, "tc") ? [...cells, { continues: false, holdsContent: false }] : cells,
   };
   parent?.seen.add(keyOf(name));
   return frame;
 };
 
+// Only shown text counts: a deletion or a field's instruction is not shown in the cell anyway.
+const isReadContent = (frame: Frame, text: string): boolean =>
+  frame.place === "read" && isMain(frame.name, "t") && text.trim() !== "";
+
+const closesDroppedCell = (frame: Frame | undefined): boolean => {
+  const cell = frame !== undefined && isMain(frame.name, "tc") ? frame.cells.at(-1) : undefined;
+  return cell !== undefined && cell.continues && cell.holdsContent;
+};
+
 // Permits text only where mammoth reads it: in w:t and its kin, inside elements whose children
 // mammoth reads. Anything else is refused, as mammoth drops it without a warning.
-export const dropsStoryText = (part: unknown): boolean => {
+export const dropsStoryText = (part: unknown, role: StoryRole): boolean => {
   const frames: Frame[] = [];
   const found = { any: false };
+  const holdContent = (frame: Frame): void =>
+    frame.cells.forEach((cell) => void (cell.holdsContent = true));
   walkXmlTree(part, {
     onOpen: (name, attributes) => {
-      const frame = opened(frames.at(-1), name, attributes);
-      if (frame.place === "unread" && isMain(name, "sym")) found.any = true;
+      markMerge(frames, name, attributes);
+      const frame = opened(frames, name, attributes, role);
+      if (isMain(name, "sym")) {
+        if (frame.place === "unread") found.any = true;
+        else holdContent(frame);
+      }
       frames.push(frame);
     },
-    onClose: () => void frames.pop(),
+    onClose: () => {
+      if (closesDroppedCell(frames.pop())) found.any = true;
+    },
     onText: (text) => {
-      if (isShownText(frames.at(-1), text)) found.any = true;
+      const frame = frames.at(-1);
+      if (isShownText(frame, text)) found.any = true;
+      else if (frame !== undefined && isReadContent(frame, text)) holdContent(frame);
     },
   });
   return found.any;

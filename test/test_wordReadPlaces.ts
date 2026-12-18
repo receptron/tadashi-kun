@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { DROPPED_TEXT_MESSAGE, dropsStoryText } from "../src/core/wordReadPlaces.js";
+import {
+  DROPPED_TEXT_MESSAGE,
+  dropsStoryText,
+  type StoryRole,
+} from "../src/core/wordReadPlaces.js";
 import { readDocument } from "../src/node/readDocument.js";
 import { readWordTree } from "../src/node/wordParts.js";
 import { inFolder, MAIN, refusesWith, wordWith } from "./wordFiles.js";
@@ -14,8 +18,13 @@ const SHAPES = "http://schemas.microsoft.com/office/word/2010/wordprocessingShap
 const part = (body: string): string =>
   `<w:document xmlns:w="${MAIN}"><w:body>${body}</w:body></w:document>`;
 const dropsIn = async (body: string): Promise<boolean> =>
-  dropsStoryText(await readWordTree(part(body)));
+  dropsStoryText(await readWordTree(part(body)), "document");
 const TEXT = "<w:r><w:t>隠れた第2条</w:t></w:r>";
+const STRICT = "http://purl.oclc.org/ooxml/wordprocessingml/main";
+const cell = (properties: string, inside: string): string =>
+  `<w:tc><w:tcPr>${properties}</w:tcPr>${inside}</w:tc>`;
+const mergedTable = (below: string): string =>
+  `<w:tbl><w:tr>${cell('<w:vMerge w:val="restart"/>', paragraph(""))}</w:tr><w:tr>${below}</w:tr></w:tbl>`;
 const paragraph = (inside: string): string =>
   `<w:p><w:r><w:t>第1条 前。</w:t></w:r>${inside}</w:p>`;
 const box = (inside: string): string => `<w:txbxContent><w:p>${inside}</w:p></w:txbxContent>`;
@@ -53,6 +62,9 @@ describe("dropsStoryText passes text where mammoth reads it", () => {
     "properties, bookmarks and proofing marks holding only spaces": `<w:p><w:pPr><w:jc w:val="left"/></w:pPr><w:bookmarkStart w:id="0" w:name="a"> </w:bookmarkStart><w:proofErr w:type="spellStart"/>${TEXT}<w:bookmarkEnd w:id="0"/></w:p>`,
     "a symbol in a run": paragraph('<w:r><w:sym w:font="Symbol" w:char="F0A3"/></w:r>'),
     "an empty body": "",
+    "an empty cell merged into the one above, and a cell that starts a merge": mergedTable(
+      cell("<w:vMerge/>", "<w:p/>") + cell('<w:vMerge w:val="restart"/>', paragraph("")),
+    ),
     "a text box picture in a link, an insertion and a content control": paragraph(
       `<w:hyperlink>${vmlBox(TEXT)}</w:hyperlink><w:ins>${vmlBox(TEXT)}</w:ins><w:sdt><w:sdtContent>${vmlBox(TEXT)}</w:sdtContent></w:sdt>`,
     ),
@@ -78,44 +90,77 @@ describe("dropsStoryText in the other story parts", () => {
   it("passes a comment and a footnote holding text", async () => {
     const comments = `<w:comments xmlns:w="${MAIN}"><w:comment w:id="0">${paragraph(TEXT)}</w:comment></w:comments>`;
     const notes = `<w:footnotes xmlns:w="${MAIN}"><w:footnote w:id="1">${paragraph(TEXT)}</w:footnote></w:footnotes>`;
-    assert.equal(dropsStoryText(await readWordTree(comments)), false);
-    assert.equal(dropsStoryText(await readWordTree(notes)), false);
+    assert.equal(dropsStoryText(await readWordTree(comments), "comments"), false);
+    assert.equal(dropsStoryText(await readWordTree(notes), "footnotes"), false);
   });
   it("passes every note and comment, not only the first", async () => {
     const two = (parts: string, entry: string): string =>
       `<w:${parts} xmlns:w="${MAIN}"><w:${entry} w:id="1">${paragraph(TEXT)}</w:${entry}><w:${entry} w:id="2">${paragraph(TEXT)}</w:${entry}></w:${parts}>`;
-    const pairs = [
+    const pairs: [StoryRole, string][] = [
       ["footnotes", "footnote"],
       ["endnotes", "endnote"],
       ["comments", "comment"],
     ];
     const drops = await Promise.all(
-      pairs.map(async ([parts, entry]) => dropsStoryText(await readWordTree(two(parts, entry)))),
+      pairs.map(async ([parts, entry]) =>
+        dropsStoryText(await readWordTree(two(parts, entry)), parts),
+      ),
     );
     assert.deepEqual(drops, [false, false, false]);
   });
   it("refuses text in a footnote or endnote separator line, which mammoth skips", async () => {
     const notes = (parts: string, entry: string, type: string): string =>
       `<w:${parts} xmlns:w="${MAIN}"><w:${entry} w:type="${type}" w:id="0">${paragraph(TEXT)}</w:${entry}></w:${parts}>`;
-    const kinds = [
+    const kinds: [StoryRole, string][] = [
       ["footnotes", "footnote"],
       ["endnotes", "endnote"],
     ];
     const types = ["separator", "continuationSeparator", "normal"];
     const drops = await Promise.all(
       kinds.flatMap(([parts, entry]) =>
-        types.map(async (type) => dropsStoryText(await readWordTree(notes(parts, entry, type)))),
+        types.map(async (type) =>
+          dropsStoryText(await readWordTree(notes(parts, entry, type)), parts),
+        ),
       ),
     );
     assert.deepEqual(drops, [true, true, false, true, true, false]);
   });
   it("refuses a text box picture straight in a footnote, outside its paragraphs", async () => {
     const notes = `<w:footnotes xmlns:w="${MAIN}"><w:footnote w:id="1">${paragraph("")}${picture(TEXT)}</w:footnote></w:footnotes>`;
-    assert.equal(dropsStoryText(await readWordTree(notes)), true);
+    assert.equal(dropsStoryText(await readWordTree(notes), "footnotes"), true);
   });
   it("refuses dropped text in a comment", async () => {
     const comments = `<w:comments xmlns:w="${MAIN}"><w:comment w:id="0">${paragraph(`<w:proofErr>${TEXT}</w:proofErr>`)}</w:comment></w:comments>`;
-    assert.equal(dropsStoryText(await readWordTree(comments)), true);
+    assert.equal(dropsStoryText(await readWordTree(comments), "comments"), true);
+  });
+});
+
+describe("dropsStoryText reads each part for its role", () => {
+  const story = (root: string, entry: string): string =>
+    `<w:${root} xmlns:w="${MAIN}"><w:${entry} w:id="1">${paragraph(TEXT)}</w:${entry}></w:${root}>`;
+  const entries: [StoryRole, string][] = [
+    ["footnotes", "footnote"],
+    ["endnotes", "endnote"],
+    ["comments", "comment"],
+  ];
+  it("refuses a part whose root is of another kind", async () => {
+    const drops = await Promise.all(
+      entries.map(async ([role]) => {
+        const other = entries.find(([kind]) => kind !== role) ?? entries[0];
+        return dropsStoryText(await readWordTree(story(other[0], other[1])), role);
+      }),
+    );
+    assert.deepEqual(drops, [true, true, true]);
+    const notesAsDocument = await readWordTree(story("footnotes", "footnote"));
+    assert.equal(dropsStoryText(notesAsDocument, "document"), true);
+  });
+  it("refuses text under a child each part does not read", async () => {
+    const drops = await Promise.all(
+      entries.map(async ([role]) => dropsStoryText(await readWordTree(story(role, "body")), role)),
+    );
+    assert.deepEqual(drops, [true, true, true]);
+    const document = `<w:document xmlns:w="${MAIN}"><w:background>${paragraph(TEXT)}</w:background></w:document>`;
+    assert.equal(dropsStoryText(await readWordTree(document), "document"), true);
   });
 });
 
@@ -158,6 +203,16 @@ describe("dropsStoryText refuses text mammoth drops without a warning", () => {
       `<w:r><mc:AlternateContent xmlns:mc="${MARKUP}"><mc:Fallback><w:t>見える</w:t></mc:Fallback><mc:Fallback><w:t>隠れた第2条</w:t></mc:Fallback></mc:AlternateContent></w:r>`,
     ),
     "a second body": `${paragraph("")}</w:body><w:body>${paragraph(TEXT)}`,
+    "a second body in the other Word namespace": `${paragraph("")}</w:body><s:body xmlns:s="${STRICT}"><s:p><s:r><s:t>隠れた第2条</s:t></s:r></s:p></s:body><w:body>`,
+    "text in a cell merged into the one above": mergedTable(
+      cell('<w:vMerge w:val="continue"/>', `<w:p>${TEXT}</w:p>`),
+    ),
+    "text in a cell merged into the one above, with no value": mergedTable(
+      cell("<w:vMerge/>", `<w:p>${TEXT}</w:p>`),
+    ),
+    "a symbol in a cell merged into the one above": mergedTable(
+      cell("<w:vMerge/>", '<w:p><w:r><w:sym w:font="Symbol" w:char="F0A3"/></w:r></w:p>'),
+    ),
   };
   Object.entries(dropped).forEach(([name, body]) => {
     it(name, async () => assert.equal(await dropsIn(body), true));

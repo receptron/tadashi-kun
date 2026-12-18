@@ -40,7 +40,7 @@ import {
 } from "../core/wordMessages.js";
 import { wordLayoutDocument } from "../core/wordLayoutTree.js";
 import { hasCdataSection } from "../core/xmlCdata.js";
-import { DROPPED_TEXT_MESSAGE, dropsStoryText } from "../core/wordReadPlaces.js";
+import { DROPPED_TEXT_MESSAGE, dropsStoryText, type StoryRole } from "../core/wordReadPlaces.js";
 import { hasUnreadShapeText, SHAPE_TEXT_MESSAGE } from "../core/wordShapes.js";
 import { hasStyledScript, STYLED_SCRIPT_MESSAGE } from "../core/wordStyles.js";
 import {
@@ -123,24 +123,26 @@ export const CDATA_MESSAGE =
   "Word ファイルの中に、変換の道具が読み飛ばす書き方（CDATA）の文字があって読めません。Word で開いて保存し直してから使ってください";
 
 // mammoth keeps hidden text, so the parts it reads text from are checked first.
-const storyCheck = async (xml: string): Promise<PartCheck> => {
-  const tree = await readWordTree(xml);
-  if (hasHiddenText(tree)) return { problem: HIDDEN_TEXT_MESSAGE, checkboxes: NO_CHECKBOXES };
-  // mammoth's reader drops CDATA text, which Word reads.
-  if (hasCdataSection(xml)) return { problem: CDATA_MESSAGE, checkboxes: NO_CHECKBOXES };
-  if (hasUnreadShapeText(tree)) return { problem: SHAPE_TEXT_MESSAGE, checkboxes: NO_CHECKBOXES };
-  const { problem, tally } = scanCheckboxes(tree);
-  return {
-    problem,
-    checkboxes: tally,
-    mergesRows: hasRowMerge(tree),
-    dropsText: dropsStoryText(tree),
+const storyCheck =
+  (role: StoryRole) =>
+  async (xml: string): Promise<PartCheck> => {
+    const tree = await readWordTree(xml);
+    if (hasHiddenText(tree)) return { problem: HIDDEN_TEXT_MESSAGE, checkboxes: NO_CHECKBOXES };
+    // mammoth's reader drops CDATA text, which Word reads.
+    if (hasCdataSection(xml)) return { problem: CDATA_MESSAGE, checkboxes: NO_CHECKBOXES };
+    if (hasUnreadShapeText(tree)) return { problem: SHAPE_TEXT_MESSAGE, checkboxes: NO_CHECKBOXES };
+    const { problem, tally } = scanCheckboxes(tree);
+    return {
+      problem,
+      checkboxes: tally,
+      mergesRows: hasRowMerge(tree),
+      dropsText: dropsStoryText(tree, role),
+    };
   };
-};
 
 // mammoth does not show comments, so a box in one would only be counted, never read.
 const commentsCheck = async (xml: string): Promise<PartCheck> => {
-  const story = await storyCheck(xml);
+  const story = await storyCheck("comments")(xml);
   const boxes = story.checkboxes.ticked + story.checkboxes.clear;
   if (story.problem !== null || boxes === 0) return story;
   return { problem: CHECKBOX_VALUE_MESSAGE, checkboxes: NO_CHECKBOXES };
@@ -156,9 +158,9 @@ const stylesCheck = async (xml: string): Promise<PartCheck> => {
 // Comments first, so a box there is named as such before a count elsewhere could balance it.
 const partChecks = (paths: WordPartPaths): [string, (xml: string) => Promise<PartCheck>][] => [
   [paths.comments, commentsCheck],
-  ...[paths.mainDocument, paths.footnotes, paths.endnotes].map(
-    (path): [string, (xml: string) => Promise<PartCheck>] => [path, storyCheck],
-  ),
+  [paths.mainDocument, storyCheck("document")],
+  [paths.footnotes, storyCheck("footnotes")],
+  [paths.endnotes, storyCheck("endnotes")],
   [paths.styles, stylesCheck],
 ];
 
