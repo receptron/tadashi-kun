@@ -17,6 +17,7 @@ import { markdownToReading } from "../src/core/markdownText.js";
 import { compareSource, sourceDigest } from "../src/core/sourceChange.js";
 import { stateSchema } from "../src/core/state.js";
 import { childEnv, cli, ENOUGH_REPLIES, replies, runCli, runCliWithInput } from "./cliRun.js";
+import { assertInOrder } from "./cliFakes.js";
 import { examplePath, fixturePath, loadExample } from "./helpers.js";
 
 describe("tadashi-kun verify", () => {
@@ -110,6 +111,7 @@ describe("saved work", () => {
       assert.equal(result.status, 2);
       assert.match(result.stdout, /文章か並び方が、保存したときから変わっています/);
       assert.match(result.stderr, /上書きしないよう止めました/);
+      assert.doesNotMatch(result.stdout, /ファイルから読み取った条文/);
       assert.equal(readFileSync(state, "utf8"), before);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -196,7 +198,8 @@ describe("saved work", () => {
       const before = readFileSync(state, "utf8");
       const result = runCliWithInput("n\n", "check", source, "--no-lean");
       assert.equal(result.status, 2, result.stderr);
-      assert.match(result.stdout, /やめました/);
+      assert.match(result.stdout, /やめました。保存済みのものはそのままです/);
+      assert.doesNotMatch(result.stdout, /ファイルから読み取った条文/);
       assert.equal(readFileSync(state, "utf8"), before);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -353,7 +356,7 @@ describe("saved work", () => {
         const result = spawnSync(
           process.execPath,
           ["--import", "tsx", cli, "check", source, "--llm", "claude", "--no-lean"],
-          { encoding: "utf8", env, input: `2\n${"y\n".repeat(ENOUGH_REPLIES)}` },
+          { encoding: "utf8", env, input: `y\n2\n${"y\n".repeat(ENOUGH_REPLIES)}` },
         );
         assert.notEqual(result.status, 2, result.stderr);
         const saved = stateSchema.parse(
@@ -384,7 +387,7 @@ describe("saved work", () => {
       try {
         writeFileSync(source, editedText);
         const rerun = run(
-          `y\n2\n${"y\n".repeat(ENOUGH_REPLIES)}`,
+          `y\ny\n2\n${"y\n".repeat(ENOUGH_REPLIES)}`,
           "check",
           state,
           "--llm",
@@ -392,6 +395,13 @@ describe("saved work", () => {
           "--no-lean",
         );
         assert.equal(rerun.status, 1, rerun.stderr);
+        const order = [
+          "捨てて",
+          "ファイルから読み取った条文",
+          "言語モデルに送って進めますか？ [Y/n]",
+        ];
+        assertInOrder(rerun.stdout, order);
+        assert.equal(rerun.stdout.split(order[2]).length - 1, 1, "asked once for every request");
         const saved: unknown = JSON.parse(readFileSync(state, "utf8"));
         assert.equal(Object(saved).sourceDigest, sourceDigest(editedText));
         const answers: unknown = Object(saved).answers;
@@ -488,7 +498,7 @@ describe("saved work", () => {
       };
       try {
         writeFileSync(source, editedText);
-        const input = `y\n2\n${"y\n".repeat(ENOUGH_REPLIES)}`;
+        const input = `y\ny\n2\n${"y\n".repeat(ENOUGH_REPLIES)}`;
         const result = spawnSync(
           process.execPath,
           ["--import", "tsx", cli, "check", state, "--llm", "claude", "--no-lean"],
@@ -501,6 +511,14 @@ describe("saved work", () => {
         const answers: unknown = Object(saved).answers;
         assert.ok(Array.isArray(answers));
         assert.ok(answers.some((answer: unknown) => Object(answer).answer === "上司"));
+        assert.equal(stateSchema.parse(saved).progress, undefined);
+        const retry = spawnSync(
+          process.execPath,
+          ["--import", "tsx", cli, "formalize", state, "--llm", "claude"],
+          { encoding: "utf8", env, input: "n\n" },
+        );
+        assert.equal(retry.status, 0, retry.stderr);
+        assert.ok(retry.stdout.includes("言語モデルに送って進めますか？ [Y/n]"), retry.stdout);
       } finally {
         rmSync(dir, { recursive: true, force: true });
         rmSync(fake, { recursive: true, force: true });

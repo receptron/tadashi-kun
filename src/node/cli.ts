@@ -20,11 +20,19 @@ import {
 } from "../core/sourceChange.js";
 import { emptyState, stateSchema, type State } from "../core/state.js";
 import { doctorReport, type LeanFound } from "../core/doctor.js";
+import { splitArticles } from "../core/articles.js";
+import {
+  articleListLines,
+  NOTHING_SENT_MESSAGE,
+  SEND_ARTICLES_QUESTION,
+} from "../core/articleList.js";
 import { findLean, locateLean, runLean } from "./lean.js";
 import { readDocument, UnreadableDocument } from "./readDocument.js";
 import { siblingSourcePath } from "./sourcePath.js";
 import { replaceFile } from "./stateFile.js";
 import { createGenerator, isClaudeAvailable, type GenerateJson } from "./llm.js";
+import { askedBeforeFirstSend, isSendDeclined } from "./sendGate.js";
+import { textToRestore } from "../core/declineRestore.js";
 import { askStep, exitCodeFor, formalizeStep, verifyStep, type Deps, type Io } from "./pipeline.js";
 import { createTerminalIo } from "./terminal.js";
 import { createTokenizer } from "./tokenizer.js";
@@ -96,14 +104,16 @@ const readStateText = async (paths: Paths): Promise<string | null> => {
   }
 };
 
-const loadState = async (paths: Paths): Promise<State> => {
-  const raw = await readStateText(paths);
-  if (raw === null) return emptyState(path.basename(paths.source));
-  return stateSchema.parse(JSON.parse(raw));
-};
+const parseState = (paths: Paths, raw: string | null): State =>
+  raw === null ? emptyState(path.basename(paths.source)) : stateSchema.parse(JSON.parse(raw));
 
-const saveState = (paths: Paths, state: State): Promise<void> =>
-  replaceFile(paths.state, `${JSON.stringify(state, null, 2)}\n`);
+type Written = { text: string | null };
+
+const saveState = (paths: Paths, state: State, written: Written): Promise<void> => {
+  const text = `${JSON.stringify(state, null, 2)}\n`;
+  written.text = text;
+  return replaceFile(paths.state, text);
+};
 
 const sourcePath = (paths: Paths, state: State): string =>
   paths.source !== ""
@@ -237,11 +247,45 @@ const refuseEarly = (plan: StepPlan, state: State, source: SourceRead, values: O
     throw new Error("論理式に直すには言語モデルが要ります（--no-llm は使えません）");
 };
 
-const buildDeps = async (plan: StepPlan, values: Options, io: Io, paths: Paths): Promise<Deps> => ({
+const sendsToModel = (plan: StepPlan, values: Options): boolean =>
+  plan.formalize || (plan.ask && !values["no-llm"]);
+
+// Text a converter dropped without a warning cannot be caught here, so the reader sees what was read.
+const showArticles = (
+  plan: StepPlan,
+  command: Command,
+  source: SourceRead,
+  values: Options,
+  io: Io,
+): void => {
+  if (source.text === null || (!plan.ask && !plan.formalize && command !== "check")) return;
+  const mayAsk = sendsToModel(plan, values) && !values.yes;
+  articleListLines(splitArticles(source.text), mayAsk).forEach((line) => io.print(line));
+};
+
+const stopped = (command: Command, message: string, io: Io): number => {
+  io.print(message);
+  return command === "check" ? CANCELLED_CHECK_EXIT_CODE : 0;
+};
+
+const gatedLlm = (values: Options, io: Io): GenerateJson | null => {
+  const generate = createLlm(values);
+  return generate === null
+    ? null
+    : askedBeforeFirstSend(generate, () => io.confirm(SEND_ARTICLES_QUESTION));
+};
+
+const buildDeps = async (
+  plan: StepPlan,
+  values: Options,
+  io: Io,
+  paths: Paths,
+  written: Written,
+): Promise<Deps> => ({
   io,
-  save: (state) => saveState(paths, withSourceFile(paths, state)),
+  save: (state) => saveState(paths, withSourceFile(paths, state), written),
   tokenize: plan.ask ? await createTokenizer() : () => [],
-  generate: plan.ask || plan.formalize ? createLlm(values) : null,
+  generate: plan.ask || plan.formalize ? gatedLlm(values, io) : null,
   runLean: plan.verify ? createLeanRunner(values, io.print) : null,
 });
 
@@ -251,26 +295,60 @@ const runSteps = async (
   source: SourceRead,
   state: State,
   deps: Deps,
+  written: Written,
 ): Promise<number> => {
   const text = plan.ask || plan.formalize ? requireText(source) : "";
   const asked = plan.ask
     ? withSourceFile(paths, await askStep(text, state, deps, source.layout))
     : state;
-  if (plan.ask) await saveState(paths, asked);
+  if (plan.ask) await saveState(paths, asked, written);
   const formalized = plan.formalize
     ? withSourceFile(paths, await formalizeStep(text, asked, deps, source.layout))
     : asked;
-  if (plan.formalize) await saveState(paths, formalized);
+  if (plan.formalize) await saveState(paths, formalized, written);
   return plan.verify ? exitCodeFor(await verifyStep(formalized, deps)) : 0;
+};
+
+const countingChoices = (io: Io): { io: Io; choicesMade: () => number } => {
+  const counter = { made: 0 };
+  const choose: Io["choose"] = async (question, options) => {
+    const choice = await io.choose(question, options);
+    counter.made += 1;
+    return choice;
+  };
+  return { io: { ...io, choose }, choicesMade: () => counter.made };
+};
+
+const currentText = async (paths: Paths): Promise<string | null> => {
+  try {
+    return await readFile(paths.state, "utf8");
+  } catch {
+    return null;
+  }
+};
+
+const declined = async (
+  command: Command,
+  paths: Paths,
+  files: { before: string | null; written: Written; choicesMade: number },
+  io: Io,
+): Promise<number> => {
+  const { before, written, choicesMade } = files;
+  const current = await currentText(paths);
+  const restore = textToRestore({ before, lastWritten: written.text, current, choicesMade });
+  if (restore !== null) await replaceFile(paths.state, restore);
+  return stopped(command, NOTHING_SENT_MESSAGE, io);
 };
 
 const runCommand = async (
   command: Command,
   paths: Paths,
   values: Options,
-  io: Io,
+  terminal: Io,
 ): Promise<number> => {
-  const state = await loadState(paths);
+  const before = await readStateText(paths);
+  const state = parseState(paths, before);
+  const { io, choicesMade } = countingChoices(terminal);
   const source = await readSource(sourcePath(paths, state));
   const status = compareSource(state.sourceDigest, source.text, source.layout);
   const plan = planSteps(command, state, status, !values["no-llm"]);
@@ -278,12 +356,19 @@ const runCommand = async (
   reportUnreadable(source, io);
   reportSourceChange(status, command, state, io);
   refuseEarly(plan, state, source, values);
-  if (!(await confirmDiscard(plan, paths, values, io))) {
-    io.print("やめました。保存済みのものはそのままです。");
-    return command === "check" ? CANCELLED_CHECK_EXIT_CODE : 0;
-  }
+  if (!(await confirmDiscard(plan, paths, values, io)))
+    return stopped(command, "やめました。保存済みのものはそのままです。", io);
   reportReuse(plan, command, state, io);
-  return runSteps(plan, paths, source, state, await buildDeps(plan, values, io, paths));
+  showArticles(plan, command, source, values, io);
+  const written: Written = { text: null };
+  const deps = await buildDeps(plan, values, io, paths, written);
+  try {
+    return await runSteps(plan, paths, source, state, deps, written);
+  } catch (error) {
+    if (isSendDeclined(error))
+      return declined(command, paths, { before, written, choicesMade: choicesMade() }, io);
+    throw error;
+  }
 };
 
 const DOCTOR_USAGE = `使い方: tadashi-kun doctor [--llm auto|api|claude] [--lean <パス>]
