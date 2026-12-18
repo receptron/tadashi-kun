@@ -6,6 +6,7 @@ import { describe, it } from "node:test";
 import { NOTHING_SENT_MESSAGE, SEND_ARTICLES_QUESTION } from "../src/core/articleList.js";
 import { calledIn, envWith, inTempDir, markingClaude, SHEBANG_SKIP } from "./cliFakes.js";
 import { cli, ENOUGH_REPLIES, runCliWithInput } from "./cliRun.js";
+import { sourceDigest } from "../src/core/sourceChange.js";
 import { examplePath } from "./helpers.js";
 
 const HEADER = "ファイルから読み取った条文（";
@@ -115,4 +116,51 @@ describe("what comes before the send question", () => {
       assert.ok(!result.stdout.includes("\r"));
     });
   });
+});
+
+describe("declining at a section after resuming", () => {
+  const longText = Array.from(
+    { length: 120 },
+    (_, index) => `第${index + 1}条 社員は、出張の前に上司へ申請し、承認を得なければならない。`,
+  ).join("\n");
+
+  it(
+    "asks after the resume question, stops, and leaves the saved file as it was",
+    SHEBANG_SKIP,
+    () => {
+      inTempDir((dir) => {
+        const source = path.join(dir, "long.txt");
+        const state = path.join(dir, "long.tadashi.json");
+        writeFileSync(source, `${longText}\n`);
+        const progress = { questions: [], sectionsRead: 1, sectionCount: 2, byModel: true };
+        const saved = {
+          version: 1,
+          sourceFile: "long.txt",
+          sourceDigest: sourceDigest(longText),
+          answers: [],
+          formalization: null,
+          progress,
+        };
+        writeFileSync(state, JSON.stringify(saved));
+        const before = readFileSync(state, "utf8");
+        const result = runWith(
+          envWith(markingClaude(dir)),
+          "y\nn\n",
+          "ask",
+          source,
+          "--llm",
+          "claude",
+        );
+        assert.equal(result.status, 0, result.stderr);
+        assert.ok(
+          result.stdout.indexOf("前回の続きから始めますか？") < result.stdout.indexOf(ASKED),
+          result.stdout,
+        );
+        assert.equal(count(result.stdout, ASKED), 1);
+        assert.ok(result.stdout.includes(NOTHING_SENT_MESSAGE), result.stdout);
+        assert.equal(existsSync(calledIn(dir)), false);
+        assert.equal(readFileSync(state, "utf8"), before);
+      });
+    },
+  );
 });

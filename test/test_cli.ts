@@ -110,6 +110,7 @@ describe("saved work", () => {
       assert.equal(result.status, 2);
       assert.match(result.stdout, /文章か並び方が、保存したときから変わっています/);
       assert.match(result.stderr, /上書きしないよう止めました/);
+      assert.doesNotMatch(result.stdout, /ファイルから読み取った条文/);
       assert.equal(readFileSync(state, "utf8"), before);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -196,7 +197,8 @@ describe("saved work", () => {
       const before = readFileSync(state, "utf8");
       const result = runCliWithInput("n\n", "check", source, "--no-lean");
       assert.equal(result.status, 2, result.stderr);
-      assert.match(result.stdout, /やめました/);
+      assert.match(result.stdout, /やめました。保存済みのものはそのままです/);
+      assert.doesNotMatch(result.stdout, /ファイルから読み取った条文/);
       assert.equal(readFileSync(state, "utf8"), before);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -392,6 +394,18 @@ describe("saved work", () => {
           "--no-lean",
         );
         assert.equal(rerun.status, 1, rerun.stderr);
+        const order = [
+          "捨てて",
+          "ファイルから読み取った条文",
+          "言語モデルに送って進めますか？ [Y/n]",
+        ];
+        const at = order.map((part) => rerun.stdout.indexOf(part));
+        assert.deepEqual(
+          [...at].sort((a, b) => a - b),
+          at,
+          rerun.stdout,
+        );
+        assert.equal(rerun.stdout.split(order[2]).length - 1, 1, "asked once for every request");
         const saved: unknown = JSON.parse(readFileSync(state, "utf8"));
         assert.equal(Object(saved).sourceDigest, sourceDigest(editedText));
         const answers: unknown = Object(saved).answers;
