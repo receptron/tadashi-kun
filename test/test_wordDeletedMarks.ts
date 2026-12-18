@@ -164,6 +164,7 @@ const markedParts = (layout: string | null): unknown => {
 };
 const twoCells = (first: string, second: string): string =>
   `<w:tbl><w:tblGrid><w:gridCol/><w:gridCol/></w:tblGrid><w:tr><w:tc>${first}</w:tc><w:tc>${second}</w:tc></w:tr></w:tbl><w:p/>`;
+const BARE_TABLE = `<w:tbl><w:tr><w:tc>${said("表")}</w:tc></w:tr></w:tbl>`;
 const control = (inside: string): string =>
   `<w:sdt><w:sdtPr/><w:sdtContent>${inside}</w:sdtContent></w:sdt>`;
 const NOTE_REFERENCE =
@@ -334,7 +335,7 @@ describe("readDocument layout for a deleted mark in a note or comment", () => {
       [
         deleted() + deleted(),
         deleted() + deleted() + "<w:p/>",
-        deleted() + twoCells(said("表"), said("他")) + twoCells(said("表"), said("他")),
+        deleted() + BARE_TABLE + BARE_TABLE,
       ].map(async (body) => scanCheckboxes(await readWordTree(part(body))).unmergedMarks),
     );
     assert.deepEqual(counts, [2, 0, 1]);
