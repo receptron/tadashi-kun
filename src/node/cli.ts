@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { statSync } from "node:fs";
-import { access, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
 import { chooseBackend, isBackendRequest } from "../core/backend.js";
@@ -43,10 +43,15 @@ import { askedBeforeFirstSend, isSendDeclined } from "./sendGate.js";
 import { textToRestore } from "../core/declineRestore.js";
 import { askStep, exitCodeFor, formalizeStep, verifyStep, type Deps, type Io } from "./pipeline.js";
 import { createTerminalIo } from "./terminal.js";
-import { CANCELLED_REWRITE_EXIT_CODE, rewriteStep } from "./rewrite.js";
-import { checkedFormalization, rewriteRefusal } from "../core/rewritePlan.js";
-import type { CheckCounts } from "../core/rewriteReport.js";
-import { analyze } from "../core/solve.js";
+import { CANCELLED_REWRITE_EXIT_CODE, rewriteStep, type RewriteDeps } from "./rewrite.js";
+import {
+  countsAfter,
+  discardFile,
+  existingOutputs,
+  refuseLeanOutOver,
+  writeNewFile,
+} from "./rewriteOutputs.js";
+import { rewriteFiles, rewriteRefusal } from "../core/rewritePlan.js";
 import { createTokenizer } from "./tokenizer.js";
 
 const STATE_SUFFIX = ".tadashi.json";
@@ -343,17 +348,19 @@ const currentText = async (paths: Paths): Promise<string | null> => {
   }
 };
 
+type DeclinedFiles = { before: string | null; written: Written; choicesMade: number };
+
 const declined = async (
   command: Command,
   paths: Paths,
-  files: { before: string | null; written: Written; choicesMade: number },
+  files: DeclinedFiles & { nothingSent: string },
   io: Io,
 ): Promise<number> => {
   const { before, written, choicesMade } = files;
   const current = await currentText(paths);
   const restore = textToRestore({ before, lastWritten: written.text, current, choicesMade });
   if (restore !== null) await replaceFile(paths.state, restore);
-  return stopped(command, NOTHING_SENT_MESSAGE, io);
+  return stopped(command, files.nothingSent, io);
 };
 
 const runCommand = async (
@@ -361,6 +368,7 @@ const runCommand = async (
   paths: Paths,
   values: Options,
   terminal: Io,
+  nothingSent: string = NOTHING_SENT_MESSAGE,
 ): Promise<number> => {
   const before = await readStateText(paths);
   const state = parseState(paths, before);
@@ -382,59 +390,46 @@ const runCommand = async (
     return await runSteps(plan, paths, source, state, deps, written);
   } catch (error) {
     if (isSendDeclined(error))
-      return declined(command, paths, { before, written, choicesMade: choicesMade() }, io);
+      return declined(
+        command,
+        paths,
+        { before, written, choicesMade: choicesMade(), nothingSent },
+        io,
+      );
     throw error;
   }
 };
 
-const exists = async (file: string): Promise<boolean> => {
-  try {
-    await access(file);
-    return true;
-  } catch {
-    return false;
-  }
-};
-
-const savedState = (raw: string | null): State | null => {
-  if (raw === null) return null;
-  try {
-    const parsed = stateSchema.safeParse(JSON.parse(raw));
-    return parsed.success ? parsed.data : null;
-  } catch {
-    return null;
-  }
-};
-
-// A check that stopped part way leaves nothing to compare, which is reported rather than guessed.
-const countsAfter = async (rewrite: string): Promise<CheckCounts | null> => {
-  const state = savedState(await currentText(resolvePaths(rewrite)));
-  const formalization = state === null ? null : checkedFormalization(state);
-  if (state === null || formalization === null) return null;
-  return { questions: state.answers.length, conflicts: analyze(formalization).conflicts.length };
-};
+const RECHECK_DECLINED = "やめました。書き直し案は言語モデルに送っていません。";
 
 const runRewrite = async (paths: Paths, values: Options, io: Io): Promise<number> => {
   const state = parseState(paths, await readStateText(paths));
   const source = await readSource(sourcePath(paths, state));
   const status = compareSource(state.sourceDigest, source.text, source.layout);
+  const stateName = path.basename(paths.state);
+  const usesModel = !values["no-llm"];
   const refusal = rewriteRefusal({
     state,
     status,
     sourceProblem: source.problem,
-    usesModel: !values["no-llm"],
+    usesModel,
+    stateName,
   });
   if (refusal !== null) throw new Error(refusal);
+  const files = rewriteFiles(source.file);
+  await refuseLeanOutOver(values["lean-out"], [source.file, paths.state, ...Object.values(files)]);
   const generate = gatedLlm(values, io);
   if (generate === null) throw new Error("書き直し案を作るには言語モデルが要ります");
-  const deps = {
+  const deps: RewriteDeps = {
     io,
     generate,
     yes: values.yes,
-    exists,
+    existing: existingOutputs,
+    writeNew: writeNewFile,
+    replace: (file, text) => replaceFile(file, text),
+    discard: discardFile,
     countsAfter,
-    write: (file: string, text: string) => replaceFile(file, text),
-    check: (file: string) => runCommand("check", resolvePaths(file), values, io),
+    check: (file) => runCommand("check", resolvePaths(file), values, io, RECHECK_DECLINED),
   };
   try {
     return await rewriteStep({ file: source.file, text: requireText(source) }, state, deps);

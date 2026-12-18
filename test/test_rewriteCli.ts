@@ -1,135 +1,16 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer, type IncomingMessage, type Server } from "node:http";
-import os from "node:os";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { sourceDigest } from "../src/core/sourceChange.js";
-import { stateSchema, type State } from "../src/core/state.js";
-import { childEnv, cli } from "./cliRun.js";
-import { examplePath } from "./helpers.js";
-
-const CHILD_TIMEOUT_MS = 120_000;
-const SOURCE = readFileSync(examplePath("出張規程.txt"), "utf8");
-const SAVED = stateSchema.parse(
-  JSON.parse(readFileSync(examplePath("出張規程.tadashi.json"), "utf8")),
-);
-const NEW_ARTICLE3 = "日帰りの出張も、事前に申請する。";
-
-type Replies = { rewrite: unknown; questions: unknown; formalization: unknown };
-
-const DEFAULT_REPLIES: Replies = {
-  rewrite: {
-    changes: [
-      { article: "第3条", after: NEW_ARTICLE3, reason: "第1条と食い違うので、第1条に合わせた" },
-    ],
-  },
-  questions: { questions: [] },
-  formalization: {
-    ...SAVED.formalization,
-    rules: (SAVED.formalization?.rules ?? []).filter((rule) => rule.id !== "rule3"),
-    limitations: ["第3条: 第1条と同じなので式にしていない"],
-  },
-};
-
-const message = (reply: unknown) => ({
-  id: "msg_1",
-  type: "message",
-  role: "assistant",
-  model: "claude-opus-5-5",
-  content: [{ type: "text", text: JSON.stringify(reply) }],
-  stop_reason: "end_turn",
-  stop_sequence: null,
-  usage: { input_tokens: 1, output_tokens: 1 },
-});
-
-const replyFor = (body: string, replies: Replies): unknown => {
-  if (body.includes("書き直しを手伝う校閲者")) return replies.rewrite;
-  if (body.includes("論理式のデータに直す担当者")) return replies.formalization;
-  return replies.questions;
-};
-
-const readBody = (request: IncomingMessage): Promise<string> =>
-  new Promise((resolve) => {
-    const chunks: Buffer[] = [];
-    request.on("data", (chunk: Buffer) => chunks.push(chunk));
-    request.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
-  });
-
-const fakeApi = (replies: Replies, bodies: string[]): Promise<Server> =>
-  new Promise((resolve) => {
-    const server = createServer((request, response) => {
-      void readBody(request).then((body) => {
-        bodies.push(body);
-        response.writeHead(200, { "content-type": "application/json", "x-should-retry": "false" });
-        response.end(JSON.stringify(message(replyFor(body, replies))));
-      });
-    });
-    server.listen(0, "127.0.0.1", () => resolve(server));
-  });
-
-const portOf = (server: Server): number => {
-  const address = server.address();
-  if (address === null || typeof address === "string") throw new Error("the fake API has no port");
-  return address.port;
-};
-
-type Run = { status: number | null; stdout: string; stderr: string; dir: string };
-
-const runRewrite = async (dir: string, port: number, extra: string[]): Promise<Run> => {
-  const env = {
-    ...childEnv,
-    ANTHROPIC_API_KEY: "x",
-    ANTHROPIC_BASE_URL: `http://127.0.0.1:${port}`,
-  };
-  const args = [
-    "--import",
-    "tsx",
-    cli,
-    "rewrite",
-    path.join(dir, "規程.txt"),
-    "--llm",
-    "api",
-    "--no-lean",
-    ...extra,
-  ];
-  const child = spawn(process.execPath, args, { env, timeout: CHILD_TIMEOUT_MS });
-  child.stdin.end();
-  const out: string[] = [];
-  const err: string[] = [];
-  child.stdout.on("data", (chunk: Buffer) => out.push(chunk.toString("utf8")));
-  child.stderr.on("data", (chunk: Buffer) => err.push(chunk.toString("utf8")));
-  const status = await new Promise<number | null>((resolve) => child.on("close", resolve));
-  return { status, stdout: out.join(""), stderr: err.join(""), dir };
-};
-
-const checkedState = (overrides: Partial<State> = {}): State => ({
-  ...SAVED,
-  sourceDigest: sourceDigest(SOURCE),
-  ...overrides,
-});
-
-const withRewrite = async (
-  setup: { state: State | null; extra?: string[]; replies?: Replies; existing?: string },
-  body: (run: Run, bodies: string[]) => void,
-): Promise<void> => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "tadashi-kun-rewrite-"));
-  const bodies: string[] = [];
-  const server = await fakeApi(setup.replies ?? DEFAULT_REPLIES, bodies);
-  try {
-    writeFileSync(path.join(dir, "規程.txt"), SOURCE);
-    if (setup.existing !== undefined)
-      writeFileSync(path.join(dir, "規程.書き直し案.txt"), setup.existing);
-    if (setup.state !== null)
-      writeFileSync(path.join(dir, "規程.tadashi.json"), JSON.stringify(setup.state));
-    body(await runRewrite(dir, portOf(server), setup.extra ?? ["--yes"]), bodies);
-  } finally {
-    server.closeAllConnections();
-    server.close();
-    rmSync(dir, { recursive: true, force: true });
-  }
-};
+import {
+  checkedState,
+  DEFAULT_REPLIES,
+  NEW_ARTICLE3,
+  SAVED,
+  SOURCE,
+  withRewrite,
+} from "./rewriteCliRun.js";
 
 describe("rewrite, from a finished check to a checked rewrite", () => {
   it("writes the rewrite and the change table, checks the rewrite, and compares", () =>
@@ -157,6 +38,14 @@ describe("rewrite, from a finished check to a checked rewrite", () => {
       assert.ok(run.stdout.includes(compared.join("\n")), run.stdout);
       assert.ok(bodies[0].includes("書き直しを手伝う校閲者"), "the rewrite is asked first");
       assert.ok(bodies[0].includes(SAVED.answers[0].answer));
+      const preview = run.stdout.indexOf("ファイルから読み取った条文（5 件）:");
+      const sent = run.stdout.indexOf(
+        "この条文と、質問への答え、見つかった矛盾を言語モデルに送ります",
+      );
+      assert.ok(
+        preview >= 0 && preview < sent && sent < run.stdout.indexOf("変更点（"),
+        run.stdout,
+      );
     }));
 });
 
@@ -181,6 +70,16 @@ describe("rewrite stops before sending anything when it cannot help", () => {
       },
     ));
 
+  it("with a saved file that does not record which text it checked, says to move it", () =>
+    withRewrite({ state: { ...SAVED } }, (run, bodies) => {
+      assert.equal(run.status, 2);
+      assert.match(
+        run.stderr,
+        /（規程\.tadashi\.json）には、どの文章を調べたかの記録がない.+別の場所に移して/,
+      );
+      assert.deepEqual(bodies, []);
+    }));
+
   it("with --no-llm, says a language model is needed", () =>
     withRewrite({ state: checkedState(), extra: ["--yes", "--no-llm"] }, (run, bodies) => {
       assert.equal(run.status, 2);
@@ -189,38 +88,30 @@ describe("rewrite stops before sending anything when it cannot help", () => {
     }));
 });
 
-describe("rewrite when the model finds nothing to change, or a rewrite already exists", () => {
-  it("writes no file when there is nothing to change", () =>
+const replying = (rewrite: unknown) => ({ ...DEFAULT_REPLIES, rewrite });
+
+describe("rewrite when the model gives nothing to apply", () => {
+  it("writes no file and fails when no change could be applied", () =>
     withRewrite(
       {
         state: checkedState(),
-        replies: {
-          ...DEFAULT_REPLIES,
-          rewrite: { changes: [{ article: "第9条", after: "x", reason: "r" }] },
-        },
+        replies: replying({ changes: [{ article: "第9条", after: "x", reason: "r" }] }),
       },
       (run) => {
-        assert.equal(run.status, 0, run.stderr);
+        assert.equal(run.status, 2, run.stderr);
         assert.match(
           run.stdout,
           /注意: 第9条 への直しは入れませんでした（この番号の条文が見つかりません）/,
         );
-        assert.match(run.stdout, /直すところは見つかりませんでした。書き直し案は作っていません。/);
+        assert.match(run.stdout, /使える直しがなかったので、書き直し案は作っていません。/);
         assert.equal(existsSync(path.join(run.dir, "規程.書き直し案.txt")), false);
       },
     ));
 
-  it("with --yes, leaves a rewrite made before as it is", () =>
-    withRewrite({ state: checkedState(), existing: "手で直した書き直し案\n" }, (run) => {
-      assert.equal(run.status, 2);
-      assert.match(
-        run.stderr,
-        /前に作った書き直し案を上書きしないよう止めました（.+規程\.書き直し案\.txt）。上書きするなら --yes を外して実行してください/,
-      );
-      assert.equal(
-        readFileSync(path.join(run.dir, "規程.書き直し案.txt"), "utf8"),
-        "手で直した書き直し案\n",
-      );
+  it("exits 1 when the model changes nothing and the document still has its conflict", () =>
+    withRewrite({ state: checkedState(), replies: replying({ changes: [] }) }, (run) => {
+      assert.equal(run.status, 1, run.stderr);
+      assert.match(run.stdout, /直すところは見つかりませんでした。書き直し案は作っていません。/);
       assert.equal(existsSync(path.join(run.dir, "規程.変更点.md")), false);
     }));
 

@@ -1,8 +1,21 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { applyRewrite, type ProposedChange } from "../src/core/rewrite.js";
-import { checkedFormalization, rewriteFiles, rewriteRefusal } from "../src/core/rewritePlan.js";
-import { buildRewritePrompt, changeTable, comparisonLines } from "../src/core/rewriteReport.js";
+import {
+  checkedFormalization,
+  rewriteFiles,
+  rewriteRefusal,
+  unchangedExitCode,
+  type RewriteInput,
+} from "../src/core/rewritePlan.js";
+import {
+  buildRewritePrompt,
+  changeLines,
+  changeTable,
+  comparisonLines,
+  skippedLines,
+} from "../src/core/rewriteReport.js";
+import { describeAnalysis } from "../src/core/explain.js";
 import { analyze } from "../src/core/solve.js";
 import { emptyState, type State } from "../src/core/state.js";
 import { formalizationOf, lit, rule } from "./helpers.js";
@@ -115,6 +128,7 @@ describe("buildRewritePrompt", () => {
   it("carries the articles, every answer and every conflict", () => {
     const answers = [
       { questionId: "q1", articles: ["第1条"], question: "誰が申請するか", answer: "本人" },
+      { questionId: "q2", articles: ["第2条", "第3条"], question: "日帰りは", answer: "申請する" },
     ];
     const prompt = buildRewritePrompt(
       [{ label: "第1条", text: "出張は申請する。" }],
@@ -124,7 +138,9 @@ describe("buildRewritePrompt", () => {
     );
     assert.match(prompt.user, /第1条 出張は申請する。/);
     assert.match(prompt.user, /\[第1条\] 誰が申請するか → 本人/);
-    assert.match(prompt.user, /矛盾 1:/);
+    assert.match(prompt.user, /\[第2条・第3条\] 日帰りは → 申請する/);
+    const conflictText = describeAnalysis(conflicting, analyze(conflicting)).join("\n");
+    assert.ok(prompt.user.endsWith(conflictText), prompt.user);
     assert.match(prompt.system, /どの条文の決まりを残し/);
   });
 
@@ -145,6 +161,17 @@ describe("the change table and the comparison", () => {
     assert.ok(table.includes("| 第1条 | A\\|B | C\\\\D | r |"), table);
   });
 
+  it("keeps a reason on one row and shows marks and tags as written", () => {
+    const table = changeTable("a_b.txt", "a.書き直し案.txt", [
+      { article: "第1条", before: "*強調* <b>", after: "[x](y) & `z`", reason: "一行目\n二行目" },
+    ]);
+    const rows = table.split("\n").filter((line) => line.startsWith("| 第1条"));
+    assert.deepEqual(rows, [
+      "| 第1条 | \\*強調\\* &lt;b&gt; | \\[x\\](y) &amp; \\`z\\` | 一行目 二行目 |",
+    ]);
+    assert.match(table, /^# 変更点（a\\_b\.txt/);
+  });
+
   it("says when the rewrite could not be compared", () => {
     const counts = { questions: 3, conflicts: 1 };
     assert.deepEqual(comparisonLines(counts, { questions: 0, conflicts: 0 }).slice(2), [
@@ -162,11 +189,12 @@ const checked = (overrides: Partial<State>): State => ({
 });
 
 describe("rewriteRefusal", () => {
-  const ready = {
+  const ready: RewriteInput = {
     state: checked({}),
-    status: "unchanged" as const,
+    status: "unchanged",
     sourceProblem: null,
     usesModel: true,
+    stateName: "a.tadashi.json",
   };
 
   it("lets a finished check of the same text through", () => {
@@ -186,7 +214,23 @@ describe("rewriteRefusal", () => {
       /まだ調べていない.+check/,
     );
     assert.match(rewriteRefusal({ ...ready, status: "changed" }) ?? "", /変わっている.+check/);
-    assert.match(rewriteRefusal({ ...ready, status: "unknown" }) ?? "", /確かめられません.+check/);
+    assert.match(
+      rewriteRefusal({ ...ready, status: "unknown" }) ?? "",
+      /（a\.tadashi\.json）には.+記録がない.+別の場所に移して.+check/,
+    );
+  });
+
+  it("refuses a check stopped while making formulas, and a saved formula with problems", () => {
+    const formalizing = { formalization: conflicting, sectionsDone: 1, sectionCount: 2 };
+    assert.match(
+      rewriteRefusal({ ...ready, state: checked({ formalizing }) }) ?? "",
+      /途中で止まって.+check/,
+    );
+    const broken = { ...conflicting, rules: [rule("rule1", [], "all", [lit("Missing")])] };
+    assert.match(
+      rewriteRefusal({ ...ready, state: checked({ formalization: broken }) }) ?? "",
+      /論理式に問題がある.+formalize を実行し/,
+    );
   });
 });
 
@@ -195,6 +239,7 @@ describe("rewrite helpers", () => {
     assert.deepEqual(rewriteFiles("dir/規程.docx"), {
       rewrite: "dir/規程.書き直し案.txt",
       changes: "dir/規程.変更点.md",
+      rewriteState: "dir/規程.書き直し案.tadashi.json",
     });
   });
 
@@ -203,5 +248,23 @@ describe("rewrite helpers", () => {
     assert.equal(checkedFormalization(checked({ formalization: null })), null);
     const broken = { ...conflicting, rules: [rule("rule1", [], "all", [lit("Missing")])] };
     assert.equal(checkedFormalization(checked({ formalization: broken })), null);
+  });
+});
+
+describe("what is shown on the terminal", () => {
+  it("shows control characters from the model as codes", () => {
+    const hidden = "\u001b[2J\u202e";
+    const lines = [
+      ...changeLines([{ article: hidden, before: hidden, after: hidden, reason: hidden }]),
+      ...skippedLines([{ article: hidden, why: "w" }]),
+    ];
+    lines.forEach((line) => assert.ok(!line.includes("\u001b") && !line.includes("\u202e"), line));
+    assert.match(lines[0], /<U\+001B>\[2J<U\+202E>/);
+  });
+
+  it("exits as the checked document would when nothing was changed", () => {
+    assert.equal(unchangedExitCode(0, 0), 0);
+    assert.equal(unchangedExitCode(0, 1), 1);
+    assert.equal(unchangedExitCode(1, 0), 2);
   });
 });

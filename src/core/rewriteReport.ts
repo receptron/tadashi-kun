@@ -1,3 +1,4 @@
+import { visibleText } from "./articleList.js";
 import { renderedLine, type Article } from "./articles.js";
 import { describeAnalysis } from "./explain.js";
 import type { Prompt } from "./prompts.js";
@@ -53,20 +54,28 @@ export const buildRewritePrompt = (
 
 export const changeLines = (changes: Change[]): string[] =>
   changes.flatMap((change) => [
-    `${change.article}`,
-    `  もとの文: ${change.before}`,
-    `  直した文: ${change.after}`,
-    `  理由: ${change.reason}`,
+    visibleText(change.article),
+    `  もとの文: ${visibleText(change.before)}`,
+    `  直した文: ${visibleText(change.after)}`,
+    `  理由: ${visibleText(change.reason)}`,
   ]);
 
 export const skippedLines = (skipped: Skipped[]): string[] =>
-  skipped.map((item) => `注意: ${item.article} への直しは入れませんでした（${item.why}）`);
+  skipped.map(
+    (item) => `注意: ${visibleText(item.article)} への直しは入れませんでした（${item.why}）`,
+  );
 
-const cell = (text: string): string => text.replace(/\\/g, "\\\\").replace(/\|/g, "\\|");
+// Markdown and HTML would otherwise reshape the text, and a line break would end the row.
+const MARKDOWN_SIGN = /[\\`*_[\]|~]/g;
+const HTML_SIGN: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;" };
+const cell = (text: string): string =>
+  visibleText(text.replace(/\r?\n|\r/g, " "))
+    .replace(/[&<>]/g, (sign) => HTML_SIGN[sign] ?? sign)
+    .replace(MARKDOWN_SIGN, (sign) => `\\${sign}`);
 
 export const changeTable = (sourceName: string, rewriteName: string, changes: Change[]): string =>
   [
-    `# 変更点（${sourceName} → ${rewriteName}）`,
+    `# 変更点（${cell(sourceName)} → ${cell(rewriteName)}）`,
     "",
     "| 条文 | もとの文 | 直した文 | 理由 |",
     "| --- | --- | --- | --- |",

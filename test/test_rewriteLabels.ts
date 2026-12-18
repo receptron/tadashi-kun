@@ -1,0 +1,54 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { splitArticles } from "../src/core/articles.js";
+import { applyRewrite, type ProposedChange } from "../src/core/rewrite.js";
+
+const change = (article: string, after: string): ProposedChange => ({
+  article,
+  after,
+  reason: "r",
+});
+const lineOf = (text: string, proposed: ProposedChange): string =>
+  applyRewrite(text, [proposed]).text;
+
+describe("a number at the head of the new text", () => {
+  it("keeps a reference that starts the text, since no space follows it", () => {
+    assert.equal(
+      lineOf("第2条 旧。", change("第2条", "第1条に定める場合を除く。")),
+      "第2条 第1条に定める場合を除く。",
+    );
+    assert.equal(
+      lineOf("第1条 旧。", change("第1条", "第1条に定める場合を除く。")),
+      "第1条 第1条に定める場合を除く。",
+    );
+  });
+
+  it("drops an echoed item number and an echoed spaced heading", () => {
+    assert.equal(lineOf("1. 旧。", change("1.（1行目）", "1. 新。")), "1. 新。");
+    assert.equal(lineOf("第 1 条 旧。", change("第1条", "第 1 条 新。")), "第 1 条 新。");
+    assert.equal(lineOf("第1条　旧。", change("第1条", "第1条　新。")), "第1条　新。");
+  });
+
+  it("keeps a space after the number, so the line reads back with the same label", () => {
+    const text = lineOf("1.旧", change("1.（1行目）", "3日以内に出す。"));
+    assert.equal(text, "1. 3日以内に出す。");
+    assert.equal(splitArticles(text)[0].label, "1.（1行目）");
+  });
+
+  it("leaves out a text that would read back as another article", () => {
+    const result = applyRewrite("出張規程\n第1条 A。", [change("1行目", "第2条 B。")]);
+    assert.equal(result.text, "出張規程\n第1条 A。");
+    assert.match(result.skipped[0].why, /番号の読み方が変わって/);
+  });
+
+  it("leaves out control characters but keeps a tab", () => {
+    const result = applyRewrite("第1条 A。", [change("第1条", "B\u0000。")]);
+    assert.match(result.skipped[0].why, /読めない記号/);
+    assert.equal(lineOf("第1条 A。", change("第1条", "B\tC。")), "第1条 B\tC。");
+  });
+
+  it("maps many blank lines to articles in one pass", () => {
+    const text = `${"\n".repeat(20_000)}第1条 A。`;
+    assert.equal(lineOf(text, change("第1条", "B。")).endsWith("第1条 B。"), true);
+  });
+});
