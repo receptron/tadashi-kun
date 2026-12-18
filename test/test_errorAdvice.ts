@@ -88,7 +88,7 @@ describe("errors from the language model say what to do next", () => {
       assert.equal(result.status, 2, result.stderr);
       assert.match(
         result.stderr,
-        /API の認証情報が見つかりません（`ant auth login` か ANTHROPIC_API_KEY で設定してください）$/m,
+        /API の認証情報を使えませんでした: .+。認証情報（`ant auth login`、ANTHROPIC_API_KEY、ANTHROPIC_AUTH_TOKEN のうち設定しているもの）を確かめてください$/m,
       );
       assert.doesNotMatch(result.stderr, /決まった形として読めませんでした/);
     }));
@@ -100,12 +100,12 @@ describe("errors from the language model say what to do next", () => {
       assert.equal(result.status, 2);
       assert.match(
         result.stderr,
-        /Claude API（.+）の呼び出しに失敗しました: API につながりませんでした: /,
+        /Claude API（.+）の呼び出しに失敗しました: API に届かないか、時間内に答えが返りませんでした: /,
       );
       assert.ok(result.stderr.includes(CONNECTION_ADVICE), result.stderr);
       assert.match(
         result.stderr,
-        /。インターネットへの接続を確かめてから、もう一度実行してください（tadashi-kun doctor --llm api で用意を確かめられます）$/m,
+        /。接続先（ANTHROPIC_BASE_URL を設定しているときはその宛先）とインターネットへの接続を確かめてから、もう一度実行してください（tadashi-kun doctor --llm api で用意を確かめられます）$/m,
       );
       assert.doesNotMatch(result.stderr, /undefined/);
     }));
@@ -217,4 +217,17 @@ describe("a Lean that cannot be started", () => {
       });
     },
   );
+
+  it("a Lean path that does not exist says the same, and still exits with 2", () =>
+    inTempDir((dir) => {
+      const saved = path.join(dir, "出張規程.tadashi.json");
+      copyFileSync(examplePath("出張規程.tadashi.json"), saved);
+      const result = run(childEnv, "", "verify", saved, "--lean", path.join(dir, "無い-lean"));
+      assert.equal(result.status, 2, result.stderr);
+      assert.match(
+        result.stderr,
+        /Lean を起動できませんでした（.+無い-lean）: .+。--lean か TADASHI_LEAN に指定した Lean の場所を確かめてください/,
+      );
+      assert.doesNotMatch(result.stderr, /終了値が null/);
+    }));
 });

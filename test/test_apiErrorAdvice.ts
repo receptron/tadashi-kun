@@ -5,14 +5,12 @@ import { createServer, type Server } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { DEFAULT_MODEL } from "../src/node/llm.js";
 import { childEnv, cli } from "./cliRun.js";
 import { examplePath } from "./helpers.js";
 
 const OK_STATUS = 200;
 const UNAUTHORIZED_STATUS = 401;
 const RATE_LIMITED_STATUS = 429;
-const NOT_FOUND_STATUS = 404;
 
 const apiError = (type: string) => ({ type: "error", error: { type, message: "x" } });
 const CHILD_TIMEOUT_MS = 60_000;
@@ -105,13 +103,13 @@ describe("answers the API gives that are not failures of the request", () => {
 });
 
 describe("API failures that already say how to fix them", () => {
-  it("an authentication failure says how to log in, and nothing more", () =>
+  it("an authentication failure names where credentials come from, and nothing more", () =>
     withServer(
       apiError("authentication_error"),
       (stderr) => {
         assert.match(
           stderr,
-          /API の認証に失敗しました（`ant auth login` か ANTHROPIC_API_KEY を確認してください）$/m,
+          /API の認証情報を使えませんでした（401）: .+。認証情報（`ant auth login`、ANTHROPIC_API_KEY、ANTHROPIC_AUTH_TOKEN のうち設定しているもの）を確かめてください$/m,
         );
         assert.doesNotMatch(stderr, /接続/);
       },
@@ -122,7 +120,10 @@ describe("API failures that already say how to fix them", () => {
     withServer(
       apiError("rate_limit_error"),
       (stderr) => {
-        assert.match(stderr, /API の利用上限に達しました。少し待ってからやり直してください$/m);
+        assert.match(
+          stderr,
+          /API の利用上限に達しました（429）: .+。少し待ってからやり直してください（上の理由が月や契約の上限のときは、待っても直りません）$/m,
+        );
         assert.doesNotMatch(stderr, /接続/);
       },
       RATE_LIMITED_STATUS,
@@ -144,22 +145,4 @@ describe("API answers the SDK cannot parse", () => {
       assert.match(stderr, RETRY_ONLY);
       assert.doesNotMatch(stderr, /呼び出しに失敗しました|接続/);
     }));
-});
-
-describe("a model the API does not know", () => {
-  it("says to check the model name", () =>
-    withServer(
-      apiError("not_found_error"),
-      (stderr) => {
-        assert.match(
-          stderr,
-          new RegExp(
-            `。${DEFAULT_MODEL} が使えるモデルかを確かめ、使えるモデルを --model で指定してから、もう一度実行してください$`,
-            "m",
-          ),
-        );
-        assert.doesNotMatch(stderr, /接続/);
-      },
-      NOT_FOUND_STATUS,
-    ));
 });

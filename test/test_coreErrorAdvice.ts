@@ -6,7 +6,7 @@ import { firstSatisfying } from "../src/core/search.js";
 import { walkXmlTree } from "../src/core/wordXmlTree.js";
 
 const SPLIT =
-  "条文を減らした文章か、いくつかに分けた文章を、それぞれ新しい名前のファイルに保存して、check で調べてください（分けて調べると、分けた部分どうしにまたがる矛盾は見つけられません）";
+  "条文を減らした文章か、いくつかに分けた文章を、それぞれ別の名前（.txt などの前の部分を変えた名前）のファイルに保存して、check で調べてください（分けて調べると、分けた部分どうしにまたがる矛盾は見つけられません）";
 
 const ignore = { onText: () => undefined, onOpen: () => undefined, onClose: () => undefined };
 

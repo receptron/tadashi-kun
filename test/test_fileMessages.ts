@@ -68,7 +68,7 @@ describe("file messages", () => {
 
 describe("dictionaryMessage", () => {
   it("says to reinstall only when the dictionary is missing or damaged", () => {
-    [null, "ENOENT"].forEach((code) =>
+    [null, "ENOENT", "Z_DATA_ERROR", "Z_BUF_ERROR"].forEach((code) =>
       assert.ok(
         dictionaryMessage("d", "x", code).endsWith("。tadashi-kun を入れ直してください"),
         String(code),

@@ -1,7 +1,7 @@
 import type { Literal } from "./schema.js";
 
 export const SPLIT_ADVICE =
-  "条文を減らした文章か、いくつかに分けた文章を、それぞれ新しい名前のファイルに保存して、check で調べてください（分けて調べると、分けた部分どうしにまたがる矛盾は見つけられません）";
+  "条文を減らした文章か、いくつかに分けた文章を、それぞれ別の名前（.txt などの前の部分を変えた名前）のファイルに保存して、check で調べてください（分けて調べると、分けた部分どうしにまたがる矛盾は見つけられません）";
 
 export type Assignment = Record<string, boolean>;
 

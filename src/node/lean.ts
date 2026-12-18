@@ -58,7 +58,7 @@ export const locateLean = (
 };
 
 const spawnLean = (leanPath: string, file: string): Promise<LeanRun> =>
-  new Promise((resolve) => {
+  new Promise((resolve, reject) => {
     const child = spawn(leanPath, [file], {
       shell: IS_WINDOWS && leanPath === "lean",
       signal: AbortSignal.timeout(LEAN_TIMEOUT_MS),
@@ -69,6 +69,8 @@ const spawnLean = (leanPath: string, file: string): Promise<LeanRun> =>
     child.stderr.on("data", (chunk: Buffer) => stderr.push(chunk.toString("utf8")));
     child.on("error", (error) => {
       const timedOut = error.name === "AbortError";
+      // Lean that never started (missing, not runnable) is a launch failure, not a check result.
+      if (!timedOut && "code" in error && error.code !== undefined) return reject(error);
       resolve({
         exitCode: null,
         stdout: stdout.join(""),

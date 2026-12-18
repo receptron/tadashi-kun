@@ -2,20 +2,17 @@ import { sentences } from "./sentences.js";
 
 export const RETRY_ADVICE = "もう一度実行してください";
 export const CONNECTION_ADVICE =
-  "インターネットへの接続を確かめてから、もう一度実行してください（tadashi-kun doctor --llm api で用意を確かめられます）";
+  "接続先（ANTHROPIC_BASE_URL を設定しているときはその宛先）とインターネットへの接続を確かめてから、もう一度実行してください（tadashi-kun doctor --llm api で用意を確かめられます）";
 export const UNREADABLE_ANSWER_MESSAGE = sentences(
   "言語モデルの答えを決まった形として読めませんでした",
   RETRY_ADVICE,
 );
 
-// What went wrong decides the one next step; a cause not listed here gets the neutral one.
+// Only causes known for certain get their own step; the API's own reason is always shown.
 export type ApiFailureKind =
   | "connection"
-  | "no-credentials"
-  | "auth"
+  | "credentials"
   | "rate-limit"
-  | "model-not-found"
-  | "too-large"
   | "server"
   | "rejected"
   | "unreadable-answer"
@@ -23,35 +20,30 @@ export type ApiFailureKind =
 
 export type ApiFailure = { kind: ApiFailureKind; status: number | null; detail: string };
 
-const explanation = (failure: ApiFailure): string => {
-  const reported =
-    failure.status === null ? failure.detail : `（${failure.status}）: ${failure.detail}`;
-  const explained: Partial<Record<ApiFailureKind, string>> = {
-    connection: `API につながりませんでした: ${failure.detail}`,
-    "no-credentials":
-      "API の認証情報が見つかりません（`ant auth login` か ANTHROPIC_API_KEY で設定してください）",
-    auth: "API の認証に失敗しました（`ant auth login` か ANTHROPIC_API_KEY を確認してください）",
-    "rate-limit": "API の利用上限に達しました。少し待ってからやり直してください",
-    unknown: `答えを受け取れませんでした: ${failure.detail}`,
-  };
-  return explained[failure.kind] ?? `API がエラーを返しました${reported}`;
+const HEADLINES: Record<Exclude<ApiFailureKind, "unreadable-answer">, string> = {
+  connection: "API に届かないか、時間内に答えが返りませんでした",
+  credentials: "API の認証情報を使えませんでした",
+  "rate-limit": "API の利用上限に達しました",
+  server: "API がエラーを返しました",
+  rejected: "API がエラーを返しました",
+  unknown: "答えを受け取れませんでした",
 };
 
-const adviceFor = (kind: ApiFailureKind, model: string): string => {
-  const advice: Partial<Record<ApiFailureKind, string>> = {
-    connection: CONNECTION_ADVICE,
-    "model-not-found": `${model} が使えるモデルかを確かめ、使えるモデルを --model で指定してから、もう一度実行してください`,
-    "too-large":
-      "長すぎる条文を短くするか、文章を分けて、新しい名前のファイルに保存してから試してください",
-    server: "少し待ってから、もう一度実行してください",
-    rejected: "上に出ている理由を確かめてください",
-    unknown: "もう一度実行して、同じことが続くときは作った人に知らせてください",
-  };
-  return advice[kind] ?? "";
+const ADVICE: Record<Exclude<ApiFailureKind, "unreadable-answer">, string> = {
+  connection: CONNECTION_ADVICE,
+  credentials:
+    "認証情報（`ant auth login`、ANTHROPIC_API_KEY、ANTHROPIC_AUTH_TOKEN のうち設定しているもの）を確かめてください",
+  "rate-limit":
+    "少し待ってからやり直してください（上の理由が月や契約の上限のときは、待っても直りません）",
+  server: "少し待ってから、もう一度実行してください",
+  rejected: "上に出ている理由を確かめてください",
+  unknown:
+    "上に出ている理由を確かめてから、もう一度実行してください（同じことが続くときは、作った人に知らせてください）",
 };
 
 export const apiFailureMessage = (model: string, failure: ApiFailure): string => {
   if (failure.kind === "unreadable-answer") return UNREADABLE_ANSWER_MESSAGE;
-  const failed = `Claude API（${model}）の呼び出しに失敗しました: ${explanation(failure)}`;
-  return sentences(failed, adviceFor(failure.kind, model));
+  const status = failure.status === null ? "" : `（${failure.status}）`;
+  const failed = `Claude API（${model}）の呼び出しに失敗しました: ${HEADLINES[failure.kind]}${status}: ${failure.detail}`;
+  return sentences(failed, ADVICE[failure.kind]);
 };

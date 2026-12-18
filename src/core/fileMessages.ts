@@ -35,8 +35,11 @@ export const unreadableSourceMessage = (file: string, reason: string, code: stri
 
 const REINSTALL_ADVICE = "tadashi-kun を入れ直してください";
 
-// A missing file or an unreadable one (no system code) means the installed dictionary is incomplete.
+// A missing file, or one that does not decompress, means the installed dictionary is incomplete.
+const DAMAGED_DICTIONARY_CODES = new Set(["ENOENT", "Z_DATA_ERROR", "Z_BUF_ERROR"]);
+
 export const dictionaryMessage = (place: string, reason: string, code: string | null): string => {
-  const advice = code === null || code === "ENOENT" ? REINSTALL_ADVICE : fileErrorAdvice(code);
+  const damaged = code === null || DAMAGED_DICTIONARY_CODES.has(code);
+  const advice = damaged ? REINSTALL_ADVICE : fileErrorAdvice(code);
   return `形態素解析の辞書を読めませんでした（${place}）: ${reason}。${advice}`;
 };
