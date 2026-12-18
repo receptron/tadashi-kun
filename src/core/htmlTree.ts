@@ -1,3 +1,4 @@
+import { DocumentProblem } from "./documentProblem.js";
 import { defaultTreeAdapter as tree, html, parse, type DefaultTreeAdapterTypes } from "parse5";
 
 type Element = DefaultTreeAdapterTypes.Element;
@@ -59,7 +60,7 @@ const attributesOf = (element: Element): Record<string, string> =>
 const walk = (node: Node, handlers: TreeHandlers, depth: number): void => {
   if (tree.isTextNode(node)) handlers.onText(tree.getTextNodeContent(node));
   if (!tree.isElementNode(node)) return;
-  if (depth > MAX_NESTING_DEPTH) throw new Error(NESTING_MESSAGE);
+  if (depth > MAX_NESTING_DEPTH) throw new DocumentProblem(NESTING_MESSAGE);
   const name = nameOf(node);
   handlers.onOpen(name, attributesOf(node));
   childrenOf(node).forEach((child) => walk(child, handlers, depth + 1));

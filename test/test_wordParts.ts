@@ -1,3 +1,4 @@
+import { DocumentProblem } from "../src/core/documentProblem.js";
 import assert from "node:assert/strict";
 import { CHECKBOX_VALUE_MESSAGE } from "../src/core/wordMessages.js";
 import { Readable } from "node:stream";
@@ -176,5 +177,20 @@ describe("readWordPart", () => {
     await assert.rejects(readWordTree("<a><b></a>"));
     await assert.rejects(readWordTree("<parsererror>bad</parsererror>"));
     assert.notEqual(await readWordTree(`<w:p xmlns:w="${MAIN}"/>`), undefined);
+  });
+});
+
+describe("an oversized Word part", () => {
+  // An explained problem, so reading the Word file adds no general advice after it.
+  it("is refused as a problem the reader explains", async () => {
+    const zip = new JSZip();
+    zip.file("part.xml", "abc");
+    const entry = zip.file("part.xml");
+    assert.ok(entry !== null);
+    await assert.rejects(
+      readWordPart(entry, 2),
+      (error: unknown) =>
+        error instanceof DocumentProblem && error.message === PART_TOO_LARGE_MESSAGE,
+    );
   });
 });

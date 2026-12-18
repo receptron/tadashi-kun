@@ -450,12 +450,18 @@ describe("saved work", () => {
         symlinkSync(path.basename(source), source);
         const asked = runCliWithInput("", "ask", state, "--no-llm");
         assert.equal(asked.status, 2);
-        assert.match(asked.stderr, /文章のファイルを読み込めません/);
+        assert.match(
+          asked.stderr,
+          /文章のファイルを読み込めません: .+（.+）。ファイルの名前と場所を確かめてください/,
+        );
         assert.doesNotMatch(asked.stdout, /捨てて/);
         const verified = runCli("verify", state, "--no-lean");
         assert.equal(verified.status, 1, verified.stderr);
         assert.match(verified.stdout, /矛盾 1:/);
-        assert.match(verified.stdout, /注意: 文章のファイルを読み込めません.*確かめていません/);
+        assert.match(
+          verified.stdout,
+          /注意: 文章のファイルを読み込めません: .+。ファイルの名前と場所を確かめてください。文章が変わったかどうかは確かめていません。/,
+        );
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }
@@ -533,7 +539,11 @@ describe("saved work", () => {
       ["verify", "check", "ask"].forEach((command) => {
         const result = runCli(command, missing, "--no-lean", "--no-llm", "--yes");
         assert.equal(result.status, 2, command);
-        assert.match(result.stderr, /保存ファイルが見つかりません/, command);
+        assert.match(
+          result.stderr,
+          /保存ファイルが見つかりません: .+。保存ファイルの名前と場所を確かめてください。新しく始めるときは文章のファイルを指定し、質問だけなら ask、検査までなら check を実行してください/,
+          command,
+        );
         assert.doesNotMatch(result.stdout, /文章のファイル/, command);
       });
     } finally {
@@ -592,7 +602,11 @@ describe("saved work", () => {
         [loop, path.join(dir, "loop.txt")].forEach((input) => {
           const result = runCli("ask", input, "--no-llm", "--yes");
           assert.equal(result.status, 2, input);
-          assert.match(result.stderr, /保存ファイルを読み込めません/, input);
+          assert.match(
+            result.stderr,
+            /保存ファイルを読み込めません: .+（.+）。ファイルの名前と場所を確かめてください/,
+            input,
+          );
           assert.doesNotMatch(result.stdout, /曖昧な箇所/, input);
         });
       } finally {

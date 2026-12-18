@@ -224,7 +224,10 @@ describe("edge cases", () => {
     const fits = rule("r", padded(SQUARE_SIDE), "all", padded(SQUARE_SIDE).map(negate));
     assert.equal(Object.keys(findWitness([fits], NONE) ?? {}).length, SQUARE_SIDE);
     const oneMore = rule("x", [], "all", [lit("Q0000")]);
-    assert.throws(() => findWitness([fits, oneMore], NONE), /検査できる大きさを超えています/);
+    assert.throws(
+      () => findWitness([fits, oneMore], NONE),
+      /検査できる大きさを超えています。条文を減らした文章か、いくつかに分けた文章を、それぞれ別の名前（.txt などの前の部分を変えた名前）のファイルに保存して、check で調べてください（分けて調べると、分けた部分どうしにまたがる矛盾は見つけられません）$/,
+    );
     const neverApplies = [lit("Q0000", true), ...padded(SQUARE_SIDE - 1)];
     const idle = rule("r", neverApplies, "all", padded(SQUARE_SIDE - 1).map(negate));
     assert.ok(findWitness([idle, idle], NONE) !== null);
@@ -437,7 +440,7 @@ describe("edge cases", () => {
     const ids = Array.from({ length: WIDE_PREDICATES + 1 }, (__, index) => lit(`P${index}`));
     assert.throws(
       () => findWitness([rule("r", ids, "all", [])], { id: "a", description: "", literals: [] }),
-      /扱える上限/,
+      /扱える上限 \d+ 個を超えています。条文を減らした文章か、いくつかに分けた文章を、それぞれ別の名前（.txt などの前の部分を変えた名前）のファイルに保存して、check で調べてください（分けて調べると、分けた部分どうしにまたがる矛盾は見つけられません）$/,
     );
   });
 });

@@ -19,6 +19,14 @@ import {
   type SourceStatus,
 } from "../core/sourceChange.js";
 import { emptyState, stateSchema, type State } from "../core/state.js";
+import {
+  missingSourceMessage,
+  missingStateMessage,
+  notAFileMessage,
+  unreadableSourceMessage,
+  unreadableDocumentMessage,
+  unreadableStateMessage,
+} from "../core/fileMessages.js";
 import { doctorReport, type LeanFound } from "../core/doctor.js";
 import { splitArticles } from "../core/articles.js";
 import {
@@ -88,18 +96,21 @@ const resolvePaths = (file: string): Paths => {
 const isMissing = (error: unknown): boolean =>
   error instanceof Error && "code" in error && error.code === "ENOENT";
 
+const errorCode = (error: unknown): string | null =>
+  error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : null;
+
+const errorReason = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
+
 const readStateText = async (paths: Paths): Promise<string | null> => {
   try {
     return await readFile(paths.state, "utf8");
   } catch (error) {
     if (!isMissing(error)) {
-      const reason = error instanceof Error ? error.message : String(error);
-      throw new Error(`保存ファイルを読み込めません: ${paths.state}（${reason}）`, {
-        cause: error,
-      });
+      const message = unreadableStateMessage(paths.state, errorReason(error), errorCode(error));
+      throw new Error(message, { cause: error });
     }
-    if (paths.source === "")
-      throw new Error(`保存ファイルが見つかりません: ${paths.state}`, { cause: error });
+    if (paths.source === "") throw new Error(missingStateMessage(paths.state), { cause: error });
     return null;
   }
 };
@@ -138,13 +149,13 @@ const unread = (file: string, problem: string, missing = false): SourceRead => (
 
 const readSource = async (file: string): Promise<SourceRead> => {
   try {
-    if (!statSync(file).isFile()) return unread(file, `文章のファイルではありません: ${file}`);
+    if (!statSync(file).isFile()) return unread(file, notAFileMessage(file));
     return { file, ...(await readDocument(file)), problem: null, missing: false };
   } catch (error) {
-    if (error instanceof UnreadableDocument) return unread(file, error.message);
-    if (isMissing(error)) return unread(file, `文章のファイルが見つかりません: ${file}`, true);
-    const reason = error instanceof Error ? error.message : String(error);
-    return unread(file, `文章のファイルを読み込めません: ${file}（${reason}）`);
+    if (error instanceof UnreadableDocument)
+      return unread(file, unreadableDocumentMessage(error.message));
+    if (isMissing(error)) return unread(file, missingSourceMessage(file), true);
+    return unread(file, unreadableSourceMessage(file, errorReason(error), errorCode(error)));
   }
 };
 

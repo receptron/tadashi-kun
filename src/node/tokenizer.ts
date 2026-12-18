@@ -2,6 +2,10 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import kuromoji from "kuromoji";
 import type { Token, Tokenize } from "../core/detect.js";
+import { dictionaryMessage } from "../core/fileMessages.js";
+
+const codeOf = (error: Error): string | null =>
+  "code" in error && typeof error.code === "string" ? error.code : null;
 
 const dictionaryPath = (): string => {
   const require = createRequire(import.meta.url);
@@ -14,7 +18,9 @@ export const createTokenizer = async (): Promise<Tokenize> => {
     (resolve, reject) => {
       kuromoji.builder({ dicPath }).build((error, built) => {
         if (error)
-          reject(new Error(`形態素解析の辞書を読めませんでした（${dicPath}）: ${error.message}`));
+          reject(
+            new Error(dictionaryMessage(dicPath, error.message, codeOf(error)), { cause: error }),
+          );
         else resolve(built);
       });
     },

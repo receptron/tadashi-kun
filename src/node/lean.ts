@@ -4,8 +4,11 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { LeanRun } from "../core/leanOutput.js";
+import { sentences } from "../core/sentences.js";
 import { runQuietly } from "./quietRun.js";
 
+export const LEAN_FILE_ADVICE =
+  "一時ファイルを置く場所に書き込めるか、--lean-out を付けたときはその場所に書き込めるかを確かめてください（--no-lean を付けると、Lean での確認を省いて進めます）";
 const LEAN_TIMEOUT_MS = 5 * 60 * 1000;
 const IS_WINDOWS = process.platform === "win32";
 
@@ -55,7 +58,7 @@ export const locateLean = (
 };
 
 const spawnLean = (leanPath: string, file: string): Promise<LeanRun> =>
-  new Promise((resolve) => {
+  new Promise((resolve, reject) => {
     const child = spawn(leanPath, [file], {
       shell: IS_WINDOWS && leanPath === "lean",
       signal: AbortSignal.timeout(LEAN_TIMEOUT_MS),
@@ -66,6 +69,8 @@ const spawnLean = (leanPath: string, file: string): Promise<LeanRun> =>
     child.stderr.on("data", (chunk: Buffer) => stderr.push(chunk.toString("utf8")));
     child.on("error", (error) => {
       const timedOut = error.name === "AbortError";
+      // Lean that never started (missing, not runnable) is a launch failure, not a check result.
+      if (!timedOut && "code" in error && error.code !== undefined) return reject(error);
       resolve({
         exitCode: null,
         stdout: stdout.join(""),
@@ -83,22 +88,61 @@ const spawnLean = (leanPath: string, file: string): Promise<LeanRun> =>
     );
   });
 
+const preparationError = (place: string, error: unknown): Error =>
+  new Error(
+    sentences(
+      `Lean の検査用ファイルを用意できませんでした（${place}）: ${error instanceof Error ? error.message : String(error)}`,
+      LEAN_FILE_ADVICE,
+    ),
+    { cause: error },
+  );
+
+const checkDirectory = async (): Promise<string> => {
+  const prefix = path.join(os.tmpdir(), "tadashi-kun-");
+  try {
+    return await mkdtemp(prefix);
+  } catch (error) {
+    throw preparationError(prefix, error);
+  }
+};
+
+const writeCheck = async (place: string, source: string): Promise<void> => {
+  try {
+    await writeFile(place, source, "utf8");
+  } catch (error) {
+    throw preparationError(place, error);
+  }
+};
+
+const LAUNCH_ADVICE =
+  "表示された Lean が実行できるかを確かめてください（Lean の場所は --lean か TADASHI_LEAN で指定できます。--no-lean を付けると、Lean での確認を省いて進めます）";
+
+// A spawn that fails at once throws instead of reporting through the child, so it is caught here.
+const launchLean = async (leanPath: string, file: string): Promise<LeanRun> => {
+  try {
+    return await spawnLean(leanPath, file);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      sentences(`Lean を起動できませんでした（${leanPath}）: ${reason}`, LAUNCH_ADVICE),
+      {
+        cause: error,
+      },
+    );
+  }
+};
+
 export const runLean = async (
   leanPath: string,
   source: string,
   keepAt: string | undefined,
 ): Promise<LeanRun> => {
-  const directory = await mkdtemp(path.join(os.tmpdir(), "tadashi-kun-"));
+  const directory = await checkDirectory();
   const file = path.join(directory, "Check.lean");
   try {
-    await writeFile(file, source, "utf8");
-    if (keepAt) await writeFile(keepAt, source, "utf8");
-    return await spawnLean(leanPath, file);
-  } catch (error) {
-    throw new Error(
-      `Lean の検査用ファイルを用意できませんでした（${file}）: ${error instanceof Error ? error.message : String(error)}`,
-      { cause: error },
-    );
+    await writeCheck(file, source);
+    if (keepAt) await writeCheck(keepAt, source);
+    return await launchLean(leanPath, file);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

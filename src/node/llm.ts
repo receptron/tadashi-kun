@@ -5,7 +5,19 @@ import { z } from "zod";
 import type { BackendName } from "../core/backend.js";
 import { parseClaudeOutput } from "../core/claudeOutput.js";
 import type { Prompt } from "../core/prompts.js";
+import type { MessageCreateParamsNonStreaming } from "@anthropic-ai/sdk/resources/beta/messages/messages";
+import { apiFailureMessage, RETRY_ADVICE, UNREADABLE_ANSWER_MESSAGE } from "../core/apiFailure.js";
+import { sentences } from "../core/sentences.js";
+import { classifyApiError } from "./apiErrors.js";
 import { runQuietly } from "./quietRun.js";
+
+const REFUSAL_MESSAGE = `言語モデルが回答を断りました。${RETRY_ADVICE}`;
+const detailOf = (stderr: string[]): string => {
+  const text = stderr.join("").trim();
+  return text.length > 0 ? `: ${text}` : "";
+};
+export const CLAUDE_CODE_ADVICE =
+  "Claude Code が使える状態か（ログインしているかなど）を確かめてから、もう一度実行してください";
 
 export const DEFAULT_MODEL = "claude-opus-5-5";
 const MAX_OUTPUT_TOKENS = 16000;
@@ -18,41 +30,41 @@ export type GenerateJson = <Schema extends z.ZodType>(
   prompt: Prompt,
 ) => Promise<z.infer<Schema>>;
 
-const describeApiError = (error: unknown): string => {
-  if (error instanceof Anthropic.AuthenticationError)
-    return "API の認証に失敗しました（`ant auth login` か ANTHROPIC_API_KEY を確認してください）";
-  if (error instanceof Anthropic.RateLimitError)
-    return "API の利用上限に達しました。少し待ってからやり直してください";
-  if (error instanceof Anthropic.APIError)
-    return `API がエラーを返しました（${error.status}）: ${error.message}`;
-  return error instanceof Error ? error.message : String(error);
+const apiFailure = (model: string, error: unknown): Error =>
+  new Error(apiFailureMessage(model, classifyApiError(error)), { cause: error });
+
+const explainingFailure = async <Result>(
+  model: string,
+  request: () => Promise<Result>,
+): Promise<Result> => {
+  try {
+    return await request();
+  } catch (error) {
+    throw apiFailure(model, error);
+  }
 };
+
+const parseRequest = <Schema extends z.ZodType>(model: string, schema: Schema, prompt: Prompt) =>
+  ({
+    model,
+    max_tokens: MAX_OUTPUT_TOKENS,
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+    system: prompt.system,
+    messages: [{ role: "user", content: prompt.user }],
+    output_config: { effort: "high", format: betaZodOutputFormat(schema) },
+  }) satisfies MessageCreateParamsNonStreaming;
 
 export const createApiGenerator = (model: string): GenerateJson => {
   const client = new Anthropic({ timeout: API_TIMEOUT_MS });
   return async (schema, prompt) => {
-    try {
-      const response = await client.beta.messages.parse({
-        model,
-        max_tokens: MAX_OUTPUT_TOKENS,
-        betas: ["server-side-fallback-2026-07-01"],
-        fallbacks: "default",
-        system: prompt.system,
-        messages: [{ role: "user", content: prompt.user }],
-        output_config: { effort: "high", format: betaZodOutputFormat(schema) },
-      });
-      if (response.stop_reason === "refusal") throw new Error("言語モデルが回答を断りました");
-      if (response.parsed_output === null || response.parsed_output === undefined)
-        throw new Error("言語モデルの答えを決まった形として読めませんでした");
-      return response.parsed_output;
-    } catch (error) {
-      throw new Error(
-        `Claude API（${model}）の呼び出しに失敗しました: ${describeApiError(error)}`,
-        {
-          cause: error,
-        },
-      );
-    }
+    const response = await explainingFailure(model, () =>
+      client.beta.messages.parse(parseRequest(model, schema, prompt)),
+    );
+    if (response.stop_reason === "refusal") throw new Error(REFUSAL_MESSAGE);
+    if (response.parsed_output === null || response.parsed_output === undefined)
+      throw new Error(UNREADABLE_ANSWER_MESSAGE);
+    return response.parsed_output;
   };
 };
 
@@ -73,6 +85,9 @@ const claudePrompt = (schema: z.ZodType, prompt: Prompt, previousError: string |
       : []),
   ].join("\n");
 
+const claudeFailure = (what: string): Error =>
+  new Error(sentences(`claude コマンド${what}`, CLAUDE_CODE_ADVICE));
+
 const runClaude = (input: string, model: string | null): Promise<string> =>
   new Promise((resolve, reject) => {
     const args = ["-p", "--output-format", "json", ...(model ? ["--model", model] : [])];
@@ -84,15 +99,11 @@ const runClaude = (input: string, model: string | null): Promise<string> =>
     const stderr: string[] = [];
     child.stdout.on("data", (chunk: Buffer) => stdout.push(chunk.toString("utf8")));
     child.stderr.on("data", (chunk: Buffer) => stderr.push(chunk.toString("utf8")));
-    child.on("error", (error) =>
-      reject(new Error(`claude コマンドを実行できませんでした: ${error.message}`)),
-    );
+    child.on("error", (error) => reject(claudeFailure(`を実行できませんでした: ${error.message}`)));
     child.on("close", (code) =>
       code === 0
         ? resolve(stdout.join(""))
-        : reject(
-            new Error(`claude コマンドが終了値 ${code} で終わりました: ${stderr.join("").trim()}`),
-          ),
+        : reject(claudeFailure(`が終了値 ${code} で終わりました${detailOf(stderr)}`)),
     );
     child.stdin.end(input);
   });
@@ -110,7 +121,12 @@ export const createClaudeGenerator =
       const result = parseClaudeOutput(schema, stdout);
       if (result.ok) return result.value;
       if (remaining <= 1)
-        throw new Error(`claude コマンドの答えを決まった形として読めませんでした: ${result.error}`);
+        throw new Error(
+          sentences(
+            `claude コマンドの答えを決まった形として読めませんでした: ${result.error}`,
+            RETRY_ADVICE,
+          ),
+        );
       return attempt(remaining - 1, result.error);
     };
     return attempt(MAX_CLAUDE_ATTEMPTS, null);

@@ -11,7 +11,8 @@ const parseChoice = (reply: string, options: string[]): number | null => {
 
 type Ask = (prompt: string) => Promise<string>;
 
-const INPUT_ENDED = "入力が終わったので止めました";
+export const INPUT_ENDED =
+  "入力が終わったので止めました。もう一度実行して、聞かれたことに答えてください";
 const NO_OPTION_FOR_YES =
   "答えの候補がない質問があり、--yes では答えられません。--yes を外して、答えを書いてください";
 const INTERRUPTED_EXIT_CODE = 130;

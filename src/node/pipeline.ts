@@ -35,6 +35,7 @@ import { validateFormalization } from "../core/validate.js";
 import type { GenerateJson } from "./llm.js";
 
 export const MAX_REVISIONS = 3;
+const UNSETTLED_MESSAGE = `${MAX_REVISIONS} 回作り直しても読み方が決まりませんでした。条文の書き方を見直してから、もう一度調べてください`;
 
 export type Io = {
   print: (line: string) => void;
@@ -103,7 +104,7 @@ const stopsIn = async <Result>(
     if (section.position.total === 1) throw error;
     const kept =
       saves && section.position.index > 0
-        ? "それまでの区切りの分は保存してあるので、もう一度実行すると続きから始められます。"
+        ? "それまでの区切りの分は保存してあるので、文章を変えずにもう一度実行すると続きから始められます。"
         : "";
     throw new Error(
       `${stage}のが${sectionName(section)}で止まりました。${kept}理由: ${errorText(error)}`,
@@ -237,8 +238,7 @@ const formalizeRound = async (
   feedback: string[],
   round: number,
 ): Promise<Formalization> => {
-  if (round > MAX_REVISIONS)
-    throw new Error(`${MAX_REVISIONS} 回作り直しても読み方が決まりませんでした`);
+  if (round > MAX_REVISIONS) throw new Error(UNSETTLED_MESSAGE);
   const formalization = await generate(formalizationSchema, attempt.request(feedback));
   const problems = attempt.problems(formalization);
   if (problems.length > 0)
@@ -446,7 +446,10 @@ export const verifyStep = async (state: State, deps: Deps): Promise<VerifyResult
   if (state.formalization === null)
     throw new Error("まだ論理式がありません。先に check を実行してください");
   const problems = validateFormalization(state.formalization);
-  if (problems.length > 0) throw new Error(`論理式に問題があります: ${problems.join(" / ")}`);
+  if (problems.length > 0)
+    throw new Error(
+      `論理式に問題があります: ${problems.join(" / ")}。今回指定したのと同じファイルを指定して formalize を実行し、論理式を作り直してください（formalize が止まったときは、そこに出る手順に従ってください）`,
+    );
   const analysis = analyze(state.formalization);
   const lean = await checkWithLean(state.formalization, analysis, deps);
   printResult(state.formalization, analysis, leanOutcomeOf(lean), deps.io);
