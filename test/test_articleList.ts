@@ -25,7 +25,10 @@ describe("articleListLines", () => {
   it("tells the reader to answer no only when there is a question to answer", () => {
     assert.match(articleListLines(articles, true).at(-1) ?? "", /「いいえ」と答えて/);
     assert.doesNotMatch(articleListLines(articles, false).at(-1) ?? "", /いいえ/);
-    assert.match(articleListLines(articles, false).at(-1) ?? "", /PDF かテキストで保存し直した/);
+    assert.match(
+      articleListLines(articles, false).at(-1) ?? "",
+      /テキストで保存し直した.*表で決まりを書いた文章でなければ、PDF/,
+    );
   });
 
   it("says plainly when nothing was read, in either mode", () => {

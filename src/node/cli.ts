@@ -291,7 +291,8 @@ const runSteps = async (
   const asked = plan.ask
     ? withSourceFile(paths, await askStep(text, state, deps, source.layout))
     : state;
-  if (plan.ask) await saveState(paths, asked);
+  // Formalizing saves the finished answers itself; saving here first would drop a resumable checkpoint if the send is declined.
+  if (plan.ask && !plan.formalize) await saveState(paths, asked);
   const formalized = plan.formalize
     ? withSourceFile(paths, await formalizeStep(text, asked, deps, source.layout))
     : asked;

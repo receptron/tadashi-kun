@@ -5,7 +5,8 @@ export const NOTHING_SENT_MESSAGE = "やめました。言語モデルには何�
 
 const LOST_TEXT_HINT =
   "抜けている条文や、途中で切れている条文があれば、ファイルからの読み取りで文字が落ちています。";
-const RETRY_HINT = "PDF かテキストで保存し直したファイルで試してください。";
+const RETRY_HINT =
+  "テキストで保存し直したファイルで試してください（表で決まりを書いた文章でなければ、PDF でもかまいません）。";
 
 const hint = (mayAsk: boolean): string =>
   mayAsk

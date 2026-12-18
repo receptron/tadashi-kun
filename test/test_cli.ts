@@ -17,6 +17,7 @@ import { markdownToReading } from "../src/core/markdownText.js";
 import { compareSource, sourceDigest } from "../src/core/sourceChange.js";
 import { stateSchema } from "../src/core/state.js";
 import { childEnv, cli, ENOUGH_REPLIES, replies, runCli, runCliWithInput } from "./cliRun.js";
+import { assertInOrder } from "./cliFakes.js";
 import { examplePath, fixturePath, loadExample } from "./helpers.js";
 
 describe("tadashi-kun verify", () => {
@@ -399,12 +400,7 @@ describe("saved work", () => {
           "ファイルから読み取った条文",
           "言語モデルに送って進めますか？ [Y/n]",
         ];
-        const at = order.map((part) => rerun.stdout.indexOf(part));
-        assert.deepEqual(
-          [...at].sort((a, b) => a - b),
-          at,
-          rerun.stdout,
-        );
+        assertInOrder(rerun.stdout, order);
         assert.equal(rerun.stdout.split(order[2]).length - 1, 1, "asked once for every request");
         const saved: unknown = JSON.parse(readFileSync(state, "utf8"));
         assert.equal(Object(saved).sourceDigest, sourceDigest(editedText));

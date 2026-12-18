@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -35,4 +36,10 @@ export const envWith = (bin: string): NodeJS.ProcessEnv => ({
 
 export const SHEBANG_SKIP = {
   skip: process.platform === "win32" ? "the fake claude is a shebang script" : false,
+};
+
+export const assertInOrder = (text: string, parts: string[]): void => {
+  const at = parts.map((part) => text.indexOf(part));
+  at.forEach((position, index) => assert.ok(position >= 0, `missing ${parts[index]}\n${text}`));
+  at.slice(1).forEach((position, index) => assert.ok(at[index] < position, text));
 };
