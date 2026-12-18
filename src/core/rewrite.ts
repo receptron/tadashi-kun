@@ -43,6 +43,7 @@ const markerOf = (line: Line): string => headOf(line).trim();
 const withoutEcho = (after: string, line: Line): string => {
   const trimmed = after.trim();
   const echoes = [line.article?.label ?? "", markerOf(line)].filter((echo) => echo.length > 0);
+  if (echoes.includes(trimmed)) return "";
   const echo = echoes.find((candidate) =>
     new RegExp(`^${escaped(candidate)}[\\s\\u3000]`).test(trimmed),
   );
@@ -61,6 +62,8 @@ const lineWith = (line: Line, after: string): string => {
   return `${indent}${marker}${gap.length > 0 ? gap : " "}${after}`;
 };
 
+// U+2028 and U+2029 show as line breaks though splitArticles reads one line.
+const LINE_BREAK = /[\r\n\u2028\u2029]/;
 // Tab aside, control characters cannot be read back from a text file or hide text on screen.
 const CONTROL = /[\p{Cc}\p{Bidi_Control}]/u;
 const TAB_FREE = /\t/g;
@@ -68,7 +71,7 @@ const TAB_FREE = /\t/g;
 const skipReason = (line: Line | undefined, count: number, proposed: string): string | null => {
   if (line === undefined || count === 0) return "この番号の条文が見つかりません";
   if (count > 1) return "この番号の条文が二つ以上あり、どれを直すか決められません";
-  if (/[\r\n]/.test(proposed)) return "直した文が一行に収まっていません";
+  if (LINE_BREAK.test(proposed)) return "直した文が一行に収まっていません";
   if (CONTROL.test(proposed.replace(TAB_FREE, "")))
     return "直した文に、文字として読めない記号が入っています";
   const after = withoutEcho(proposed, line);

@@ -163,11 +163,16 @@ describe("the change table and the comparison", () => {
 
   it("keeps a reason on one row and shows marks and tags as written", () => {
     const table = changeTable("a_b.txt", "a.書き直し案.txt", [
-      { article: "第1条", before: "*強調* <b>", after: "[x](y) & `z`", reason: "一行目\n二行目" },
+      {
+        article: "第1条",
+        before: "*強調* <b>",
+        after: "[x](y) & `z`",
+        reason: "一行目\n二行目\u2028三",
+      },
     ]);
     const rows = table.split("\n").filter((line) => line.startsWith("| 第1条"));
     assert.deepEqual(rows, [
-      "| 第1条 | \\*強調\\* &lt;b&gt; | \\[x\\](y) &amp; \\`z\\` | 一行目 二行目 |",
+      "| 第1条 | \\*強調\\* &lt;b&gt; | \\[x\\](y) &amp; \\`z\\` | 一行目 二行目 三 |",
     ]);
     assert.match(table, /^# 変更点（a\\_b\.txt/);
   });

@@ -69,7 +69,7 @@ export const skippedLines = (skipped: Skipped[]): string[] =>
 const MARKDOWN_SIGN = /[\\`*_[\]|~]/g;
 const HTML_SIGN: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;" };
 const cell = (text: string): string =>
-  visibleText(text.replace(/\r?\n|\r/g, " "))
+  visibleText(text.replace(/\r\n|[\r\n\u2028\u2029]/g, " "))
     .replace(/[&<>]/g, (sign) => HTML_SIGN[sign] ?? sign)
     .replace(MARKDOWN_SIGN, (sign) => `\\${sign}`);
 

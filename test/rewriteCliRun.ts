@@ -81,6 +81,7 @@ const runRewrite = async (
   port: number,
   extra: string[],
   input: string,
+  sourceName: string,
 ): Promise<Run> => {
   const env = {
     ...childEnv,
@@ -92,7 +93,7 @@ const runRewrite = async (
     "tsx",
     cli,
     "rewrite",
-    path.join(dir, "規程.txt"),
+    path.join(dir, sourceName),
     "--llm",
     "api",
     "--no-lean",
@@ -122,6 +123,7 @@ type Setup = {
   files?: Record<string, string>;
   prepare?: (dir: string) => void;
   input?: string;
+  source?: { name: string; text: string };
 };
 
 export const withRewrite = async (
@@ -132,15 +134,17 @@ export const withRewrite = async (
   const bodies: string[] = [];
   const server = await fakeApi(setup.replies ?? DEFAULT_REPLIES, bodies);
   try {
-    writeFileSync(path.join(dir, "規程.txt"), SOURCE);
+    const source = setup.source ?? { name: "規程.txt", text: SOURCE };
+    writeFileSync(path.join(dir, source.name), source.text);
     Object.entries(setup.files ?? {}).forEach(([name, text]) =>
       writeFileSync(path.join(dir, name), text),
     );
     setup.prepare?.(dir);
-    if (setup.state !== null)
-      writeFileSync(path.join(dir, "規程.tadashi.json"), JSON.stringify(setup.state));
+    const stateName = source.name.replace(/\.[^.]+$/, ".tadashi.json");
+    if (setup.state !== null) writeFileSync(path.join(dir, stateName), JSON.stringify(setup.state));
     const extra = setup.extraFor?.(dir) ?? setup.extra ?? ["--yes"];
-    body(await runRewrite(dir, portOf(server), extra, setup.input ?? ""), bodies);
+    const input = setup.input ?? "";
+    body(await runRewrite(dir, portOf(server), extra, input, source.name), bodies);
   } finally {
     server.closeAllConnections();
     server.close();

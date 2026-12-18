@@ -4,7 +4,13 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { sourceDigest } from "../src/core/sourceChange.js";
-import { countsAfter, existingOutputs, writeNewFile } from "../src/node/rewriteOutputs.js";
+import { MAX_DOCUMENT_BYTES } from "../src/node/readDocument.js";
+import {
+  countsAfter,
+  existingOutputs,
+  unreadableDraft,
+  writeNewFile,
+} from "../src/node/rewriteOutputs.js";
 import { checkedState } from "./rewriteCliRun.js";
 
 const inTemporaryFolder = async (body: (dir: string) => Promise<void>): Promise<void> => {
@@ -42,4 +48,10 @@ describe("rewrite outputs", () => {
       assert.equal(await countsAfter(file, text), null);
       assert.equal(await countsAfter(path.join(dir, "none.json"), text), null);
     }));
+
+  it("refuses a rewrite the reader would turn away", () => {
+    assert.equal(unreadableDraft("第1条 A。\n"), null);
+    assert.match(unreadableDraft("%PDF-1.7\n") ?? "", /読み直せない/);
+    assert.match(unreadableDraft("あ".repeat(MAX_DOCUMENT_BYTES / 3 + 1)) ?? "", /大きすぎて/);
+  });
 });

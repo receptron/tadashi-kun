@@ -45,14 +45,8 @@ import { textToRestore } from "../core/declineRestore.js";
 import { askStep, exitCodeFor, formalizeStep, verifyStep, type Deps, type Io } from "./pipeline.js";
 import { createTerminalIo } from "./terminal.js";
 import { CANCELLED_REWRITE_EXIT_CODE, rewriteStep, type RewriteDeps } from "./rewrite.js";
-import {
-  countsAfter,
-  discardFile,
-  existingOutputs,
-  refuseLeanOutOver,
-  writeNewFile,
-} from "./rewriteOutputs.js";
-import { rewriteFiles, rewriteRefusal } from "../core/rewritePlan.js";
+import { countsAfter, existingOutputs, unreadableDraft, writeNewFile } from "./rewriteOutputs.js";
+import { rewriteRefusal } from "../core/rewritePlan.js";
 import { createTokenizer } from "./tokenizer.js";
 
 const STATE_SUFFIX = ".tadashi.json";
@@ -401,9 +395,13 @@ const runCommand = async (
   }
 };
 
+// A Lean file written beside the outputs could land on one of them; verify can write it later.
+const LEAN_OUT_IN_REWRITE =
+  "rewrite では --lean-out は使えません。書き直し案を調べたあとで、書き直し案のファイルを指定して verify --lean-out を実行してください";
 const RECHECK_DECLINED = "やめました。書き直し案は言語モデルに送っていません。";
 
 const runRewrite = async (paths: Paths, values: Options, io: Io): Promise<number> => {
+  if (values["lean-out"] !== undefined) throw new Error(LEAN_OUT_IN_REWRITE);
   const state = parseState(paths, await readStateText(paths));
   const source = await readSource(sourcePath(paths, state));
   const status = compareSource(state.sourceDigest, source.text, source.layout);
@@ -417,8 +415,6 @@ const runRewrite = async (paths: Paths, values: Options, io: Io): Promise<number
     stateName,
   });
   if (refusal !== null) throw new Error(refusal);
-  const files = rewriteFiles(source.file);
-  await refuseLeanOutOver(values["lean-out"], [source.file, paths.state, ...Object.values(files)]);
   const generate = gatedLlm(values, io);
   if (generate === null) throw new Error("書き直し案を作るには言語モデルが要ります");
   const deps: RewriteDeps = {
@@ -427,8 +423,7 @@ const runRewrite = async (paths: Paths, values: Options, io: Io): Promise<number
     yes: values.yes,
     existing: existingOutputs,
     writeNew: writeNewFile,
-    replace: (file, text) => replaceFile(file, text),
-    discard: discardFile,
+    unreadable: unreadableDraft,
     countsAfter,
     check: (file) => runCommand("check", resolvePaths(file), values, io, RECHECK_DECLINED),
   };

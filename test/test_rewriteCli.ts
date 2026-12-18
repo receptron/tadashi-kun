@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
+import { splitArticles } from "../src/core/articles.js";
 import { sourceDigest } from "../src/core/sourceChange.js";
+import { readDocument } from "../src/node/readDocument.js";
 import {
   checkedState,
   DEFAULT_REPLIES,
@@ -34,6 +37,10 @@ describe("rewrite, from a finished check to a checked rewrite", () => {
       ].join("\n");
       assert.ok(run.stdout.includes(shown), run.stdout);
       assert.ok(existsSync(path.join(run.dir, "規程.書き直し案.tadashi.json")));
+      assert.ok(
+        bodies.some((body) => body.includes("論理式のデータに直す担当者")),
+        "formulas made anew",
+      );
       const compared = ["  もとの文章: 質問 3 個、矛盾 1 件", "  書き直し案: 質問 0 個、矛盾 0 件"];
       assert.ok(run.stdout.includes(compared.join("\n")), run.stdout);
       assert.ok(bodies[0].includes("書き直しを手伝う校閲者"), "the rewrite is asked first");
@@ -126,4 +133,36 @@ describe("rewrite when the model gives nothing to apply", () => {
         assert.ok(run.stdout.includes("  書き直し案: 質問 0 個、矛盾 1 件"), run.stdout);
       },
     ));
+});
+
+describe("rewrite of a converted document", () => {
+  const MARKDOWN = "# 出張規程\n\n1. 出張は**事前に**申請する。\n2. 日帰りの出張は申請しない。\n";
+
+  it("rewrites the text read from the file, not the file as written", async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "tadashi-kun-read-"));
+    const file = path.join(dir, "規程.md");
+    writeFileSync(file, MARKDOWN);
+    const reading = await readDocument(file);
+    rmSync(dir, { recursive: true, force: true });
+    const label = splitArticles(reading.text)[2].label;
+    const rewrite = {
+      changes: [{ article: label, after: "日帰りの出張も申請する。", reason: "r" }],
+    };
+    await withRewrite(
+      {
+        state: checkedState({ sourceDigest: sourceDigest(reading.text, reading.layout) }),
+        source: { name: "規程.md", text: MARKDOWN },
+        replies: replying(rewrite),
+      },
+      (run) => {
+        assert.notEqual(run.status, 2, run.stderr);
+        const written = readFileSync(path.join(run.dir, "規程.書き直し案.txt"), "utf8");
+        assert.equal(
+          written,
+          `${reading.text.trimEnd().replace("日帰りの出張は申請しない。", "日帰りの出張も申請する。")}\n`,
+        );
+        assert.doesNotMatch(written, /\*\*/);
+      },
+    );
+  });
 });

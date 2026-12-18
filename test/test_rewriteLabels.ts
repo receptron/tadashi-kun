@@ -52,3 +52,20 @@ describe("a number at the head of the new text", () => {
     assert.equal(lineOf(text, change("第1条", "B。")).endsWith("第1条 B。"), true);
   });
 });
+
+describe("a new text that is only a number, or breaks the line", () => {
+  it("treats a bare echoed number as an empty text", () => {
+    const why = (text: string, proposed: ProposedChange) =>
+      applyRewrite(text, [proposed]).skipped[0]?.why;
+    assert.equal(why("第1条 原文。", change("第1条", "第1条 ")), "直した文が空です");
+    assert.equal(why("1. 旧。", change("1.（1行目）", "1.")), "直した文が空です");
+    assert.equal(why("旧。", change("1行目", "1行目")), "直した文が空です");
+  });
+
+  it("leaves out line and paragraph separators", () => {
+    ["\u2028", "\u2029"].forEach((separator) => {
+      const result = applyRewrite("旧。", [change("1行目", `新${separator}次。`)]);
+      assert.equal(result.skipped[0]?.why, "直した文が一行に収まっていません");
+    });
+  });
+});
