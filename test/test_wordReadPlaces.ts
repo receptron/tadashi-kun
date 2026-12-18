@@ -81,6 +81,19 @@ describe("dropsStoryText in the other story parts", () => {
     assert.equal(dropsStoryText(await readWordTree(comments)), false);
     assert.equal(dropsStoryText(await readWordTree(notes)), false);
   });
+  it("passes every note and comment, not only the first", async () => {
+    const two = (parts: string, entry: string): string =>
+      `<w:${parts} xmlns:w="${MAIN}"><w:${entry} w:id="1">${paragraph(TEXT)}</w:${entry}><w:${entry} w:id="2">${paragraph(TEXT)}</w:${entry}></w:${parts}>`;
+    const pairs = [
+      ["footnotes", "footnote"],
+      ["endnotes", "endnote"],
+      ["comments", "comment"],
+    ];
+    const drops = await Promise.all(
+      pairs.map(async ([parts, entry]) => dropsStoryText(await readWordTree(two(parts, entry)))),
+    );
+    assert.deepEqual(drops, [false, false, false]);
+  });
   it("refuses text in a footnote separator line, which mammoth skips", async () => {
     const notes = (type: string): string =>
       `<w:footnotes xmlns:w="${MAIN}"><w:footnote w:type="${type}" w:id="0">${paragraph(TEXT)}</w:footnote></w:footnotes>`;
