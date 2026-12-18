@@ -44,6 +44,7 @@ import { askedBeforeFirstSend, isSendDeclined } from "./sendGate.js";
 import { textToRestore } from "../core/declineRestore.js";
 import { askStep, exitCodeFor, formalizeStep, verifyStep, type Deps, type Io } from "./pipeline.js";
 import { createTerminalIo } from "./terminal.js";
+import { writeError, writeOut } from "./terminalWrite.js";
 import { CANCELLED_REWRITE_EXIT_CODE, rewriteStep, type RewriteDeps } from "./rewrite.js";
 import { countsAfter, existingOutputs, unreadableDraft, writeNewFile } from "./rewriteOutputs.js";
 import { rewriteRefusal } from "../core/rewritePlan.js";
@@ -451,7 +452,7 @@ const leanFor = (explicit: string | undefined): LeanFound => {
 
 const runDoctor = (values: Options, extra: string[]): number => {
   if (extra.length > 0 || !isBackendRequest(values.llm)) {
-    process.stdout.write(`${DOCTOR_USAGE}\n`);
+    writeOut(`${DOCTOR_USAGE}\n`);
     return 2;
   }
   const report = doctorReport({
@@ -461,7 +462,7 @@ const runDoctor = (values: Options, extra: string[]): number => {
     env: process.env,
     claudeAvailable: values.llm === "api" ? false : isClaudeAvailable(),
   });
-  process.stdout.write(`${report.text}\n`);
+  writeOut(`${report.text}\n`);
   return report.ready ? 0 : 2;
 };
 
@@ -469,12 +470,12 @@ const main = async (): Promise<number> => {
   const { values, positionals } = parseArgs({ options: OPTIONS, allowPositionals: true });
   const [command, file] = positionals;
   if (command === "doctor") {
-    if (values.help) process.stdout.write(`${DOCTOR_USAGE}\n`);
+    if (values.help) writeOut(`${DOCTOR_USAGE}\n`);
     return values.help ? 0 : runDoctor(values, positionals.slice(1));
   }
   const runs = command === "rewrite" || isCommand(command);
   if (values.help || !runs || file === undefined) {
-    process.stdout.write(`${USAGE}\n`);
+    writeOut(`${USAGE}\n`);
     return values.help ? 0 : 2;
   }
   const terminal = createTerminalIo(values.yes);
@@ -491,7 +492,7 @@ main().then(
     process.exitCode = code;
   },
   (error: unknown) => {
-    process.stderr.write(`エラー: ${error instanceof Error ? error.message : String(error)}\n`);
+    writeError(`エラー: ${error instanceof Error ? error.message : String(error)}\n`);
     process.exitCode = 2;
   },
 );
