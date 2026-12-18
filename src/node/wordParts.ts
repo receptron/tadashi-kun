@@ -11,6 +11,7 @@ const partPathsSchema = z.object({
   comments: z.string(),
   endnotes: z.string(),
   footnotes: z.string(),
+  numbering: z.string(),
   styles: z.string(),
 });
 

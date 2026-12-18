@@ -47,6 +47,7 @@ import {
   type NoteEntry,
   type StoryRole,
 } from "../core/wordReadPlaces.js";
+import { hasRepeatedProperties, REPEATED_PROPERTIES_MESSAGE } from "../core/wordProperties.js";
 import { hasUnreadShapeText, SHAPE_TEXT_MESSAGE } from "../core/wordShapes.js";
 import { hasStyledScript, STYLED_SCRIPT_MESSAGE } from "../core/wordStyles.js";
 import {
@@ -130,11 +131,17 @@ type PartCheck = {
 export const CDATA_MESSAGE =
   "Word ファイルの中に、変換の道具が読み飛ばす書き方（CDATA）の文字があって読めません。Word で開いて保存し直してから使ってください";
 
+const REPEATED_PROPERTIES: PartCheck = {
+  problem: REPEATED_PROPERTIES_MESSAGE,
+  checkboxes: NO_CHECKBOXES,
+};
+
 // mammoth keeps hidden text, so the parts it reads text from are checked first.
 const storyCheck =
   (role: StoryRole) =>
   async (xml: string): Promise<PartCheck> => {
     const tree = await readWordTree(xml);
+    if (hasRepeatedProperties(tree)) return REPEATED_PROPERTIES;
     if (hasHiddenText(tree)) return { problem: HIDDEN_TEXT_MESSAGE, checkboxes: NO_CHECKBOXES };
     // mammoth's reader drops CDATA text, which Word reads.
     if (hasCdataSection(xml)) return { problem: CDATA_MESSAGE, checkboxes: NO_CHECKBOXES };
@@ -161,10 +168,17 @@ const commentsCheck = async (xml: string): Promise<PartCheck> => {
 
 const stylesCheck = async (xml: string): Promise<PartCheck> => {
   const tree = await readWordTree(xml);
+  if (hasRepeatedProperties(tree)) return REPEATED_PROPERTIES;
   if (hasHiddenText(tree)) return { problem: HIDDEN_STYLE_MESSAGE, checkboxes: NO_CHECKBOXES };
   const problem = hasStyledScript(tree) ? STYLED_SCRIPT_MESSAGE : null;
   return { problem, checkboxes: NO_CHECKBOXES };
 };
+
+// mammoth reads list numbering from this part and no text.
+const numberingCheck = async (xml: string): Promise<PartCheck> =>
+  hasRepeatedProperties(await readWordTree(xml))
+    ? REPEATED_PROPERTIES
+    : { problem: null, checkboxes: NO_CHECKBOXES };
 
 // Comments first, so a box there is named as such before a count elsewhere could balance it.
 const partChecks = (paths: WordPartPaths): [string, (xml: string) => Promise<PartCheck>][] => [
@@ -173,6 +187,7 @@ const partChecks = (paths: WordPartPaths): [string, (xml: string) => Promise<Par
   [paths.footnotes, storyCheck("footnotes")],
   [paths.endnotes, storyCheck("endnotes")],
   [paths.styles, stylesCheck],
+  [paths.numbering, numberingCheck],
 ];
 
 // One part at a time, so only one part's text is held while it is checked.
