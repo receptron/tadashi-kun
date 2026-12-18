@@ -42,22 +42,6 @@ const cyrb53 = (text: string): number => {
 
 export const shortDigest = (text: string): string => cyrb53(text).toString(HEX_RADIX);
 
-export type LineDigest = { add: (line: string) => void; digest: () => string };
-
-// The digest shortDigest gives the lines joined by newlines, built without joining them.
-export const lineDigest = (): LineDigest => {
-  const lanes = { h1: SEED_HIGH, h2: SEED_LOW };
-  const state = { started: false };
-  return {
-    add: (line) => {
-      if (state.started) mix(lanes, "\n");
-      state.started = true;
-      mix(lanes, line);
-    },
-    digest: () => finish(lanes).toString(HEX_RADIX),
-  };
-};
-
 const LAYOUT_PREFIX = "layout-cyrb53-v1:";
 const PART_SEPARATOR = ";";
 

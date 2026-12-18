@@ -567,3 +567,34 @@ describe("readDocument layout for such a paragraph inside an empty mark", () => 
       );
     }));
 });
+
+describe("readDocument layout records the whole text of each part such a paragraph is in", () => {
+  // Deliberately also a copy identifier, which a save may rewrite: a needless re-ask beats a miss.
+  const spellings = [" ", "\u2028", "\u0085"];
+  const styled = (separator: string): string =>
+    `${said("本文")}<w:p><w:pPr><w:pStyle w:val="X${separator}Y"/><w:rPr><w:del w:id="1" w:author="a"/></w:rPr></w:pPr></w:p>`;
+  const styleNamed = (separator: string): string =>
+    `<w:styles xmlns:w="${MAIN}"><w:style w:type="paragraph" w:styleId="X${separator}Y"><w:name w:val="Normal"/></w:style></w:styles>`;
+
+  it("changes with any text of a story or the styles, even what the parser folds", () =>
+    inFolder(async (folder) => {
+      const bodies = await Promise.all(
+        spellings.map(async (separator) => readDocument(await wordWith(folder, styled(separator)))),
+      );
+      const stylesParts = await Promise.all(
+        spellings.map(async (separator) =>
+          readDocument(
+            await wordWith(folder, styled(" "), { "word/styles.xml": styleNamed(separator) }),
+          ),
+        ),
+      );
+      const copied = await readDocument(
+        await wordWith(folder, styled(" ").replace("<w:p>", '<w:p w:rsidR="00A1">')),
+      );
+      [bodies, stylesParts].forEach((readings) => {
+        assert.equal(new Set(readings.map((reading) => reading.text)).size, 1);
+        assert.equal(new Set(readings.map((reading) => reading.layout)).size, readings.length);
+      });
+      assert.notEqual(copied.layout, bodies[0]?.layout);
+    }));
+});

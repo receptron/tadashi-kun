@@ -1,4 +1,3 @@
-import { partStructureDigest } from "../core/wordPartStructure.js";
 import { sentences } from "../core/sentences.js";
 import { readFile, stat } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
@@ -140,8 +139,10 @@ type PartCheck = {
   references?: string[];
   notes?: NoteEntry[];
   unmergedMarks?: string[];
-  structures?: string[];
+  partTexts?: PartText[];
 };
+
+type PartText = { role: string; xml: string };
 
 export const CDATA_MESSAGE =
   "Word ファイルの中に、変換の道具が読み飛ばす書き方（CDATA）の文字があって読めません。Word で開いて保存し直してから使ってください";
@@ -167,7 +168,7 @@ const storyCheck =
       problem,
       checkboxes: tally,
       unmergedMarks: unmergedMarks > 0 ? [role] : [],
-      structures: [`${role}:${partStructureDigest(tree)}`],
+      partTexts: [{ role, xml }],
       mergesRows: hasRowMerge(tree),
       dropsText: story.dropsText,
       references: story.references,
@@ -188,11 +189,6 @@ const SETTINGS_ALTERNATE: PartCheck = {
   checkboxes: NO_CHECKBOXES,
 };
 
-// The tree drops CDATA, which these parts may hold without being refused, so its text joins whole.
-const settingsStructure = (role: string, xml: string, tree: unknown): string =>
-  hasCdataSection(xml)
-    ? `${role}:${partStructureDigest(tree)}:${shortDigest(xml)}`
-    : `${role}:${partStructureDigest(tree)}`;
 const stylesCheck = async (xml: string): Promise<PartCheck> => {
   const tree = await readWordTree(xml);
   if (hasSettingsAlternate(tree)) return SETTINGS_ALTERNATE;
@@ -202,7 +198,7 @@ const stylesCheck = async (xml: string): Promise<PartCheck> => {
   return {
     problem,
     checkboxes: NO_CHECKBOXES,
-    structures: [settingsStructure("styles", xml, tree)],
+    partTexts: [{ role: "styles", xml }],
   };
 };
 
@@ -214,7 +210,7 @@ const numberingCheck = async (xml: string): Promise<PartCheck> => {
   return {
     problem: null,
     checkboxes: NO_CHECKBOXES,
-    structures: [settingsStructure("numbering", xml, tree)],
+    partTexts: [{ role: "numbering", xml }],
   };
 };
 
@@ -247,7 +243,7 @@ const checkWordParts = async (bytes: Uint8Array): Promise<PartCheck> => {
         references: [...(earlier.references ?? []), ...(part.references ?? [])],
         notes: [...(earlier.notes ?? []), ...(part.notes ?? [])],
         unmergedMarks: [...(earlier.unmergedMarks ?? []), ...(part.unmergedMarks ?? [])],
-        structures: [...(earlier.structures ?? []), ...(part.structures ?? [])],
+        partTexts: [...(earlier.partTexts ?? []), ...(part.partTexts ?? [])],
       };
     },
     Promise.resolve({ problem: null, checkboxes: NO_CHECKBOXES }),
@@ -308,12 +304,16 @@ const wordHtml = (bytes: Uint8Array, forLayout: boolean) =>
   );
 
 // mammoth drops a deleted-mark paragraph no plain paragraph follows, where Word may still show an
-// empty line. Where and as what it shows depends on every story, the styles and the numbering, so
-// each of those parts' whole structure joins the layout; a layout without one stays as it was.
-const withUnmergedMarks = (layout: string, marks: string[], structures: string[]): string =>
+// empty line. Where and as what it shows depends on every story, the styles and the numbering, and
+// the parsed tree drops or folds some of their text, so each part's whole text joins the layout.
+const withUnmergedMarks = (layout: string, marks: string[], parts: PartText[]): string =>
   marks.length === 0
     ? layout
-    : [layout, `deleted-mark ${JSON.stringify(marks)}`, ...structures].join("\n");
+    : [
+        layout,
+        `deleted-mark ${JSON.stringify(marks)}`,
+        ...parts.map(({ role, xml }) => `${role}:${shortDigest(xml)}`),
+      ].join("\n");
 
 // An empty paragraph in a cell moves the box below it down a line, so the layout keeps it; the
 // text leaves it out, as it would add a line of bare separators.
@@ -326,7 +326,7 @@ const docxReading = async (bytes: Uint8Array): Promise<HtmlReading> => {
     references,
     notes,
     unmergedMarks,
-    structures,
+    partTexts,
   } = await checkWordParts(bytes);
   if (problem !== null) throw new DocumentProblem(problem);
   const { value, messages } = await wordHtml(bytes, false);
@@ -345,7 +345,7 @@ const docxReading = async (bytes: Uint8Array): Promise<HtmlReading> => {
   const { layout } = htmlToReading(withEmpty.value, WORD_READING);
   return {
     text: htmlToReading(value, WORD_READING).text,
-    layout: withUnmergedMarks(layout, unmergedMarks ?? [], structures ?? []),
+    layout: withUnmergedMarks(layout, unmergedMarks ?? [], partTexts ?? []),
   };
 };
 
