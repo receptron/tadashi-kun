@@ -14,10 +14,10 @@ import {
   readWordPart,
   readWordTree,
   refuseHeavyParts,
-  TOO_MANY_ELEMENTS_MESSAGE,
+  TOO_MANY_NODES_MESSAGE,
   TOO_MANY_PARTS_MESSAGE,
 } from "../src/node/wordParts.js";
-import { MAX_PART_ELEMENTS } from "../src/core/xmlElements.js";
+import { MAX_PART_NODES } from "../src/core/xmlNodes.js";
 import { inFolder, MAIN, paragraphWith, refusesWith, wordWith } from "./wordFiles.js";
 
 // Word reads "off" as unticked and mammoth as ticked, so this box always stops the read.
@@ -197,21 +197,39 @@ describe("an oversized Word part", () => {
   });
 });
 
-describe("refuseHeavyParts on the number of elements", () => {
-  it("refuses any part with more elements than the limit, before mammoth reads it", async () => {
-    const zip = new JSZip();
-    zip.file("word/document.xml", "<w:p/>".repeat(3));
-    zip.file("word/_rels/document.xml.rels", "<r/>".repeat(4));
-    await refuseHeavyParts(zip, MAX_PART_BYTES, MAX_PARTS, 4);
+// A BMP filled with grey #3c3c3c is a run of "<" bytes, none of them markup.
+const greyBitmap = (): Buffer =>
+  Buffer.concat([Buffer.from("BM"), Buffer.alloc(MAX_PART_NODES + 1, 0x3c)]);
+
+// One root holding `count - 1` empty elements, under a name only a relationship would point at.
+const zipWithNodes = (count: number): JSZip =>
+  new JSZip().file("word/custom.wml", `<a>${"<b/>".repeat(count - 1)}</a>`);
+
+describe("refuseHeavyParts on the number of XML nodes", () => {
+  it("refuses an XML part past the limit under any name, at the default limit", async () => {
+    await refuseHeavyParts(zipWithNodes(MAX_PART_NODES));
     await assert.rejects(
-      refuseHeavyParts(zip, MAX_PART_BYTES, MAX_PARTS, 3),
-      refusesWith(TOO_MANY_ELEMENTS_MESSAGE),
+      refuseHeavyParts(zipWithNodes(MAX_PART_NODES + 1)),
+      refusesWith(TOO_MANY_NODES_MESSAGE),
     );
+  });
+
+  it("passes on what the caller gives, attributes counted", async () => {
+    const zip = new JSZip().file("word/document.xml", '<w:p a="1"/><w:p/>');
+    await refuseHeavyParts(zip, MAX_PART_BYTES, MAX_PARTS, 3);
+    await assert.rejects(
+      refuseHeavyParts(zip, MAX_PART_BYTES, MAX_PARTS, 2),
+      refusesWith(TOO_MANY_NODES_MESSAGE),
+    );
+  });
+
+  it("does not count the bytes of an image as markup", async () => {
+    await refuseHeavyParts(new JSZip().file("word/media/image1.bmp", greyBitmap()));
   });
 
   it("stops reading a Word file whose body is a long run of empty paragraphs", () =>
     inFolder(async (folder) => {
-      const file = await wordWith(folder, "<w:p/>".repeat(MAX_PART_ELEMENTS));
-      await assert.rejects(readDocumentText(file), refusesWith(TOO_MANY_ELEMENTS_MESSAGE));
+      const file = await wordWith(folder, "<w:p/>".repeat(MAX_PART_NODES));
+      await assert.rejects(readDocumentText(file), refusesWith(TOO_MANY_NODES_MESSAGE));
     }));
 });
