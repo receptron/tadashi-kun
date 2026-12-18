@@ -185,6 +185,16 @@ describe("rewrite when the model gives nothing to apply", () => {
       assert.equal(existsSync(path.join(run.dir, "規程.変更点.md")), false);
     }));
 
+  it("exits 0 when the model changes nothing and no rule was formalized to check", () => {
+    const formalization = checkedState().formalization;
+    if (formalization === null) throw new Error("the example has a formula");
+    const state = checkedState({ formalization: { ...formalization, rules: [] } });
+    return withRewrite({ state, replies: replying({ changes: [] }) }, (run) => {
+      assert.equal(run.status, 0, run.stderr);
+      assert.match(run.stdout, /直すところは見つかりませんでした/);
+    });
+  });
+
   it("reports a conflict the rewrite still has", () =>
     withRewrite(
       {
