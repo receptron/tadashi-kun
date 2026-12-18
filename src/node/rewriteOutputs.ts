@@ -2,7 +2,7 @@ import { lstat, readFile, writeFile } from "node:fs/promises";
 import { binaryKind } from "../core/binarySignature.js";
 import { decodeText } from "../core/decodeText.js";
 import { checkedFormalization } from "../core/rewritePlan.js";
-import type { CheckCounts } from "../core/rewriteReport.js";
+import { checkCounts, type CheckCounts } from "../core/rewriteReport.js";
 import { analyze } from "../core/solve.js";
 import { compareSource } from "../core/sourceChange.js";
 import { stateSchema, type State } from "../core/state.js";
@@ -61,5 +61,5 @@ export const countsAfter = async (stateFile: string, text: string): Promise<Chec
   if (compareSource(state.sourceDigest, text, null) !== "unchanged") return null;
   const formalization = checkedFormalization(state);
   if (formalization === null) return null;
-  return { questions: state.answers.length, conflicts: analyze(formalization).conflicts.length };
+  return checkCounts(state.answers, formalization, analyze(formalization));
 };

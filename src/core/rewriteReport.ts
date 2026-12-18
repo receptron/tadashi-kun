@@ -28,10 +28,15 @@ const answerLines = (answers: Answer[]): string =>
         .map((answer) => `- [${answer.articles.join("・")}] ${answer.question} → ${answer.answer}`)
         .join("\n");
 
-const conflictLines = (formalization: Formalization, analysis: Analysis): string =>
-  analysis.conflicts.length === 0
+const NO_RULES_REASON = "式にした規則が一つもない";
+const NO_RULES = `${NO_RULES_REASON}ので、矛盾は調べていません`;
+
+const conflictLines = (formalization: Formalization, analysis: Analysis): string => {
+  if (formalization.rules.length === 0) return `（${NO_RULES}）`;
+  return analysis.conflicts.length === 0
     ? "（矛盾は見つかっていません）"
     : describeAnalysis(formalization, analysis).join("\n");
+};
 
 export const buildRewritePrompt = (
   articles: Article[],
@@ -86,13 +91,26 @@ export const changeTable = (sourceName: string, rewriteName: string, changes: Ch
     "",
   ].join("\n");
 
-export type CheckCounts = { questions: number; conflicts: number };
+// conflicts is null when no rule was formalized, as nothing was then checked for conflicts.
+export type CheckCounts = { questions: number; conflicts: number | null };
+
+export const checkCounts = (
+  answers: readonly Answer[],
+  formalization: Formalization,
+  analysis: Analysis,
+): CheckCounts => ({
+  questions: answers.length,
+  conflicts: formalization.rules.length === 0 ? null : analysis.conflicts.length,
+});
+
+const countLine = (counts: CheckCounts): string =>
+  counts.conflicts === null
+    ? `質問 ${counts.questions} 個、矛盾は調べていません（${NO_RULES_REASON}）`
+    : `質問 ${counts.questions} 個、矛盾 ${counts.conflicts} 件`;
 
 export const comparisonLines = (before: CheckCounts, after: CheckCounts | null): string[] => [
   "",
   "書き直す前と後:",
-  `  もとの文章: 質問 ${before.questions} 個、矛盾 ${before.conflicts} 件`,
-  after === null
-    ? "  書き直し案: 調べ終えていないので、比べられません"
-    : `  書き直し案: 質問 ${after.questions} 個、矛盾 ${after.conflicts} 件`,
+  `  もとの文章: ${countLine(before)}`,
+  `  書き直し案: ${after === null ? "調べ終えていないので、比べられません" : countLine(after)}`,
 ];

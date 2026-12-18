@@ -71,7 +71,8 @@ describe("rewrite checks the rewritten text itself", () => {
       {
         state: checkedState(),
         replies: { ...DEFAULT_REPLIES, questions: { questions: [question] } },
-        input: "1\n",
+        extra: [],
+        input: "y\ny\n2\ny\n",
       },
       (run, bodies) => {
         assert.equal(run.status, 0, run.stderr);
@@ -82,10 +83,40 @@ describe("rewrite checks the rewritten text itself", () => {
         );
         assert.ok(asked?.includes(NEW_ARTICLE3), "the question request reads the rewritten clause");
         const saved = readFileSync(path.join(run.dir, "規程.書き直し案.tadashi.json"), "utf8");
-        assert.ok(saved.includes('"answer": "出張する社員"'), saved);
+        assert.ok(saved.includes('"answer": "上長"'), saved);
         assert.ok(run.stdout.includes("  書き直し案: 質問 1 個、矛盾 0 件"), run.stdout);
       },
     ));
+});
+
+describe("rewrite says when conflicts were not checked for lack of rules", () => {
+  const saved = checkedState().formalization;
+  if (saved === null) throw new Error("the example has a formula");
+  const noRules = { ...saved, rules: [] };
+  it("in the rewrite", () =>
+    withRewrite(
+      { state: checkedState(), replies: { ...DEFAULT_REPLIES, formalization: noRules } },
+      (run) => {
+        assert.equal(run.status, 0, run.stderr);
+        const compared = [
+          "  もとの文章: 質問 3 個、矛盾 1 件",
+          "  書き直し案: 質問 0 個、矛盾は調べていません（式にした規則が一つもない）",
+        ];
+        assert.ok(run.stdout.includes(compared.join("\n")), run.stdout);
+      },
+    ));
+  it("in the original, and says so to the model", () =>
+    withRewrite({ state: checkedState({ formalization: noRules }) }, (run, bodies) => {
+      assert.equal(run.status, 0, run.stderr);
+      assert.ok(bodies[0].includes("式にした規則が一つもないので、矛盾は調べていません"));
+      assert.ok(!bodies[0].includes("矛盾は見つかっていません"));
+      assert.ok(
+        run.stdout.includes(
+          "  もとの文章: 質問 3 個、矛盾は調べていません（式にした規則が一つもない）",
+        ),
+        run.stdout,
+      );
+    }));
 });
 
 describe("rewrite stops before sending anything when it cannot help", () => {

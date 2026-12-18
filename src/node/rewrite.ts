@@ -14,6 +14,7 @@ import {
   changeTable,
   comparisonLines,
   skippedLines,
+  checkCounts,
   type CheckCounts,
 } from "../core/rewriteReport.js";
 import { analyze } from "../core/solve.js";
@@ -62,10 +63,7 @@ const proposeRewrite = async (source: RewriteSource, state: State, deps: Rewrite
   deps.io.print(SENT_TOO);
   const prompt = buildRewritePrompt(articles, state.answers, formalization, analysis);
   const reply = await deps.generate(rewriteSchema, prompt);
-  const counts: CheckCounts = {
-    questions: state.answers.length,
-    conflicts: analysis.conflicts.length,
-  };
+  const counts = checkCounts(state.answers, formalization, analysis);
   return { rewrite: applyRewrite(source.text, reply.changes), counts };
 };
 
@@ -123,7 +121,7 @@ const save = async (
 
 const noChanges = (rewrite: Rewrite, counts: CheckCounts, io: Io): number => {
   io.print(rewrite.skipped.length > 0 ? NOTHING_USABLE : NOTHING_TO_CHANGE);
-  return unchangedExitCode(rewrite.skipped.length, counts.conflicts);
+  return unchangedExitCode(rewrite.skipped.length, counts.conflicts ?? 0);
 };
 
 export const rewriteStep = async (
