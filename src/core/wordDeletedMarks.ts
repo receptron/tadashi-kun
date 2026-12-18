@@ -19,11 +19,12 @@ export const carriesReadContent = (child: XmlName): boolean =>
 export type CarryTracker<Frame extends object> = {
   carrying: WeakSet<Frame>;
   carriedPast: WeakSet<Frame>;
-  // Paragraphs counted in reading order, the deleted-mark paragraphs still waiting in each
-  // element for a plain one, and those that never met one: Word may show those apart.
-  paragraphs: number;
-  waiting: WeakMap<Frame, number[]>;
-  unmerged: number[];
+  // Where the element being read sits (each ancestor's child index), the deleted-mark paragraphs
+  // still waiting in each element for a plain one, and those that never met one: Word may show those.
+  trail: number[];
+  children: number[];
+  waiting: WeakMap<Frame, string[]>;
+  unmerged: string[];
 };
 
 type Framed = { name: XmlName };
@@ -32,16 +33,21 @@ const PARAGRAPH = new Set(["p"]);
 export const newCarryTracker = <Frame extends object>(): CarryTracker<Frame> => ({
   carrying: new WeakSet(),
   carriedPast: new WeakSet(),
-  paragraphs: 0,
+  trail: [],
+  children: [],
   waiting: new WeakMap(),
   unmerged: [],
 });
 
-export const onCarryChild = <Frame extends Framed>(
+export const onCarryOpen = <Frame extends Framed>(
   tracker: CarryTracker<Frame>,
   child: XmlName,
   parent?: Frame,
 ): void => {
+  const index = tracker.children.at(-1) ?? 0;
+  if (tracker.children.length > 0) tracker.children[tracker.children.length - 1] = index + 1;
+  tracker.trail.push(index);
+  tracker.children.push(0);
   if (parent !== undefined && isMainElement(parent.name, PARAGRAPH) && carriesReadContent(child))
     tracker.carrying.add(parent);
 };
@@ -53,19 +59,23 @@ export const onCarryClose = <Frame extends Framed>(
   markDeleted: boolean,
   parent?: Frame,
 ): void => {
+  const place = tracker.trail.join(".");
+  tracker.trail.pop();
+  tracker.children.pop();
   if (parent === undefined || !isMainElement(frame.name, PARAGRAPH)) return;
-  tracker.paragraphs += 1;
   if (!markDeleted) {
     tracker.carriedPast.delete(parent);
     tracker.waiting.delete(parent);
     return;
   }
   if (tracker.carrying.has(frame)) tracker.carriedPast.add(parent);
-  tracker.waiting.set(parent, [...(tracker.waiting.get(parent) ?? []), tracker.paragraphs]);
+  const waiting = tracker.waiting.get(parent) ?? [];
+  waiting.push(place);
+  tracker.waiting.set(parent, waiting);
 };
 
 const endWaiting = <Frame extends Framed>(tracker: CarryTracker<Frame>, element: Frame): void => {
-  tracker.unmerged.push(...(tracker.waiting.get(element) ?? []));
+  tracker.waiting.get(element)?.forEach((place) => tracker.unmerged.push(place));
   tracker.waiting.delete(element);
 };
 

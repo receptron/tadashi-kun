@@ -47,11 +47,11 @@ const MAX_FIELD_DEPTH = 32;
 
 export type CheckboxTally = { ticked: number; clear: number };
 
-// unmergedMarks: reading-order numbers of the deleted-mark paragraphs no plain paragraph follows.
+// unmergedMarks: where each deleted-mark paragraph no plain paragraph follows sits in the part.
 export type CheckboxScanResult = {
   problem: string | null;
   tally: CheckboxTally;
-  unmergedMarks: number[];
+  unmergedMarks: string[];
 };
 
 type Name = XmlName;
@@ -582,7 +582,7 @@ const onOpen = (scan: CheckboxScan, element: Name, attributes: Record<string, st
   onDeletedMark(scan, element);
   onMovedMark(scan, element);
   onAfterDeletedMark(scan, element, parent);
-  markCarry.onCarryChild(scan.carries, element, parent);
+  markCarry.onCarryOpen(scan.carries, element, parent);
   const frame = newFrame(scan, element, attributes, parent);
   const parents = [parent?.name, scan.frames.at(-2)?.name];
   alternateOpen(scan.alternates, element, attributes, parents, frame.readable);

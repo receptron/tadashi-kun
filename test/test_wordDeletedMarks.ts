@@ -5,7 +5,7 @@ import { carriesReadContent } from "../src/core/wordDeletedMarks.js";
 import { DELETED_MARK_MESSAGE } from "../src/core/wordMessages.js";
 import { readDocument, readDocumentText } from "../src/node/readDocument.js";
 import { readWordTree } from "../src/node/wordParts.js";
-import { inFolder, MAIN, refusesWith, wordWith } from "./wordFiles.js";
+import { BOOKMARK, inFolder, MAIN, refusesWith, wordWith } from "./wordFiles.js";
 
 const STRICT = "http://purl.oclc.org/ooxml/wordprocessingml/main";
 const MARK = '<w:pPr><w:rPr><w:del w:id="1" w:author="a"/></w:rPr></w:pPr>';
@@ -148,5 +148,67 @@ describe("readDocument layout around a deleted mark no plain paragraph follows",
       );
       assert.equal(joined.layout, before.layout);
       assert.doesNotMatch(joined.layout ?? "", /deleted-mark/);
+    }));
+});
+
+const twoCells = (first: string, second: string): string =>
+  `<w:tbl><w:tblGrid><w:gridCol/><w:gridCol/></w:tblGrid><w:tr><w:tc>${first}</w:tc><w:tc>${second}</w:tc></w:tr></w:tbl><w:p/>`;
+const control = (inside: string): string =>
+  `<w:sdt><w:sdtPr/><w:sdtContent>${inside}</w:sdtContent></w:sdt>`;
+const NOTE_REFERENCE =
+  '<w:p><w:r><w:t>本文</w:t></w:r><w:r><w:footnoteReference w:id="1"/></w:r></w:p>';
+const notes = (inside: string): Record<string, string> => ({
+  "word/footnotes.xml": `<w:footnotes xmlns:w="${MAIN}"><w:footnote w:id="1">${inside}</w:footnote></w:footnotes>`,
+});
+
+describe("readDocument layout when a deleted mark no plain paragraph follows moves", () => {
+  it("changes when the paragraph moves across a cell boundary, keeping its count", () =>
+    inFolder(async (folder) => {
+      const read = async (body: string): Promise<{ text: string; layout: string | null }> =>
+        readDocument(await wordWith(folder, body));
+      const [a, b] = [said("甲"), said("乙")];
+      const pairs = [
+        [
+          twoCells(a + deleted(), control(b) + "<w:p/>"),
+          twoCells(a, deleted() + control(b) + "<w:p/>"),
+        ],
+        [twoCells(deleted() + a + deleted(), b), twoCells(a, b + deleted())],
+      ];
+      const readings = await Promise.all(pairs.map(async (pair) => Promise.all(pair.map(read))));
+      readings.forEach(([before, after]) => {
+        assert.equal(before?.text, after?.text);
+        assert.notEqual(before?.layout, after?.layout);
+      });
+    }));
+
+  it("tells the same place in the body and in a note apart", () =>
+    inFolder(async (folder) => {
+      const inBody = await readDocument(
+        await wordWith(folder, NOTE_REFERENCE + deleted(), notes(said("注"))),
+      );
+      const inNote = await readDocument(
+        await wordWith(folder, NOTE_REFERENCE, notes(said("注") + deleted())),
+      );
+      assert.equal(inBody.text, inNote.text);
+      assert.match(inBody.layout ?? "", /deleted-mark document:/);
+      assert.match(inNote.layout ?? "", /deleted-mark footnotes:/);
+    }));
+
+  it("records nothing when content reaches a plain paragraph past quiet siblings", () =>
+    inFolder(async (folder) => {
+      const siblings = [
+        BOOKMARK,
+        '<w:bookmarkStart w:id="7" w:name="b"/>',
+        '<w:proofErr w:type="gramStart"/>',
+      ];
+      const readings = await Promise.all(
+        siblings.map(async (sibling) =>
+          readDocument(await wordWith(folder, deleted(READ[0]) + sibling + said("本文"))),
+        ),
+      );
+      readings.forEach(({ text, layout }) => {
+        assert.equal(text, "旧本文");
+        assert.doesNotMatch(layout ?? "", /deleted-mark/);
+      });
     }));
 });

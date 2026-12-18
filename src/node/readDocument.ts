@@ -163,7 +163,7 @@ const storyCheck =
     return {
       problem,
       checkboxes: tally,
-      unmergedMarks: unmergedMarks.map((paragraph) => `${role}:${paragraph}`),
+      unmergedMarks: unmergedMarks.map((place) => `${role}:${place}`),
       mergesRows: hasRowMerge(tree),
       dropsText: story.dropsText,
       references: story.references,
