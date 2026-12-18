@@ -16,9 +16,9 @@ const SPACE_FIRST = /^[\s\u3000]/;
 const SPACE_LAST = /[\s\u3000]$/;
 // The line numbers the clause list adds, which are never part of a clause's text.
 const LINE_NOTE = /[（(][0-9]+行目[)）]/;
-// Every way a number is written in a clause; what is left must hold a word.
-const NUMBER_TOKENS =
-  /第[0-9一二三四五六七八九十百千]+[条項号章節款目](の[0-9一二三四五六七八九十]+)*|[0-9]+行目|[（(][0-9]+[)）]|[\u2460-\u24FF\u3251-\u325F\u32B1-\u32BF]|[0-9]+/g;
+// Numbers written with letters (第三条, 2行目); digits, ① and brackets are not letters already.
+const LETTERED_NUMBERS =
+  /第[0-9一二三四五六七八九十百千]+[条項号章節款目](の[0-9一二三四五六七八九十]+)*|[0-9]+行目/g;
 const FULL_WIDTH_DIGIT = /[０-９]/g;
 
 // Characters that show nothing are left out of every decision, so they cannot hide a number.
@@ -55,7 +55,7 @@ const parsedEcho = (text: string, target: EchoTarget): number => {
 const echoLength = (text: string, target: EchoTarget): number =>
   exactEcho(text, target) || parsedEcho(text, target);
 
-const hasWords = (text: string): boolean => /\p{L}/u.test(text.replace(NUMBER_TOKENS, ""));
+const hasWords = (text: string): boolean => /\p{L}/u.test(text.replace(LETTERED_NUMBERS, ""));
 
 // 「1.1.」 and 「①①」 repeat an item's number with no space; 「1.5倍」 is a decimal, and
 // 「第3条に定める」 a reference to the clause itself.
