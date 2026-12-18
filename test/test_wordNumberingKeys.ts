@@ -37,6 +37,7 @@ describe("hasRepeatedNumbering", () => {
       abstract("0", level("0")) + '<w:abstractNum w:abstractNumId="1" s:abstractNumId="0"/>',
       abstract("0", level(null) + level("1") + level(null, "bullet")),
       abstract("0", level("1") + level("1", "bullet")),
+      abstract("0", level("") + level("", "bullet") + level("0")),
     ];
     const found = await repeatedIn(shapes);
     assert.deepEqual(
@@ -69,6 +70,8 @@ describe("hasRepeatedNumbering", () => {
       abstract("0", level(null) + level("1")),
       abstract("0", level(null) + level("1")) + abstract("1", level(null) + level("1")),
       abstract("0", level("0")) + `<w:x>${level("0")}</w:x>`,
+      abstract(null, "") + abstract("", ""),
+      abstract("0", level("0")) + num(null, "0") + num("", "0"),
     ];
     const found = await repeatedIn(shapes);
     assert.deepEqual(
