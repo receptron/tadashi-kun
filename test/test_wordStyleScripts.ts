@@ -52,6 +52,15 @@ describe("styleScripts", () => {
       found.map(({ everywhere }) => everywhere),
       broad.map(() => true),
     );
+    const placed = [
+      `<w:x>${style("character", "Nested")}</w:x>`,
+      `${style("character", "Before")}<w:docDefaults><w:rPrDefault>${SUPER}</w:rPrDefault></w:docDefaults>`,
+    ];
+    const late = await Promise.all(placed.map((inside) => scriptsOf(inside)));
+    assert.deepEqual(
+      late.map(({ everywhere }) => everywhere),
+      [true, true],
+    );
     const off = await scriptsOf(style("character", "D", SUPER, ' w:default="0"'));
     assert.deepEqual(off, { everywhere: false, characterStyles: ["D"] });
   });
@@ -137,6 +146,15 @@ describe("readDocumentText on a style with a script", () => {
           assert.rejects(readDocumentText(file), refusesWith(STYLED_SCRIPT_MESSAGE)),
         ),
       );
+    }));
+
+  it("refuses as well when a numbering part is read after the styles", () =>
+    inFolder(async (folder) => {
+      const file = await wordWith(folder, BODY(run("<w:t>2</w:t>", "FootnoteReference")), {
+        "word/styles.xml": NOTE_STYLES,
+        "word/numbering.xml": `<w:numbering xmlns:w="${MAIN}"/>`,
+      });
+      await assert.rejects(readDocumentText(file), refusesWith(STYLED_SCRIPT_MESSAGE));
     }));
 
   it("reads past an unused character style, but not an unused paragraph style", () =>
