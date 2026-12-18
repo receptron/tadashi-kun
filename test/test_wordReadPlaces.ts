@@ -62,6 +62,9 @@ describe("dropsStoryText passes text where mammoth reads it", () => {
     "properties, bookmarks and proofing marks holding only spaces": `<w:p><w:pPr><w:jc w:val="left"/></w:pPr><w:bookmarkStart w:id="0" w:name="a"> </w:bookmarkStart><w:proofErr w:type="spellStart"/>${TEXT}<w:bookmarkEnd w:id="0"/></w:p>`,
     "a symbol in a run": paragraph('<w:r><w:sym w:font="Symbol" w:char="F0A3"/></w:r>'),
     "an empty body": "",
+    "a note reference in a run": paragraph(
+      '<w:r><w:footnoteReference w:id="1"/></w:r><w:r><w:endnoteReference w:id="2"/></w:r>',
+    ),
     "an empty cell merged into the one above, and a cell that starts a merge": mergedTable(
       cell("<w:vMerge/>", "<w:p/>") + cell('<w:vMerge w:val="restart"/>', paragraph("")),
     ),
@@ -135,6 +138,63 @@ describe("dropsStoryText in the other story parts", () => {
   });
 });
 
+describe("dropsStoryText refuses content mammoth merges away, or a note it would lose", () => {
+  const dropped: Record<string, string> = {
+    "text in a cell merged into the one above": mergedTable(
+      cell('<w:vMerge w:val="continue"/>', `<w:p>${TEXT}</w:p>`),
+    ),
+    "text in a cell merged into the one above, with no value": mergedTable(
+      cell("<w:vMerge/>", `<w:p>${TEXT}</w:p>`),
+    ),
+    "a footnote reference in a bookmark": paragraph(
+      '<w:bookmarkStart w:id="0" w:name="a"><w:r><w:footnoteReference w:id="1"/></w:r></w:bookmarkStart>',
+    ),
+    "an endnote reference in run properties": paragraph(
+      '<w:r><w:rPr><w:endnoteReference w:id="1"/></w:rPr><w:t>前</w:t></w:r>',
+    ),
+    "a footnote reference in a cell merged into the one above": mergedTable(
+      cell("<w:vMerge/>", '<w:p><w:r><w:footnoteReference w:id="1"/></w:r></w:p>'),
+    ),
+    "an endnote reference in a cell merged into the one above": mergedTable(
+      cell("<w:vMerge/>", '<w:p><w:r><w:endnoteReference w:id="1"/></w:r></w:p>'),
+    ),
+    "text in a table nested in a cell merged into the one above": mergedTable(
+      cell("<w:vMerge/>", `<w:tbl><w:tr><w:tc>${paragraph("")}</w:tc></w:tr></w:tbl><w:p/>`),
+    ),
+    "a symbol in a cell merged into the one above": mergedTable(
+      cell("<w:vMerge/>", '<w:p><w:r><w:sym w:font="Symbol" w:char="F0A3"/></w:r></w:p>'),
+    ),
+  };
+  Object.entries(dropped).forEach(([name, body]) => {
+    it(name, async () => assert.equal(await dropsIn(body), true));
+  });
+});
+
+describe("dropsStoryText refuses text under elements mammoth ignores", () => {
+  const ignored = [
+    "bookmarkEnd",
+    "sectPr",
+    "tblGrid",
+    "commentRangeStart",
+    "commentRangeEnd",
+    "lastRenderedPageBreak",
+    "annotationRef",
+    "footnoteRef",
+    "endnoteRef",
+  ];
+  ignored.forEach((local) => {
+    it(local, async () =>
+      assert.equal(await dropsIn(paragraph(`<w:${local}>${TEXT}</w:${local}>`)), true),
+    );
+  });
+  it("trPr and tcPr", async () => {
+    const row = `<w:tbl><w:tr><w:trPr>${TEXT}</w:trPr><w:tc>${paragraph("")}</w:tc></w:tr></w:tbl>`;
+    const properties = `<w:tbl><w:tr>${cell(TEXT, paragraph(""))}</w:tr></w:tbl>`;
+    assert.equal(await dropsIn(row), true);
+    assert.equal(await dropsIn(properties), true);
+  });
+});
+
 describe("dropsStoryText reads each part for its role", () => {
   const story = (root: string, entry: string): string =>
     `<w:${root} xmlns:w="${MAIN}"><w:${entry} w:id="1">${paragraph(TEXT)}</w:${entry}></w:${root}>`;
@@ -143,6 +203,12 @@ describe("dropsStoryText reads each part for its role", () => {
     ["endnotes", "endnote"],
     ["comments", "comment"],
   ];
+  it("passes a document in the strict Word namespace, and a comment marked as a separator", async () => {
+    const strict = `<s:document xmlns:s="${STRICT}"><s:body><s:p><s:r><s:t>第1条 前。</s:t></s:r></s:p></s:body></s:document>`;
+    assert.equal(dropsStoryText(await readWordTree(strict), "document"), false);
+    const comment = `<w:comments xmlns:w="${MAIN}"><w:comment w:type="separator" w:id="1">${paragraph(TEXT)}</w:comment></w:comments>`;
+    assert.equal(dropsStoryText(await readWordTree(comment), "comments"), false);
+  });
   it("refuses a part whose root is of another kind", async () => {
     const drops = await Promise.all(
       entries.map(async ([role]) => {
@@ -204,15 +270,6 @@ describe("dropsStoryText refuses text mammoth drops without a warning", () => {
     ),
     "a second body": `${paragraph("")}</w:body><w:body>${paragraph(TEXT)}`,
     "a second body in the other Word namespace": `${paragraph("")}</w:body><s:body xmlns:s="${STRICT}"><s:p><s:r><s:t>隠れた第2条</s:t></s:r></s:p></s:body><w:body>`,
-    "text in a cell merged into the one above": mergedTable(
-      cell('<w:vMerge w:val="continue"/>', `<w:p>${TEXT}</w:p>`),
-    ),
-    "text in a cell merged into the one above, with no value": mergedTable(
-      cell("<w:vMerge/>", `<w:p>${TEXT}</w:p>`),
-    ),
-    "a symbol in a cell merged into the one above": mergedTable(
-      cell("<w:vMerge/>", '<w:p><w:r><w:sym w:font="Symbol" w:char="F0A3"/></w:r></w:p>'),
-    ),
   };
   Object.entries(dropped).forEach(([name, body]) => {
     it(name, async () => assert.equal(await dropsIn(body), true));

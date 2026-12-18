@@ -27,7 +27,7 @@ const FIRST_ONLY = new Map([
   ["document", "body"],
   ["sdt", "sdtContent"],
 ]);
-// Note and comment parts, whose readers take each note or comment but not the separator lines.
+// Note and comment parts, whose readers take each entry; notes skip their separator lines.
 const NOTE_PARTS = new Map([
   ["footnotes", "footnote"],
   ["endnotes", "endnote"],
@@ -49,6 +49,7 @@ const keyOf = (name: XmlName): string =>
 // branch of alternate content, which the alternate-content check compares with mammoth's.
 type Place = "read" | "unread" | "choice";
 // A table cell mammoth merges into the one above; it keeps the span and drops what the cell holds.
+// A continuation in a table's first row is kept by mammoth, but is refused here all the same.
 type Cell = { continues: boolean; holdsContent: boolean };
 type Frame = {
   name: XmlName;
@@ -69,7 +70,8 @@ const readsMainChild = (parent: Frame, child: XmlName, attributes: Attributes): 
   const only = FIRST_ONLY.get(local);
   if (only !== undefined) return isMain(child, only) && !parent.seen.has(keyOf(child));
   const note = NOTE_PARTS.get(local);
-  return note !== undefined && isMain(child, note) && !isSeparator(attributes);
+  if (note === undefined || !isMain(child, note)) return false;
+  return local === "comments" || !isSeparator(attributes);
 };
 
 const readsChild = (parent: Frame, child: XmlName, attributes: Attributes): boolean => {
@@ -106,6 +108,11 @@ const isShownText = (frame: Frame | undefined, text: string): boolean => {
     !MAIN_NAMESPACES.has(frame.name.namespace)
   );
 };
+
+// Content that is not text: a symbol, and a note's reference, without which its note is not shown.
+const MARK_CONTENT = new Set(["sym", "footnoteReference", "endnoteReference"]);
+const isMarkContent = (name: XmlName): boolean =>
+  MAIN_NAMESPACES.has(name.namespace) && MARK_CONTENT.has(name.local);
 
 const isContinuation = (attributes: Attributes): boolean => {
   const values = attributeValues(attributes, "val", MAIN_NAMESPACES);
@@ -154,7 +161,7 @@ export const dropsStoryText = (part: unknown, role: StoryRole): boolean => {
     onOpen: (name, attributes) => {
       markMerge(frames, name, attributes);
       const frame = opened(frames, name, attributes, role);
-      if (isMain(name, "sym")) {
+      if (isMarkContent(name)) {
         if (frame.place === "unread") found.any = true;
         else holdContent(frame);
       }
