@@ -53,6 +53,7 @@ import {
   SETTINGS_ALTERNATE_MESSAGE,
 } from "../core/wordSettingsAlternates.js";
 import { hasUnreadShapeText, SHAPE_TEXT_MESSAGE } from "../core/wordShapes.js";
+import { hasUnreadTableException } from "../core/wordTableExceptions.js";
 import { hasStyledScript, STYLED_SCRIPT_MESSAGE } from "../core/wordStyles.js";
 import {
   readWordPart,
@@ -147,6 +148,11 @@ const REPEATED_PROPERTIES: PartCheck = {
   checkboxes: NO_CHECKBOXES,
 };
 
+const TABLE_EXCEPTION_DROPPED: PartCheck = {
+  problem: droppedElementsMessage(["w:tblPrEx"]),
+  checkboxes: NO_CHECKBOXES,
+};
+
 // mammoth keeps hidden text, so the parts it reads text from are checked first.
 const storyCheck =
   (role: StoryRole) =>
@@ -157,6 +163,7 @@ const storyCheck =
     // mammoth's reader drops CDATA text, which Word reads.
     if (hasCdataSection(xml)) return { problem: CDATA_MESSAGE, checkboxes: NO_CHECKBOXES };
     if (hasUnreadShapeText(tree)) return { problem: SHAPE_TEXT_MESSAGE, checkboxes: NO_CHECKBOXES };
+    if (hasUnreadTableException(tree)) return TABLE_EXCEPTION_DROPPED;
     const { problem, tally } = scanCheckboxes(tree);
     const story = readStory(tree, role);
     return {
