@@ -5,6 +5,7 @@ import {
   walkXmlTree,
   type XmlName,
 } from "./wordXmlTree.js";
+import { isPlacementText } from "./wordPlacement.js";
 
 const VML = "urn:schemas-microsoft-com:vml";
 const WORD_SHAPES = "http://schemas.microsoft.com/office/word/2010/wordprocessingShape";
@@ -49,17 +50,8 @@ const isComparedBox = (open: XmlName[]): boolean =>
       isCompatibility(outer, "Choice") && isCompatibility(open[index - 1], "AlternateContent"),
   );
 
-// Where a drawing places itself; these elements hold numbers and keywords, never shown text.
-const PLACEMENT_NAMESPACES = new Set([
-  "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing",
-  "http://purl.oclc.org/ooxml/drawingml/wordprocessingDrawing",
-  "http://schemas.microsoft.com/office/word/2010/wordprocessingDrawing",
-]);
-
 const isUnreadText = (place: Place | undefined, parent: XmlName | undefined, text: string) =>
-  (place ?? "story") !== "story" &&
-  text.trim() !== "" &&
-  !PLACEMENT_NAMESPACES.has(parent?.namespace ?? "");
+  (place ?? "story") !== "story" && text.trim() !== "" && !isPlacementText(parent, text);
 
 type Step = { place: Place; refused: boolean };
 

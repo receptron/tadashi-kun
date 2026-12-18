@@ -40,6 +40,13 @@ import {
 } from "../core/wordMessages.js";
 import { wordLayoutDocument } from "../core/wordLayoutTree.js";
 import { hasCdataSection } from "../core/xmlCdata.js";
+import {
+  DROPPED_TEXT_MESSAGE,
+  losesNote,
+  readStory,
+  type NoteEntry,
+  type StoryRole,
+} from "../core/wordReadPlaces.js";
 import { hasUnreadShapeText, SHAPE_TEXT_MESSAGE } from "../core/wordShapes.js";
 import { hasStyledScript, STYLED_SCRIPT_MESSAGE } from "../core/wordStyles.js";
 import {
@@ -109,26 +116,44 @@ const skipImage = mammoth.images.imgElement(() => Promise.resolve({ src: "" }));
 
 const NO_CHECKBOXES: CheckboxTally = { ticked: 0, clear: 0 };
 
-// Whether a part has a vertical merge in force, which mammoth can lose; absent means none.
-type PartCheck = { problem: string | null; checkboxes: CheckboxTally; mergesRows?: boolean };
+// Whether a part has a vertical merge in force, which mammoth can lose, and text mammoth drops
+// silently; absent means none.
+type PartCheck = {
+  problem: string | null;
+  checkboxes: CheckboxTally;
+  mergesRows?: boolean;
+  dropsText?: boolean;
+  references?: string[];
+  notes?: NoteEntry[];
+};
 
 export const CDATA_MESSAGE =
   "Word ファイルの中に、変換の道具が読み飛ばす書き方（CDATA）の文字があって読めません。Word で開いて保存し直してから使ってください";
 
 // mammoth keeps hidden text, so the parts it reads text from are checked first.
-const storyCheck = async (xml: string): Promise<PartCheck> => {
-  const tree = await readWordTree(xml);
-  if (hasHiddenText(tree)) return { problem: HIDDEN_TEXT_MESSAGE, checkboxes: NO_CHECKBOXES };
-  // mammoth's reader drops CDATA text, which Word reads.
-  if (hasCdataSection(xml)) return { problem: CDATA_MESSAGE, checkboxes: NO_CHECKBOXES };
-  if (hasUnreadShapeText(tree)) return { problem: SHAPE_TEXT_MESSAGE, checkboxes: NO_CHECKBOXES };
-  const { problem, tally } = scanCheckboxes(tree);
-  return { problem, checkboxes: tally, mergesRows: hasRowMerge(tree) };
-};
+const storyCheck =
+  (role: StoryRole) =>
+  async (xml: string): Promise<PartCheck> => {
+    const tree = await readWordTree(xml);
+    if (hasHiddenText(tree)) return { problem: HIDDEN_TEXT_MESSAGE, checkboxes: NO_CHECKBOXES };
+    // mammoth's reader drops CDATA text, which Word reads.
+    if (hasCdataSection(xml)) return { problem: CDATA_MESSAGE, checkboxes: NO_CHECKBOXES };
+    if (hasUnreadShapeText(tree)) return { problem: SHAPE_TEXT_MESSAGE, checkboxes: NO_CHECKBOXES };
+    const { problem, tally } = scanCheckboxes(tree);
+    const story = readStory(tree, role);
+    return {
+      problem,
+      checkboxes: tally,
+      mergesRows: hasRowMerge(tree),
+      dropsText: story.dropsText,
+      references: story.references,
+      notes: story.notes,
+    };
+  };
 
 // mammoth does not show comments, so a box in one would only be counted, never read.
 const commentsCheck = async (xml: string): Promise<PartCheck> => {
-  const story = await storyCheck(xml);
+  const story = await storyCheck("comments")(xml);
   const boxes = story.checkboxes.ticked + story.checkboxes.clear;
   if (story.problem !== null || boxes === 0) return story;
   return { problem: CHECKBOX_VALUE_MESSAGE, checkboxes: NO_CHECKBOXES };
@@ -144,9 +169,9 @@ const stylesCheck = async (xml: string): Promise<PartCheck> => {
 // Comments first, so a box there is named as such before a count elsewhere could balance it.
 const partChecks = (paths: WordPartPaths): [string, (xml: string) => Promise<PartCheck>][] => [
   [paths.comments, commentsCheck],
-  ...[paths.mainDocument, paths.footnotes, paths.endnotes].map(
-    (path): [string, (xml: string) => Promise<PartCheck>] => [path, storyCheck],
-  ),
+  [paths.mainDocument, storyCheck("document")],
+  [paths.footnotes, storyCheck("footnotes")],
+  [paths.endnotes, storyCheck("endnotes")],
   [paths.styles, stylesCheck],
 ];
 
@@ -165,6 +190,9 @@ const checkWordParts = async (bytes: Uint8Array): Promise<PartCheck> => {
         problem: part.problem,
         checkboxes: addTally(earlier.checkboxes, part.checkboxes),
         mergesRows: earlier.mergesRows === true || part.mergesRows === true,
+        dropsText: earlier.dropsText === true || part.dropsText === true,
+        references: [...(earlier.references ?? []), ...(part.references ?? [])],
+        notes: [...(earlier.notes ?? []), ...(part.notes ?? [])],
       };
     },
     Promise.resolve({ problem: null, checkboxes: NO_CHECKBOXES }),
@@ -227,16 +255,21 @@ const wordHtml = (bytes: Uint8Array, forLayout: boolean) =>
 // An empty paragraph in a cell moves the box below it down a line, so the layout keeps it; the
 // text leaves it out, as it would add a line of bare separators.
 const docxReading = async (bytes: Uint8Array): Promise<HtmlReading> => {
-  const { problem, checkboxes, mergesRows } = await checkWordParts(bytes);
+  const { problem, checkboxes, mergesRows, dropsText, references, notes } =
+    await checkWordParts(bytes);
   if (problem !== null) throw new DocumentProblem(problem);
   const { value, messages } = await wordHtml(bytes, false);
   const dropped = droppedElements(messages);
   if (dropped.length > 0) throw new DocumentProblem(droppedElementsMessage(dropped));
+  // After mammoth's own warnings, so an element it names keeps the message that names it.
+  if (dropsText === true) throw new DocumentProblem(DROPPED_TEXT_MESSAGE);
   if (mergesRows === true && losesCellMerging(messages))
     throw new DocumentProblem(CELL_MERGING_MESSAGE);
   // Any box mammoth drew that the parts do not declare, or the other way round, is a box misread.
   if (!sameTally(checkboxes, drawnCheckboxes(value)))
     throw new DocumentProblem(CHECKBOX_VALUE_MESSAGE);
+  // After the box count, so a box in a note nothing refers to keeps the message about boxes.
+  if (losesNote(references ?? [], notes ?? [])) throw new DocumentProblem(DROPPED_TEXT_MESSAGE);
   const withEmpty = await wordHtml(bytes, true);
   const { layout } = htmlToReading(withEmpty.value, WORD_READING);
   return { text: htmlToReading(value, WORD_READING).text, layout };
