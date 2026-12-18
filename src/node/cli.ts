@@ -69,11 +69,11 @@ const USAGE = `使い方: tadashi-kun <コマンド> <ファイル> [オプシ�
   --no-llm                言語モデルを使わない（ask は辞書の質問をそのまま出す。言語モデルで作り終えた質問の途中なら、その続きを聞く）
   --lean <パス>           lean コマンドの場所
   --no-lean               Lean での確認を省く
-  --lean-out <ファイル>   作った Lean のファイルを保存する
+  --lean-out <ファイル>   作った Lean のファイルを保存する（rewrite では使えない）
   --yes                   質問に最初の候補で答え、確認を「はい」にする（保存済みのものを捨てる場面では止まる）
   -h, --help              この説明を出す
 
-終了値（doctor 以外）: 0 矛盾なし（調べる規則がない場合も含む） / 1 矛盾あり / 2 エラー、Lean の検査に失敗、または check の取りやめ`;
+終了値（doctor 以外）: 0 矛盾なし（調べる規則がない場合も含む） / 1 矛盾あり / 2 エラー、Lean の検査に失敗、または check・rewrite の取りやめ`;
 
 const OPTIONS = {
   llm: { type: "string", default: "auto" },

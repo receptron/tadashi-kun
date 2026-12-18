@@ -22,7 +22,7 @@ describe("rewrite, from a finished check to a checked rewrite", () => {
       const rewrite = readFileSync(path.join(run.dir, "規程.書き直し案.txt"), "utf8");
       assert.equal(
         rewrite,
-        `${SOURCE.trimEnd().replace("日帰りの出張は、申請を要しない。", NEW_ARTICLE3)}\n`,
+        `${SOURCE.replaceAll("\r\n", "\n").trimEnd().replace("日帰りの出張は、申請を要しない。", NEW_ARTICLE3)}\n`,
       );
       const table = readFileSync(path.join(run.dir, "規程.変更点.md"), "utf8");
       assert.ok(
@@ -43,6 +43,11 @@ describe("rewrite, from a finished check to a checked rewrite", () => {
       );
       const compared = ["  もとの文章: 質問 3 個、矛盾 1 件", "  書き直し案: 質問 0 個、矛盾 0 件"];
       assert.ok(run.stdout.includes(compared.join("\n")), run.stdout);
+      assert.equal(readFileSync(path.join(run.dir, "規程.txt"), "utf8"), SOURCE);
+      assert.equal(
+        readFileSync(path.join(run.dir, "規程.tadashi.json"), "utf8"),
+        JSON.stringify(checkedState()),
+      );
       assert.ok(bodies[0].includes("書き直しを手伝う校閲者"), "the rewrite is asked first");
       assert.ok(bodies[0].includes(SAVED.answers[0].answer));
       assert.ok(bodies[0].includes("矛盾 1:"), "the conflict found by the check is sent");
@@ -84,6 +89,11 @@ describe("rewrite checks the rewritten text itself", () => {
         assert.ok(asked?.includes(NEW_ARTICLE3), "the question request reads the rewritten clause");
         const saved = readFileSync(path.join(run.dir, "規程.書き直し案.tadashi.json"), "utf8");
         assert.ok(saved.includes('"answer": "上長"'), saved);
+        assert.equal(readFileSync(path.join(run.dir, "規程.txt"), "utf8"), SOURCE);
+        assert.equal(
+          readFileSync(path.join(run.dir, "規程.tadashi.json"), "utf8"),
+          JSON.stringify(checkedState()),
+        );
         assert.ok(run.stdout.includes("  書き直し案: 質問 1 個、矛盾 0 件"), run.stdout);
       },
     ));
