@@ -48,6 +48,7 @@ import {
   type StoryRole,
 } from "../core/wordReadPlaces.js";
 import { hasRepeatedProperties, REPEATED_PROPERTIES_MESSAGE } from "../core/wordProperties.js";
+import { hasRepeatedNumbering, REPEATED_NUMBERING_MESSAGE } from "../core/wordNumberingKeys.js";
 import {
   hasSettingsAlternate,
   SETTINGS_ALTERNATE_MESSAGE,
@@ -196,7 +197,8 @@ const numberingCheck = async (xml: string): Promise<PartCheck> => {
   const tree = await readWordTree(xml);
   if (hasSettingsAlternate(tree)) return SETTINGS_ALTERNATE;
   if (hasRepeatedProperties(tree)) return REPEATED_PROPERTIES;
-  return { problem: null, checkboxes: NO_CHECKBOXES };
+  const problem = hasRepeatedNumbering(tree) ? REPEATED_NUMBERING_MESSAGE : null;
+  return { problem, checkboxes: NO_CHECKBOXES };
 };
 
 // Comments first, so a box there is named as such before a count elsewhere could balance it.
