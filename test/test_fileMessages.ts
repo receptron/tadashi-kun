@@ -90,3 +90,20 @@ describe("dictionaryMessage", () => {
     );
   });
 });
+
+describe("a name that ends in 。", () => {
+  it("never doubles the full stop after it", () => {
+    const name = "無い。";
+    [
+      missingStateMessage(name),
+      notAFileMessage(name),
+      missingSourceMessage(name),
+      unreadableStateMessage(name, "x。", "EIO"),
+      unreadableSourceMessage(name, "x。", "EIO"),
+      dictionaryMessage(name, "x。", "EIO"),
+    ].forEach((message) => {
+      assert.ok(message.includes(name), message);
+      assert.doesNotMatch(message, /。。/, message);
+    });
+  });
+});

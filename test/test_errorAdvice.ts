@@ -241,7 +241,15 @@ describe("a document that cannot be read, given to the command line", () => {
       assert.equal(result.status, 2, result.stderr);
       assert.match(
         result.stderr,
-        /画像だけの PDF.+。保存し直した文章を調べるときは、\.txt などの前の部分も新しい名前にして、そのファイルを指定して check を実行してください$/m,
+        /画像だけの PDF.+。保存し直した文章を調べるときは、\.txt などの前の部分も新しい名前にして、そのファイルを指定してください（質問だけなら ask、検査までなら check を実行します）$/m,
       );
+    }));
+
+  it("does not double the full stop after a name that ends in 。", () =>
+    inTempDir((dir) => {
+      const result = run(childEnv, "", "check", path.join(dir, "無い。"), "--no-llm");
+      assert.equal(result.status, 2, result.stderr);
+      assert.match(result.stderr, /無い。ファイルの名前と場所を確かめてください/);
+      assert.doesNotMatch(result.stderr, /。。/);
     }));
 });
