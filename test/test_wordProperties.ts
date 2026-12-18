@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { readFile, writeFile } from "node:fs/promises";
+import JSZip from "jszip";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -365,5 +367,30 @@ describe("readDocumentText when a repeat meets another refusal", () => {
           ),
         ),
       );
+    }));
+});
+
+const NUMBERING_RELATIONSHIP =
+  '<Relationship Id="rIdLists" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="lists.xml"/>';
+
+// mammoth follows the main document's relationship to the numbering part before the usual name.
+const withNumberingAt = async (file: string, numbering: string): Promise<void> => {
+  const zip = await JSZip.loadAsync(await readFile(file));
+  const relationships = (await zip.file("word/_rels/document.xml.rels")?.async("string")) ?? "";
+  zip.file(
+    "word/_rels/document.xml.rels",
+    relationships.replace("</Relationships>", `${NUMBERING_RELATIONSHIP}</Relationships>`),
+  );
+  zip.file("word/lists.xml", numbering);
+  await writeFile(file, await zip.generateAsync({ type: "uint8array" }));
+};
+
+describe("readDocumentText on a numbering part found through its relationship", () => {
+  it("checks the part the relationship names, not the usual name", () =>
+    inFolder(async (folder) => {
+      const file = await wordWith(folder, TEXT);
+      const numbering = `<w:numbering xmlns:w="${MAIN}"><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:numFmt w:val="decimal"/><w:numFmt w:val="bullet"/></w:lvl></w:abstractNum></w:numbering>`;
+      await withNumberingAt(file, numbering);
+      await assert.rejects(readDocumentText(file), refusesWith(REPEATED_PROPERTIES_MESSAGE));
     }));
 });

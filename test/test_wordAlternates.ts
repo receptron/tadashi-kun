@@ -504,8 +504,12 @@ describe("scanCheckboxes on a drawing's own settings in alternate content", () =
       "<wp:positionV><wp:align>top</wp:align></wp:positionV>",
       "<wp:positionV/>",
     );
+    const vertical = alternate(
+      '<wp:positionV relativeFrom="margin"><wp14:pctPosVOffset>1</wp14:pctPosVOffset></wp:positionV>',
+      '<wp:positionV relativeFrom="page"><wp:posOffset>1</wp:posOffset></wp:positionV>',
+    );
     await expectProblem(
-      [percent, aligned]
+      [percent, aligned, vertical]
         .map((inside) => drawing("anchor", TRANSITIONAL, `<wp:docPr descr="A"/>${inside}`))
         .map(part),
       null,
