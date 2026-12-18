@@ -52,9 +52,34 @@ describe("dropsStoryText passes text where mammoth reads it", () => {
     "properties, bookmarks and proofing marks holding only spaces": `<w:p><w:pPr><w:jc w:val="left"/></w:pPr><w:bookmarkStart w:id="0" w:name="a"> </w:bookmarkStart><w:proofErr w:type="spellStart"/>${TEXT}<w:bookmarkEnd w:id="0"/></w:p>`,
     "a symbol in a run": paragraph('<w:r><w:sym w:font="Symbol" w:char="F0A3"/></w:r>'),
     "an empty body": "",
+    "a box in a grouped round rectangle": paragraph(
+      `<w:r><w:pict><v:group xmlns:v="${VML}"><v:roundrect><v:path/><v:textbox>${box(TEXT)}</v:textbox></v:roundrect></v:group></w:pict></w:r>`,
+    ),
+    "a box in an embedded object": paragraph(
+      `<w:r><w:object><v:shape xmlns:v="${VML}"><v:textbox>${box(TEXT)}</v:textbox></v:shape></w:object></w:r>`,
+    ),
+    "a box in an old-style shape inside a drawing": paragraph(
+      `<w:r><w:drawing><v:shape xmlns:v="${VML}"><v:textbox>${box(TEXT)}</v:textbox></v:shape></w:drawing></w:r>`,
+    ),
+    "placement values in the strict and the 2010 namespaces": paragraph(
+      `<w:r><w:drawing>${anchor("").replace(PLACEMENT, "http://purl.oclc.org/ooxml/drawingml/wordprocessingDrawing")}<wp14:sizeRelH xmlns:wp14="http://schemas.microsoft.com/office/word/2010/wordprocessingDrawing" relativeFrom="margin"><wp14:pctWidth>0</wp14:pctWidth></wp14:sizeRelH></w:drawing></w:r>`,
+    ),
   };
   Object.entries(kept).forEach(([name, body]) => {
     it(name, async () => assert.equal(await dropsIn(body), false));
+  });
+});
+
+describe("dropsStoryText in the other story parts", () => {
+  it("passes a comment and a footnote holding text", async () => {
+    const comments = `<w:comments xmlns:w="${MAIN}"><w:comment w:id="0">${paragraph(TEXT)}</w:comment></w:comments>`;
+    const notes = `<w:footnotes xmlns:w="${MAIN}"><w:footnote w:id="1">${paragraph(TEXT)}</w:footnote></w:footnotes>`;
+    assert.equal(dropsStoryText(await readWordTree(comments)), false);
+    assert.equal(dropsStoryText(await readWordTree(notes)), false);
+  });
+  it("refuses dropped text in a comment", async () => {
+    const comments = `<w:comments xmlns:w="${MAIN}"><w:comment w:id="0">${paragraph(`<w:proofErr>${TEXT}</w:proofErr>`)}</w:comment></w:comments>`;
+    assert.equal(dropsStoryText(await readWordTree(comments)), true);
   });
 });
 

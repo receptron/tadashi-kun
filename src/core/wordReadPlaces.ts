@@ -74,4 +74,4 @@ export const dropsStoryText = (part: unknown): boolean => {
 };
 
 export const DROPPED_TEXT_MESSAGE =
-  "Word ファイルの中に、Word が普通は書かない置き方の文字（しおりや校正の印の中、書式の指定の中など）があり、ただし君ではそこの文字が抜けてしまいます。Word で開いて、Word 形式のまま保存し直してから使ってください";
+  "Word ファイルの内部で、ただし君が読み取れない場所に文字があり、そこの文字が抜けてしまいます。元のファイルを残し、Word で開いて別名で保存し直してから使ってください";
