@@ -6,14 +6,12 @@ import type { BackendName } from "../core/backend.js";
 import { parseClaudeOutput } from "../core/claudeOutput.js";
 import type { Prompt } from "../core/prompts.js";
 import type { MessageCreateParamsNonStreaming } from "@anthropic-ai/sdk/resources/beta/messages/messages";
+import { apiFailureMessage, RETRY_ADVICE, UNREADABLE_ANSWER_MESSAGE } from "../core/apiFailure.js";
 import { sentences } from "../core/sentences.js";
+import { classifyApiError } from "./apiErrors.js";
 import { runQuietly } from "./quietRun.js";
 
-export const RETRY_ADVICE = "もう一度実行してください";
 const REFUSAL_MESSAGE = `言語モデルが回答を断りました。${RETRY_ADVICE}`;
-export const API_ADVICE =
-  "認証情報とインターネットへの接続を確かめてから、もう一度実行してください（tadashi-kun doctor --llm api で用意を確かめられます）";
-
 const detailOf = (stderr: string[]): string => {
   const text = stderr.join("").trim();
   return text.length > 0 ? `: ${text}` : "";
@@ -32,37 +30,8 @@ export type GenerateJson = <Schema extends z.ZodType>(
   prompt: Prompt,
 ) => Promise<z.infer<Schema>>;
 
-const describeApiError = (error: unknown): string => {
-  if (error instanceof Anthropic.AuthenticationError)
-    return "API の認証に失敗しました（`ant auth login` か ANTHROPIC_API_KEY を確認してください）";
-  if (error instanceof Anthropic.RateLimitError)
-    return "API の利用上限に達しました。少し待ってからやり直してください";
-  if (error instanceof Anthropic.APIError)
-    return `API がエラーを返しました（${error.status}）: ${error.message}`;
-  return error instanceof Error ? error.message : String(error);
-};
-
-const MODEL_ADVICE =
-  "モデルの名前（--model に指定したもの）を確かめてから、もう一度実行してください";
-const UNREADABLE_ANSWER_MESSAGE = sentences(
-  "言語モデルの答えを決まった形として読めませんでした",
-  RETRY_ADVICE,
-);
-
-// One next step per cause: credentials and rate limits already carry theirs.
-const adviceFor = (error: unknown): string => {
-  if (error instanceof Anthropic.AuthenticationError || error instanceof Anthropic.RateLimitError)
-    return "";
-  return error instanceof Anthropic.NotFoundError ? MODEL_ADVICE : API_ADVICE;
-};
-
-// The SDK parses the answer before returning it, so an unreadable answer arrives as a non-API error.
-const apiFailure = (model: string, error: unknown): Error => {
-  if (error instanceof Anthropic.AnthropicError && !(error instanceof Anthropic.APIError))
-    return new Error(UNREADABLE_ANSWER_MESSAGE, { cause: error });
-  const failed = `Claude API（${model}）の呼び出しに失敗しました: ${describeApiError(error)}`;
-  return new Error(sentences(failed, adviceFor(error)), { cause: error });
-};
+const apiFailure = (model: string, error: unknown): Error =>
+  new Error(apiFailureMessage(model, classifyApiError(error)), { cause: error });
 
 const explainingFailure = async <Result>(
   model: string,

@@ -174,10 +174,7 @@ const withSourceFile = (paths: Paths, state: State): State =>
   paths.source !== "" ? { ...state, sourceFile: path.basename(paths.source) } : state;
 
 const requireText = (source: SourceRead): string => {
-  if (source.text === null)
-    throw new Error(
-      source.problem ?? `文章がありません: ${source.file}。ファイルの名前と場所を確かめてください`,
-    );
+  if (source.text === null) throw new Error(source.problem ?? `文章がありません: ${source.file}`);
   return source.text;
 };
 

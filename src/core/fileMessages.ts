@@ -1,13 +1,21 @@
-// What to do when a file cannot be read depends on why: only an access error is about permissions.
+// What to do when a file cannot be read depends on why; a code not listed here gets a plain retry.
 const ACCESS_CODES = new Set(["EACCES", "EPERM"]);
+const PATH_CODES = new Set(["ENOENT", "ENOTDIR", "EISDIR", "ELOOP", "ENAMETOOLONG"]);
 
 const PERMISSION_ADVICE = "ファイルの読み取りの許可を確かめてください";
 const PATH_ADVICE = "ファイルの名前と場所を確かめてください";
+const RETRY_ADVICE = "もう一度実行してください";
 
 // A converter's own message already says how to fix the document, so nothing is added to it.
-const adviceFor = (code: string | null): string => {
+export const fileErrorAdvice = (code: string | null): string => {
   if (code === null) return "";
-  return `。${ACCESS_CODES.has(code) ? PERMISSION_ADVICE : PATH_ADVICE}`;
+  if (ACCESS_CODES.has(code)) return PERMISSION_ADVICE;
+  return PATH_CODES.has(code) ? PATH_ADVICE : RETRY_ADVICE;
+};
+
+const adviceFor = (code: string | null): string => {
+  const advice = fileErrorAdvice(code);
+  return advice.length > 0 ? `。${advice}` : "";
 };
 
 export const unreadableStateMessage = (file: string, reason: string, code: string | null) =>
@@ -24,3 +32,11 @@ export const missingSourceMessage = (file: string): string =>
 
 export const unreadableSourceMessage = (file: string, reason: string, code: string | null) =>
   `文章のファイルを読み込めません: ${file}（${reason}）${adviceFor(code)}`;
+
+const REINSTALL_ADVICE = "tadashi-kun を入れ直してください";
+
+// A missing file or an unreadable one (no system code) means the installed dictionary is incomplete.
+export const dictionaryMessage = (place: string, reason: string, code: string | null): string => {
+  const advice = code === null || code === "ENOENT" ? REINSTALL_ADVICE : fileErrorAdvice(code);
+  return `形態素解析の辞書を読めませんでした（${place}）: ${reason}。${advice}`;
+};

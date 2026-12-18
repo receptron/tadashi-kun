@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  dictionaryMessage,
   missingSourceMessage,
   missingStateMessage,
   notAFileMessage,
@@ -19,10 +20,23 @@ describe("file messages", () => {
     });
   });
 
-  it("asks about the name and place for any other system error", () => {
-    ["ELOOP", "EISDIR", "ENOTDIR", "EIO"].forEach((code) => {
+  it("asks about the name and place for an error about the path", () => {
+    ["ELOOP", "EISDIR", "ENOTDIR", "ENAMETOOLONG"].forEach((code) => {
       assert.ok(unreadableSourceMessage("a.txt", "x", code).endsWith(PATH), code);
       assert.ok(unreadableStateMessage("a.json", "x", code).endsWith(PATH), code);
+    });
+  });
+
+  it("says only to run again for a system error that is not about the name or permissions", () => {
+    ["EIO", "EMFILE", "EBUSY"].forEach((code) => {
+      assert.ok(
+        unreadableSourceMessage("a.txt", "x", code).endsWith("。もう一度実行してください"),
+        code,
+      );
+      assert.ok(
+        unreadableStateMessage("a.json", "x", code).endsWith("。もう一度実行してください"),
+        code,
+      );
     });
   });
 
@@ -48,6 +62,31 @@ describe("file messages", () => {
     assert.match(
       notAFileMessage("d"),
       /。文章を保存したファイル（.txt・.docx・.pdf など）を指定してください$/,
+    );
+  });
+});
+
+describe("dictionaryMessage", () => {
+  it("says to reinstall only when the dictionary is missing or damaged", () => {
+    [null, "ENOENT"].forEach((code) =>
+      assert.ok(
+        dictionaryMessage("d", "x", code).endsWith("。tadashi-kun を入れ直してください"),
+        String(code),
+      ),
+    );
+  });
+
+  it("names permissions or a plain retry for other reasons", () => {
+    assert.ok(
+      dictionaryMessage("d", "x", "EACCES").endsWith(
+        "。ファイルの読み取りの許可を確かめてください",
+      ),
+    );
+    assert.ok(dictionaryMessage("d", "x", "EMFILE").endsWith("。もう一度実行してください"));
+    assert.ok(
+      dictionaryMessage("d", "x", "EMFILE").startsWith(
+        "形態素解析の辞書を読めませんでした（d）: x",
+      ),
     );
   });
 });

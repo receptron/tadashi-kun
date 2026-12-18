@@ -38,7 +38,7 @@ const readCapped = (entry: JSZip.JSZipObject, maxBytes: number, keep: boolean): 
       read.bytes += piece.length;
       if (read.bytes > maxBytes) {
         stream.pause();
-        reject(new Error(PART_TOO_LARGE_MESSAGE));
+        reject(new DocumentProblem(PART_TOO_LARGE_MESSAGE));
       } else if (keep) chunks.push(piece);
     });
     stream.on("end", () => resolve(Buffer.concat(chunks)));

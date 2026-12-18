@@ -5,6 +5,7 @@ import { createServer, type Server } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
+import { DEFAULT_MODEL } from "../src/node/llm.js";
 import { childEnv, cli } from "./cliRun.js";
 import { examplePath } from "./helpers.js";
 
@@ -152,7 +153,10 @@ describe("a model the API does not know", () => {
       (stderr) => {
         assert.match(
           stderr,
-          /。モデルの名前（--model に指定したもの）を確かめてから、もう一度実行してください$/m,
+          new RegExp(
+            `。${DEFAULT_MODEL} が使えるモデルかを確かめ、使えるモデルを --model で指定してから、もう一度実行してください$`,
+            "m",
+          ),
         );
         assert.doesNotMatch(stderr, /接続/);
       },

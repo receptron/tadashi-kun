@@ -104,6 +104,32 @@ const checkDirectory = async (): Promise<string> => {
   }
 };
 
+const writeCheck = async (place: string, source: string): Promise<void> => {
+  try {
+    await writeFile(place, source, "utf8");
+  } catch (error) {
+    throw preparationError(place, error);
+  }
+};
+
+const LAUNCH_ADVICE =
+  "--lean か TADASHI_LEAN に指定した Lean の場所を確かめてください（--no-lean を付けると、Lean での確認を省いて進めます）";
+
+// A spawn that fails at once throws instead of reporting through the child, so it is caught here.
+const launchLean = async (leanPath: string, file: string): Promise<LeanRun> => {
+  try {
+    return await spawnLean(leanPath, file);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      sentences(`Lean を起動できませんでした（${leanPath}）: ${reason}`, LAUNCH_ADVICE),
+      {
+        cause: error,
+      },
+    );
+  }
+};
+
 export const runLean = async (
   leanPath: string,
   source: string,
@@ -112,11 +138,9 @@ export const runLean = async (
   const directory = await checkDirectory();
   const file = path.join(directory, "Check.lean");
   try {
-    await writeFile(file, source, "utf8");
-    if (keepAt) await writeFile(keepAt, source, "utf8");
-    return await spawnLean(leanPath, file);
-  } catch (error) {
-    throw preparationError(file, error);
+    await writeCheck(file, source);
+    if (keepAt) await writeCheck(keepAt, source);
+    return await launchLean(leanPath, file);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

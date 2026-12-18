@@ -3,8 +3,9 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { LEAN_FILE_ADVICE } from "../src/node/lean.js";
-import { API_ADVICE, CLAUDE_CODE_ADVICE, RETRY_ADVICE } from "../src/node/llm.js";
+import { LEAN_FILE_ADVICE, runLean } from "../src/node/lean.js";
+import { CONNECTION_ADVICE, RETRY_ADVICE } from "../src/core/apiFailure.js";
+import { CLAUDE_CODE_ADVICE } from "../src/node/llm.js";
 import { INPUT_ENDED } from "../src/node/terminal.js";
 import { envWith, inTempDir, markingClaude, SHEBANG_SKIP } from "./cliFakes.js";
 import { childEnv, cli } from "./cliRun.js";
@@ -80,17 +81,33 @@ describe("errors from the language model say what to do next", () => {
     }),
   );
 
+  it("no API credentials at all", () =>
+    inTempDir((dir) => {
+      const env = { ...childEnv, HOME: dir, USERPROFILE: dir, ANTHROPIC_BASE_URL: UNREACHABLE_API };
+      const result = run(env, "", "check", copyExample(dir), "--yes", "--llm", "api");
+      assert.equal(result.status, 2, result.stderr);
+      assert.match(
+        result.stderr,
+        /API の認証情報が見つかりません（`ant auth login` か ANTHROPIC_API_KEY で設定してください）$/m,
+      );
+      assert.doesNotMatch(result.stderr, /決まった形として読めませんでした/);
+    }));
+
   it("the Claude API failing to answer", () =>
     inTempDir((dir) => {
       const env = { ...childEnv, ANTHROPIC_API_KEY: "x", ANTHROPIC_BASE_URL: UNREACHABLE_API };
       const result = run(env, "", "check", copyExample(dir), "--yes", "--llm", "api");
       assert.equal(result.status, 2);
-      assert.match(result.stderr, /Claude API（.+）の呼び出しに失敗しました/);
-      assert.ok(result.stderr.includes(API_ADVICE), result.stderr);
       assert.match(
         result.stderr,
-        /認証情報とインターネットへの接続を確かめてから、もう一度実行してください（tadashi-kun doctor --llm api で用意を確かめられます）$/m,
+        /Claude API（.+）の呼び出しに失敗しました: API につながりませんでした: /,
       );
+      assert.ok(result.stderr.includes(CONNECTION_ADVICE), result.stderr);
+      assert.match(
+        result.stderr,
+        /。インターネットへの接続を確かめてから、もう一度実行してください（tadashi-kun doctor --llm api で用意を確かめられます）$/m,
+      );
+      assert.doesNotMatch(result.stderr, /undefined/);
     }));
 });
 
@@ -179,5 +196,25 @@ describe("a claude command that cannot be started", () => {
         /claude コマンドを実行できませんでした: .+。Claude Code が使える状態か/,
       );
     }),
+  );
+});
+
+describe("a Lean that cannot be started", () => {
+  const TOO_LONG_NAME_LENGTH = 5000;
+  it(
+    "says to check where Lean is, not where files are written",
+    { skip: process.platform === "win32" },
+    async () => {
+      const leanPath = "l".repeat(TOO_LONG_NAME_LENGTH);
+      await assert.rejects(runLean(leanPath, "", undefined), (error: unknown) => {
+        assert.ok(error instanceof Error);
+        assert.match(
+          error.message,
+          /^Lean を起動できませんでした（l+）: .+。--lean か TADASHI_LEAN に指定した Lean の場所を確かめてください（--no-lean を付けると、Lean での確認を省いて進めます）$/,
+        );
+        assert.doesNotMatch(error.message, /一時ファイル/);
+        return true;
+      });
+    },
   );
 });
