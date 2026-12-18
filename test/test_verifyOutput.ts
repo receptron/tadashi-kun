@@ -53,6 +53,7 @@ describe("verifyStep output", () => {
 
   it("warns in the summary when Lean fails, before the details", async () => {
     const text = await printedBy(example, leanAnswering("x.lean:1:1: error: boom\n", 1));
+    assert.match(text, /ただし、Lean での確かめが通りませんでした。この結果をそのまま信じずに/);
     assertInOrder(text, [LEAN_FAILED_SUMMARY, "矛盾 1: ", "Lean: 検査を通りませんでした。"]);
   });
 
@@ -127,6 +128,8 @@ describe("verifyStep output around the Lean run", () => {
     };
     await assert.rejects(verifyStep(example, deps({ io, runLean })), /用意できませんでした/);
     const text = io.lines.join("\n");
+    assert.match(text, /^Lean で結果を確かめています/);
+    assert.match(text, /Lean で確かめる途中で止まったので、この結果は Lean では確かめていません/);
     assertInOrder(text, [LEAN_RUNNING_MESSAGE, "結果: ", LEAN_STOPPED_SUMMARY, "矛盾 1: "]);
     assert.equal(text.includes("Lean: 検査を"), false);
   });
