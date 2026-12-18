@@ -1,0 +1,123 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { DROPPED_TEXT_MESSAGE, losesNote, readStory } from "../src/core/wordReadPlaces.js";
+import { readDocument } from "../src/node/readDocument.js";
+import { readWordTree } from "../src/node/wordParts.js";
+import { inFolder, MAIN, refusesWith, wordWith } from "./wordFiles.js";
+
+const TEXT = "<w:r><w:t>隠れた第2条</w:t></w:r>";
+const document = (inside: string): string =>
+  `<w:document xmlns:w="${MAIN}"><w:body><w:p><w:r><w:t>第1条 前。</w:t></w:r>${inside}</w:p></w:body></w:document>`;
+const reference = (kind: string, id: string): string =>
+  `<w:r><w:${kind}Reference w:id="${id}"/></w:r>`;
+const notesPart = (kind: string, entries: string): string =>
+  `<w:${kind}s xmlns:w="${MAIN}">${entries}</w:${kind}s>`;
+const entry = (kind: string, id: string | null, inside: string): string =>
+  `<w:${kind}${id === null ? "" : ` w:id="${id}"`}><w:p>${inside}</w:p></w:${kind}>`;
+const readsOf = async (xml: string, role: "document" | "footnotes" | "endnotes") =>
+  readStory(await readWordTree(xml), role);
+
+describe("readStory gathers the references the document makes", () => {
+  it("records each live reference by kind and number", async () => {
+    const story = await readsOf(
+      document(reference("footnote", "1") + reference("endnote", "1")),
+      "document",
+    );
+    assert.deepEqual(story.references, ["footnote:1", "endnote:1"]);
+  });
+  it("leaves out a deleted or moved-away reference, which shows no note", async () => {
+    const hidden = ["del", "moveFrom"].map(
+      (wrapper) => `<w:${wrapper}>${reference("footnote", "1")}</w:${wrapper}>`,
+    );
+    const stories = await Promise.all(
+      hidden.map((inside) => readsOf(document(inside), "document")),
+    );
+    assert.deepEqual(
+      stories.map((story) => story.references),
+      [[], []],
+    );
+  });
+  it("records no reference made outside the document", async () => {
+    const notes = notesPart("footnote", entry("footnote", "1", reference("footnote", "2")));
+    assert.deepEqual((await readsOf(notes, "footnotes")).references, []);
+  });
+});
+
+describe("readStory gathers the notes a part holds", () => {
+  it("says which notes hold something to show", async () => {
+    const xml = notesPart(
+      "endnote",
+      entry("endnote", "1", TEXT) +
+        entry("endnote", "2", "<w:r><w:t> </w:t></w:r>") +
+        entry("endnote", "3", '<w:r><w:sym w:char="F0FC"/></w:r>') +
+        entry("endnote", null, TEXT),
+    );
+    assert.deepEqual((await readsOf(xml, "endnotes")).notes, [
+      { key: "endnote:1", holdsContent: true },
+      { key: "endnote:2", holdsContent: false },
+      { key: "endnote:3", holdsContent: true },
+      { key: null, holdsContent: true },
+    ]);
+  });
+  it("does not count a separator line as a note", async () => {
+    const xml = notesPart(
+      "footnote",
+      '<w:footnote w:type="separator" w:id="0"><w:p><w:r><w:separator/></w:r></w:p></w:footnote>',
+    );
+    assert.deepEqual((await readsOf(xml, "footnotes")).notes, []);
+  });
+});
+
+describe("losesNote, a note shown only where the document refers to it", () => {
+  const shown = { key: "footnote:1", holdsContent: true };
+  it("keeps a note the document refers to, and an empty one it does not", () => {
+    assert.equal(losesNote(["footnote:1"], [shown]), false);
+    assert.equal(losesNote([], [{ key: "footnote:2", holdsContent: false }]), false);
+    assert.equal(losesNote([], []), false);
+  });
+  it("loses a note nothing refers to, of the other kind, or without one number", () => {
+    assert.equal(losesNote([], [shown]), true);
+    assert.equal(losesNote(["endnote:1"], [shown]), true);
+    assert.equal(losesNote(["footnote:1"], [shown, { key: null, holdsContent: true }]), true);
+  });
+});
+
+const RELATIONSHIPS = [
+  '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
+  '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">',
+  ...["footnote", "endnote"].map(
+    (kind) =>
+      `<Relationship Id="r${kind}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/${kind}s" Target="${kind}s.xml"/>`,
+  ),
+  "</Relationships>",
+].join("");
+const withNotes = (folder: string, kind: string, body: string) =>
+  wordWith(folder, `<w:p>${body}</w:p>`, {
+    [`word/${kind}s.xml`]: notesPart(kind, entry(kind, "1", TEXT) + entry(kind, "2", TEXT)),
+    "word/_rels/document.xml.rels": RELATIONSHIPS,
+  });
+
+describe("readDocument on a note nothing refers to", () => {
+  it("reads every note when the document refers to each", () =>
+    inFolder(async (folder) => {
+      const kinds = ["footnote", "endnote"];
+      const texts = await Promise.all(
+        kinds.map(async (kind) => {
+          const docx = await withNotes(folder, kind, reference(kind, "1") + reference(kind, "2"));
+          return (await readDocument(docx)).text;
+        }),
+      );
+      texts.forEach((text) => assert.equal(text.split("隠れた第2条").length, 3, text));
+    }));
+
+  it("refuses a footnote or an endnote the document never refers to", () =>
+    inFolder(async (folder) => {
+      const kinds = ["footnote", "endnote"];
+      await Promise.all(
+        kinds.map(async (kind) => {
+          const docx = await withNotes(folder, kind, reference(kind, "1"));
+          await assert.rejects(readDocument(docx), refusesWith(DROPPED_TEXT_MESSAGE), kind);
+        }),
+      );
+    }));
+});

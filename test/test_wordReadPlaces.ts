@@ -146,6 +146,9 @@ describe("dropsStoryText refuses content mammoth merges away, or a note it would
     "text in a cell merged into the one above, with no value": mergedTable(
       cell("<w:vMerge/>", `<w:p>${TEXT}</w:p>`),
     ),
+    "text in a cell merged into the one above, with an empty value": mergedTable(
+      cell('<w:vMerge w:val=""/>', `<w:p>${TEXT}</w:p>`),
+    ),
     "a footnote reference in a bookmark": paragraph(
       '<w:bookmarkStart w:id="0" w:name="a"><w:r><w:footnoteReference w:id="1"/></w:r></w:bookmarkStart>',
     ),
@@ -221,12 +224,17 @@ describe("dropsStoryText and notes mammoth would not show", () => {
       drops,
       cases.map(() => true),
     );
-    const deleted = holding(
-      "footnotes",
-      "footnote",
-      '<w:del><w:r><w:footnoteReference w:id="2"/></w:r></w:del>',
+    const hidden = ["del", "moveFrom"].map((wrapper) =>
+      holding(
+        "footnotes",
+        "footnote",
+        `<w:${wrapper}><w:r><w:footnoteReference w:id="2"/></w:r></w:${wrapper}>`,
+      ),
     );
-    assert.equal(dropsStoryText(await readWordTree(deleted), "footnotes"), false);
+    const kept = await Promise.all(
+      hidden.map(async (xml) => dropsStoryText(await readWordTree(xml), "footnotes")),
+    );
+    assert.deepEqual(kept, [false, false]);
   });
   it("refuses two notes of one number, as mammoth keeps only the last", async () => {
     const twice = (role: StoryRole, entry: string): string =>
@@ -328,6 +336,15 @@ describe("dropsStoryText refuses text mammoth drops without a warning", () => {
       `<w:r><w:fldChar w:fldCharType="begin">${TEXT}</w:fldChar></w:r>`,
     ),
     "a text box picture outside any paragraph": paragraph("") + picture(TEXT),
+    "words in a drawing's position": paragraph(
+      `<w:r><w:drawing>${anchor("").replace(">12700<", ">隠れた第2条<")}</w:drawing></w:r>`,
+    ),
+    "a run inside an inline drawing": paragraph(
+      `<w:r><w:drawing><wp:inline xmlns:wp="${PLACEMENT}">${TEXT}</wp:inline></w:drawing></w:r>`,
+    ),
+    "a run inside a picture's image data": paragraph(
+      `<w:r><w:pict><v:shape xmlns:v="${VML}"><v:imagedata>${TEXT}</v:imagedata></v:shape></w:pict></w:r>`,
+    ),
     "a text box picture straight in a table cell": `<w:tbl><w:tr><w:tc>${paragraph("")}${picture(TEXT)}</w:tc></w:tr></w:tbl>`,
     "a second content of a content control": paragraph(
       `<w:sdt><w:sdtContent><w:r><w:t>見える</w:t></w:r></w:sdtContent><w:sdtContent>${TEXT}</w:sdtContent></w:sdt>`,

@@ -5,15 +5,9 @@ import {
   walkXmlTree,
   type XmlName,
 } from "./wordXmlTree.js";
+import { isPlacementText } from "./wordPlacement.js";
 
 const VML = "urn:schemas-microsoft-com:vml";
-
-// Where a drawing places itself; these elements hold numbers and keywords, never shown text.
-const PLACEMENT_NAMESPACES = new Set([
-  "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing",
-  "http://purl.oclc.org/ooxml/drawingml/wordprocessingDrawing",
-  "http://schemas.microsoft.com/office/word/2010/wordprocessingDrawing",
-]);
 
 // The Word elements whose every child mammoth's body reader reads, after its own reader table.
 // A deletion or a move's old place is dropped on purpose, as Word does not show it as text.
@@ -102,7 +96,7 @@ const placeOf = (
 
 const isShownText = (frame: Frame | undefined, text: string): boolean => {
   if (frame === undefined || frame.place === "choice" || text.trim() === "") return false;
-  if (PLACEMENT_NAMESPACES.has(frame.name.namespace)) return false;
+  if (isPlacementText(frame.name, text)) return false;
   return (
     frame.place === "unread" ||
     !TEXT_HOLDERS.has(frame.name.local) ||
@@ -162,7 +156,38 @@ const losesMark = (frame: Frame, role: StoryRole): boolean => {
   return reference && role !== "document" && frame.place === "read" && !frame.deleted;
 };
 
-type Walk = { frames: Frame[]; found: boolean; noteIds: Set<string> };
+// A note's key joins it to its references: the kind of note and its number.
+export type NoteEntry = { key: string | null; holdsContent: boolean };
+export type StoryReading = { dropsText: boolean; references: string[]; notes: NoteEntry[] };
+type Walk = { frames: Frame[]; found: boolean; noteIds: Set<string>; reading: StoryReading };
+
+const REFERENCE_KINDS = new Map([
+  ["footnoteReference", "footnote"],
+  ["endnoteReference", "endnote"],
+]);
+const noteKey = (kind: string, ids: string[]): string | null =>
+  ids.length === 1 ? `${kind}:${ids[0]}` : null;
+
+const recordReference = (walk: Walk, frame: Frame, attributes: Attributes, role: StoryRole) => {
+  const kind = MAIN_NAMESPACES.has(frame.name.namespace) && REFERENCE_KINDS.get(frame.name.local);
+  if (!kind || role !== "document" || frame.place !== "read" || frame.deleted) return;
+  const key = noteKey(kind, attributeValues(attributes, "id", MAIN_NAMESPACES));
+  if (key !== null) walk.reading.references.push(key);
+};
+
+const recordNote = (walk: Walk, frame: Frame, attributes: Attributes, role: StoryRole) => {
+  const kind = role === "comments" ? undefined : NOTE_PARTS.get(role);
+  const isEntry = kind !== undefined && isMain(frame.name, kind) && walk.frames.length === 1;
+  if (!isEntry || frame.place !== "read") return;
+  const key = noteKey(kind, attributeValues(attributes, "id", MAIN_NAMESPACES));
+  walk.reading.notes.push({ key, holdsContent: false });
+};
+
+// Inside a note entry: the frames are the part's root, the entry, then what the entry holds.
+const markNoteContent = (walk: Walk): void => {
+  const note = walk.frames.length > 2 ? walk.reading.notes.at(-1) : undefined;
+  if (note !== undefined) note.holdsContent = true;
+};
 
 // mammoth keeps one note per number, the last; an earlier note of the same number is lost.
 const repeatsNote = (
@@ -185,16 +210,21 @@ const onOpen = (walk: Walk, name: XmlName, attributes: Attributes, role: StoryRo
   const frame = opened(walk.frames, name, attributes, role);
   if (losesMark(frame, role) || repeatsNote(walk, frame, attributes, role)) walk.found = true;
   else if (isMarkContent(name)) holdContent(frame);
+  recordReference(walk, frame, attributes, role);
+  recordNote(walk, frame, attributes, role);
   walk.frames.push(frame);
+  if (isMarkContent(name)) markNoteContent(walk);
 };
 
 const holdContent = (frame: Frame): void =>
   frame.cells.forEach((cell) => void (cell.holdsContent = true));
 
 // Permits text only where mammoth reads it: in w:t and its kin, inside elements whose children
-// mammoth reads. Anything else is refused, as mammoth drops it without a warning.
-export const dropsStoryText = (part: unknown, role: StoryRole): boolean => {
-  const walk: Walk = { frames: [], found: false, noteIds: new Set() };
+// mammoth reads. Anything else is refused, as mammoth drops it without a warning. The references
+// and notes it returns say which notes mammoth will show; see losesNote.
+export const readStory = (part: unknown, role: StoryRole): StoryReading => {
+  const reading: StoryReading = { dropsText: false, references: [], notes: [] };
+  const walk: Walk = { frames: [], found: false, noteIds: new Set(), reading };
   walkXmlTree(part, {
     onOpen: (name, attributes) => onOpen(walk, name, attributes, role),
     onClose: () => {
@@ -202,11 +232,23 @@ export const dropsStoryText = (part: unknown, role: StoryRole): boolean => {
     },
     onText: (text) => {
       const frame = walk.frames.at(-1);
+      if (text.trim() !== "") markNoteContent(walk);
       if (isShownText(frame, text)) walk.found = true;
       else if (frame !== undefined && isReadContent(frame, text)) holdContent(frame);
     },
   });
-  return walk.found;
+  return { ...reading, dropsText: walk.found };
+};
+
+export const dropsStoryText = (part: unknown, role: StoryRole): boolean =>
+  readStory(part, role).dropsText;
+
+// mammoth shows a note only where the document refers to it; a note nothing refers to is lost.
+export const losesNote = (references: readonly string[], notes: readonly NoteEntry[]): boolean => {
+  const referenced = new Set(references);
+  return notes.some(
+    (note) => note.holdsContent && (note.key === null || !referenced.has(note.key)),
+  );
 };
 
 export const DROPPED_TEXT_MESSAGE =

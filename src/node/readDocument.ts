@@ -40,7 +40,13 @@ import {
 } from "../core/wordMessages.js";
 import { wordLayoutDocument } from "../core/wordLayoutTree.js";
 import { hasCdataSection } from "../core/xmlCdata.js";
-import { DROPPED_TEXT_MESSAGE, dropsStoryText, type StoryRole } from "../core/wordReadPlaces.js";
+import {
+  DROPPED_TEXT_MESSAGE,
+  losesNote,
+  readStory,
+  type NoteEntry,
+  type StoryRole,
+} from "../core/wordReadPlaces.js";
 import { hasUnreadShapeText, SHAPE_TEXT_MESSAGE } from "../core/wordShapes.js";
 import { hasStyledScript, STYLED_SCRIPT_MESSAGE } from "../core/wordStyles.js";
 import {
@@ -117,6 +123,8 @@ type PartCheck = {
   checkboxes: CheckboxTally;
   mergesRows?: boolean;
   dropsText?: boolean;
+  references?: string[];
+  notes?: NoteEntry[];
 };
 
 export const CDATA_MESSAGE =
@@ -132,11 +140,14 @@ const storyCheck =
     if (hasCdataSection(xml)) return { problem: CDATA_MESSAGE, checkboxes: NO_CHECKBOXES };
     if (hasUnreadShapeText(tree)) return { problem: SHAPE_TEXT_MESSAGE, checkboxes: NO_CHECKBOXES };
     const { problem, tally } = scanCheckboxes(tree);
+    const story = readStory(tree, role);
     return {
       problem,
       checkboxes: tally,
       mergesRows: hasRowMerge(tree),
-      dropsText: dropsStoryText(tree, role),
+      dropsText: story.dropsText,
+      references: story.references,
+      notes: story.notes,
     };
   };
 
@@ -180,6 +191,8 @@ const checkWordParts = async (bytes: Uint8Array): Promise<PartCheck> => {
         checkboxes: addTally(earlier.checkboxes, part.checkboxes),
         mergesRows: earlier.mergesRows === true || part.mergesRows === true,
         dropsText: earlier.dropsText === true || part.dropsText === true,
+        references: [...(earlier.references ?? []), ...(part.references ?? [])],
+        notes: [...(earlier.notes ?? []), ...(part.notes ?? [])],
       };
     },
     Promise.resolve({ problem: null, checkboxes: NO_CHECKBOXES }),
@@ -242,7 +255,8 @@ const wordHtml = (bytes: Uint8Array, forLayout: boolean) =>
 // An empty paragraph in a cell moves the box below it down a line, so the layout keeps it; the
 // text leaves it out, as it would add a line of bare separators.
 const docxReading = async (bytes: Uint8Array): Promise<HtmlReading> => {
-  const { problem, checkboxes, mergesRows, dropsText } = await checkWordParts(bytes);
+  const { problem, checkboxes, mergesRows, dropsText, references, notes } =
+    await checkWordParts(bytes);
   if (problem !== null) throw new DocumentProblem(problem);
   const { value, messages } = await wordHtml(bytes, false);
   const dropped = droppedElements(messages);
@@ -254,6 +268,8 @@ const docxReading = async (bytes: Uint8Array): Promise<HtmlReading> => {
   // Any box mammoth drew that the parts do not declare, or the other way round, is a box misread.
   if (!sameTally(checkboxes, drawnCheckboxes(value)))
     throw new DocumentProblem(CHECKBOX_VALUE_MESSAGE);
+  // After the box count, so a box in a note nothing refers to keeps the message about boxes.
+  if (losesNote(references ?? [], notes ?? [])) throw new DocumentProblem(DROPPED_TEXT_MESSAGE);
   const withEmpty = await wordHtml(bytes, true);
   const { layout } = htmlToReading(withEmpty.value, WORD_READING);
   return { text: htmlToReading(value, WORD_READING).text, layout };

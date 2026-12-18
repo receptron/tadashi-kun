@@ -76,6 +76,17 @@ describe("hasUnreadShapeText on text mammoth reads", () => {
   });
 });
 
+describe("hasUnreadShapeText on a drawing's position", () => {
+  it("refuses words where the position numbers go, but not the numbers", async () => {
+    const placed = (value: string): string =>
+      run(
+        alternate(drawing(shapeBox("箱の中")).replace(">12700<", `>${value}<`), vmlBox("箱の中")),
+      );
+    assert.equal(await unreadIn(placed("隠れた第2条")), true);
+    assert.equal(await unreadIn(placed("-635")), false);
+  });
+});
+
 describe("hasUnreadShapeText on text mammoth drops", () => {
   // Deliberately strict: text in a shape counts only inside a box mammoth reads.
   it("refuses text and Word content in a shape's details", async () => {
