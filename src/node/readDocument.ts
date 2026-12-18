@@ -137,6 +137,7 @@ type PartCheck = {
   dropsText?: boolean;
   references?: string[];
   notes?: NoteEntry[];
+  unmergedMarks?: string[];
 };
 
 export const CDATA_MESSAGE =
@@ -157,11 +158,12 @@ const storyCheck =
     // mammoth's reader drops CDATA text, which Word reads.
     if (hasCdataSection(xml)) return { problem: CDATA_MESSAGE, checkboxes: NO_CHECKBOXES };
     if (hasUnreadShapeText(tree)) return { problem: SHAPE_TEXT_MESSAGE, checkboxes: NO_CHECKBOXES };
-    const { problem, tally } = scanCheckboxes(tree);
+    const { problem, tally, unmergedMarks } = scanCheckboxes(tree);
     const story = readStory(tree, role);
     return {
       problem,
       checkboxes: tally,
+      unmergedMarks: unmergedMarks.map((paragraph) => `${role}:${paragraph}`),
       mergesRows: hasRowMerge(tree),
       dropsText: story.dropsText,
       references: story.references,
@@ -227,6 +229,7 @@ const checkWordParts = async (bytes: Uint8Array): Promise<PartCheck> => {
         dropsText: earlier.dropsText === true || part.dropsText === true,
         references: [...(earlier.references ?? []), ...(part.references ?? [])],
         notes: [...(earlier.notes ?? []), ...(part.notes ?? [])],
+        unmergedMarks: [...(earlier.unmergedMarks ?? []), ...(part.unmergedMarks ?? [])],
       };
     },
     Promise.resolve({ problem: null, checkboxes: NO_CHECKBOXES }),
@@ -286,10 +289,15 @@ const wordHtml = (bytes: Uint8Array, forLayout: boolean) =>
     },
   );
 
+// mammoth drops a deleted-mark paragraph no plain paragraph follows, where Word may still show an
+// empty line, so where each one sat joins the layout; a layout without any stays as it was.
+const withUnmergedMarks = (layout: string, marks: string[]): string =>
+  marks.length === 0 ? layout : [layout, ...marks.map((mark) => `deleted-mark ${mark}`)].join("\n");
+
 // An empty paragraph in a cell moves the box below it down a line, so the layout keeps it; the
 // text leaves it out, as it would add a line of bare separators.
 const docxReading = async (bytes: Uint8Array): Promise<HtmlReading> => {
-  const { problem, checkboxes, mergesRows, dropsText, references, notes } =
+  const { problem, checkboxes, mergesRows, dropsText, references, notes, unmergedMarks } =
     await checkWordParts(bytes);
   if (problem !== null) throw new DocumentProblem(problem);
   const { value, messages } = await wordHtml(bytes, false);
@@ -306,7 +314,10 @@ const docxReading = async (bytes: Uint8Array): Promise<HtmlReading> => {
   if (losesNote(references ?? [], notes ?? [])) throw new DocumentProblem(DROPPED_TEXT_MESSAGE);
   const withEmpty = await wordHtml(bytes, true);
   const { layout } = htmlToReading(withEmpty.value, WORD_READING);
-  return { text: htmlToReading(value, WORD_READING).text, layout };
+  return {
+    text: htmlToReading(value, WORD_READING).text,
+    layout: withUnmergedMarks(layout, unmergedMarks ?? []),
+  };
 };
 
 const BINARY_NAMES: Partial<Record<DocumentFormat, string>> = { pdf: "PDF", docx: "Word" };

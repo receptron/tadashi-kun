@@ -1,11 +1,5 @@
 import { walkHtml } from "./htmlTree.js";
-import {
-  type CarryTracker,
-  movesPastStory,
-  newCarryTracker,
-  onCarryChild,
-  onCarryClose,
-} from "./wordDeletedMarks.js";
+import * as markCarry from "./wordDeletedMarks.js";
 import {
   attributeValues,
   isMainElement,
@@ -53,7 +47,12 @@ const MAX_FIELD_DEPTH = 32;
 
 export type CheckboxTally = { ticked: number; clear: number };
 
-export type CheckboxScanResult = { problem: string | null; tally: CheckboxTally };
+// unmergedMarks: reading-order numbers of the deleted-mark paragraphs no plain paragraph follows.
+export type CheckboxScanResult = {
+  problem: string | null;
+  tally: CheckboxTally;
+  unmergedMarks: number[];
+};
 
 type Name = XmlName;
 // A state element as the values of its val attribute; empty when it is written without one.
@@ -123,7 +122,7 @@ type CheckboxScan = {
   alternates: AlternateTracker;
   // Paragraphs whose mark is deleted, which mammoth joins to whatever paragraph comes next.
   deletedMarks: WeakSet<Frame>;
-  carries: CarryTracker<Frame>;
+  carries: markCarry.CarryTracker<Frame>;
   problem: string | null;
   // Shown field code is reported only when no more specific reason is found later in the part.
   fieldCodeProblem: string | null;
@@ -583,7 +582,7 @@ const onOpen = (scan: CheckboxScan, element: Name, attributes: Record<string, st
   onDeletedMark(scan, element);
   onMovedMark(scan, element);
   onAfterDeletedMark(scan, element, parent);
-  onCarryChild(scan.carries, element, parent);
+  markCarry.onCarryChild(scan.carries, element, parent);
   const frame = newFrame(scan, element, attributes, parent);
   const parents = [parent?.name, scan.frames.at(-2)?.name];
   alternateOpen(scan.alternates, element, attributes, parents, frame.readable);
@@ -606,7 +605,7 @@ const storyOf = (scan: CheckboxScan): Frame | undefined =>
 const onStoryClose = (scan: CheckboxScan, frame: Frame): void => {
   if (isMainElement(frame.name, STORIES) && scan.fields.some((field) => field.story === frame))
     refuse(scan, FIELD_SHAPE_MESSAGE);
-  if (scan.carries.carriedPast.has(frame)) refuse(scan, DELETED_MARK_MESSAGE);
+  if (markCarry.carriesPastEnd(scan.carries, frame)) refuse(scan, DELETED_MARK_MESSAGE);
 };
 
 const onDeletedMark = (scan: CheckboxScan, element: Name): void => {
@@ -635,7 +634,7 @@ const onMovedMark = (scan: CheckboxScan, element: Name): void => {
 // mammoth joins a paragraph whose mark is deleted to the next paragraph it reads, wherever that is;
 // only a plain next paragraph beside it is where Word joins it too.
 const onAfterDeletedMark = (scan: CheckboxScan, element: Name, parent?: Frame): void => {
-  if (movesPastStory(scan.carries, element, parent)) refuse(scan, DELETED_MARK_MESSAGE);
+  if (markCarry.movesPastStory(scan.carries, element, parent)) refuse(scan, DELETED_MARK_MESSAGE);
 };
 
 const onClose = (scan: CheckboxScan): void => {
@@ -645,7 +644,7 @@ const onClose = (scan: CheckboxScan): void => {
   if (!alternateClose(scan.alternates, frame.name, parent?.name))
     refuse(scan, ALTERNATE_STRUCTURE_MESSAGE);
   onStoryClose(scan, frame);
-  onCarryClose(scan.carries, frame, scan.deletedMarks.has(frame), parent);
+  markCarry.onCarryClose(scan.carries, frame, scan.deletedMarks.has(frame), parent);
   if (frame.box?.kind === "content") count(scan, frame.box);
   const shown = frame.shown;
   if (shown !== undefined && (shown.runs > 1 || shown.chars > 1)) refuse(scan);
@@ -695,7 +694,7 @@ const newScan = (): CheckboxScan => ({
   noteReferences: new Set(),
   alternates: [],
   deletedMarks: new WeakSet(),
-  carries: newCarryTracker(),
+  carries: markCarry.newCarryTracker(),
   problem: null,
   fieldCodeProblem: null,
 });
@@ -715,7 +714,11 @@ export const scanCheckboxes = (part: unknown): CheckboxScanResult => {
       if (scan.problem === null) onText(scan, text);
     },
   });
-  return { problem: scan.problem ?? scan.fieldCodeProblem, tally: scan.tally };
+  return {
+    problem: scan.problem ?? scan.fieldCodeProblem,
+    tally: scan.tally,
+    unmergedMarks: scan.carries.unmerged,
+  };
 };
 
 const isDrawnCheckbox = (name: string, attributes: Record<string, string>): boolean =>

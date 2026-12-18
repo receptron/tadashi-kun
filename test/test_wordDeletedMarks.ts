@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { scanCheckboxes } from "../src/core/wordCheckboxes.js";
 import { carriesReadContent } from "../src/core/wordDeletedMarks.js";
 import { DELETED_MARK_MESSAGE } from "../src/core/wordMessages.js";
-import { readDocumentText } from "../src/node/readDocument.js";
+import { readDocument, readDocumentText } from "../src/node/readDocument.js";
 import { readWordTree } from "../src/node/wordParts.js";
 import { inFolder, MAIN, refusesWith, wordWith } from "./wordFiles.js";
 
@@ -99,5 +99,33 @@ describe("readDocumentText on a cell ending in a deleted mark", () => {
       assert.equal(await readDocumentText(quiet), "☑ 出張 | ☐ 宿泊");
       const moving = await wordWith(folder, table(deleted(READ[0])));
       await assert.rejects(readDocumentText(moving), refusesWith(DELETED_MARK_MESSAGE));
+    }));
+});
+
+describe("readDocument layout around a deleted mark no plain paragraph follows", () => {
+  it("tells such a paragraph apart from none and from an empty paragraph", () =>
+    inFolder(async (folder) => {
+      const table = (inside: string): string =>
+        `<w:tbl><w:tblGrid><w:gridCol/></w:tblGrid><w:tr><w:tc>${said("☑ 出張")}${inside}</w:tc></w:tr></w:tbl><w:p/>`;
+      const shapes = ["", deleted(), "<w:p/>", deleted() + deleted()];
+      const readings = await Promise.all(
+        shapes.map(async (inside) => readDocument(await wordWith(folder, table(inside)))),
+      );
+      assert.deepEqual(
+        readings.map(({ text }) => text),
+        shapes.map(() => "☑ 出張"),
+      );
+      const layouts = readings.map(({ layout }) => layout);
+      assert.equal(new Set(layouts).size, shapes.length);
+    }));
+
+  it("keeps the layout of a deleted mark a plain paragraph follows as it was", () =>
+    inFolder(async (folder) => {
+      const before = await readDocument(await wordWith(folder, `${said("本文")}<w:p/>`));
+      const joined = await readDocument(
+        await wordWith(folder, `${said("本文")}${deleted()}<w:p/>`),
+      );
+      assert.equal(joined.layout, before.layout);
+      assert.doesNotMatch(joined.layout ?? "", /deleted-mark/);
     }));
 });

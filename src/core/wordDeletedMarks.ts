@@ -19,6 +19,11 @@ export const carriesReadContent = (child: XmlName): boolean =>
 export type CarryTracker<Frame extends object> = {
   carrying: WeakSet<Frame>;
   carriedPast: WeakSet<Frame>;
+  // Paragraphs counted in reading order, the deleted-mark paragraphs still waiting in each
+  // element for a plain one, and those that never met one: Word may show those apart.
+  paragraphs: number;
+  waiting: WeakMap<Frame, number[]>;
+  unmerged: number[];
 };
 
 type Framed = { name: XmlName };
@@ -27,6 +32,9 @@ const PARAGRAPH = new Set(["p"]);
 export const newCarryTracker = <Frame extends object>(): CarryTracker<Frame> => ({
   carrying: new WeakSet(),
   carriedPast: new WeakSet(),
+  paragraphs: 0,
+  waiting: new WeakMap(),
+  unmerged: [],
 });
 
 export const onCarryChild = <Frame extends Framed>(
@@ -46,8 +54,28 @@ export const onCarryClose = <Frame extends Framed>(
   parent?: Frame,
 ): void => {
   if (parent === undefined || !isMainElement(frame.name, PARAGRAPH)) return;
-  if (!markDeleted) tracker.carriedPast.delete(parent);
-  else if (tracker.carrying.has(frame)) tracker.carriedPast.add(parent);
+  tracker.paragraphs += 1;
+  if (!markDeleted) {
+    tracker.carriedPast.delete(parent);
+    tracker.waiting.delete(parent);
+    return;
+  }
+  if (tracker.carrying.has(frame)) tracker.carriedPast.add(parent);
+  tracker.waiting.set(parent, [...(tracker.waiting.get(parent) ?? []), tracker.paragraphs]);
+};
+
+const endWaiting = <Frame extends Framed>(tracker: CarryTracker<Frame>, element: Frame): void => {
+  tracker.unmerged.push(...(tracker.waiting.get(element) ?? []));
+  tracker.waiting.delete(element);
+};
+
+// Whether content still being carried leaves this element as it ends.
+export const carriesPastEnd = <Frame extends Framed>(
+  tracker: CarryTracker<Frame>,
+  element: Frame,
+): boolean => {
+  endWaiting(tracker, element);
+  return tracker.carriedPast.has(element);
 };
 
 const QUIET_SIBLINGS = new Set(["bookmarkStart", "bookmarkEnd", "proofErr"]);
@@ -59,5 +87,7 @@ export const movesPastStory = <Frame extends Framed>(
   parent?: Frame,
 ): boolean => {
   if (parent === undefined || isMainElement(child, QUIET_SIBLINGS)) return false;
-  return !isMainElement(child, PARAGRAPH) && tracker.carriedPast.has(parent);
+  if (isMainElement(child, PARAGRAPH)) return false;
+  endWaiting(tracker, parent);
+  return tracker.carriedPast.has(parent);
 };
