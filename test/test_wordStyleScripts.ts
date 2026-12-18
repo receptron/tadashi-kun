@@ -117,10 +117,11 @@ describe("styleScripts on wrappers and wide graphs", () => {
     const found = await scriptsOf(shared.join("") + wide.join(""));
     assert.equal(found.characterStyles.length, WIDTH + 1);
     assert.equal(found.characterStyles.at(-1), `W${WIDTH - 1}`);
-    const sharedChild = await scriptsOf(
-      `${style("character", "S")}${style("character", "S", "<w:rPr><w:b/></w:rPr>")}${style("character", "T", '<w:basedOn w:val="S"/>')}`,
+    const child = style("character", "T", '<w:basedOn w:val="S"/>');
+    const plainFirst = await scriptsOf(
+      `${style("character", "S", "<w:rPr><w:b/></w:rPr>")}${style("character", "S")}${child}`,
     );
-    assert.deepEqual(sharedChild.characterStyles, ["S", "T"]);
+    assert.deepEqual(plainFirst.characterStyles, ["S", "T"]);
   });
 
   it("walks a long chain of bases once", async () => {
