@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { statSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { access, readFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
 import { chooseBackend, isBackendRequest } from "../core/backend.js";
@@ -43,6 +43,10 @@ import { askedBeforeFirstSend, isSendDeclined } from "./sendGate.js";
 import { textToRestore } from "../core/declineRestore.js";
 import { askStep, exitCodeFor, formalizeStep, verifyStep, type Deps, type Io } from "./pipeline.js";
 import { createTerminalIo } from "./terminal.js";
+import { CANCELLED_REWRITE_EXIT_CODE, rewriteStep } from "./rewrite.js";
+import { checkedFormalization, rewriteRefusal } from "../core/rewritePlan.js";
+import type { CheckCounts } from "../core/rewriteReport.js";
+import { analyze } from "../core/solve.js";
 import { createTokenizer } from "./tokenizer.js";
 
 const STATE_SUFFIX = ".tadashi.json";
@@ -56,6 +60,7 @@ const USAGE = `使い方: tadashi-kun <コマンド> <ファイル> [オプシ�
   check <文章>        ask → formalize → verify を続けて行う（文章が変わっていなければ保存済みの答えと論理式を使い回す）
   ask <文章>          曖昧な箇所を拾って質問し、答えを保存する
   formalize <文章>    答えをもとに論理式に直し、読み方を確かめる
+  rewrite <文章>      check で集めた答えと見つかった矛盾をもとに書き直し案を作り、続けて書き直し案を check する
   verify <文章>       保存した論理式で矛盾を探し、Lean で確かめる（言語モデルは使わない）
 
 オプション:
@@ -382,6 +387,64 @@ const runCommand = async (
   }
 };
 
+const exists = async (file: string): Promise<boolean> => {
+  try {
+    await access(file);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const savedState = (raw: string | null): State | null => {
+  if (raw === null) return null;
+  try {
+    const parsed = stateSchema.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+};
+
+// A check that stopped part way leaves nothing to compare, which is reported rather than guessed.
+const countsAfter = async (rewrite: string): Promise<CheckCounts | null> => {
+  const state = savedState(await currentText(resolvePaths(rewrite)));
+  const formalization = state === null ? null : checkedFormalization(state);
+  if (state === null || formalization === null) return null;
+  return { questions: state.answers.length, conflicts: analyze(formalization).conflicts.length };
+};
+
+const runRewrite = async (paths: Paths, values: Options, io: Io): Promise<number> => {
+  const state = parseState(paths, await readStateText(paths));
+  const source = await readSource(sourcePath(paths, state));
+  const status = compareSource(state.sourceDigest, source.text, source.layout);
+  const refusal = rewriteRefusal({
+    state,
+    status,
+    sourceProblem: source.problem,
+    usesModel: !values["no-llm"],
+  });
+  if (refusal !== null) throw new Error(refusal);
+  const generate = gatedLlm(values, io);
+  if (generate === null) throw new Error("書き直し案を作るには言語モデルが要ります");
+  const deps = {
+    io,
+    generate,
+    yes: values.yes,
+    exists,
+    countsAfter,
+    write: (file: string, text: string) => replaceFile(file, text),
+    check: (file: string) => runCommand("check", resolvePaths(file), values, io),
+  };
+  try {
+    return await rewriteStep({ file: source.file, text: requireText(source) }, state, deps);
+  } catch (error) {
+    if (!isSendDeclined(error)) throw error;
+    io.print(NOTHING_SENT_MESSAGE);
+    return CANCELLED_REWRITE_EXIT_CODE;
+  }
+};
+
 const DOCTOR_USAGE = `使い方: tadashi-kun doctor [--llm auto|api|claude] [--lean <パス>]
 
 使う前に要るもの（Node.js・言語モデル・Lean）がそろっているかを確かめる。ファイルは要らない。
@@ -417,12 +480,14 @@ const main = async (): Promise<number> => {
     if (values.help) process.stdout.write(`${DOCTOR_USAGE}\n`);
     return values.help ? 0 : runDoctor(values, positionals.slice(1));
   }
-  if (values.help || !isCommand(command) || file === undefined) {
+  const runs = command === "rewrite" || isCommand(command);
+  if (values.help || !runs || file === undefined) {
     process.stdout.write(`${USAGE}\n`);
     return values.help ? 0 : 2;
   }
   const terminal = createTerminalIo(values.yes);
   try {
+    if (command === "rewrite") return await runRewrite(resolvePaths(file), values, terminal.io);
     return await runCommand(command, resolvePaths(file), values, terminal.io);
   } finally {
     terminal.close();
