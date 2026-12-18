@@ -3,8 +3,7 @@ import { MAIN_NAMESPACES, MARKUP_COMPATIBILITY, type XmlName } from "./wordXmlTr
 // Word reads an alternate content's choice and mammoth its fallback. Word writes one shape only: in
 // a run, a choice then a fallback, each holding one drawing whose only Word content is in text boxes,
 // the same in both, with the fallback's boxes where mammoth reads them. Anything else is refused,
-// except a drawing's own settings, such as its position, chosen in alternate content with no text
-// and no image description.
+// except a drawing's position, chosen in alternate content.
 
 const RELATIONSHIPS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const WORD_2010 = "http://schemas.microsoft.com/office/word/2010/wordml";
@@ -20,7 +19,8 @@ type Alternate = {
   open: string[] | undefined;
   boxDepth: number;
   drawings: number;
-  wordContent: boolean;
+  // Whether it holds nothing but a drawing's position, which Word writes this way.
+  onlyPlacement: boolean;
   inDrawingSettings: boolean;
   wellFormed: boolean;
 };
@@ -90,10 +90,15 @@ const onTextBox = (tracker: AlternateTracker, readable: boolean, parent?: XmlNam
 
 const DRAWING_NAMESPACE = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
 const DRAWING_FRAMES = new Set(["anchor", "inline"]);
-// mammoth keeps the first image description as the picture's alternative text, which is compared;
-// only a drawing in this namespace has its settings let through, so only its description matters.
-const isDescription = (name: XmlName): boolean =>
-  name.namespace === DRAWING_NAMESPACE && name.local === "docPr";
+const WORD_2010_DRAWING = "http://schemas.microsoft.com/office/word/2010/wordprocessingDrawing";
+// What Word writes when it chooses a drawing's position in alternate content; anything else, such
+// as an image description or a picture, mammoth may read in place of what Word shows.
+const PLACEMENT = new Map([
+  [DRAWING_NAMESPACE, new Set(["positionH", "positionV", "posOffset", "align"])],
+  [WORD_2010_DRAWING, new Set(["pctPosHOffset", "pctPosVOffset"])],
+]);
+const isPlacement = (name: XmlName): boolean =>
+  isBranch(name) || (PLACEMENT.get(name.namespace)?.has(name.local) ?? false);
 
 export const alternateOpen = (
   tracker: AlternateTracker,
@@ -113,15 +118,15 @@ export const alternateOpen = (
       open: undefined,
       boxDepth: 0,
       drawings: 0,
-      wordContent: false,
+      onlyPlacement: true,
       inDrawingSettings,
       wellFormed: inRun,
     });
     return;
   }
-  if (MAIN_NAMESPACES.has(element.namespace) || isDescription(element))
+  if (!isPlacement(element))
     tracker.forEach((alternate) => {
-      alternate.wordContent = true;
+      alternate.onlyPlacement = false;
     });
   if (isMain(element, "txbxContent")) onTextBox(tracker, readable, parents[0]);
   else {
@@ -141,7 +146,7 @@ const closeAlternate = (tracker: AlternateTracker): boolean => {
   const shape = alternate.children.join(" ") === BRANCHES.join(" ");
   const same = alternate.branches.every((content) => content === alternate.branches[0]);
   record(tracker, "</>");
-  if (alternate.inDrawingSettings && !alternate.wordContent) return true;
+  if (alternate.inDrawingSettings && alternate.onlyPlacement) return true;
   return alternate.wellFormed && shape && same;
 };
 

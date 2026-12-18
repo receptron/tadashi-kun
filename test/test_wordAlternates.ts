@@ -476,35 +476,61 @@ describe("scanCheckboxes on moved marks in parts mammoth may still write", () =>
   });
 });
 
-describe("scanCheckboxes on an image description in a drawing's alternate content", () => {
+describe("scanCheckboxes on a drawing's own settings in alternate content", () => {
   const TRANSITIONAL = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
   const STRICT = "http://purl.oclc.org/ooxml/drawingml/wordprocessingDrawing";
-  const alternate = (inside: string): string =>
-    `<mc:AlternateContent xmlns:mc="${MARKUP}"><mc:Choice Requires="wp14">${inside}</mc:Choice><mc:Fallback>${inside}</mc:Fallback></mc:AlternateContent>`;
+  const WP14 = "http://schemas.microsoft.com/office/word/2010/wordprocessingDrawing";
+  const GRAPHIC =
+    '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:blipFill><a:blip/></pic:blipFill></pic:pic></a:graphicData></a:graphic>';
+  const alternate = (choice: string, fallback: string): string =>
+    `<mc:AlternateContent xmlns:mc="${MARKUP}"><mc:Choice Requires="wp14">${choice}</mc:Choice><mc:Fallback>${fallback}</mc:Fallback></mc:AlternateContent>`;
   const drawing = (frame: string, namespace: string, inside: string): string =>
-    `<w:p><w:r><w:drawing><wp:${frame} xmlns:wp="${namespace}">${inside}</wp:${frame}></w:drawing></w:r></w:p>`;
-  const shapes = (inside: (description: string) => string): string[] =>
+    `<w:p><w:r><w:drawing><wp:${frame} xmlns:wp="${namespace}" xmlns:wp14="${WP14}" xmlns:s="${STRICT}" xmlns:t="${TRANSITIONAL}">${inside}</wp:${frame}></w:drawing></w:r></w:p>`;
+  const inBoth = (inside: (branch: string) => string): string[] =>
     ["inline", "anchor"].flatMap((frame) =>
-      [TRANSITIONAL, STRICT].map((namespace) =>
-        drawing(frame, namespace, inside('<wp:docPr descr="B"/>')),
+      [TRANSITIONAL, STRICT].flatMap((namespace) =>
+        ["s:docPr", "t:docPr"].map((description) =>
+          drawing(frame, namespace, inside(`<${description} descr="B"/>`)),
+        ),
       ),
     );
 
-  it("refuses one beside or instead of the drawing's own, in either order", async () => {
+  it("reads a position chosen the way Word writes it, beside the description", async () => {
+    const percent = alternate(
+      '<wp:positionH relativeFrom="margin"><wp14:pctPosHOffset>1</wp14:pctPosHOffset></wp:positionH>',
+      '<wp:positionH relativeFrom="page"><wp:posOffset>1</wp:posOffset></wp:positionH>',
+    );
+    const aligned = alternate(
+      "<wp:positionV><wp:align>top</wp:align></wp:positionV>",
+      "<wp:positionV/>",
+    );
+    await expectProblem(
+      [percent, aligned]
+        .map((inside) => drawing("anchor", TRANSITIONAL, `<wp:docPr descr="A"/>${inside}`))
+        .map(part),
+      null,
+    );
+  });
+
+  it("refuses a description in it, of either spelling, beside, before or instead of the own one", async () => {
     const direct = '<wp:docPr descr="A"/>';
     const bodies = [
-      ...shapes((description) => `${direct}${alternate(description)}`),
-      ...shapes((description) => `${alternate(description)}${direct}`),
-      ...shapes((description) => alternate(description)),
+      ...inBoth((description) => `${direct}${alternate(description, description)}`),
+      ...inBoth((description) => `${alternate(description, description)}${direct}`),
+      ...inBoth((description) => alternate("", description)),
     ];
     await expectProblem(bodies.map(part), ALTERNATE_STRUCTURE_MESSAGE);
   });
 
-  it("still reads a position chosen in alternate content beside the description", async () => {
-    const position = alternate("<wp:positionH/>");
-    await expectProblem(
-      [drawing("anchor", TRANSITIONAL, `<wp:docPr descr="A"/>${position}`)].map(part),
-      null,
+  it("refuses a picture, or any element Word does not write there, in either branch", async () => {
+    const direct = '<wp:docPr descr="A"/>';
+    const bodies = ["inline", "anchor"].flatMap((frame) =>
+      [
+        alternate(GRAPHIC, ""),
+        alternate("", GRAPHIC),
+        alternate("<wp:extent/>", "<wp:extent/>"),
+      ].map((inside) => drawing(frame, TRANSITIONAL, `${direct}${inside}`)),
     );
+    await expectProblem(bodies.map(part), ALTERNATE_STRUCTURE_MESSAGE);
   });
 });
