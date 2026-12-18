@@ -4,6 +4,10 @@ export const REPEATED_PROPERTIES_MESSAGE =
   "Word ファイルの中に、同じところに同じ指定（段落・文字・表・行・マスの書式、チェック欄の印など）が二つ書かれている部分があり、ただし君は一つ目しか読めないので、マスの位置や隠し文字を取り違えるおそれがあります。Word で開いて保存し直してから使ってください";
 
 const WORD_2010 = "http://schemas.microsoft.com/office/word/2010/wordml";
+const DRAWING_NAMESPACES = new Set([
+  "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing",
+  "http://purl.oclc.org/ooxml/drawingml/wordprocessingDrawing",
+]);
 // mammoth takes the first body under the main part's root, whatever the root is named.
 const PART_ROOT = "(root)";
 
@@ -39,6 +43,8 @@ export const READ_ONCE: ReadonlyMap<string, ReadonlySet<string>> = new Map(
     "*>lvl": ["numFmt", "pStyle"],
     "*>abstractNum": ["numStyleLink"],
     "*>num": ["abstractNumId"],
+    "*>wp:inline": ["wp:docPr"],
+    "*>wp:anchor": ["wp:docPr"],
     "*>mc:AlternateContent": ["mc:Fallback"],
   }).map(([parent, children]) => [parent, new Set(children)]),
 );
@@ -47,6 +53,7 @@ export const READ_ONCE: ReadonlyMap<string, ReadonlySet<string>> = new Map(
 const keyOf = (name: XmlName): string => {
   if (MAIN_NAMESPACES.has(name.namespace)) return name.local;
   if (name.namespace === WORD_2010) return `w14:${name.local}`;
+  if (DRAWING_NAMESPACES.has(name.namespace)) return `wp:${name.local}`;
   return name.namespace === MARKUP_COMPATIBILITY ? `mc:${name.local}` : "";
 };
 

@@ -15,11 +15,14 @@ import { inFolder, MAIN, refusesWith, W14, wordWith } from "./wordFiles.js";
 
 const STRICT = "http://purl.oclc.org/ooxml/wordprocessingml/main";
 const MC = 'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"';
+const WP = 'xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"';
 const OTHER = 'xmlns:o="http://example.com/other"';
 
 const repeats = async (body: string, namespace = MAIN): Promise<boolean> =>
   hasRepeatedProperties(
-    await readWordTree(`<w:root xmlns:w="${namespace}" ${W14} ${MC} ${OTHER}>${body}</w:root>`),
+    await readWordTree(
+      `<w:root xmlns:w="${namespace}" ${W14} ${MC} ${WP} ${OTHER}>${body}</w:root>`,
+    ),
   );
 
 // The table's spelling as a tag: w14: and mc: as they are, anything else in the main namespace.
@@ -134,14 +137,17 @@ const mammothSource = (): string =>
     .filter((file) => file.endsWith(".js"))
     .map((file) => readFileSync(path.join(MAMMOTH_DOCX, file), "utf8"))
     .join("\n");
-const LITERAL_CALL = /(?:firstOrEmpty|first)\("([a-z0-9]+):([A-Za-z]+)"\)/g;
-const STYLE_CALL = /readStyle\(element, "w:([A-Za-z]+)"/g;
-const PREFIXES: Record<string, string> = { w: "", wordml: "w14:", mc: "mc:" };
-// Image settings and links, which hold no text, and the one left to the content control check.
-const NOT_TEXT = new Set(["wp:docPr", "a:hlinkClick", "w:sdtContent"]);
-// Read in two places under one parent: the number id under a paragraph's and a style's numbering,
-// and the fallback when a part is read and again when the body reader meets alternate content.
-const CALLS_PER_PAIR: Record<string, number> = { numId: 2, "mc:Fallback": 2 };
+const LITERAL_CALL = /(?:firstOrEmpty|first)\("([a-z0-9]+):([A-Za-z0-9]+)"\)/g;
+const STYLE_CALL = /readStyle\([^,()]+, "w:([A-Za-z0-9]+)"/g;
+const PREFIXES: Record<string, string> = { w: "", wordml: "w14:", mc: "mc:", wp: "wp:" };
+// A link on an image, which the compared layout drops, and the one left to the content control check.
+const NOT_TEXT = new Set(["a:hlinkClick", "w:sdtContent"]);
+// Where calls and pairs differ: the number id is read under a paragraph's and a style's numbering,
+// the fallback when a part is read and when the body reader meets it, and one image reader serves
+// both inline and anchored images.
+const CALLS_BY_NAME: Record<string, number> = { numId: 2, "mc:Fallback": 2, "wp:docPr": 1 };
+// The reader version the pairs were read from; on an upgrade, read its readers again.
+const REVIEWED_MAMMOTH = "1.13.1";
 
 // Written out apart from READ_ONCE, so a pair moved to another parent fails here.
 const EXPECTED_PAIRS = [
@@ -155,6 +161,7 @@ const EXPECTED_PAIRS = [
   ...["ffData>checkBox>checked", "ffData>checkBox>default", "*>style>name", "*>style>pPr"],
   ...["style>pPr>numPr", "*>lvl>numFmt", "*>lvl>pStyle", "*>abstractNum>numStyleLink"],
   ...["*>num>abstractNumId", "*>mc:AlternateContent>mc:Fallback"],
+  ...["*>wp:inline>wp:docPr", "*>wp:anchor>wp:docPr"],
 ];
 
 describe("READ_ONCE against mammoth's readers", () => {
@@ -190,9 +197,24 @@ describe("READ_ONCE against mammoth's readers", () => {
       );
     const listed = calls(pairs.map(({ child }) => child));
     const expected = Object.fromEntries(
-      Object.entries(listed).map(([name, count]) => [name, count * (CALLS_PER_PAIR[name] ?? 1)]),
+      Object.entries(listed).map(([name, count]) => [name, CALLS_BY_NAME[name] ?? count]),
     );
     assert.deepEqual(calls(named), expected);
+  });
+
+  it("was read from the mammoth version installed", () => {
+    const manifest: unknown = JSON.parse(
+      readFileSync(path.join(MAMMOTH_DOCX, "..", "..", "package.json"), "utf8"),
+    );
+    const version =
+      typeof manifest === "object" && manifest !== null && "version" in manifest
+        ? manifest.version
+        : undefined;
+    assert.equal(
+      version,
+      REVIEWED_MAMMOTH,
+      "mammoth changed: read its readers again and update READ_ONCE",
+    );
   });
 
   it("reads no other element once through a name it works out", () => {
@@ -238,6 +260,14 @@ describe("readDocumentText on alternate content in styles and list numbering", (
         [
           "word/numbering.xml",
           `<mc:Choice ${MC} xmlns:w="${MAIN}"><w:abstractNum>${level}</w:abstractNum></mc:Choice>`,
+        ],
+        [
+          "word/styles.xml",
+          `<w:styles xmlns:w="${MAIN}" ${MC}><w:style><w:name/><w:name/></w:style><mc:AlternateContent/></w:styles>`,
+        ],
+        [
+          "word/numbering.xml",
+          `<w:numbering xmlns:w="${MAIN}" ${MC}><w:abstractNum><w:lvl><w:numFmt/><w:numFmt/></w:lvl><mc:AlternateContent/></w:abstractNum></w:numbering>`,
         ],
       ];
       const files = await Promise.all(

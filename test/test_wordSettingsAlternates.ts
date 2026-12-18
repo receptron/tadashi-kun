@@ -16,6 +16,7 @@ describe("hasSettingsAlternate", () => {
       "<mc:AlternateContent><mc:Fallback/></mc:AlternateContent>",
       "<w:style><w:pPr><mc:Choice/></w:pPr></w:style>",
       "<mc:Fallback/>",
+      "<mc:AlternateContent/>",
     ];
     const found = await Promise.all(shapes.map(inPart));
     assert.deepEqual(
