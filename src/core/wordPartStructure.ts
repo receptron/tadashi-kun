@@ -1,4 +1,4 @@
-import { shortDigest } from "./sourceChange.js";
+import { lineDigest } from "./sourceChange.js";
 import { openToken } from "./wordAlternates.js";
 import { isMainElement, walkXmlTree } from "./wordXmlTree.js";
 
@@ -13,20 +13,20 @@ const RESAVED_MARKS = new Set([
 // Every element, attribute and text of a part but the copy identifiers and those marks, so any
 // other edit to the part changes it.
 export const partStructureDigest = (part: unknown): string => {
-  const tokens: string[] = [];
+  const tokens = lineDigest();
   const skipped = { depth: 0 };
   walkXmlTree(part, {
     onOpen: (name, attributes) => {
       if (skipped.depth > 0 || isMainElement(name, RESAVED_MARKS)) skipped.depth += 1;
-      else tokens.push(openToken(name, attributes));
+      else tokens.add(openToken(name, attributes));
     },
     onClose: () => {
       if (skipped.depth > 0) skipped.depth -= 1;
-      else tokens.push(">");
+      else tokens.add(">");
     },
     onText: (text) => {
-      if (skipped.depth === 0) tokens.push(JSON.stringify(text));
+      if (skipped.depth === 0) tokens.add(JSON.stringify(text));
     },
   });
-  return shortDigest(tokens.join("\n"));
+  return tokens.digest();
 };

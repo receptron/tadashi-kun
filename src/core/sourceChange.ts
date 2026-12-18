@@ -16,23 +16,47 @@ const TWO_TO_32 = 0x100000000;
 const HEX_RADIX = 16;
 
 // cyrb53, a 53-bit string hash: it notices edits; it is not meant to resist deliberate collisions.
-// Walked one code point at a time rather than through Array.from, which would hold a string
-// per character of a whole Word part at once.
-const cyrb53 = (text: string): number => {
-  const lanes = { h1: SEED_HIGH, h2: SEED_LOW };
+type Lanes = { h1: number; h2: number };
+
+// Walked one code point at a time, so a whole Word part is never copied into an array or string.
+const mix = (lanes: Lanes, text: string): void => {
   for (const char of text) {
     const code = char.codePointAt(0) ?? 0;
     lanes.h1 = Math.imul(lanes.h1 ^ code, MULTIPLIER_A);
     lanes.h2 = Math.imul(lanes.h2 ^ code, MULTIPLIER_B);
   }
-  const { h1, h2 } = lanes;
+};
+
+const finish = ({ h1, h2 }: Lanes): number => {
   const low = Math.imul(h1 ^ (h1 >>> 16), MULTIPLIER_C) ^ Math.imul(h2 ^ (h2 >>> 13), MULTIPLIER_D);
   const high =
     Math.imul(h2 ^ (h2 >>> 16), MULTIPLIER_C) ^ Math.imul(low ^ (low >>> 13), MULTIPLIER_D);
   return TWO_TO_32 * (high & HIGH_LANE_MASK) + (low >>> 0);
 };
 
+const cyrb53 = (text: string): number => {
+  const lanes = { h1: SEED_HIGH, h2: SEED_LOW };
+  mix(lanes, text);
+  return finish(lanes);
+};
+
 export const shortDigest = (text: string): string => cyrb53(text).toString(HEX_RADIX);
+
+export type LineDigest = { add: (line: string) => void; digest: () => string };
+
+// The digest shortDigest gives the lines joined by newlines, built without joining them.
+export const lineDigest = (): LineDigest => {
+  const lanes = { h1: SEED_HIGH, h2: SEED_LOW };
+  const state = { started: false };
+  return {
+    add: (line) => {
+      if (state.started) mix(lanes, "\n");
+      state.started = true;
+      mix(lanes, line);
+    },
+    digest: () => finish(lanes).toString(HEX_RADIX),
+  };
+};
 
 const LAYOUT_PREFIX = "layout-cyrb53-v1:";
 const PART_SEPARATOR = ";";

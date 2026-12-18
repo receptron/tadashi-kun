@@ -424,3 +424,30 @@ describe("readDocument layout when a story without the mark decides where it sho
       assert.equal(await readDocumentText(await wordWith(folder, table)), "甲 ☑ | 乙");
     }));
 });
+
+describe("readDocument layout when only the body holds such a paragraph", () => {
+  const notesPart = (kind: string, note: string): string =>
+    `<w:${kind}s xmlns:w="${MAIN}"><w:${kind} w:id="1">${note}</w:${kind}></w:${kind}s>`;
+  const plain = said("注");
+  const bold = "<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>注</w:t></w:r></w:p>";
+  const partsWith = (changed: string): Record<string, string> =>
+    Object.fromEntries(
+      ["footnote", "endnote", "comment"].map((kind) => [
+        `word/${kind}s.xml`,
+        notesPart(kind, kind === changed ? bold : plain),
+      ]),
+    );
+  const body = `<w:p><w:r><w:t>本文</w:t></w:r><w:r><w:footnoteReference w:id="1"/></w:r><w:r><w:endnoteReference w:id="1"/></w:r></w:p>${deleted()}`;
+
+  it("changes when any other story part changes", () =>
+    inFolder(async (folder) => {
+      const readings = await Promise.all(
+        ["none", "footnote", "endnote", "comment"].map(async (changed) =>
+          readDocument(await wordWith(folder, body, partsWith(changed))),
+        ),
+      );
+      assert.deepEqual(markedParts(readings[0]?.layout ?? null), ["document"]);
+      assert.equal(new Set(readings.map((reading) => reading.text)).size, 1);
+      assert.equal(new Set(readings.map((reading) => reading.layout)).size, readings.length);
+    }));
+});

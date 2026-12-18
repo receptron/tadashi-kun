@@ -6,6 +6,7 @@ import { htmlToReading } from "../src/core/htmlText.js";
 import {
   compareSource,
   hasStaleAnswers,
+  lineDigest,
   sameSource,
   shortDigest,
   sourceDigest,
@@ -178,5 +179,20 @@ describe("shortDigest", () => {
       "1fb54e0827e5c5",
       "85ec2a725106d",
     ]);
+  });
+});
+
+describe("lineDigest", () => {
+  it("gives what shortDigest gives the lines joined by newlines", () => {
+    const cases = [[], [""], ["", ""], ["a"], ["a\nb"], ["\n", ""], ["第1条", "😀", "\ud800"]];
+    const digests = cases.map((lines) => {
+      const digest = lineDigest();
+      lines.forEach((line) => digest.add(line));
+      return digest.digest();
+    });
+    assert.deepEqual(
+      digests,
+      cases.map((lines) => shortDigest(lines.join("\n"))),
+    );
   });
 });
