@@ -87,6 +87,36 @@ describe("styleScripts on values in two namespaces", () => {
       [true, true, true],
     );
   });
+});
+
+describe("styleScripts on wrappers and wide graphs", () => {
+  it("counts a style inside a wrapper as a style", async () => {
+    const wrapped = (inside: string): string => `<x:group xmlns:x="urn:x">${inside}</x:group>`;
+    const derived = style("character", "T", '<w:basedOn w:val="S"/>');
+    const found = await scriptsOf(style("character", "S") + wrapped(derived));
+    assert.deepEqual(found, { everywhere: false, characterStyles: ["S", "T"] });
+    const nested = await scriptsOf(wrapped(style("character", "N")));
+    assert.deepEqual(nested, { everywhere: false, characterStyles: ["N"] });
+    const broad = await scriptsOf(
+      style("character", "S") + wrapped(style("paragraph", "P", '<w:basedOn w:val="S"/>')),
+    );
+    assert.equal(broad.everywhere, true);
+  });
+
+  it("reaches every child of a wide base and every style sharing an id", async () => {
+    const WIDTH = 2000;
+    const wide = Array.from({ length: WIDTH }, (_, index) =>
+      style("character", `W${index}`, '<w:basedOn w:val="S"/>'),
+    );
+    const shared = [style("character", "S"), style("character", "S", "<w:rPr><w:b/></w:rPr>")];
+    const found = await scriptsOf(shared.join("") + wide.join(""));
+    assert.equal(found.characterStyles.length, WIDTH + 1);
+    assert.equal(found.characterStyles.at(-1), `W${WIDTH - 1}`);
+    const sharedChild = await scriptsOf(
+      `${style("character", "S")}${style("character", "S", "<w:rPr><w:b/></w:rPr>")}${style("character", "T", '<w:basedOn w:val="S"/>')}`,
+    );
+    assert.deepEqual(sharedChild.characterStyles, ["S", "T"]);
+  });
 
   it("walks a long chain of bases once", async () => {
     const LENGTH = 3000;
@@ -112,15 +142,10 @@ describe("styleScripts on values in two namespaces", () => {
       found.map(({ everywhere }) => everywhere),
       broad.map(() => true),
     );
-    const placed = [
-      `<w:x>${style("character", "Nested")}</w:x>`,
+    const late = await scriptsOf(
       `${style("character", "Before")}<w:docDefaults><w:rPrDefault>${SUPER}</w:rPrDefault></w:docDefaults>`,
-    ];
-    const late = await Promise.all(placed.map((inside) => scriptsOf(inside)));
-    assert.deepEqual(
-      late.map(({ everywhere }) => everywhere),
-      [true, true],
     );
+    assert.equal(late.everywhere, true);
     const off = await scriptsOf(style("character", "D", SUPER, ' w:default="0"'));
     assert.deepEqual(off, { everywhere: false, characterStyles: ["D"] });
   });
@@ -254,6 +279,16 @@ describe("readDocumentText on a style with a script in other parts", () => {
           assert.rejects(readDocumentText(file), refusesWith(STYLED_SCRIPT_MESSAGE)),
         ),
       );
+    }));
+
+  it("refuses a derived style kept inside a wrapper Word reads into", () =>
+    inFolder(async (folder) => {
+      const root = `<w:styles xmlns:w="${MAIN}" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:x="urn:x" mc:Ignorable="x" mc:ProcessContent="x:group">`;
+      const wrapped = `${root}${style("character", "S")}<x:group>${style("character", "T", '<w:basedOn w:val="S"/>')}</x:group></w:styles>`;
+      const file = await wordWith(folder, BODY(run("<w:t>2</w:t>", "T")), {
+        "word/styles.xml": wrapped,
+      });
+      await assert.rejects(readDocumentText(file), refusesWith(STYLED_SCRIPT_MESSAGE));
     }));
 
   it("refuses as well when a numbering part is read after the styles", () =>

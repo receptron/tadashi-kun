@@ -37,24 +37,23 @@ const entryOf = (attributes: Record<string, string>): StyleEntry => ({
 });
 
 type StylesScan = {
-  open: XmlName[];
-  current: StyleEntry | null;
+  open: (StyleEntry | null)[];
   entries: StyleEntry[];
   loose: boolean;
 };
 
-// A base named anywhere inside a style counts, so a wrapper Word reads into cannot hide one.
+// A style or a base counts wherever it sits, so a wrapper Word reads into cannot hide either.
 const onStylesOpen = (scan: StylesScan, name: XmlName, attributes: Record<string, string>) => {
-  if (scan.open.length === 1 && isMainElement(name, STYLE)) {
-    scan.current = entryOf(attributes);
-    scan.entries.push(scan.current);
-  } else if (scan.current !== null && isMainElement(name, BASED_ON))
-    scan.current.parents.push(...valuesOf(attributes, "val"));
+  const opened = isMainElement(name, STYLE) ? entryOf(attributes) : null;
+  if (opened !== null) scan.entries.push(opened);
+  const current = opened ?? scan.open.at(-1) ?? null;
+  if (current !== null && isMainElement(name, BASED_ON))
+    current.parents.push(...valuesOf(attributes, "val"));
   if (isScriptSetting(name, attributes)) {
-    if (scan.current === null) scan.loose = true;
-    else scan.current.script = true;
+    if (current === null) scan.loose = true;
+    else current.script = true;
   }
-  scan.open.push(name);
+  scan.open.push(current);
 };
 
 const isNarrow = (entry: StyleEntry): boolean =>
@@ -68,25 +67,32 @@ const isNarrow = (entry: StyleEntry): boolean =>
 const reachingScript = (entries: StyleEntry[]): Set<StyleEntry> => {
   const children = new Map<string, StyleEntry[]>();
   entries.forEach((entry) =>
-    entry.parents.forEach((parent) =>
-      children.set(parent, [...(children.get(parent) ?? []), entry]),
-    ),
+    entry.parents.forEach((parent) => {
+      const siblings = children.get(parent);
+      if (siblings === undefined) children.set(parent, [entry]);
+      else siblings.push(entry);
+    }),
   );
   const reached = new Set(entries.filter((entry) => entry.script));
-  // A Set's forEach also visits what is added while it runs, so this walks every descendant once.
+  // A Set's forEach also visits what is added while it runs, so this walks every descendant once;
+  // each id's children are taken once, however many styles share the id.
+  const takeChildren = (id: string): StyleEntry[] => {
+    const found = children.get(id) ?? [];
+    children.delete(id);
+    return found;
+  };
   reached.forEach((entry) =>
-    entry.ids.flatMap((id) => children.get(id) ?? []).forEach((child) => reached.add(child)),
+    entry.ids.forEach((id) => takeChildren(id).forEach((child) => reached.add(child))),
   );
   return reached;
 };
 
 export const styleScripts = (styles: unknown): StyleScripts => {
-  const scan: StylesScan = { open: [], current: null, entries: [], loose: false };
+  const scan: StylesScan = { open: [], entries: [], loose: false };
   walkXmlTree(styles, {
     onOpen: (name, attributes) => onStylesOpen(scan, name, attributes),
     onClose: () => {
       scan.open.pop();
-      if (scan.open.length === 1) scan.current = null;
     },
     onText: () => undefined,
   });
@@ -97,7 +103,8 @@ export const styleScripts = (styles: unknown): StyleScripts => {
   };
 };
 
-// A note's reference mark is drawn by mammoth as a link, so a script on it changes no text.
+// mammoth writes a note's reference as its own superscript number and never applies a style's
+// script, so a style on a run holding only that mark changes no text.
 const NOTE_MARKS = new Set(["footnoteReference", "endnoteReference", "footnoteRef", "endnoteRef"]);
 const RUN = new Set(["r"]);
 const RUN_PROPERTIES = new Set(["rPr"]);
