@@ -84,6 +84,19 @@ describe("scanCheckboxes on a deleted mark with nothing mammoth reads", () => {
     );
   });
 
+  it("joins readable content through several deleted marks as one paragraph", () =>
+    inFolder(async (folder) => {
+      const text = (value: string): string => `<w:r><w:t>${value}</w:t></w:r>`;
+      const [chained, plain] = await Promise.all(
+        [
+          `${deleted(text("甲"))}${deleted()}${deleted(text("乙"))}<w:p>${text("丙")}</w:p>`,
+          `<w:p>${text("甲")}${text("乙")}${text("丙")}</w:p>`,
+        ].map(async (body) => readDocument(await wordWith(folder, body))),
+      );
+      assert.equal(chained?.text, "甲乙丙");
+      assert.deepEqual(chained, plain);
+    }));
+
   it("reads content that lands in a plain paragraph before the story ends", async () => {
     const bodies = READ.map((inside) => cell(`${deleted(inside)}${said("続き")}${deleted()}`));
     const found = await problemsOf(bodies);
