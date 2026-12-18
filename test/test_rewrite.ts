@@ -223,6 +223,8 @@ describe("rewriteRefusal", () => {
       rewriteRefusal({ ...ready, status: "unknown" }) ?? "",
       /（a\.tadashi\.json）には.+記録がない.+別の場所に移して.+check/,
     );
+    const hidden = rewriteRefusal({ ...ready, status: "unknown", stateName: "a\u202e.json" }) ?? "";
+    assert.ok(hidden.includes("a<U+202E>.json"), hidden);
   });
 
   it("refuses a check stopped while making formulas, and a saved formula with problems", () => {

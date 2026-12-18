@@ -28,6 +28,9 @@ describe("rewrite outputs", () => {
       const there = path.join(dir, "a.txt");
       writeFileSync(there, "手で直した\n");
       assert.deepEqual(await existingOutputs([there, path.join(dir, "b.txt")]), [there]);
+      await assert.rejects(existingOutputs([path.join(there, "under-a-file")]), {
+        code: "ENOTDIR",
+      });
       await assert.rejects(writeNewFile(there, "new"), { code: "EEXIST" });
     }));
 
