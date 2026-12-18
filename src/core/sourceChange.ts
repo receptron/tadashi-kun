@@ -16,14 +16,16 @@ const TWO_TO_32 = 0x100000000;
 const HEX_RADIX = 16;
 
 // cyrb53, a 53-bit string hash: it notices edits; it is not meant to resist deliberate collisions.
+// Walked one code point at a time rather than through Array.from, which would hold a string
+// per character of a whole Word part at once.
 const cyrb53 = (text: string): number => {
-  const [h1, h2] = Array.from(text).reduce(
-    ([a, b], char) => {
-      const code = char.codePointAt(0) ?? 0;
-      return [Math.imul(a ^ code, MULTIPLIER_A), Math.imul(b ^ code, MULTIPLIER_B)];
-    },
-    [SEED_HIGH, SEED_LOW],
-  );
+  const lanes = { h1: SEED_HIGH, h2: SEED_LOW };
+  for (const char of text) {
+    const code = char.codePointAt(0) ?? 0;
+    lanes.h1 = Math.imul(lanes.h1 ^ code, MULTIPLIER_A);
+    lanes.h2 = Math.imul(lanes.h2 ^ code, MULTIPLIER_B);
+  }
+  const { h1, h2 } = lanes;
   const low = Math.imul(h1 ^ (h1 >>> 16), MULTIPLIER_C) ^ Math.imul(h2 ^ (h2 >>> 13), MULTIPLIER_D);
   const high =
     Math.imul(h2 ^ (h2 >>> 16), MULTIPLIER_C) ^ Math.imul(low ^ (low >>> 13), MULTIPLIER_D);
