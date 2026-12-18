@@ -37,6 +37,42 @@ describe("styleScripts", () => {
     ].join("");
     assert.deepEqual(await scriptsOf(flat + loop), { everywhere: false, characterStyles: [] });
   });
+});
+
+describe("styleScripts on chains of bases", () => {
+  it("follows a base through a default or unnamed style, a wrapper and a repeated base", async () => {
+    const base = style("character", "S");
+    const reachedBroadly = [
+      style("character", "D", '<w:basedOn w:val="S"/>', ' w:default="1"'),
+      style("character", "", '<w:basedOn w:val="S"/>'),
+      style("paragraph", "P", '<w:basedOn w:val="S"/>'),
+    ];
+    const broad = await Promise.all(reachedBroadly.map((inside) => scriptsOf(base + inside)));
+    assert.deepEqual(
+      broad.map(({ everywhere }) => everywhere),
+      [true, true, true],
+    );
+    const narrow = [
+      style("character", "T", '<x:group xmlns:x="urn:x"><w:basedOn w:val="S"/></x:group>'),
+      style("character", "T", '<w:basedOn w:val="B"/><w:basedOn w:val="S"/>'),
+      style("character", "T", `<w:basedOn xmlns:s="${STRICT}" s:val="B" w:val="S"/>`),
+    ];
+    const found = await Promise.all(narrow.map((inside) => scriptsOf(base + inside)));
+    assert.deepEqual(
+      found,
+      narrow.map(() => ({ everywhere: false, characterStyles: ["S", "T"] })),
+    );
+  });
+
+  it("walks a long chain of bases once", async () => {
+    const LENGTH = 3000;
+    const chain = Array.from({ length: LENGTH }, (_, index) =>
+      style("character", `C${index + 1}`, `<w:basedOn w:val="C${index}"/>`),
+    );
+    const found = await scriptsOf(style("character", "C0") + chain.join(""));
+    assert.equal(found.characterStyles.length, LENGTH + 1);
+    assert.equal(found.characterStyles.at(-1), `C${LENGTH}`);
+  });
 
   it("counts a script that reaches more than the runs naming a style as reaching everything", async () => {
     const broad = [
@@ -118,6 +154,24 @@ const FOOTNOTES = (inside: string): string =>
   `<w:footnotes xmlns:w="${MAIN}"><w:footnote w:id="1"><w:p>${inside}<w:r><w:t>注の本文</w:t></w:r></w:p></w:footnote></w:footnotes>`;
 const BODY = (inside: string): string => `<w:p><w:r><w:t>第1条 出張</w:t></w:r>${inside}</w:p>`;
 
+describe("stylesReachingText on a run naming its style twice", () => {
+  it("counts the value in either namespace", async () => {
+    const pair = (first: string, second: string): string => `${first}="B" ${second}="S"`;
+    const named = [pair("s:val", "w:val"), pair("w:val", "s:val")].map(
+      (values) =>
+        `<w:p><w:r><w:rPr><w:rStyle xmlns:s="${STRICT}" ${values}/></w:rPr><w:t>2</w:t></w:r></w:p>`,
+    );
+    const found = await Promise.all(named.map((body) => reachedBy(body)));
+    assert.deepEqual(
+      found.map((ids) => [...ids].sort()),
+      [
+        ["B", "S"],
+        ["B", "S"],
+      ],
+    );
+  });
+});
+
 describe("readDocumentText on a style with a script", () => {
   it("reads a document whose superscript style marks only its note references", () =>
     inFolder(async (folder) => {
@@ -126,7 +180,7 @@ describe("readDocumentText on a style with a script", () => {
         "word/footnotes.xml": FOOTNOTES(run("<w:footnoteRef/>", "FootnoteReference")),
       });
       const text = await readDocumentText(file);
-      assert.match(text, /第1条 出張/);
+      assert.match(text, /第1条 出張\^\(\[1\]\)/);
       assert.match(text, /注の本文/);
     }));
 
@@ -140,6 +194,36 @@ describe("readDocumentText on a style with a script", () => {
         ].map(([body, notes]) =>
           wordWith(folder, body, { "word/styles.xml": NOTE_STYLES, "word/footnotes.xml": notes }),
         ),
+      );
+      await Promise.all(
+        files.map((file) =>
+          assert.rejects(readDocumentText(file), refusesWith(STYLED_SCRIPT_MESSAGE)),
+        ),
+      );
+    }));
+});
+
+describe("readDocumentText on a style with a script in other parts", () => {
+  it("refuses a style two bases away from the script, on text in endnotes or comments alone", () =>
+    inFolder(async (folder) => {
+      const chained = styles(
+        [
+          style("character", "FootnoteReference"),
+          style("character", "Mine", '<w:basedOn w:val="FootnoteReference"/>'),
+          style("character", "Grand", '<w:basedOn w:val="Mine"/>'),
+        ].join(""),
+      );
+      const said = run("<w:t>2</w:t>", "Grand");
+      const parts = [
+        {
+          "word/endnotes.xml": `<w:endnotes xmlns:w="${MAIN}"><w:endnote w:id="1"><w:p>${said}</w:p></w:endnote></w:endnotes>`,
+        },
+        {
+          "word/comments.xml": `<w:comments xmlns:w="${MAIN}"><w:comment w:id="0" w:author="a"><w:p>${said}</w:p></w:comment></w:comments>`,
+        },
+      ];
+      const files = await Promise.all(
+        parts.map((extra) => wordWith(folder, BODY(""), { "word/styles.xml": chained, ...extra })),
       );
       await Promise.all(
         files.map((file) =>
