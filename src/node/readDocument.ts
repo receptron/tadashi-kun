@@ -57,6 +57,7 @@ import { hasUnreadShapeText, SHAPE_TEXT_MESSAGE } from "../core/wordShapes.js";
 import { hasStyledScript, STYLED_SCRIPT_MESSAGE } from "../core/wordStyles.js";
 import {
   readWordPart,
+  relationshipsPath,
   readWordTree,
   refuseHeavyParts,
   type WordPartPaths,
@@ -139,10 +140,8 @@ type PartCheck = {
   references?: string[];
   notes?: NoteEntry[];
   unmergedMarks?: string[];
-  partTexts?: PartText[];
+  partDigests?: string[];
 };
-
-type PartText = { role: string; xml: string };
 
 export const CDATA_MESSAGE =
   "Word ファイルの中に、変換の道具が読み飛ばす書き方（CDATA）の文字があって読めません。Word で開いて保存し直してから使ってください";
@@ -168,7 +167,7 @@ const storyCheck =
       problem,
       checkboxes: tally,
       unmergedMarks: unmergedMarks > 0 ? [role] : [],
-      partTexts: [{ role, xml }],
+      partDigests: [`${role}:${shortDigest(xml)}`],
       mergesRows: hasRowMerge(tree),
       dropsText: story.dropsText,
       references: story.references,
@@ -198,7 +197,7 @@ const stylesCheck = async (xml: string): Promise<PartCheck> => {
   return {
     problem,
     checkboxes: NO_CHECKBOXES,
-    partTexts: [{ role: "styles", xml }],
+    partDigests: [`styles:${shortDigest(xml)}`],
   };
 };
 
@@ -210,7 +209,7 @@ const numberingCheck = async (xml: string): Promise<PartCheck> => {
   return {
     problem: null,
     checkboxes: NO_CHECKBOXES,
-    partTexts: [{ role: "numbering", xml }],
+    partDigests: [`numbering:${shortDigest(xml)}`],
   };
 };
 
@@ -225,11 +224,8 @@ const partChecks = (paths: WordPartPaths): [string, (xml: string) => Promise<Par
 ];
 
 // One part at a time, so only one part's text is held while it is checked.
-const checkWordParts = async (bytes: Uint8Array): Promise<PartCheck> => {
-  const zip = await JSZip.loadAsync(bytes);
-  await refuseHeavyParts(zip);
-  const checks = partChecks(await wordPartPaths(bytes));
-  return checks.reduce<Promise<PartCheck>>(
+const checkParts = async (zip: JSZip, paths: WordPartPaths): Promise<PartCheck> =>
+  partChecks(paths).reduce<Promise<PartCheck>>(
     async (found, [path, check]) => {
       const earlier = await found;
       const entry = zip.file(path);
@@ -243,11 +239,35 @@ const checkWordParts = async (bytes: Uint8Array): Promise<PartCheck> => {
         references: [...(earlier.references ?? []), ...(part.references ?? [])],
         notes: [...(earlier.notes ?? []), ...(part.notes ?? [])],
         unmergedMarks: [...(earlier.unmergedMarks ?? []), ...(part.unmergedMarks ?? [])],
-        partTexts: [...(earlier.partTexts ?? []), ...(part.partTexts ?? [])],
+        partDigests: [...(earlier.partDigests ?? []), ...(part.partDigests ?? [])],
       };
     },
     Promise.resolve({ problem: null, checkboxes: NO_CHECKBOXES }),
   );
+
+// mammoth also reads the content types and the relationships of the package and of each story.
+const metadataPaths = (paths: WordPartPaths): string[] => [
+  "[Content_Types].xml",
+  "_rels/.rels",
+  ...[paths.mainDocument, paths.footnotes, paths.endnotes, paths.comments].map(relationshipsPath),
+];
+
+const metadataDigests = async (zip: JSZip, paths: WordPartPaths): Promise<string[]> =>
+  metadataPaths(paths).reduce<Promise<string[]>>(async (found, path) => {
+    const earlier = await found;
+    const entry = zip.file(path);
+    const digest = entry === null ? "none" : shortDigest(await readWordPart(entry));
+    return [...earlier, `${path}:${digest}`];
+  }, Promise.resolve([]));
+
+const checkWordParts = async (bytes: Uint8Array): Promise<PartCheck> => {
+  const zip = await JSZip.loadAsync(bytes);
+  await refuseHeavyParts(zip);
+  const paths = await wordPartPaths(bytes);
+  const checked = await checkParts(zip, paths);
+  if (checked.problem !== null || (checked.unmergedMarks ?? []).length === 0) return checked;
+  const metadata = await metadataDigests(zip, paths);
+  return { ...checked, partDigests: [...(checked.partDigests ?? []), ...metadata] };
 };
 
 // A page or column break separates words as much as a line break does.
@@ -304,16 +324,12 @@ const wordHtml = (bytes: Uint8Array, forLayout: boolean) =>
   );
 
 // mammoth drops a deleted-mark paragraph no plain paragraph follows, where Word may still show an
-// empty line. Where and as what it shows depends on every story, the styles and the numbering, and
-// the parsed tree drops or folds some of their text, so each part's whole text joins the layout.
-const withUnmergedMarks = (layout: string, marks: string[], parts: PartText[]): string =>
+// empty line. Where and as what it shows depends on every part mammoth reads, and the parsed tree
+// drops or folds some of their text, so each such part's whole text joins the layout.
+const withUnmergedMarks = (layout: string, marks: string[], digests: string[]): string =>
   marks.length === 0
     ? layout
-    : [
-        layout,
-        `deleted-mark ${JSON.stringify(marks)}`,
-        ...parts.map(({ role, xml }) => `${role}:${shortDigest(xml)}`),
-      ].join("\n");
+    : [layout, `deleted-mark ${JSON.stringify(marks)}`, ...digests].join("\n");
 
 // An empty paragraph in a cell moves the box below it down a line, so the layout keeps it; the
 // text leaves it out, as it would add a line of bare separators.
@@ -326,7 +342,7 @@ const docxReading = async (bytes: Uint8Array): Promise<HtmlReading> => {
     references,
     notes,
     unmergedMarks,
-    partTexts,
+    partDigests,
   } = await checkWordParts(bytes);
   if (problem !== null) throw new DocumentProblem(problem);
   const { value, messages } = await wordHtml(bytes, false);
@@ -345,7 +361,7 @@ const docxReading = async (bytes: Uint8Array): Promise<HtmlReading> => {
   const { layout } = htmlToReading(withEmpty.value, WORD_READING);
   return {
     text: htmlToReading(value, WORD_READING).text,
-    layout: withUnmergedMarks(layout, unmergedMarks ?? [], partTexts ?? []),
+    layout: withUnmergedMarks(layout, unmergedMarks ?? [], partDigests ?? []),
   };
 };
 

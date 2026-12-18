@@ -1,7 +1,7 @@
 import { DocumentProblem } from "../core/documentProblem.js";
 import { _findPartPaths } from "mammoth/lib/docx/docx-reader.js";
 import { readString } from "mammoth/lib/xml/reader.js";
-import { openArrayBuffer } from "mammoth/lib/zipfile.js";
+import { joinPath, openArrayBuffer, splitPath } from "mammoth/lib/zipfile.js";
 import type JSZip from "jszip";
 import { z } from "zod";
 import { hasMoreNodesThan, looksLikeXml, MAX_PART_NODES } from "../core/xmlNodes.js";
@@ -22,6 +22,12 @@ export type WordPartPaths = z.infer<typeof partPathsSchema>;
 // mammoth where it will read them keeps every check on the parts it actually converts.
 export const wordPartPaths = async (bytes: Uint8Array): Promise<WordPartPaths> =>
   partPathsSchema.parse(await _findPartPaths(await openArrayBuffer(bytes)));
+
+// Where mammoth looks for the relationships of a part it reads with a body.
+export const relationshipsPath = (path: string): string => {
+  const { dirname, basename } = splitPath(path);
+  return joinPath(dirname, "_rels", `${basename}.rels`);
+};
 
 // The unpacked size of every part, media included, is checked before conversion.
 export const MAX_PART_MEBIBYTES = 64;
