@@ -15,11 +15,11 @@ Word の XML には、ふつうの形式（Transitional）と厳格な形式（S
 - ただし君の確かめが使う読み取った木（`readWordTree`）では、こういう二つはすでに一つになっているので、木では見分けられない。
 - `src/node/wordAttributeNames.ts` で、mammoth が使う解析の道具（`mammoth/lib/xml/xmldom.js`）で部品を読み、要素ごとに属性の（名前空間・名前）を、mammoth が一つにまとめる前に取り出す。部品をもう一度解析するので、読む手間が少し増える（宣言を数える近道も試したが、宣言していない接頭辞で見逃したので、やめた）。
 - `src/core/wordAttributeTwins.ts` の純粋関数 `hasAttributeTwins(elements)` が、その名前を mammoth の名前にそろえ、一つの要素に同じ名前が二つあれば当たりとする。
-- `src/node/readDocument.ts` で、mammoth が読む六つの部品（本文・脚注・文末脚注・コメント・スタイル・番号の付け方）を読んだすぐ後に確かめ、当たれば `ATTRIBUTE_TWINS_MESSAGE` で止める。
+- `src/node/readDocument.ts` で、mammoth が読む六つの部品（本文・脚注・文末脚注・コメント・スタイル・番号の付け方）を読んだすぐ後に確かめ、当たれば `ATTRIBUTE_TWINS_MESSAGE` で止める。mammoth が読む付属の一覧（全体のつながりの一覧 `_rels/.rels`、内容の種類の一覧、四つの話の部品のつながりの一覧）も同じように確かめる。全体のつながりの一覧は部品の場所を探す前に見る。宣言していない接頭辞があると、名前空間のない属性どうしでも同じ名前になるため。
 
 ## 扱わないこと
 
-- 部品の置き場所の一覧（`_rels`）と内容の種類の一覧。属性に名前空間がないので、同じ名前にはならない。
+- mammoth が読まないファイル（設定、ヘッダー・フッターなど）。
 
 ## 確かめ
 
