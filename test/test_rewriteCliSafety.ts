@@ -11,7 +11,7 @@ import {
 import path from "node:path";
 import { describe, it } from "node:test";
 import { SEND_ARTICLES_QUESTION } from "../src/core/articleList.js";
-import { stateSchema } from "../src/core/state.js";
+import { emptyState, stateSchema } from "../src/core/state.js";
 import {
   assertNoOutputs,
   checkedState,
@@ -125,7 +125,7 @@ describe("rewrite says what it did not send", () => {
       assert.ok(read(run.dir, "規程.書き直し案.txt").includes(NEW_ARTICLE3));
       assert.ok(read(run.dir, "規程.変更点.md").includes(NEW_ARTICLE3));
       const fresh = stateSchema.parse(JSON.parse(read(run.dir, "規程.書き直し案.tadashi.json")));
-      assert.deepEqual(fresh.answers, []);
+      assert.deepEqual(fresh, emptyState(REWRITE));
       const questions = positionsOf(run.stdout, `${SEND_ARTICLES_QUESTION} [`);
       const lists = positionsOf(run.stdout, "ファイルから読み取った条文（");
       const draftLine = run.stdout.indexOf(`第3条 ${NEW_ARTICLE3}\n`, lists[1]);

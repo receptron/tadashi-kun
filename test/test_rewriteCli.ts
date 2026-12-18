@@ -227,8 +227,9 @@ describe("rewrite when the model gives nothing to apply", () => {
         state: checkedState(),
         replies: replying({ changes: [{ article: "第9条", after: "x", reason: "r" }] }),
       },
-      (run) => {
+      (run, bodies) => {
         assert.equal(run.status, 2, run.stderr);
+        assert.equal(bodies.length, 1, "only the rewrite is asked for");
         assert.match(
           run.stdout,
           /注意: 第9条 への直しは入れませんでした（この番号の条文が見つかりません）/,
@@ -239,8 +240,9 @@ describe("rewrite when the model gives nothing to apply", () => {
     ));
 
   it("exits 1 when the model changes nothing and the document still has its conflict", () =>
-    withRewrite({ state: checkedState(), replies: replying({ changes: [] }) }, (run) => {
+    withRewrite({ state: checkedState(), replies: replying({ changes: [] }) }, (run, bodies) => {
       assert.equal(run.status, 1, run.stderr);
+      assert.equal(bodies.length, 1, "only the rewrite is asked for");
       assert.match(run.stdout, /直すところは見つかりませんでした。書き直し案は作っていません。/);
       assertNoOutputs(run.dir);
     }));
@@ -249,8 +251,9 @@ describe("rewrite when the model gives nothing to apply", () => {
     const formalization = checkedState().formalization;
     if (formalization === null) throw new Error("the example has a formula");
     const state = checkedState({ formalization: { ...formalization, rules: [] } });
-    return withRewrite({ state, replies: replying({ changes: [] }) }, (run) => {
+    return withRewrite({ state, replies: replying({ changes: [] }) }, (run, bodies) => {
       assert.equal(run.status, 0, run.stderr);
+      assert.equal(bodies.length, 1, "only the rewrite is asked for");
       assert.match(run.stdout, /直すところは見つかりませんでした/);
       assertNoOutputs(run.dir);
     });

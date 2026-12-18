@@ -1,4 +1,5 @@
 import { splitArticles } from "./articles.js";
+import { numberValue } from "./numberValue.js";
 
 // The clause being rewritten: its label as listed (「1.（2行目）」) and its number as written.
 export type EchoTarget = { label: string; marker: string };
@@ -14,16 +15,20 @@ const INVISIBLE = /\p{Default_Ignorable_Code_Point}/gu;
 const LEADING_GAP = /^[\s\p{Default_Ignorable_Code_Point}]+/u;
 const SPACE_FIRST = /^[\s\u3000]/;
 const SPACE_LAST = /[\s\u3000]$/;
-// The line numbers the clause list adds, which are never part of a clause's text.
-const LINE_NOTE = /[（(][0-9]+行目[)）]/;
-// Numbers written with letters (第三条, 4条, の2, 2行目, 三); digits, ① and brackets are not
-// letters already. Matched with spaces taken out, as 「第 4 条」 is the same number.
-const KANJI_DIGITS = "一二三四五六七八九十百千";
-const LETTERED_NUMBERS = new RegExp(
-  `第?[0-9${KANJI_DIGITS}]+[条項号章節款目]|の[0-9${KANJI_DIGITS}]+|[0-9]+行目|[${KANJI_DIGITS}]+`,
-  "g",
-);
 const SPACES = /[\s\u3000]/g;
+const NUMERALS = "0-9〇零一二三四五六七八九十百千";
+// The line numbers the clause list adds, which are never part of a clause's text: in brackets
+// anywhere, or leading the text before a space.
+const LINE_NOTE = new RegExp(`[（(][${NUMERALS}]+行目[)）]`);
+const LEADING_LINE_LABEL = new RegExp(`^[${NUMERALS}]+[\\s\u3000]*行目(?:[\\s\u3000]|$)`);
+// A clause's heading, read for its numbers: 第三条の二 and 第 3 条 の 2 are the same.
+const HEADING = new RegExp(
+  `^第[\\s\u3000]*([${NUMERALS}]+)[\\s\u3000]*([条項号章節款目])((?:[\\s\u3000]*の[\\s\u3000]*[${NUMERALS}]+)*)(?=[\\s\u3000]|$)`,
+);
+// The letters a clause number is written with (第三条の二, 2行目, 壱); a body has some other letter.
+// Digits, ① and brackets are not letters already. Deliberately strict: 「項目」 alone is skipped.
+const NUMBERING_LETTERS = "〇零一二三四五六七八九十百千万壱弐参拾第条項号章節款目編の行";
+const WORD_LETTER = new RegExp(`(?![${NUMBERING_LETTERS}])\\p{L}`, "u");
 
 // Characters that show nothing are left out of every decision, so they cannot hide a number.
 export const visible = (text: string): string => text.replace(INVISIBLE, "").trim();
@@ -34,8 +39,11 @@ const narrowDigits = (text: string): string =>
   text.replace(FULL_WIDTH_MARKS, (mark) => String.fromCharCode(mark.charCodeAt(0) - 0xfee0));
 
 // Line numbers move with position, so two headings match when all but the line number agree.
+// A label carries its line number whole (「2行目」) or at its end (「1.（2行目）」); anchoring
+// keeps a long run of digits from being retried at every position.
+const LABEL_LINE_NUMBER = /^[0-9]+行目$|（[0-9]+行目）$/;
 export const sameHeading = (a: string, b: string): boolean =>
-  a.replace(/[0-9]+行目/, "") === b.replace(/[0-9]+行目/, "");
+  a.replace(LABEL_LINE_NUMBER, "") === b.replace(LABEL_LINE_NUMBER, "");
 
 // The listed label is the number plus 「（n行目）」, so at most one of the two can precede a space.
 const exactEcho = (text: string, target: EchoTarget): number => {
@@ -61,9 +69,21 @@ const parsedEcho = (text: string, target: EchoTarget): number => {
 const echoLength = (text: string, target: EchoTarget): number =>
   exactEcho(text, target) || parsedEcho(text, target);
 
-const hasWords = (text: string): boolean =>
-  /\p{L}/u.test(text.replace(SPACES, "").replace(LETTERED_NUMBERS, ""));
-const hasLineNote = (text: string): boolean => LINE_NOTE.test(text.replace(SPACES, ""));
+const hasWords = (text: string): boolean => WORD_LETTER.test(text);
+const hasLineNote = (text: string): boolean =>
+  LINE_NOTE.test(text.replace(SPACES, "")) || LEADING_LINE_LABEL.test(text);
+
+const headingNumbers = (text: string): string | null => {
+  const found = HEADING.exec(text);
+  if (found === null) return null;
+  const subNumbers = found[3].replace(SPACES, "").split("の").slice(1);
+  return [found[1], ...subNumbers].map(numberValue).join("の") + found[2];
+};
+// 「第三条 新。」 and 「第03条 新。」 write the clause's own number a second time.
+const repeatsHeading = (text: string, label: string): boolean => {
+  const own = headingNumbers(label);
+  return own !== null && headingNumbers(text) === own;
+};
 
 // 「1.1.」 and 「①3日」 repeat an item's number; only a number ending in a dot can start a decimal
 // such as 「1.5倍」, and 「第3条に定める」 is a reference to the clause itself.
@@ -83,8 +103,11 @@ export const echoVerdict = (proposed: string, target: EchoTarget): EchoVerdict =
   const rest = shown.slice(echo).trim();
   if (rest === "") return { why: EMPTY_TEXT };
   if (hasLineNote(rest)) return { why: LINE_NOTE_IN_TEXT };
-  if (echoLength(rest, own) > 0 || repeatsItemNumber(rest, own.marker))
-    return { why: DOUBLED_NUMBER };
+  const doubled =
+    echoLength(rest, own) > 0 ||
+    repeatsHeading(rest, own.label) ||
+    repeatsItemNumber(rest.replace(SPACES, ""), own.marker);
+  if (doubled) return { why: DOUBLED_NUMBER };
   if (!hasWords(rest)) return { why: NUMBER_ONLY };
   const original = proposed.trim();
   if (!narrowDigits(original).startsWith(shown.slice(0, echo))) return { why: UNREADABLE_NUMBER };

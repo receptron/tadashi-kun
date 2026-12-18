@@ -97,19 +97,46 @@ const NUMBER_CASES: [string, string, string, string][] = [
   ["第3条 旧。", "第3条", "第3条第3条", "直した文が条文の番号だけです"],
   ["第3条 旧。", "第3条", "第3条 第4条", "直した文が条文の番号だけです"],
   ["第3条 旧。", "第3条", "①", "直した文が条文の番号だけです"],
-  ["第3条 旧。", "第3条", "第三条", "直した文が条文の番号だけです"],
+  ["第3条 旧。", "第3条", "第三条", "直した文で、条文の番号が二重になります"],
+  [
+    "第3条 旧。",
+    "第3条",
+    "三行目",
+    "直した文に、条文の一覧の行番号（「（2行目）」など）が入っています",
+  ],
+  ["第3条 旧。", "第3条", "第②号", "直した文が条文の番号だけです"],
+  ["第3条 旧。", "第3条", "第５", "直した文が条文の番号だけです"],
+  ["第3条 旧。", "第3条", "零", "直した文が条文の番号だけです"],
+  ["第3条 旧。", "第3条", "一万", "直した文が条文の番号だけです"],
+  ["第3条 旧。", "第3条", "（壱）", "直した文が条文の番号だけです"],
+  ["第3条 旧。", "第3条", "第3条 第4条の二第一項", "直した文が条文の番号だけです"],
+  ["第3条 旧。", "第3条", "第3条 第三条 新。", "直した文で、条文の番号が二重になります"],
+  ["第3条 旧。", "第3条", "第3条 第03条 新。", "直した文で、条文の番号が二重になります"],
+  ["第3条の2 旧。", "第3条の2", "第三条の二 新。", "直した文で、条文の番号が二重になります"],
+  ["(1) 旧。", "(1)（1行目）", "（1） （ 1 ） 新。", "直した文で、条文の番号が二重になります"],
+  ["1. 旧。", "1.（1行目）", "1. 1 . 新。", "直した文で、条文の番号が二重になります"],
   ["第3条 旧。", "第3条", "第 4 条", "直した文が条文の番号だけです"],
   ["第3条 旧。", "第3条", "第3条 第 4 条", "直した文が条文の番号だけです"],
   ["第3条 旧。", "第3条", "第 3 条 の 2", "直した文が条文の番号だけです"],
   ["第3条 旧。", "第3条", "第3条 第 四 条", "直した文が条文の番号だけです"],
   ["第3条 旧。", "第3条", "三", "直した文が条文の番号だけです"],
   ["第3条 旧。", "第3条", "（一）", "直した文が条文の番号だけです"],
-  ["第3条 旧。", "第3条", "2 行目", "直した文が条文の番号だけです"],
+  [
+    "第3条 旧。",
+    "第3条",
+    "2 行目",
+    "直した文に、条文の一覧の行番号（「（2行目）」など）が入っています",
+  ],
   ["第3条 旧。", "第3条", "第3条 第4条2項", "直した文が条文の番号だけです"],
   ["第3条 旧。", "第3条", "の2の2の2", "直した文が条文の番号だけです"],
   ["第3条 旧。", "第3条", "③ ③③", "直した文が条文の番号だけです"],
   ["第5条 旧。", "第5条", "第5条 1.", "直した文が条文の番号だけです"],
-  ["前\n旧。", "2行目", "1行目", "直した文が条文の番号だけです"],
+  [
+    "前\n旧。",
+    "2行目",
+    "1行目",
+    "直した文に、条文の一覧の行番号（「（2行目）」など）が入っています",
+  ],
   ["前\n1. 旧。", "1.（2行目）", "1. 2.", "直した文が条文の番号だけです"],
   ["前\n1. 旧。", "1.（2行目）", "1. ①", "直した文が条文の番号だけです"],
   ["前\n1. 旧。", "1.（2行目）", "1. (1)", "直した文が条文の番号だけです"],
@@ -150,6 +177,7 @@ describe("an echoed number, however it is spaced or repeated", () => {
       "1.（1行目） 新。",
       "1. （2 行目） 新。",
       "1. 新（ 2行目 ）",
+      "1. 新（二行目）",
     ].forEach((after) => assert.equal(skipped("前\n1. 旧。", "1.（2行目）", after), why, after));
   });
   it("keeps the clause when the listed line comes back unchanged", () => {
@@ -162,6 +190,21 @@ describe("an echoed number, however it is spaced or repeated", () => {
     assert.equal(lineOf("第3条 旧。", change("第3条", "第3条\u200B 新。")), "第3条 新。");
     assert.equal(lineOf("前\n1. 旧。", change("1.（2行目）", "1.（2行目） 新。")), "前\n1. 新。");
     assert.equal(lineOf("前\n旧。", change("2行目", "2行目 新。")), "前\n新。");
+  });
+});
+
+describe("a line number or a kanji body in the new text", () => {
+  it("skips a line number leading the text before a space, and keeps one in a word", () => {
+    const why = "直した文に、条文の一覧の行番号（「（2行目）」など）が入っています";
+    assert.equal(skipped("前\n旧。", "2行目", "2 行目 新。"), why);
+    assert.equal(skipped("第3条 旧。", "第3条", "１行目 新。"), why);
+    assert.equal(
+      lineOf("第3条 旧。", change("第3条", "1行目の内容を消す。")),
+      "第3条 1行目の内容を消す。",
+    );
+  });
+  it("keeps a body written in kanji, such as 削除", () => {
+    assert.equal(lineOf("第5条 旧。", change("第5条", "削除")), "第5条 削除");
   });
   it("reads full-width digits in an echoed number as the same number", () => {
     assert.equal(lineOf("第3条 旧。", change("第3条", "第３条 新。")), "第3条 新。");
@@ -199,6 +242,23 @@ describe("an edit the echo rule cannot read", () => {
     assert.deepEqual(result.skipped, [
       { article: "1.（1行目）", why: "直した文で、条文の番号が二重になります" },
     ]);
+  });
+  it("reads a long run of digits once, skipping it beside a valid edit", () => {
+    // Retried at every position, these took seconds; read once, they take milliseconds.
+    const LONG_RUN = 64_000;
+    const LIMIT_MS = 2_000;
+    const started = performance.now();
+    const result = applyRewrite("第1条 旧。\n第2条 旧。\n第3条 旧。", [
+      change("第1条", `第${"1".repeat(LONG_RUN)}条`),
+      change("第2条", `${"1".repeat(LONG_RUN)}。`),
+      change("第3条", "新しい文。"),
+    ]);
+    assert.ok(performance.now() - started < LIMIT_MS);
+    assert.equal(result.text, "第1条 旧。\n第2条 旧。\n第3条 新しい文。");
+    assert.deepEqual(
+      result.skipped.map((skip) => skip.article),
+      ["第1条", "第2条"],
+    );
   });
   it("skips a direction override and a text that rereads as another number", () => {
     assert.equal(
