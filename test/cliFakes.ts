@@ -19,7 +19,7 @@ export const markingClaude = (dir: string): string => {
   const script = [
     "#!/usr/bin/env node",
     'if (process.argv.includes("--version")) process.exit(0);',
-    `require("node:fs").writeFileSync(${JSON.stringify(path.join(dir, "called"))}, "");`,
+    `process.getBuiltinModule("node:fs").writeFileSync(${JSON.stringify(path.join(dir, "called"))}, "");`,
     "process.exit(3);",
   ].join("\n");
   mkdirSync(bin);

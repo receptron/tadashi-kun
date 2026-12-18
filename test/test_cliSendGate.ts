@@ -14,6 +14,7 @@ import {
 } from "./cliFakes.js";
 import { cli, ENOUGH_REPLIES, runCliWithInput } from "./cliRun.js";
 import { sourceDigest } from "../src/core/sourceChange.js";
+import { stateSchema } from "../src/core/state.js";
 import { examplePath } from "./helpers.js";
 
 const HEADER = "ファイルから読み取った条文（";
@@ -22,6 +23,34 @@ const WILL_ASK_HINT = "と聞かれたら「いいえ」と答えて";
 const runWith = (env: NodeJS.ProcessEnv, input: string, ...args: string[]) =>
   spawnSync(process.execPath, ["--import", "tsx", cli, ...args], { encoding: "utf8", env, input });
 const count = (text: string, part: string): number => text.split(part).length - 1;
+
+const longText = Array.from(
+  { length: 120 },
+  (_, index) => `第${index + 1}条 社員は、出張の前に上司へ申請し、承認を得なければならない。`,
+).join("\n");
+
+const withFormalizing = (dir: string, sectionsDone: number): string => {
+  writeFileSync(path.join(dir, "long.txt"), `${longText}\n`);
+  const example = stateSchema.parse(
+    JSON.parse(readFileSync(examplePath("出張規程.tadashi.json"), "utf8")),
+  );
+  const formalizing = {
+    formalization: example.formalization,
+    sectionsDone,
+    sectionCount: 2,
+  };
+  const saved = {
+    version: 1,
+    sourceFile: "long.txt",
+    sourceDigest: sourceDigest(longText),
+    answers: [],
+    formalization: null,
+    formalizing,
+  };
+  const state = path.join(dir, "long.tadashi.json");
+  writeFileSync(state, JSON.stringify(saved));
+  return state;
+};
 
 describe("the send question comes at the first request to the model", () => {
   it("is not asked when resuming saved questions needs no request", SHEBANG_SKIP, () => {
@@ -127,11 +156,6 @@ describe("what comes before the send question", () => {
 });
 
 describe("declining at a section after resuming", () => {
-  const longText = Array.from(
-    { length: 120 },
-    (_, index) => `第${index + 1}条 社員は、出張の前に上司へ申請し、承認を得なければならない。`,
-  ).join("\n");
-
   it(
     "asks after the resume question, stops, and leaves the saved file as it was",
     SHEBANG_SKIP,
@@ -201,6 +225,77 @@ describe("declining after resuming a checkpoint with nothing left to answer", ()
         assert.equal(existsSync(calledIn(dir)), false);
         assert.equal(readFileSync(state, "utf8"), before);
       });
+    });
+  });
+});
+
+describe("declining after resuming saved questions with some left", () => {
+  it("keeps the answers typed this run and sends nothing", SHEBANG_SKIP, () => {
+    inTempDir((dir) => {
+      const source = path.join(dir, "r.txt");
+      const state = path.join(dir, "r.tadashi.json");
+      copyFileSync(examplePath("出張規程.txt"), source);
+      assert.equal(runCliWithInput("1\n", "ask", source, "--no-llm").status, 2);
+      const questions =
+        stateSchema.parse(JSON.parse(readFileSync(state, "utf8"))).progress?.questions ?? [];
+      const input = `y\n${"1\n".repeat(questions.length - 1)}n\n`;
+      const result = runWith(
+        envWith(markingClaude(dir)),
+        input,
+        "check",
+        source,
+        "--llm",
+        "claude",
+        "--no-lean",
+      );
+      assert.equal(result.status, 2, result.stderr);
+      assertInOrder(result.stdout, [
+        "前回の続きから始めますか？",
+        `（${questions.length}/`,
+        ASKED,
+        NOTHING_SENT_MESSAGE,
+      ]);
+      assert.equal(existsSync(calledIn(dir)), false);
+      const { answers } = stateSchema.parse(JSON.parse(readFileSync(state, "utf8")));
+      assert.equal(answers.length, questions.length);
+    });
+  });
+});
+
+describe("resuming a half-made formula", () => {
+  it("asks before the section left and, on a no, leaves the file as it was", SHEBANG_SKIP, () => {
+    inTempDir((dir) => {
+      const state = withFormalizing(dir, 1);
+      const before = readFileSync(state, "utf8");
+      const result = runWith(
+        envWith(markingClaude(dir)),
+        "y\nn\n",
+        "formalize",
+        path.join(dir, "long.txt"),
+        "--llm",
+        "claude",
+      );
+      assert.equal(result.status, 0, result.stderr);
+      assertInOrder(result.stdout, [HEADER, ASKED, NOTHING_SENT_MESSAGE]);
+      assert.equal(existsSync(calledIn(dir)), false);
+      assert.equal(readFileSync(state, "utf8"), before);
+    });
+  });
+
+  it("finishes without asking when no section is left", SHEBANG_SKIP, () => {
+    inTempDir((dir) => {
+      withFormalizing(dir, 2);
+      const result = runWith(
+        envWith(markingClaude(dir)),
+        "y\n",
+        "formalize",
+        path.join(dir, "long.txt"),
+        "--llm",
+        "claude",
+      );
+      assert.equal(result.status, 0, result.stderr);
+      assert.ok(!result.stdout.includes(ASKED), result.stdout);
+      assert.equal(existsSync(calledIn(dir)), false);
     });
   });
 });

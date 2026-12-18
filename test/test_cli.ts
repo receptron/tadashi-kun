@@ -511,6 +511,14 @@ describe("saved work", () => {
         const answers: unknown = Object(saved).answers;
         assert.ok(Array.isArray(answers));
         assert.ok(answers.some((answer: unknown) => Object(answer).answer === "上司"));
+        assert.equal(stateSchema.parse(saved).progress, undefined);
+        const retry = spawnSync(
+          process.execPath,
+          ["--import", "tsx", cli, "formalize", state, "--llm", "claude"],
+          { encoding: "utf8", env, input: "n\n" },
+        );
+        assert.equal(retry.status, 0, retry.stderr);
+        assert.ok(retry.stdout.includes("言語モデルに送って進めますか？ [Y/n]"), retry.stdout);
       } finally {
         rmSync(dir, { recursive: true, force: true });
         rmSync(fake, { recursive: true, force: true });

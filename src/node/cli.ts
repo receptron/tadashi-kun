@@ -103,11 +103,8 @@ const readStateText = async (paths: Paths): Promise<string | null> => {
   }
 };
 
-const loadState = async (paths: Paths): Promise<State> => {
-  const raw = await readStateText(paths);
-  if (raw === null) return emptyState(path.basename(paths.source));
-  return stateSchema.parse(JSON.parse(raw));
-};
+const parseState = (paths: Paths, raw: string | null): State =>
+  raw === null ? emptyState(path.basename(paths.source)) : stateSchema.parse(JSON.parse(raw));
 
 const saveState = (paths: Paths, state: State): Promise<void> =>
   replaceFile(paths.state, `${JSON.stringify(state, null, 2)}\n`);
@@ -291,8 +288,7 @@ const runSteps = async (
   const asked = plan.ask
     ? withSourceFile(paths, await askStep(text, state, deps, source.layout))
     : state;
-  // Formalizing saves the finished answers itself; saving here first would drop a resumable checkpoint if the send is declined.
-  if (plan.ask && !plan.formalize) await saveState(paths, asked);
+  if (plan.ask) await saveState(paths, asked);
   const formalized = plan.formalize
     ? withSourceFile(paths, await formalizeStep(text, asked, deps, source.layout))
     : asked;
@@ -300,13 +296,37 @@ const runSteps = async (
   return plan.verify ? exitCodeFor(await verifyStep(formalized, deps)) : 0;
 };
 
+const countingChoices = (io: Io): { io: Io; choicesMade: () => number } => {
+  const counter = { made: 0 };
+  const choose: Io["choose"] = async (question, options) => {
+    const choice = await io.choose(question, options);
+    counter.made += 1;
+    return choice;
+  };
+  return { io: { ...io, choose }, choicesMade: () => counter.made };
+};
+
+// A decline keeps only answers typed in this run; any other write since the start is put back.
+const declined = async (
+  command: Command,
+  paths: Paths,
+  before: string | null,
+  choicesMade: number,
+  io: Io,
+): Promise<number> => {
+  if (before !== null && choicesMade === 0) await replaceFile(paths.state, before);
+  return stopped(command, NOTHING_SENT_MESSAGE, io);
+};
+
 const runCommand = async (
   command: Command,
   paths: Paths,
   values: Options,
-  io: Io,
+  terminal: Io,
 ): Promise<number> => {
-  const state = await loadState(paths);
+  const before = await readStateText(paths);
+  const state = parseState(paths, before);
+  const { io, choicesMade } = countingChoices(terminal);
   const source = await readSource(sourcePath(paths, state));
   const status = compareSource(state.sourceDigest, source.text, source.layout);
   const plan = planSteps(command, state, status, !values["no-llm"]);
@@ -322,7 +342,7 @@ const runCommand = async (
   try {
     return await runSteps(plan, paths, source, state, deps);
   } catch (error) {
-    if (isSendDeclined(error)) return stopped(command, NOTHING_SENT_MESSAGE, io);
+    if (isSendDeclined(error)) return declined(command, paths, before, choicesMade(), io);
     throw error;
   }
 };
