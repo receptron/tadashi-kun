@@ -128,5 +128,6 @@ describe("apiFailureMessage for each cause", () => {
       messageFor(new Anthropic.APIConnectionError({ message: "refused" })),
       /undefined/,
     );
+    assert.doesNotMatch(messageFor(new Anthropic.APIUserAbortError()), /undefined|null|（）/);
   });
 });
