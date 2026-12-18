@@ -74,6 +74,8 @@ describe("scanCheckboxes on a deleted mark with nothing mammoth reads", () => {
       cell(`${deleted(inside)}${deleted()}`),
       cell(`${deleted(inside)}${deleted(QUIET[1])}`),
       cell(`${deleted()}${deleted(inside)}`),
+      cell(deleted(inside + QUIET[1])),
+      cell(deleted(inside) + BOOKMARK),
     ]);
     const found = await problemsOf(bodies);
     assert.deepEqual(
