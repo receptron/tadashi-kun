@@ -57,6 +57,7 @@ type Frame = {
   inParagraph: boolean;
   seen: Set<string>;
   cells: Cell[];
+  deleted: boolean;
 };
 export type StoryRole = "document" | "footnotes" | "endnotes" | "comments";
 type Attributes = Record<string, string>;
@@ -136,6 +137,7 @@ const opened = (frames: Frame[], name: XmlName, attributes: Attributes, role: St
     inParagraph: (parent?.inParagraph ?? false) || isMain(name, "p"),
     seen: new Set<string>(),
     cells: isMain(name, "tc") ? [...cells, { continues: false, holdsContent: false }] : cells,
+    deleted: (parent?.deleted ?? false) || isMain(name, "del") || isMain(name, "moveFrom"),
   };
   parent?.seen.add(keyOf(name));
   return frame;
@@ -150,33 +152,61 @@ const closesDroppedCell = (frame: Frame | undefined): boolean => {
   return cell !== undefined && cell.continues && cell.holdsContent;
 };
 
+// mammoth collects the notes to show while reading the document, so a reference in a note or a
+// comment points at a note that is never shown; a deleted one is not shown anyway.
+const NOTE_REFERENCES = new Set(["footnoteReference", "endnoteReference"]);
+const losesMark = (frame: Frame, role: StoryRole): boolean => {
+  if (!isMarkContent(frame.name)) return false;
+  if (frame.place === "unread") return true;
+  const reference = NOTE_REFERENCES.has(frame.name.local);
+  return reference && role !== "document" && frame.place === "read" && !frame.deleted;
+};
+
+type Walk = { frames: Frame[]; found: boolean; noteIds: Set<string> };
+
+// mammoth keeps one note per number, the last; an earlier note of the same number is lost.
+const repeatsNote = (
+  walk: Walk,
+  frame: Frame,
+  attributes: Attributes,
+  role: StoryRole,
+): boolean => {
+  const entry = NOTE_PARTS.get(role);
+  const isEntry = role !== "comments" && entry !== undefined && isMain(frame.name, entry);
+  if (!isEntry || walk.frames.length !== 1 || frame.place !== "read") return false;
+  const ids = attributeValues(attributes, "id", MAIN_NAMESPACES);
+  const repeated = ids.some((id) => walk.noteIds.has(id));
+  ids.forEach((id) => walk.noteIds.add(id));
+  return repeated;
+};
+
+const onOpen = (walk: Walk, name: XmlName, attributes: Attributes, role: StoryRole): void => {
+  markMerge(walk.frames, name, attributes);
+  const frame = opened(walk.frames, name, attributes, role);
+  if (losesMark(frame, role) || repeatsNote(walk, frame, attributes, role)) walk.found = true;
+  else if (isMarkContent(name)) holdContent(frame);
+  walk.frames.push(frame);
+};
+
+const holdContent = (frame: Frame): void =>
+  frame.cells.forEach((cell) => void (cell.holdsContent = true));
+
 // Permits text only where mammoth reads it: in w:t and its kin, inside elements whose children
 // mammoth reads. Anything else is refused, as mammoth drops it without a warning.
 export const dropsStoryText = (part: unknown, role: StoryRole): boolean => {
-  const frames: Frame[] = [];
-  const found = { any: false };
-  const holdContent = (frame: Frame): void =>
-    frame.cells.forEach((cell) => void (cell.holdsContent = true));
+  const walk: Walk = { frames: [], found: false, noteIds: new Set() };
   walkXmlTree(part, {
-    onOpen: (name, attributes) => {
-      markMerge(frames, name, attributes);
-      const frame = opened(frames, name, attributes, role);
-      if (isMarkContent(name)) {
-        if (frame.place === "unread") found.any = true;
-        else holdContent(frame);
-      }
-      frames.push(frame);
-    },
+    onOpen: (name, attributes) => onOpen(walk, name, attributes, role),
     onClose: () => {
-      if (closesDroppedCell(frames.pop())) found.any = true;
+      if (closesDroppedCell(walk.frames.pop())) walk.found = true;
     },
     onText: (text) => {
-      const frame = frames.at(-1);
-      if (isShownText(frame, text)) found.any = true;
+      const frame = walk.frames.at(-1);
+      if (isShownText(frame, text)) walk.found = true;
       else if (frame !== undefined && isReadContent(frame, text)) holdContent(frame);
     },
   });
-  return found.any;
+  return walk.found;
 };
 
 export const DROPPED_TEXT_MESSAGE =

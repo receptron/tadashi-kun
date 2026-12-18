@@ -195,6 +195,73 @@ describe("dropsStoryText refuses text under elements mammoth ignores", () => {
   });
 });
 
+describe("dropsStoryText and notes mammoth would not show", () => {
+  const roots: [StoryRole, string][] = [
+    ["footnotes", "footnote"],
+    ["endnotes", "endnote"],
+    ["comments", "comment"],
+  ];
+  const holding = (role: StoryRole, entry: string, inside: string): string =>
+    `<w:${role} xmlns:w="${MAIN}"><w:${entry} w:id="1"><w:p>${inside}</w:p></w:${entry}></w:${role}>`;
+  it("refuses a note reference outside the document, but not a deleted one", async () => {
+    const references = ["footnoteReference", "endnoteReference"];
+    const cases = roots.flatMap(([role, entry]) =>
+      references.map((reference) => ({
+        role,
+        entry,
+        run: `<w:r><w:${reference} w:id="2"/></w:r>`,
+      })),
+    );
+    const drops = await Promise.all(
+      cases.map(async ({ role, entry, run }) =>
+        dropsStoryText(await readWordTree(holding(role, entry, run)), role),
+      ),
+    );
+    assert.deepEqual(
+      drops,
+      cases.map(() => true),
+    );
+    const deleted = holding(
+      "footnotes",
+      "footnote",
+      '<w:del><w:r><w:footnoteReference w:id="2"/></w:r></w:del>',
+    );
+    assert.equal(dropsStoryText(await readWordTree(deleted), "footnotes"), false);
+  });
+  it("refuses two notes of one number, as mammoth keeps only the last", async () => {
+    const twice = (role: StoryRole, entry: string): string =>
+      `<w:${role} xmlns:w="${MAIN}"><w:${entry} w:id="1">${paragraph(TEXT)}</w:${entry}><w:${entry} w:id="1">${paragraph("")}</w:${entry}></w:${role}>`;
+    const notes = roots.filter(([role]) => role !== "comments");
+    const drops = await Promise.all(
+      notes.map(async ([role, entry]) =>
+        dropsStoryText(await readWordTree(twice(role, entry)), role),
+      ),
+    );
+    assert.deepEqual(drops, [true, true]);
+    const separator = `<w:footnotes xmlns:w="${MAIN}"><w:footnote w:type="separator" w:id="1"><w:p/></w:footnote><w:footnote w:id="1">${paragraph(TEXT)}</w:footnote></w:footnotes>`;
+    assert.equal(dropsStoryText(await readWordTree(separator), "footnotes"), false);
+  });
+});
+
+describe("dropsStoryText refuses text inside a mark mammoth reads as one piece", () => {
+  const marks = [
+    "footnoteReference",
+    "endnoteReference",
+    "commentReference",
+    "sym",
+    "tab",
+    "br",
+    "noBreakHyphen",
+    "softHyphen",
+    "instrText",
+  ];
+  marks.forEach((local) => {
+    it(local, async () =>
+      assert.equal(await dropsIn(paragraph(`<w:r><w:${local}>${TEXT}</w:${local}></w:r>`)), true),
+    );
+  });
+});
+
 describe("dropsStoryText reads each part for its role", () => {
   const story = (root: string, entry: string): string =>
     `<w:${root} xmlns:w="${MAIN}"><w:${entry} w:id="1">${paragraph(TEXT)}</w:${entry}></w:${root}>`;
@@ -289,6 +356,23 @@ describe("reading a Word file with text mammoth drops", () => {
       const body = paragraph('<w:r><w:commentReference w:id="1"/></w:r>');
       const file = await wordWith(folder, body, { "word/comments.xml": notes });
       await assert.rejects(readDocument(file), refusesWith(DROPPED_TEXT_MESSAGE));
+    }));
+
+  it("refuses dropped text in a footnote or an endnote when the document is clean", () =>
+    inFolder(async (folder) => {
+      const parts: [string, string, string][] = [
+        ["word/footnotes.xml", "footnotes", "footnote"],
+        ["word/endnotes.xml", "endnotes", "endnote"],
+      ];
+      await Promise.all(
+        parts.map(async ([file, root, entry]) => {
+          const xml = `<w:${root} xmlns:w="${MAIN}"><w:${entry} w:id="1">${paragraph(`<w:proofErr>${TEXT}</w:proofErr>`)}</w:${entry}></w:${root}>`;
+          const reference = entry === "footnote" ? "footnoteReference" : "endnoteReference";
+          const body = paragraph(`<w:r><w:${reference} w:id="1"/></w:r>`);
+          const docx = await wordWith(folder, body, { [file]: xml });
+          await assert.rejects(readDocument(docx), refusesWith(DROPPED_TEXT_MESSAGE), file);
+        }),
+      );
     }));
 
   it("refuses it when a later part is clean", () =>
