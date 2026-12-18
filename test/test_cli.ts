@@ -541,7 +541,7 @@ describe("saved work", () => {
         assert.equal(result.status, 2, command);
         assert.match(
           result.stderr,
-          /保存ファイルが見つかりません: .+。先に、文章のファイルを指定して check を実行してください/,
+          /保存ファイルが見つかりません: .+。保存ファイルの名前と場所を確かめてください。新しく始めるときは文章のファイルを指定し、質問だけなら ask、検査までなら check を実行してください/,
           command,
         );
         assert.doesNotMatch(result.stdout, /文章のファイル/, command);

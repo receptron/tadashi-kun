@@ -24,6 +24,7 @@ import {
   missingStateMessage,
   notAFileMessage,
   unreadableSourceMessage,
+  unreadableDocumentMessage,
   unreadableStateMessage,
 } from "../core/fileMessages.js";
 import { doctorReport, type LeanFound } from "../core/doctor.js";
@@ -151,7 +152,8 @@ const readSource = async (file: string): Promise<SourceRead> => {
     if (!statSync(file).isFile()) return unread(file, notAFileMessage(file));
     return { file, ...(await readDocument(file)), problem: null, missing: false };
   } catch (error) {
-    if (error instanceof UnreadableDocument) return unread(file, error.message);
+    if (error instanceof UnreadableDocument)
+      return unread(file, unreadableDocumentMessage(error.message));
     if (isMissing(error)) return unread(file, missingSourceMessage(file), true);
     return unread(file, unreadableSourceMessage(file, errorReason(error), errorCode(error)));
   }

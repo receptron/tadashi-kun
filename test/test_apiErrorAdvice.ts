@@ -109,7 +109,7 @@ describe("API failures that already say how to fix them", () => {
       (stderr) => {
         assert.match(
           stderr,
-          /API の認証情報を使えませんでした（401）: .+。認証情報（`ant auth login`、ANTHROPIC_API_KEY、ANTHROPIC_AUTH_TOKEN のうち設定しているもの）を確かめてください$/m,
+          /API の認証情報を使えませんでした（401）: .+。API の認証情報を用意し、すでに設定しているときはその設定を確かめてください（`ant auth login`、ANTHROPIC_API_KEY、ANTHROPIC_AUTH_TOKEN など）$/m,
         );
         assert.doesNotMatch(stderr, /接続/);
       },

@@ -115,7 +115,7 @@ const writeCheck = async (place: string, source: string): Promise<void> => {
 };
 
 const LAUNCH_ADVICE =
-  "--lean か TADASHI_LEAN に指定した Lean の場所を確かめてください（--no-lean を付けると、Lean での確認を省いて進めます）";
+  "表示された Lean が実行できるかを確かめてください（Lean の場所は --lean か TADASHI_LEAN で指定できます。--no-lean を付けると、Lean での確認を省いて進めます）";
 
 // A spawn that fails at once throws instead of reporting through the child, so it is caught here.
 const launchLean = async (leanPath: string, file: string): Promise<LeanRun> => {

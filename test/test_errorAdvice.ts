@@ -9,7 +9,7 @@ import { CLAUDE_CODE_ADVICE } from "../src/node/llm.js";
 import { INPUT_ENDED } from "../src/node/terminal.js";
 import { envWith, inTempDir, markingClaude, SHEBANG_SKIP } from "./cliFakes.js";
 import { childEnv, cli } from "./cliRun.js";
-import { examplePath } from "./helpers.js";
+import { examplePath, fixturePath } from "./helpers.js";
 
 const CHILD_TIMEOUT_MS = 60_000;
 const UNREACHABLE_API = "http://127.0.0.1:9";
@@ -88,7 +88,7 @@ describe("errors from the language model say what to do next", () => {
       assert.equal(result.status, 2, result.stderr);
       assert.match(
         result.stderr,
-        /API の認証情報を使えませんでした: .+。認証情報（`ant auth login`、ANTHROPIC_API_KEY、ANTHROPIC_AUTH_TOKEN のうち設定しているもの）を確かめてください$/m,
+        /API の認証情報を使えませんでした: .+。API の認証情報を用意し、すでに設定しているときはその設定を確かめてください（`ant auth login`、ANTHROPIC_API_KEY、ANTHROPIC_AUTH_TOKEN など）$/m,
       );
       assert.doesNotMatch(result.stderr, /決まった形として読めませんでした/);
     }));
@@ -210,7 +210,7 @@ describe("a Lean that cannot be started", () => {
         assert.ok(error instanceof Error);
         assert.match(
           error.message,
-          /^Lean を起動できませんでした（l+）: .+。--lean か TADASHI_LEAN に指定した Lean の場所を確かめてください（--no-lean を付けると、Lean での確認を省いて進めます）$/,
+          /^Lean を起動できませんでした（l+）: .+。表示された Lean が実行できるかを確かめてください（Lean の場所は --lean か TADASHI_LEAN で指定できます。--no-lean を付けると、Lean での確認を省いて進めます）$/,
         );
         assert.doesNotMatch(error.message, /一時ファイル/);
         return true;
@@ -226,8 +226,22 @@ describe("a Lean that cannot be started", () => {
       assert.equal(result.status, 2, result.stderr);
       assert.match(
         result.stderr,
-        /Lean を起動できませんでした（.+無い-lean）: .+。--lean か TADASHI_LEAN に指定した Lean の場所を確かめてください/,
+        /Lean を起動できませんでした（.+無い-lean）: .+。表示された Lean が実行できるかを確かめてください/,
       );
       assert.doesNotMatch(result.stderr, /終了値が null/);
+    }));
+});
+
+describe("a document that cannot be read, given to the command line", () => {
+  it("says to give a re-saved document a name of its own", () =>
+    inTempDir((dir) => {
+      const blank = path.join(dir, "白紙.pdf");
+      copyFileSync(fixturePath("白紙.pdf"), blank);
+      const result = run(childEnv, "", "check", blank, "--no-llm", "--no-lean");
+      assert.equal(result.status, 2, result.stderr);
+      assert.match(
+        result.stderr,
+        /画像だけの PDF.+。保存し直した文章を調べるときは、\.txt などの前の部分も新しい名前にして、そのファイルを指定して check を実行してください$/m,
+      );
     }));
 });

@@ -1,3 +1,4 @@
+import { sentences } from "./sentences.js";
 // What to do when a file cannot be read depends on why; a code not listed here gets a plain retry.
 const ACCESS_CODES = new Set(["EACCES", "EPERM"]);
 const PATH_CODES = new Set(["ENOENT", "ENOTDIR", "EISDIR", "ELOOP", "ENAMETOOLONG"]);
@@ -22,7 +23,14 @@ export const unreadableStateMessage = (file: string, reason: string, code: strin
   `保存ファイルを読み込めません: ${file}（${reason}）${adviceFor(code)}`;
 
 export const missingStateMessage = (file: string): string =>
-  `保存ファイルが見つかりません: ${file}。先に、文章のファイルを指定して check を実行してください`;
+  `保存ファイルが見つかりません: ${file}。保存ファイルの名前と場所を確かめてください。新しく始めるときは文章のファイルを指定し、質問だけなら ask、検査までなら check を実行してください`;
+
+// A same-named save remembers the old text, so a re-saved document needs a name of its own.
+export const RESAVE_NOTE =
+  "保存し直した文章を調べるときは、.txt などの前の部分も新しい名前にして、そのファイルを指定して check を実行してください";
+
+export const unreadableDocumentMessage = (problem: string): string =>
+  sentences(problem, RESAVE_NOTE);
 
 export const notAFileMessage = (file: string): string =>
   `文章のファイルではありません: ${file}。文章を保存したファイル（.txt・.docx・.pdf など）を指定してください`;

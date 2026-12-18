@@ -32,7 +32,7 @@ const HEADLINES: Record<Exclude<ApiFailureKind, "unreadable-answer">, string> = 
 const ADVICE: Record<Exclude<ApiFailureKind, "unreadable-answer">, string> = {
   connection: CONNECTION_ADVICE,
   credentials:
-    "認証情報（`ant auth login`、ANTHROPIC_API_KEY、ANTHROPIC_AUTH_TOKEN のうち設定しているもの）を確かめてください",
+    "API の認証情報を用意し、すでに設定しているときはその設定を確かめてください（`ant auth login`、ANTHROPIC_API_KEY、ANTHROPIC_AUTH_TOKEN など）",
   "rate-limit":
     "少し待ってからやり直してください（上の理由が月や契約の上限のときは、待っても直りません）",
   server: "少し待ってから、もう一度実行してください",

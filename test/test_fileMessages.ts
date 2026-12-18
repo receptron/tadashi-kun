@@ -57,7 +57,7 @@ describe("file messages", () => {
     assert.equal(missingSourceMessage("a.txt"), `文章のファイルが見つかりません: a.txt${PATH}`);
     assert.match(
       missingStateMessage("a.json"),
-      /。先に、文章のファイルを指定して check を実行してください$/,
+      /。保存ファイルの名前と場所を確かめてください。新しく始めるときは文章のファイルを指定し、質問だけなら ask、検査までなら check を実行してください$/,
     );
     assert.match(
       notAFileMessage("d"),
