@@ -1,3 +1,4 @@
+import { sentences } from "../core/sentences.js";
 import { readFile, stat } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import JSZip from "jszip";
@@ -285,7 +286,10 @@ const requireWords = (
   if (format === "text" || reading.text.trim().length > 0) return reading;
   const hint = format === "pdf" ? "（画像だけの PDF かもしれません）" : "";
   throw new UnreadableDocument(
-    `文章から文字を取り出せませんでした: ${file}${hint}。文字を選んで写せる形（テキストなど）で保存し直してから使ってください`,
+    sentences(
+      `文章から文字を取り出せませんでした: ${file}${hint}`,
+      "文字を選んで写せる形（テキストなど）で保存し直してから使ってください",
+    ),
   );
 };
 

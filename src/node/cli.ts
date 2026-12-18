@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { sentences } from "../core/sentences.js";
 import { statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -169,7 +170,7 @@ const refuseUnreadableCheck = (command: Command, source: SourceRead): void => {
 // A missing source is the ordinary "cannot tell"; any other read failure deserves a word.
 const reportUnreadable = (source: SourceRead, io: Io): void => {
   if (source.problem !== null && !source.missing)
-    io.print(`注意: ${source.problem}。文章が変わったかどうかは確かめていません。`);
+    io.print(sentences(`注意: ${source.problem}`, "文章が変わったかどうかは確かめていません。"));
 };
 
 const withSourceFile = (paths: Paths, state: State): State =>
