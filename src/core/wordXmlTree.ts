@@ -21,7 +21,7 @@ export type XmlVisitor = {
 
 type XmlElement = { name: string; attributes: Record<string, string>; children: unknown[] };
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
+export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
 
 const isStringRecord = (value: unknown): value is Record<string, string> =>

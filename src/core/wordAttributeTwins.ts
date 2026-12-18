@@ -1,4 +1,4 @@
-import { walkXmlTree, xmlName } from "./wordXmlTree.js";
+import type { XmlName } from "./wordXmlTree.js";
 
 export const ATTRIBUTE_TWINS_MESSAGE =
   "Word ファイルの中に、一つの指定に同じ名前の値が二つの書き方で書かれていて、どちらが使われるか確かめられません。Word で開いて、Word 形式のまま保存し直してから使ってください";
@@ -18,26 +18,13 @@ const MAMMOTH_PREFIXES = new Map([
   ["http://purl.oclc.org/ooxml/drawingml/picture", "pic"],
 ]);
 
-const mammothName = (key: string): string => {
-  const { namespace, local } = xmlName(key);
-  if (namespace === "") return local;
-  const prefix = MAMMOTH_PREFIXES.get(namespace);
-  return prefix === undefined ? `{${namespace}}${local}` : `${prefix}:${local}`;
-};
+const namespaceGroup = (namespace: string): string => MAMMOTH_PREFIXES.get(namespace) ?? namespace;
 
-const hasTwins = (attributes: Record<string, string>): boolean => {
-  const keys = Object.keys(attributes);
-  return new Set(keys.map(mammothName)).size < keys.length;
-};
+const mammothName = ({ namespace, local }: XmlName): string =>
+  namespace === "" ? local : `${namespaceGroup(namespace)}:${local}`;
 
-export const hasAttributeTwins = (part: unknown): boolean => {
-  const found = { twins: false };
-  walkXmlTree(part, {
-    onOpen: (_name, attributes) => {
-      if (hasTwins(attributes)) found.twins = true;
-    },
-    onClose: () => undefined,
-    onText: () => undefined,
-  });
-  return found.twins;
-};
+const hasTwins = (attributes: XmlName[]): boolean =>
+  new Set(attributes.map(mammothName)).size < attributes.length;
+
+// Each element's attributes as the parser names them, before mammoth keeps only the later twin.
+export const hasAttributeTwins = (elements: XmlName[][]): boolean => elements.some(hasTwins);

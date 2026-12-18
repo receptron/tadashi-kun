@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { ATTRIBUTE_TWINS_MESSAGE, hasAttributeTwins } from "../src/core/wordAttributeTwins.js";
+import { ATTRIBUTE_TWINS_MESSAGE } from "../src/core/wordAttributeTwins.js";
 import { readDocumentText } from "../src/node/readDocument.js";
-import { readWordTree } from "../src/node/wordParts.js";
+import { partHasAttributeTwins } from "../src/node/wordAttributeNames.js";
 import { inFolder, MAIN, refusesWith, wordWith } from "./wordFiles.js";
 
 const STRICT = "http://purl.oclc.org/ooxml/wordprocessingml/main";
@@ -27,25 +27,24 @@ const TWIN_PAIRS: [string, string][] = [
 ];
 const element = (attributes: string, namespaces: [string, string]): string =>
   `<w:document xmlns:w="${MAIN}" xmlns:x="${namespaces[0]}" xmlns:y="${namespaces[1]}"><w:body><w:p ${attributes}/></w:body></w:document>`;
-const twinned = async (attributes: string, namespaces: [string, string]): Promise<boolean> =>
-  hasAttributeTwins(await readWordTree(element(attributes, namespaces)));
+const twinned = (attributes: string, namespaces: [string, string]): boolean =>
+  partHasAttributeTwins(element(attributes, namespaces));
 
-describe("hasAttributeTwins", () => {
-  it("finds two attributes mammoth names alike, in either order, for each namespace pair", async () => {
-    const found = await Promise.all(
-      TWIN_PAIRS.flatMap((pair) => [
-        twinned('x:val="1" y:val="2"', pair),
-        twinned('y:val="2" x:val="1"', pair),
-        twinned('x:val="1" y:val="1"', pair),
-      ]),
-    );
+describe("partHasAttributeTwins", () => {
+  it("finds two attributes mammoth names alike, in either order, for each namespace pair", () => {
+    const pairs: [string, string][] = [...TWIN_PAIRS, [MAIN, MAIN], ["urn:a", "urn:a"]];
+    const found = pairs.flatMap((pair) => [
+      twinned('x:val="1" y:val="2"', pair),
+      twinned('y:val="2" x:val="1"', pair),
+      twinned('x:val="1" y:val="1"', pair),
+    ]);
     assert.deepEqual(
       found,
       found.map(() => true),
     );
   });
 
-  it("passes names that stay apart, and namespaces mammoth keeps as written", async () => {
+  it("passes names that stay apart, and namespaces mammoth keeps as written", () => {
     const shapes: [string, [string, string]][] = [
       ['x:val="1" y:other="2"', [MAIN, STRICT]],
       ['x:val="1" val="2"', [MAIN, STRICT]],
@@ -57,27 +56,33 @@ describe("hasAttributeTwins", () => {
       ],
       ["", [MAIN, STRICT]],
     ];
-    const found = await Promise.all(shapes.map(([attributes, pair]) => twinned(attributes, pair)));
+    const found = shapes.map(([attributes, pair]) => twinned(attributes, pair));
     assert.deepEqual(
       found,
       shapes.map(() => false),
     );
   });
 
-  it("looks at every element, however deep", async () => {
+  it("looks at every element, however deep, and through character references", () => {
     const deep = `<w:document xmlns:w="${MAIN}" xmlns:s="${STRICT}"><w:body><w:tbl><w:tr><w:tc><w:p><w:r><w:rPr><w:vertAlign w:val="baseline" s:val="superscript"/></w:rPr></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>`;
-    assert.equal(hasAttributeTwins(await readWordTree(deep)), true);
+    assert.equal(partHasAttributeTwins(deep), true);
+    const referenced = `<w:document xmlns:w="${MAIN}" xmlns:x="&#x75;rn:a" xmlns:y="urn:a"><w:p x:val="1" y:val="2"/></w:document>`;
+    assert.equal(partHasAttributeTwins(referenced), true);
+    const undeclared = `<w:document xmlns:w="${MAIN}"><w:p p:val="1" q:val="2"/></w:document>`;
+    assert.equal(partHasAttributeTwins(undeclared), true);
   });
 });
 
 describe("readDocumentText on a Word part with twin attributes", () => {
   const run = (attributes: string): string =>
-    `<w:p xmlns:s="${STRICT}"><w:r><w:rPr><w:vertAlign ${attributes}/></w:rPr><w:t>X</w:t></w:r></w:p>`;
+    `<w:p xmlns:s="${STRICT}" xmlns:x="${MAIN}"><w:r><w:rPr><w:vertAlign ${attributes}/></w:rPr><w:t>X</w:t></w:r></w:p>`;
   it("refuses the body whichever attribute comes first, and reads it with one", () =>
     inFolder(async (folder) => {
       const orders = [
         'w:val="baseline" s:val="superscript"',
         's:val="superscript" w:val="baseline"',
+        'w:val="baseline" x:val="superscript"',
+        'x:val="superscript" w:val="baseline"',
       ];
       await Promise.all(
         orders.map(async (attributes) =>
