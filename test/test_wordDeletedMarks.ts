@@ -609,8 +609,16 @@ describe("readDocument layout records the link targets and file types mammoth re
   const types = (bin: string): Record<string, string> => ({
     "[Content_Types].xml": `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="bin" ContentType="${bin}"/></Types>`,
   });
+  const packaged = (extra: string): Record<string, string> => ({
+    ...targets("https://a.example/"),
+    "_rels/.rels": `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${RELATIONSHIPS}/officeDocument" Target="word/document.xml"/>${extra}</Relationships>`,
+  });
   const pairs = [
     ["https://a.example/", "https://b.example/"].map(targets),
+    [
+      "",
+      `<Relationship Id="rId2" Type="${RELATIONSHIPS}/extended-properties" Target="docProps/app.xml"/>`,
+    ].map(packaged),
     ["image/png", "image/jpeg"].map((bin) => ({ ...targets("https://a.example/"), ...types(bin) })),
   ];
 
