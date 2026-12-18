@@ -79,3 +79,53 @@ describe("an edit without a reason", () => {
     });
   });
 });
+
+describe("an echoed number, however it is spaced or repeated", () => {
+  it("keeps the old clause when only the number comes back", () => {
+    [
+      ["第3条 旧。", "第3条", "第 3 条"],
+      ["第3条 旧。", "第3条", "第3条 第3条"],
+      ["第3条 旧。", "第3条", "第 3 条　第3条"],
+      ["1. 旧。", "1.（1行目）", "1. 1."],
+    ].forEach(([text, article, after]) => {
+      const result = applyRewrite(text, [change(article, after)]);
+      assert.equal(result.text, text, after);
+      assert.deepEqual(result.skipped, [{ article, why: "直した文が空です" }], after);
+    });
+  });
+  it("writes one number for a spaced or repeated echo with a text", () => {
+    assert.equal(lineOf("第3条 旧。", change("第3条", "第 3 条 新。")), "第3条 新。");
+    assert.equal(lineOf("第3条 旧。", change("第3条", "第3条 第3条 新。")), "第3条 新。");
+  });
+  it("keeps a reference to the clause's own number as text", () => {
+    assert.equal(
+      lineOf("第3条 旧。", change("第3条", "第 3 条に定める額を払う。")),
+      "第3条 第 3 条に定める額を払う。",
+    );
+  });
+});
+
+describe("a text or reason that shows nothing", () => {
+  it("skips a new text or a reason made only of invisible characters", () => {
+    ["\u200B", " \u2060 ", "\uFEFF"].forEach((invisible) => {
+      const blankText = applyRewrite("第1条 A。", [change("第1条", invisible)]);
+      assert.deepEqual(blankText.skipped, [{ article: "第1条", why: "直した文が空です" }]);
+      const blankReason = applyRewrite("第1条 A。", [
+        { article: "第1条", after: "B。", reason: invisible },
+      ]);
+      assert.deepEqual(blankReason.skipped, [
+        { article: "第1条", why: "直した理由が書かれていません" },
+      ]);
+    });
+  });
+  it("keeps a visible text that contains a joiner as written", () => {
+    assert.equal(lineOf("第1条 A。", change("第1条", "👨\u200D👩 B。")), "第1条 👨\u200D👩 B。");
+  });
+});
+
+describe("filling an empty heading", () => {
+  it("keeps the spaces after the number as the gap", () => {
+    assert.equal(lineOf("第1条\u3000\u3000", change("第1条", "新。")), "第1条\u3000\u3000新。");
+    assert.equal(lineOf("第1条", change("第1条", "新。")), "第1条 新。");
+  });
+});

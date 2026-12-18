@@ -10,7 +10,8 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { checkedState, SOURCE, withRewrite } from "./rewriteCliRun.js";
+import { SEND_ARTICLES_QUESTION } from "../src/core/articleList.js";
+import { checkedState, NEW_ARTICLE3, SOURCE, withRewrite } from "./rewriteCliRun.js";
 
 const REWRITE = "規程.書き直し案.txt";
 const TABLE = "規程.変更点.md";
@@ -21,6 +22,15 @@ const READ_ONLY = 0o444;
 const GROUP_READABLE = 0o640;
 const read = (dir: string, name: string): string => readFileSync(path.join(dir, name), "utf8");
 const isRewriteRequest = (body: string): boolean => body.includes("書き直しを手伝う校閲者");
+
+const positionsOf = (text: string, needle: string): number[] =>
+  text
+    .split(needle)
+    .slice(0, -1)
+    .reduce<number[]>(
+      (at, part) => [...at, (at.at(-1) ?? -needle.length) + needle.length + part.length],
+      [],
+    );
 
 describe("rewrite only ever creates names that are free", () => {
   it("stops before sending when any one output is already there, with or without --yes", async () => {
@@ -104,6 +114,10 @@ describe("rewrite says what it did not send", () => {
       assert.doesNotMatch(run.stdout, /言語モデルには何も送っていません/);
       assert.match(run.stdout, /書き直し案: 調べ終えていないので、比べられません/);
       assert.deepEqual(bodies.map(isRewriteRequest), [true]);
+      const changed = run.stdout.lastIndexOf(NEW_ARTICLE3);
+      const questions = positionsOf(run.stdout, `${SEND_ARTICLES_QUESTION} [`);
+      assert.equal(questions.length, 2, run.stdout);
+      assert.ok(questions[0] < changed && changed < questions[1], run.stdout);
     }));
 });
 

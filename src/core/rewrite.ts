@@ -32,25 +32,40 @@ const linesOf = (text: string): Line[] => {
 };
 
 // The number as written on the line (「第 1 条」「1.」) and what follows it, kept as they were.
+// An empty heading keeps the spaces after its number, as they are its gap.
 const headOf = (line: Line): string => {
   if (line.article === null) return "";
+  if (line.article.text.length === 0) return line.raw.trimStart();
   const trimmed = line.raw.trim();
   return trimmed.slice(0, trimmed.length - line.article.text.length);
 };
 const markerOf = (line: Line): string => headOf(line).trim();
 
-// Only a number followed by a space is an echo; 「第1条に定める」 is text and stays.
+const compact = (text: string): string => text.replace(/[\s\u3000]/g, "");
+// Line numbers move with position, so two headings match when all but the line number agree.
+const sameHeading = (a: string, b: string): boolean =>
+  a.replace(/[0-9]+行目/, "") === b.replace(/[0-9]+行目/, "");
+
+// A leading echo is this clause's own heading as the parser reads it, followed by a space or
+// the end; 「第1条に定める」 has no space and stays as text. Repeated echoes are all removed.
 const withoutEcho = (after: string, line: Line): string => {
-  const trimmed = after.trim();
-  const echoes = [line.article?.label ?? "", markerOf(line)].filter((echo) => echo.length > 0);
-  if (echoes.includes(trimmed)) return "";
-  const echo = echoes.find((candidate) =>
-    new RegExp(`^${escaped(candidate)}[\\s\\u3000]`).test(trimmed),
-  );
-  return echo === undefined ? trimmed : trimmed.slice(echo.length).trim();
+  const label = line.article?.label ?? "";
+  const echoes = [label, markerOf(line)].filter((echo) => echo.length > 0).map(compact);
+  const strip = (text: string): string => {
+    const trimmed = text.trim();
+    if (echoes.includes(compact(trimmed))) return "";
+    const parsed = splitArticles(trimmed)[0];
+    if (parsed === undefined || !sameHeading(parsed.label, label)) return trimmed;
+    if (!trimmed.endsWith(parsed.text)) return trimmed;
+    const head = trimmed.slice(0, trimmed.length - parsed.text.length);
+    return head.trim().length > 0 && /[\s\u3000]$/.test(head) ? strip(parsed.text) : trimmed;
+  };
+  return strip(after);
 };
 
-const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+// Spaces and characters that show nothing (zero-width spaces, joiners) do not make a text.
+const isBlank = (text: string): boolean =>
+  text.replace(/[\s\p{Default_Ignorable_Code_Point}]/gu, "").length === 0;
 
 // The number and its gap stay as written; a space is added where there was none.
 const lineWith = (line: Line, after: string): string => {
@@ -75,7 +90,7 @@ const skipReason = (line: Line | undefined, count: number, proposed: string): st
   if (CONTROL.test(proposed.replace(TAB_FREE, "")))
     return "直した文に、文字として読めない記号が入っています";
   const after = withoutEcho(proposed, line);
-  if (after.length === 0) return "直した文が空です";
+  if (isBlank(after)) return "直した文が空です";
   if (after === line.article?.text) return "もとの文と同じです";
   return relabels(line, after) ? "直した文では、条文の番号の読み方が変わってしまいます" : null;
 };
@@ -85,9 +100,7 @@ const relabels = (line: Line, after: string): boolean => {
   const label = line.article?.label ?? "";
   const reread = splitArticles(lineWith(line, after))[0];
   const lineNumbered = /^[0-9]+行目$/.test(label) || label.includes("行目）");
-  return lineNumbered
-    ? reread.label.replace(/[0-9]+行目/, "") !== label.replace(/[0-9]+行目/, "")
-    : reread.label !== label;
+  return lineNumbered ? !sameHeading(reread.label, label) : reread.label !== label;
 };
 
 type Index = { byLabel: Map<string, Line>; counts: Map<string, number> };
@@ -117,7 +130,7 @@ const addChange =
     const why = sorted.accepted.has(change.article)
       ? DUPLICATE_CHANGE
       : (skipReason(line, index.counts.get(change.article) ?? 0, change.after) ??
-        (change.reason.trim() === "" ? NO_REASON : null));
+        (isBlank(change.reason) ? NO_REASON : null));
     if (why !== null || line === undefined) {
       sorted.skipped.push({ article: change.article, why: why ?? DUPLICATE_CHANGE });
       return sorted;
