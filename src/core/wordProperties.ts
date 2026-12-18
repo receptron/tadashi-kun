@@ -4,15 +4,15 @@ export const REPEATED_PROPERTIES_MESSAGE =
   "Word ファイルの中に、同じところに同じ指定（段落・文字・表・行・マスの書式、チェック欄の印など）が二つ書かれている部分があり、ただし君は一つ目しか読めないので、マスの位置や隠し文字を取り違えるおそれがあります。Word で開いて保存し直してから使ってください";
 
 const WORD_2010 = "http://schemas.microsoft.com/office/word/2010/wordml";
-const FALLBACK = "mc:Fallback";
-const ALTERNATE = "mc:AlternateContent";
+// mammoth takes the first body under the main part's root, whatever the root is named.
+const PART_ROOT = "(root)";
 
 // What mammoth reads only once, as "parent>element" (or "*>element" for any parent) to what it
 // holds; regenerate from grep -nE 'first(OrEmpty)?\(|readStyle\(' node_modules/mammoth/lib/docx/*.js.
 // A second w:sdtContent is left to the content control check, which names it.
 export const READ_ONCE: ReadonlyMap<string, ReadonlySet<string>> = new Map(
   Object.entries({
-    "*>document": ["body"],
+    [PART_ROOT]: ["body"],
     "*>p": ["pPr"],
     "p>pPr": ["rPr", "pStyle", "jc", "numPr", "ind"],
     "pPr>rPr": ["del"],
@@ -39,7 +39,7 @@ export const READ_ONCE: ReadonlyMap<string, ReadonlySet<string>> = new Map(
     "*>lvl": ["numFmt", "pStyle"],
     "*>abstractNum": ["numStyleLink"],
     "*>num": ["abstractNumId"],
-    [`*>${ALTERNATE}`]: [FALLBACK],
+    "*>mc:AlternateContent": ["mc:Fallback"],
   }).map(([parent, children]) => [parent, new Set(children)]),
 );
 
@@ -55,24 +55,17 @@ type Frame = { key: string; path: string; kinds: Set<string>; skipped: boolean }
 const readOnceUnder = (frame: Frame): ReadonlySet<string> | undefined =>
   READ_ONCE.get(frame.path) ?? READ_ONCE.get(`*>${frame.key}`);
 
-// mammoth never reads the earlier properties a tracked change keeps, nor a choice beside the fallback.
+// mammoth never reads the earlier properties a tracked change keeps; it reads a part's root whatever
+// its name.
 const skipsContent = (key: string, parent: Frame, isRoot: boolean): boolean =>
-  parent.skipped || (!isRoot && key.endsWith("PrChange")) || key === "mc:Choice";
+  parent.skipped || (!isRoot && key.endsWith("PrChange"));
 
 const childFrame = (key: string, parent: Frame, isRoot: boolean): Frame => ({
   key,
-  path: `${parent.key}>${key}`,
+  path: isRoot ? PART_ROOT : `${parent.key}>${key}`,
   kinds: new Set(),
   skipped: skipsContent(key, parent, isRoot),
 });
-
-// mammoth puts the first fallback's content in place of its alternate content, so it is counted
-// with the alternate content's parent; a later fallback is a repeat, found above.
-const openedFrame = (key: string, parent: Frame, frames: readonly Frame[]): Frame => {
-  const outer = frames.at(-2);
-  if (key === FALLBACK && parent.key === ALTERNATE && outer) return outer;
-  return childFrame(key, parent, frames.length === 1);
-};
 
 // Whether a second copy under one parent is there, where mammoth reads the first and Word may not.
 export const hasRepeatedProperties = (part: unknown): boolean => {
@@ -87,7 +80,7 @@ export const hasRepeatedProperties = (part: unknown): boolean => {
         if (parent.kinds.has(key)) found.any = true;
         parent.kinds.add(key);
       }
-      frames.push(openedFrame(key, parent, frames));
+      frames.push(childFrame(key, parent, frames.length === 1));
     },
     onClose: () => {
       frames.pop();

@@ -48,6 +48,10 @@ import {
   type StoryRole,
 } from "../core/wordReadPlaces.js";
 import { hasRepeatedProperties, REPEATED_PROPERTIES_MESSAGE } from "../core/wordProperties.js";
+import {
+  hasSettingsAlternate,
+  SETTINGS_ALTERNATE_MESSAGE,
+} from "../core/wordSettingsAlternates.js";
 import { hasUnreadShapeText, SHAPE_TEXT_MESSAGE } from "../core/wordShapes.js";
 import { hasStyledScript, STYLED_SCRIPT_MESSAGE } from "../core/wordStyles.js";
 import {
@@ -166,8 +170,14 @@ const commentsCheck = async (xml: string): Promise<PartCheck> => {
   return { problem: CHECKBOX_VALUE_MESSAGE, checkboxes: NO_CHECKBOXES };
 };
 
+const SETTINGS_ALTERNATE: PartCheck = {
+  problem: SETTINGS_ALTERNATE_MESSAGE,
+  checkboxes: NO_CHECKBOXES,
+};
+
 const stylesCheck = async (xml: string): Promise<PartCheck> => {
   const tree = await readWordTree(xml);
+  if (hasSettingsAlternate(tree)) return SETTINGS_ALTERNATE;
   if (hasRepeatedProperties(tree)) return REPEATED_PROPERTIES;
   if (hasHiddenText(tree)) return { problem: HIDDEN_STYLE_MESSAGE, checkboxes: NO_CHECKBOXES };
   const problem = hasStyledScript(tree) ? STYLED_SCRIPT_MESSAGE : null;
@@ -175,10 +185,12 @@ const stylesCheck = async (xml: string): Promise<PartCheck> => {
 };
 
 // mammoth reads list numbering from this part and no text.
-const numberingCheck = async (xml: string): Promise<PartCheck> =>
-  hasRepeatedProperties(await readWordTree(xml))
-    ? REPEATED_PROPERTIES
-    : { problem: null, checkboxes: NO_CHECKBOXES };
+const numberingCheck = async (xml: string): Promise<PartCheck> => {
+  const tree = await readWordTree(xml);
+  if (hasSettingsAlternate(tree)) return SETTINGS_ALTERNATE;
+  if (hasRepeatedProperties(tree)) return REPEATED_PROPERTIES;
+  return { problem: null, checkboxes: NO_CHECKBOXES };
+};
 
 // Comments first, so a box there is named as such before a count elsewhere could balance it.
 const partChecks = (paths: WordPartPaths): [string, (xml: string) => Promise<PartCheck>][] => [

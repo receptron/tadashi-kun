@@ -8,6 +8,7 @@ import {
   READ_ONCE,
   REPEATED_PROPERTIES_MESSAGE,
 } from "../src/core/wordProperties.js";
+import { SETTINGS_ALTERNATE_MESSAGE } from "../src/core/wordSettingsAlternates.js";
 import { readDocumentText } from "../src/node/readDocument.js";
 import { readWordTree } from "../src/node/wordParts.js";
 import { inFolder, MAIN, refusesWith, W14, wordWith } from "./wordFiles.js";
@@ -27,7 +28,7 @@ const element = (key: string, inside: string): string => `<${tag(key)}>${inside}
 const under = (parentPath: string, inside: string): string =>
   parentPath
     .split(">")
-    .filter((key) => key !== "*")
+    .filter((key) => key !== "*" && key !== "(root)")
     .reduceRight((held, key) => element(key, held), inside);
 const pairs = [...READ_ONCE].flatMap(([parent, children]) =>
   [...children].map((child) => ({ parent, child })),
@@ -101,7 +102,7 @@ describe("hasRepeatedProperties where the parent decides", () => {
   });
 });
 
-describe("hasRepeatedProperties on tracked changes and alternate content", () => {
+describe("hasRepeatedProperties on tracked changes and part roots", () => {
   it("does not look into the earlier properties a tracked change keeps", async () => {
     const kept = "<w:pPrChange><w:pPr><w:rPr><w:del/><w:del/></w:rPr></w:pPr></w:pPrChange>";
     assert.equal(await repeats(`<w:p><w:pPr>${kept}</w:pPr></w:p>`), false);
@@ -114,28 +115,9 @@ describe("hasRepeatedProperties on tracked changes and alternate content", () =>
     assert.equal(hasRepeatedProperties(await readWordTree(part)), true);
   });
 
-  it("counts the first fallback's content with the parent, as mammoth reads it", async () => {
-    const alternate = (choice: string, fallback: string): string =>
-      `<mc:AlternateContent><mc:Choice>${choice}</mc:Choice><mc:Fallback>${fallback}</mc:Fallback></mc:AlternateContent>`;
-    const format = "<w:numFmt/>";
-    const cases: [string, boolean][] = [
-      [`<w:lvl>${format}${alternate(format, format)}</w:lvl>`, true],
-      [`<w:lvl>${alternate(format, format)}${format}</w:lvl>`, true],
-      [`<w:lvl>${alternate(format, format)}</w:lvl>`, false],
-      [`<w:lvl>${alternate(format.repeat(2), format)}</w:lvl>`, false],
-      [alternate("<w:p><w:pPr/><w:pPr/></w:p>", ""), false],
-      ["<w:p><w:pPr/><w:hyperlink><mc:Fallback><w:pPr/></mc:Fallback></w:hyperlink></w:p>", false],
-      [
-        `<w:lvl>${alternate("", `<mc:AlternateContent><mc:Fallback>${format}</mc:Fallback></mc:AlternateContent>${format}`)}</w:lvl>`,
-        true,
-      ],
-      ["<mc:AlternateContent><mc:Fallback/><mc:Fallback/></mc:AlternateContent>", true],
-    ];
-    const found = await Promise.all(cases.map(([body]) => repeats(body)));
-    assert.deepEqual(
-      found,
-      cases.map(([, expected]) => expected),
-    );
+  it("reads the main part's first body whatever its root is called", async () => {
+    const bodies = `<w:other xmlns:w="${MAIN}"><w:body/><w:body/></w:other>`;
+    assert.equal(hasRepeatedProperties(await readWordTree(bodies)), true);
   });
 });
 
@@ -152,20 +134,65 @@ const mammothSource = (): string =>
     .filter((file) => file.endsWith(".js"))
     .map((file) => readFileSync(path.join(MAMMOTH_DOCX, file), "utf8"))
     .join("\n");
-const READ_ONCE_CALL =
-  /(?:firstOrEmpty|first)\("(w|wordml|mc):([A-Za-z]+)"\)|readStyle\(element, "w:([A-Za-z]+)"/g;
+const LITERAL_CALL = /(?:firstOrEmpty|first)\("([a-z0-9]+):([A-Za-z]+)"\)/g;
+const STYLE_CALL = /readStyle\(element, "w:([A-Za-z]+)"/g;
 const PREFIXES: Record<string, string> = { w: "", wordml: "w14:", mc: "mc:" };
+// Image settings and links, which hold no text, and the one left to the content control check.
+const NOT_TEXT = new Set(["wp:docPr", "a:hlinkClick", "w:sdtContent"]);
+// Read in two places under one parent: the number id under a paragraph's and a style's numbering,
+// and the fallback when a part is read and again when the body reader meets alternate content.
+const CALLS_PER_PAIR: Record<string, number> = { numId: 2, "mc:Fallback": 2 };
+
+// Written out apart from READ_ONCE, so a pair moved to another parent fails here.
+const EXPECTED_PAIRS = [
+  ...["(root)>body", "*>p>pPr", "p>pPr>rPr", "p>pPr>pStyle", "p>pPr>jc", "p>pPr>numPr"],
+  ...["p>pPr>ind", "pPr>rPr>del", "pPr>numPr>ilvl", "pPr>numPr>numId", "*>r>rPr"],
+  ...["r>rPr>rStyle", "r>rPr>sz", "r>rPr>vertAlign", "r>rPr>rFonts", "r>rPr>b", "r>rPr>u"],
+  ...["r>rPr>i", "r>rPr>strike", "r>rPr>caps", "r>rPr>smallCaps", "r>rPr>highlight"],
+  ...["*>tbl>tblPr", "tbl>tblPr>tblStyle", "*>tr>trPr", "tr>trPr>del", "tr>trPr>tblHeader"],
+  ...["*>tc>tcPr", "tc>tcPr>gridSpan", "tc>tcPr>vMerge", "*>sdt>sdtPr", "sdt>sdtPr>w14:checkbox"],
+  ...["sdtPr>w14:checkbox>w14:checked", "*>fldChar>ffData", "fldChar>ffData>checkBox"],
+  ...["ffData>checkBox>checked", "ffData>checkBox>default", "*>style>name", "*>style>pPr"],
+  ...["style>pPr>numPr", "*>lvl>numFmt", "*>lvl>pStyle", "*>abstractNum>numStyleLink"],
+  ...["*>num>abstractNumId", "*>mc:AlternateContent>mc:Fallback"],
+];
 
 describe("READ_ONCE against mammoth's readers", () => {
-  it("names every element mammoth reads only once, apart from the one checked elsewhere", () => {
-    const named = Array.from(mammothSource().matchAll(READ_ONCE_CALL)).map(
-      ([, prefix = "w", local, styleTag]) => `${PREFIXES[prefix] ?? "?"}${styleTag ?? local}`,
-    );
-    const listed = pairs.map(({ child }) => child);
+  it("holds the pairs mammoth reads once, each under its own parent", () => {
     assert.deepEqual(
-      [...new Set(named)].filter((name) => name !== "sdtContent").sort(),
-      [...new Set(listed)].sort(),
+      pairs.map(({ parent, child }) => `${parent}>${child}`).sort(),
+      [...EXPECTED_PAIRS].sort(),
     );
+  });
+
+  it("has one pair for each place mammoth reads an element once", () => {
+    const source = mammothSource();
+    const literal = Array.from(source.matchAll(LITERAL_CALL)).map(
+      ([, prefix, local]) => `${prefix}:${local}`,
+    );
+    const unknown = literal.filter(
+      (name) => !NOT_TEXT.has(name) && PREFIXES[name.split(":")[0] ?? ""] === undefined,
+    );
+    assert.deepEqual(unknown, []);
+    const named = [
+      ...literal
+        .filter((name) => !NOT_TEXT.has(name))
+        .map((name) => {
+          const [prefix = "", local = ""] = name.split(":");
+          return `${PREFIXES[prefix] ?? ""}${local}`;
+        }),
+      ...Array.from(source.matchAll(STYLE_CALL)).map(([, local = ""]) => local),
+    ];
+    const calls = (list: string[]): Record<string, number> =>
+      list.reduce<Record<string, number>>(
+        (counts, name) => ({ ...counts, [name]: (counts[name] ?? 0) + 1 }),
+        {},
+      );
+    const listed = calls(pairs.map(({ child }) => child));
+    const expected = Object.fromEntries(
+      Object.entries(listed).map(([name, count]) => [name, count * (CALLS_PER_PAIR[name] ?? 1)]),
+    );
+    assert.deepEqual(calls(named), expected);
   });
 
   it("reads no other element once through a name it works out", () => {
@@ -194,6 +221,40 @@ describe("readDocumentText on repeated settings in the body", () => {
           assert.rejects(readDocumentText(file), refusesWith(REPEATED_PROPERTIES_MESSAGE)),
         ),
       );
+    }));
+});
+
+describe("readDocumentText on alternate content in styles and list numbering", () => {
+  it("stops either part holding alternate content, even as its root", () =>
+    inFolder(async (folder) => {
+      const level = '<w:lvl w:ilvl="0"><w:numFmt w:val="decimal"/></w:lvl>';
+      const alternate = `<mc:AlternateContent ${MC}><mc:Choice/><mc:Fallback>${level}</mc:Fallback></mc:AlternateContent>`;
+      const parts: [string, string][] = [
+        ["word/styles.xml", `<w:styles xmlns:w="${MAIN}">${alternate}</w:styles>`],
+        [
+          "word/numbering.xml",
+          `<w:numbering xmlns:w="${MAIN}"><w:abstractNum>${alternate}</w:abstractNum></w:numbering>`,
+        ],
+        [
+          "word/numbering.xml",
+          `<mc:Choice ${MC} xmlns:w="${MAIN}"><w:abstractNum>${level}</w:abstractNum></mc:Choice>`,
+        ],
+      ];
+      const files = await Promise.all(
+        parts.map(([name, xml]) => wordWith(folder, TEXT, { [name]: xml })),
+      );
+      await Promise.all(
+        files.map((file) =>
+          assert.rejects(readDocumentText(file), refusesWith(SETTINGS_ALTERNATE_MESSAGE)),
+        ),
+      );
+    }));
+
+  it("still reads styles and numbering written the usual way", () =>
+    inFolder(async (folder) => {
+      const numbering = `<w:numbering xmlns:w="${MAIN}"><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:numFmt w:val="decimal"/></w:lvl></w:abstractNum></w:numbering>`;
+      const file = await wordWith(folder, TEXT, { "word/numbering.xml": numbering });
+      assert.equal(await readDocumentText(file), "本文");
     }));
 });
 
