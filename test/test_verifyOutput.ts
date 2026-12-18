@@ -78,6 +78,28 @@ describe("verifyStep output", () => {
   });
 });
 
+describe("verifyStep output without conflicts", () => {
+  it("puts the no-conflict summary before the example that satisfies every rule", async () => {
+    const text = await printedBy(loadExampleState("出張規程-修正版.tadashi.json"), null);
+    assertInOrder(text, [
+      "結果: 式にした範囲では、矛盾は見つかりませんでした。",
+      "Lean での確かめは行っていません。",
+      "式にした規則と前提を全部同時に満たす例:",
+    ]);
+  });
+
+  it("puts the no-rules summary before the no-rules detail", async () => {
+    const text = await printedBy(
+      { ...emptyState("x"), formalization: formalizationOf(["A"], []) },
+      null,
+    );
+    assertInOrder(text, [
+      "結果: 式にした規則が一つもないので、矛盾は調べていません。",
+      "矛盾を調べるものがありません",
+    ]);
+  });
+});
+
 describe("verifyStep output with a skipped second conflict", () => {
   it("numbers the skipped conflict by its place among all conflicts", async () => {
     const ids = Array.from({ length: MAX_LEAN_CASE_SPLITS + 1 }, (__, index) => `P${index}`);
