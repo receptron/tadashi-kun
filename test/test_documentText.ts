@@ -614,10 +614,10 @@ describe("readDocumentText on Word styles and PDF additions", () => {
     assert.equal(markdownToText(markdown).split("\n")[1], "出張 | ○ |");
   });
 
-  it("says in each style message that an unused style stops the read too", () => {
-    [HIDDEN_STYLE_MESSAGE, STYLED_SCRIPT_MESSAGE].forEach((message) =>
-      assert.match(message, /使っていないスタイルでも止まります。スタイルの定義から/),
-    );
+  it("says in each style message when an unused style stops the read too", () => {
+    assert.match(HIDDEN_STYLE_MESSAGE, /使っていないスタイルでも止まります。スタイルの定義から/);
+    assert.match(STYLED_SCRIPT_MESSAGE, /どこにも使っていない文字のスタイルなら止まりません/);
+    assert.match(STYLED_SCRIPT_MESSAGE, /使っていなくても止まります）。スタイルの定義から/);
   });
 
   it("refuses a Word file whose hidden text comes from a style", async () => {

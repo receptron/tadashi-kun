@@ -53,7 +53,8 @@ import {
   SETTINGS_ALTERNATE_MESSAGE,
 } from "../core/wordSettingsAlternates.js";
 import { hasUnreadShapeText, SHAPE_TEXT_MESSAGE } from "../core/wordShapes.js";
-import { hasStyledScript, STYLED_SCRIPT_MESSAGE } from "../core/wordStyles.js";
+import { styleScripts, stylesReachingText } from "../core/wordStyleScripts.js";
+import { STYLED_SCRIPT_MESSAGE } from "../core/wordStyles.js";
 import {
   readWordPart,
   readWordTree,
@@ -137,6 +138,9 @@ type PartCheck = {
   dropsText?: boolean;
   references?: string[];
   notes?: NoteEntry[];
+  // Character styles with a script, and the character styles runs with text are given.
+  scriptedStyles?: string[];
+  textStyles?: string[];
 };
 
 export const CDATA_MESSAGE =
@@ -166,6 +170,7 @@ const storyCheck =
       dropsText: story.dropsText,
       references: story.references,
       notes: story.notes,
+      textStyles: stylesReachingText(tree),
     };
   };
 
@@ -187,8 +192,9 @@ const stylesCheck = async (xml: string): Promise<PartCheck> => {
   if (hasSettingsAlternate(tree)) return SETTINGS_ALTERNATE;
   if (hasRepeatedProperties(tree)) return REPEATED_PROPERTIES;
   if (hasHiddenText(tree)) return { problem: HIDDEN_STYLE_MESSAGE, checkboxes: NO_CHECKBOXES };
-  const problem = hasStyledScript(tree) ? STYLED_SCRIPT_MESSAGE : null;
-  return { problem, checkboxes: NO_CHECKBOXES };
+  const scripts = styleScripts(tree);
+  const problem = scripts.everywhere ? STYLED_SCRIPT_MESSAGE : null;
+  return { problem, checkboxes: NO_CHECKBOXES, scriptedStyles: scripts.characterStyles };
 };
 
 // mammoth reads list numbering from this part and no text.
@@ -209,28 +215,39 @@ const partChecks = (paths: WordPartPaths): [string, (xml: string) => Promise<Par
   [paths.numbering, numberingCheck],
 ];
 
+const mergeChecks = (earlier: PartCheck, part: PartCheck): PartCheck => ({
+  problem: part.problem,
+  checkboxes: addTally(earlier.checkboxes, part.checkboxes),
+  mergesRows: earlier.mergesRows === true || part.mergesRows === true,
+  dropsText: earlier.dropsText === true || part.dropsText === true,
+  references: [...(earlier.references ?? []), ...(part.references ?? [])],
+  notes: [...(earlier.notes ?? []), ...(part.notes ?? [])],
+  scriptedStyles: [...(earlier.scriptedStyles ?? []), ...(part.scriptedStyles ?? [])],
+  textStyles: [...(earlier.textStyles ?? []), ...(part.textStyles ?? [])],
+});
+
+// mammoth reads a script only from a run's own formatting, so a styled one would read as plain.
+const withStyledScripts = (found: PartCheck): PartCheck => {
+  const texts = new Set(found.textStyles ?? []);
+  const reached = (found.scriptedStyles ?? []).some((style) => texts.has(style));
+  return found.problem === null && reached ? { ...found, problem: STYLED_SCRIPT_MESSAGE } : found;
+};
+
 // One part at a time, so only one part's text is held while it is checked.
 const checkWordParts = async (bytes: Uint8Array): Promise<PartCheck> => {
   const zip = await JSZip.loadAsync(bytes);
   await refuseHeavyParts(zip);
   const checks = partChecks(await wordPartPaths(bytes));
-  return checks.reduce<Promise<PartCheck>>(
-    async (found, [path, check]) => {
-      const earlier = await found;
+  const found = await checks.reduce<Promise<PartCheck>>(
+    async (previous, [path, check]) => {
+      const earlier = await previous;
       const entry = zip.file(path);
       if (earlier.problem !== null || entry === null) return earlier;
-      const part = await check(await readWordPart(entry));
-      return {
-        problem: part.problem,
-        checkboxes: addTally(earlier.checkboxes, part.checkboxes),
-        mergesRows: earlier.mergesRows === true || part.mergesRows === true,
-        dropsText: earlier.dropsText === true || part.dropsText === true,
-        references: [...(earlier.references ?? []), ...(part.references ?? [])],
-        notes: [...(earlier.notes ?? []), ...(part.notes ?? [])],
-      };
+      return mergeChecks(earlier, await check(await readWordPart(entry)));
     },
     Promise.resolve({ problem: null, checkboxes: NO_CHECKBOXES }),
   );
+  return withStyledScripts(found);
 };
 
 // A page or column break separates words as much as a line break does.
