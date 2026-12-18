@@ -32,6 +32,7 @@ const READ = [
   '<w:bookmarkStart w:id="6" w:name="a"/>',
   '<w:hyperlink w:anchor="a"><w:r><w:t>先</w:t></w:r></w:hyperlink>',
   '<x:mark xmlns:x="urn:x"/>',
+  '<w:smartTag w:uri="urn:test" w:element="word"><w:r><w:t>旧</w:t></w:r></w:smartTag>',
 ];
 
 describe("carriesReadContent", () => {
@@ -154,6 +155,10 @@ describe("readDocument layout around a deleted mark no plain paragraph follows",
     }));
 });
 
+const markedParts = (layout: string | null): unknown => {
+  const line = (layout ?? "").split("\n").find((entry) => entry.startsWith("deleted-mark "));
+  return line === undefined ? [] : JSON.parse(line.slice("deleted-mark ".length));
+};
 const twoCells = (first: string, second: string): string =>
   `<w:tbl><w:tblGrid><w:gridCol/><w:gridCol/></w:tblGrid><w:tr><w:tc>${first}</w:tc><w:tc>${second}</w:tc></w:tr></w:tbl><w:p/>`;
 const control = (inside: string): string =>
@@ -193,8 +198,9 @@ describe("readDocument layout when a deleted mark no plain paragraph follows mov
         await wordWith(folder, NOTE_REFERENCE, notes(said("注") + deleted())),
       );
       assert.equal(inBody.text, inNote.text);
-      assert.match(inBody.layout ?? "", /deleted-mark document:/);
-      assert.match(inNote.layout ?? "", /deleted-mark footnotes:/);
+      assert.deepEqual(markedParts(inBody.layout), ["document"]);
+      assert.deepEqual(markedParts(inNote.layout), ["footnotes"]);
+      assert.notEqual(inBody.layout, inNote.layout);
     }));
 
   it("records nothing when content reaches a plain paragraph past quiet siblings", () =>
@@ -306,7 +312,7 @@ describe("readDocument layout for a deleted mark in a note or comment", () => {
           );
           assert.equal(before.text, after.text);
           assert.notEqual(before.layout, after.layout);
-          assert.match(before.layout ?? "", new RegExp(`deleted-mark ${part}:`));
+          assert.deepEqual(markedParts(before.layout), [part]);
         }),
       );
     }));
@@ -317,7 +323,7 @@ describe("readDocument layout for a deleted mark in a note or comment", () => {
         "word/comments.xml": `<w:comments xmlns:w="${MAIN}"><w:comment w:id="0">${said("意見")}${deleted()}</w:comment></w:comments>`,
       };
       const reading = await readDocument(await wordWith(folder, said("本文"), comments));
-      assert.match(reading.layout ?? "", /deleted-mark comments:/);
+      assert.deepEqual(markedParts(reading.layout), ["comments"]);
     }));
 
   it("counts each such paragraph and none a plain paragraph follows", async () => {
@@ -365,8 +371,56 @@ describe("readDocument layout for deleted marks in several parts", () => {
           readDocument(await wordWith(folder, body, notes)),
         ),
       );
-      assert.match(inFirst.layout ?? "", /deleted-mark document:[^\n]*\ndeleted-mark footnotes:/);
+      assert.deepEqual(markedParts(inFirst.layout), ["document", "footnotes"]);
       assert.equal(inFirst.text, inSecond.text);
       assert.notEqual(inFirst.layout, inSecond.layout);
+    }));
+});
+
+describe("readDocument layout when a story without the mark decides where it shows", () => {
+  const text = (value: string): string => `<w:r><w:t>${value}</w:t></w:r>`;
+  const boxed = (inside: string): string =>
+    `<w:r><w:pict><v:shape xmlns:v="urn:schemas-microsoft-com:vml"><v:textbox><w:txbxContent>${inside}</w:txbxContent></v:textbox></v:shape></w:pict></w:r>`;
+  const markedCell = `<w:tbl><w:tblGrid><w:gridCol/><w:gridCol/></w:tblGrid><w:tr><w:tc>${said("注")}${deleted()}</w:tc><w:tc>${said("他")}</w:tc></w:tr></w:tbl>${said("終")}`;
+  const layoutsOf = async (folder: string, bodies: string[], parts: Record<string, string>) =>
+    Promise.all(bodies.map(async (body) => readDocument(await wordWith(folder, body, parts))));
+
+  it("changes when a reference moves out of a text box", () =>
+    inFolder(async (folder) => {
+      const reference = '<w:r><w:footnoteReference w:id="1"/></w:r>';
+      const notes = {
+        "word/footnotes.xml": `<w:footnotes xmlns:w="${MAIN}"><w:footnote w:id="1">${markedCell}</w:footnote></w:footnotes>`,
+      };
+      const [boxedNote, plainNote] = await layoutsOf(
+        folder,
+        [
+          `<w:p>${text("甲")}${boxed(`<w:p>${text("乙")}${reference}</w:p>`)}</w:p>`,
+          `<w:p>${text("甲")}</w:p><w:p>${text("乙")}${reference}</w:p>`,
+        ],
+        notes,
+      );
+      assert.equal(boxedNote?.text, plainNote?.text);
+      assert.notEqual(boxedNote?.layout, plainNote?.layout);
+    }));
+
+  it("changes when comment anchors swap cells", () =>
+    inFolder(async (folder) => {
+      const anchored = (id: number, value: string): string =>
+        `<w:p><w:commentRangeStart w:id="${id}"/>${text(value)}<w:commentRangeEnd w:id="${id}"/><w:r><w:commentReference w:id="${id}"/></w:r></w:p>`;
+      const cells = (first: number, second: number): string =>
+        `<w:tbl><w:tblGrid><w:gridCol/><w:gridCol/></w:tblGrid><w:tr><w:tc>${anchored(first, "甲")}</w:tc><w:tc>${anchored(second, "乙")}</w:tc></w:tr></w:tbl><w:p/>`;
+      const comments = {
+        "word/comments.xml": `<w:comments xmlns:w="${MAIN}"><w:comment w:id="0">${said("意見")}${deleted()}</w:comment><w:comment w:id="1">${said("別")}</w:comment></w:comments>`,
+      };
+      const [before, after] = await layoutsOf(folder, [cells(0, 1), cells(1, 0)], comments);
+      assert.equal(before?.text, after?.text);
+      assert.notEqual(before?.layout, after?.layout);
+    }));
+
+  it("reads a checked box control holding only such a paragraph as mammoth draws it", () =>
+    inFolder(async (folder) => {
+      const control = `<w:sdt><w:sdtPr><w14:checkbox><w14:checked w14:val="1"/></w14:checkbox></w:sdtPr><w:sdtContent>${deleted()}</w:sdtContent></w:sdt>`;
+      const table = `<w:tbl><w:tblGrid><w:gridCol/><w:gridCol/></w:tblGrid><w:tr><w:tc>${said("甲")}${control}</w:tc><w:tc>${said("乙")}</w:tc></w:tr></w:tbl><w:p/>`;
+      assert.equal(await readDocumentText(await wordWith(folder, table)), "甲 ☑ | 乙");
     }));
 });

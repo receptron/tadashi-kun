@@ -39,7 +39,7 @@ import {
   droppedElementsMessage,
   losesCellMerging,
 } from "../core/wordMessages.js";
-import { noteReferenceKeys, wordLayoutDocument } from "../core/wordLayoutTree.js";
+import { wordLayoutDocument } from "../core/wordLayoutTree.js";
 import { hasCdataSection } from "../core/xmlCdata.js";
 import {
   DROPPED_TEXT_MESSAGE,
@@ -139,6 +139,7 @@ type PartCheck = {
   references?: string[];
   notes?: NoteEntry[];
   unmergedMarks?: string[];
+  structures?: string[];
 };
 
 export const CDATA_MESSAGE =
@@ -164,7 +165,8 @@ const storyCheck =
     return {
       problem,
       checkboxes: tally,
-      unmergedMarks: unmergedMarks > 0 ? [`${role}:${partStructureDigest(tree)}`] : [],
+      unmergedMarks: unmergedMarks > 0 ? [role] : [],
+      structures: [`${role}:${partStructureDigest(tree)}`],
       mergesRows: hasRowMerge(tree),
       dropsText: story.dropsText,
       references: story.references,
@@ -231,6 +233,7 @@ const checkWordParts = async (bytes: Uint8Array): Promise<PartCheck> => {
         references: [...(earlier.references ?? []), ...(part.references ?? [])],
         notes: [...(earlier.notes ?? []), ...(part.notes ?? [])],
         unmergedMarks: [...(earlier.unmergedMarks ?? []), ...(part.unmergedMarks ?? [])],
+        structures: [...(earlier.structures ?? []), ...(part.structures ?? [])],
       };
     },
     Promise.resolve({ problem: null, checkboxes: NO_CHECKBOXES }),
@@ -277,11 +280,7 @@ const refuseTouchingTables = (document: unknown): unknown => {
   return document;
 };
 
-const wordHtml = (
-  bytes: Uint8Array,
-  forLayout: boolean,
-  onLayoutDocument: (document: unknown) => void = () => undefined,
-) =>
+const wordHtml = (bytes: Uint8Array, forLayout: boolean) =>
   mammoth.convertToHtml(
     { buffer: Buffer.from(bytes) },
     // A style map embedded in the file could map words to nothing; read the text as written.
@@ -290,32 +289,31 @@ const wordHtml = (
       includeEmbeddedStyleMap: false,
       styleMap: forLayout ? LAYOUT_STYLE_MAP : WORD_STYLE_MAP,
       ignoreEmptyParagraphs: !forLayout,
-      transformDocument: forLayout
-        ? (document: unknown) => {
-            onLayoutDocument(document);
-            return wordLayoutDocument(document);
-          }
-        : refuseTouchingTables,
+      transformDocument: forLayout ? wordLayoutDocument : refuseTouchingTables,
     },
   );
 
 // mammoth drops a deleted-mark paragraph no plain paragraph follows, where Word may still show an
-// empty line; its place cannot be named in mammoth's layout, so the whole part's structure joins it.
-// The note references go with it in mammoth's order, which decides the note holding such a paragraph.
-const withUnmergedMarks = (layout: string, marks: string[], references: string[]): string =>
+// empty line. Where it shows depends on every story, not only the one holding it, so each story's
+// whole structure joins the layout; a layout without such a paragraph stays as it was.
+const withUnmergedMarks = (layout: string, marks: string[], structures: string[]): string =>
   marks.length === 0
     ? layout
-    : [
-        layout,
-        ...marks.map((mark) => `deleted-mark ${mark}`),
-        `note-references ${JSON.stringify(references)}`,
-      ].join("\n");
+    : [layout, `deleted-mark ${JSON.stringify(marks)}`, ...structures].join("\n");
 
 // An empty paragraph in a cell moves the box below it down a line, so the layout keeps it; the
 // text leaves it out, as it would add a line of bare separators.
 const docxReading = async (bytes: Uint8Array): Promise<HtmlReading> => {
-  const { problem, checkboxes, mergesRows, dropsText, references, notes, unmergedMarks } =
-    await checkWordParts(bytes);
+  const {
+    problem,
+    checkboxes,
+    mergesRows,
+    dropsText,
+    references,
+    notes,
+    unmergedMarks,
+    structures,
+  } = await checkWordParts(bytes);
   if (problem !== null) throw new DocumentProblem(problem);
   const { value, messages } = await wordHtml(bytes, false);
   const dropped = droppedElements(messages);
@@ -329,14 +327,11 @@ const docxReading = async (bytes: Uint8Array): Promise<HtmlReading> => {
     throw new DocumentProblem(CHECKBOX_VALUE_MESSAGE);
   // After the box count, so a box in a note nothing refers to keeps the message about boxes.
   if (losesNote(references ?? [], notes ?? [])) throw new DocumentProblem(DROPPED_TEXT_MESSAGE);
-  const noteOrder: string[] = [];
-  const withEmpty = await wordHtml(bytes, true, (document) => {
-    noteReferenceKeys(document).forEach((key) => noteOrder.push(key));
-  });
+  const withEmpty = await wordHtml(bytes, true);
   const { layout } = htmlToReading(withEmpty.value, WORD_READING);
   return {
     text: htmlToReading(value, WORD_READING).text,
-    layout: withUnmergedMarks(layout, unmergedMarks ?? [], noteOrder),
+    layout: withUnmergedMarks(layout, unmergedMarks ?? [], structures ?? []),
   };
 };
 
