@@ -46,11 +46,12 @@ describe("readDocumentText on a body named by two relationships", () => {
       "_rels/.rels": relations(targets.map((target) => ["officeDocument", target])),
       "word/other.xml": OTHER_BODY,
     });
-  it("refuses two bodies that both exist, in either order", () =>
+  it("refuses two bodies that both exist, in either order and written from the root", () =>
     inFolder(async (folder) => {
       const orders = [
         ["word/document.xml", "word/other.xml"],
         ["word/other.xml", "word/document.xml"],
+        ["/word/other.xml", "word/document.xml"],
       ];
       await Promise.all(
         orders.map(async (targets) =>
