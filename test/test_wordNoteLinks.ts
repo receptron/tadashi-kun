@@ -59,6 +59,11 @@ describe("readStory and a deleted table row", () => {
       [[], []],
     );
   });
+  it("keeps a reference in a row whose cell, not the row, holds a deletion", async () => {
+    const cellDeletion = `<w:tr><w:tc><w:del w:id="9" w:author="a"/><w:p>${reference("endnote", "1")}</w:p></w:tc></w:tr>`;
+    const xml = document(`</w:p>${table(cellDeletion)}<w:p>`);
+    assert.deepEqual((await readsOf(xml, "document")).references, ["endnote:1"]);
+  });
   it("keeps a reference in a live row, and one before or nested beside a deleted row", async () => {
     const nested = table(row("", "") + row(DELETED, ""));
     const xml = document(
