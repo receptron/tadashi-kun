@@ -55,6 +55,12 @@ describe("dropsStoryText passes text where mammoth reads it", () => {
     "a field's instruction": paragraph("<w:r><w:instrText> PAGE </w:instrText></w:r>"),
     "a table cell": `<w:tbl><w:tblPr/><w:tr><w:trPr/><w:tc><w:tcPr/>${paragraph("")}</w:tc></w:tr></w:tbl>`,
     "an old-style text box": paragraph(vmlBox(TEXT)),
+    "text in a cell whose merge is only in its tracked history": mergedTable(
+      cell('<w:tcPrChange w:id="1"><w:tcPr><w:vMerge/></w:tcPr></w:tcPrChange>', paragraph("")),
+    ),
+    "text in a cell whose merge is in another namespace": mergedTable(
+      cell('<x:vMerge xmlns:x="urn:example:other"/>', paragraph("")),
+    ),
     "a newer-style box with its fallback": paragraph(
       `<w:r>${alternate(`<w:drawing>${anchor(shapeBox(TEXT))}</w:drawing>`, `<w:pict><v:shape xmlns:v="${VML}"><v:textbox>${box(TEXT)}</v:textbox></v:shape></w:pict>`)}</w:r>`,
     ),
