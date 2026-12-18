@@ -1,0 +1,116 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { hasRivalTargets } from "../src/core/wordPartTargets.js";
+import { readDocumentText } from "../src/node/readDocument.js";
+import { RIVAL_PARTS_MESSAGE } from "../src/node/wordParts.js";
+import { inFolder, MAIN, refusesWith, wordWith } from "./wordFiles.js";
+
+const TYPES = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
+const relations = (links: [string, string][]): string =>
+  `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${links
+    .map(
+      ([type, target], index) =>
+        `<Relationship Id="rId${index + 1}" Type="${TYPES}${type}" Target="${target}"/>`,
+    )
+    .join("")}</Relationships>`;
+const said = (text: string): string => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`;
+const OTHER_BODY = `<w:document xmlns:w="${MAIN}"><w:body>${said("別の本文")}</w:body></w:document>`;
+const PART_ROOTS: Record<string, string> = {
+  comments: "comments",
+  endnotes: "endnotes",
+  footnotes: "footnotes",
+  numbering: "numbering",
+  styles: "styles",
+};
+const emptyPart = (kind: string): string => `<w:${PART_ROOTS[kind]} xmlns:w="${MAIN}"/>`;
+
+describe("hasRivalTargets", () => {
+  const exists = (path: string): boolean => path !== "missing.xml";
+  it("finds two different parts that both exist, in either order", () => {
+    assert.equal(hasRivalTargets(["a.xml", "b.xml"], exists), true);
+    assert.equal(hasRivalTargets(["b.xml", "a.xml"], exists), true);
+    assert.equal(hasRivalTargets(["a.xml", "b.xml", "a.xml"], exists), true);
+  });
+  it("passes one part, one part named twice, and parts that do not exist", () => {
+    const cases = [[], ["a.xml"], ["a.xml", "a.xml"], ["a.xml", "missing.xml"], ["missing.xml"]];
+    assert.deepEqual(
+      cases.map((targets) => hasRivalTargets(targets, exists)),
+      cases.map(() => false),
+    );
+  });
+});
+
+describe("readDocumentText on a body named by two relationships", () => {
+  const withBodies = (folder: string, targets: string[]): Promise<string> =>
+    wordWith(folder, said("本文"), {
+      "_rels/.rels": relations(targets.map((target) => ["officeDocument", target])),
+      "word/other.xml": OTHER_BODY,
+    });
+  it("refuses two bodies that both exist, in either order", () =>
+    inFolder(async (folder) => {
+      const orders = [
+        ["word/document.xml", "word/other.xml"],
+        ["word/other.xml", "word/document.xml"],
+      ];
+      await Promise.all(
+        orders.map(async (targets) =>
+          assert.rejects(
+            readDocumentText(await withBodies(folder, targets)),
+            refusesWith(RIVAL_PARTS_MESSAGE),
+          ),
+        ),
+      );
+    }));
+  it("reads one body named twice, written either way, or beside a missing one", () =>
+    inFolder(async (folder) => {
+      const shapes = [
+        ["word/document.xml", "word/document.xml"],
+        ["/word/document.xml", "word/document.xml"],
+        ["word/missing.xml", "word/document.xml"],
+      ];
+      const texts = await Promise.all(
+        shapes.map(async (targets) => readDocumentText(await withBodies(folder, targets))),
+      );
+      assert.deepEqual(texts, ["本文", "本文", "本文"]);
+    }));
+});
+
+describe("readDocumentText on a part of the body named by two relationships", () => {
+  const withParts = (folder: string, kind: string, targets: string[]): Promise<string> =>
+    wordWith(folder, said("本文"), {
+      "word/_rels/document.xml.rels": relations(targets.map((target) => [kind, target])),
+      "word/first.xml": emptyPart(kind),
+      "word/second.xml": emptyPart(kind),
+    });
+  it("refuses each kind mammoth reads only one of", () =>
+    inFolder(async (folder) => {
+      await Promise.all(
+        Object.keys(PART_ROOTS).map(async (kind) =>
+          assert.rejects(
+            readDocumentText(await withParts(folder, kind, ["first.xml", "second.xml"])),
+            refusesWith(RIVAL_PARTS_MESSAGE),
+          ),
+        ),
+      );
+    }));
+  it("reads each kind named once or twice to one part, and kinds that may repeat", () =>
+    inFolder(async (folder) => {
+      const shapes: [string, string[]][] = [
+        ...Object.keys(PART_ROOTS).flatMap((kind): [string, string[]][] => [
+          [kind, ["first.xml"]],
+          [kind, ["first.xml", "first.xml"]],
+          [kind, ["missing.xml", "first.xml"]],
+        ]),
+        ["theme", ["first.xml", "second.xml"]],
+      ];
+      const texts = await Promise.all(
+        shapes.map(async ([kind, targets]) =>
+          readDocumentText(await withParts(folder, kind, targets)),
+        ),
+      );
+      assert.deepEqual(
+        texts,
+        shapes.map(() => "本文"),
+      );
+    }));
+});
