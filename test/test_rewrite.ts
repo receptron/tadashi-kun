@@ -12,6 +12,7 @@ import {
   buildRewritePrompt,
   changeLines,
   changeTable,
+  checkCounts,
   comparisonLines,
   skippedLines,
 } from "../src/core/rewriteReport.js";
@@ -142,6 +143,24 @@ describe("buildRewritePrompt", () => {
     const conflictText = describeAnalysis(conflicting, analyze(conflicting)).join("\n");
     assert.ok(prompt.user.endsWith(conflictText), prompt.user);
     assert.match(prompt.system, /どの条文の決まりを残し/);
+  });
+
+  it("carries and counts more than one conflict", () => {
+    const twice = formalizationOf(
+      ["DayTrip", "Abroad", "Apply"],
+      [
+        rule("rule1", [], "all", [lit("Apply")]),
+        rule("rule2", [lit("DayTrip")], "all", [lit("Apply", true)]),
+        rule("rule3", [lit("Abroad")], "all", [lit("Apply", true)]),
+      ],
+      [[lit("DayTrip")], [lit("Abroad")]],
+    );
+    const analysis = analyze(twice);
+    assert.equal(analysis.conflicts.length, 2);
+    const prompt = buildRewritePrompt([], [], twice, analysis);
+    assert.ok(prompt.user.endsWith(describeAnalysis(twice, analysis).join("\n")), prompt.user);
+    assert.match(prompt.user, /矛盾 2:/);
+    assert.deepEqual(checkCounts([], twice, analysis), { questions: 0, conflicts: 2 });
   });
 
   it("says so when there are no answers and no conflicts", () => {

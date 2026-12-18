@@ -174,6 +174,9 @@ describe("rewrite stops before sending anything when it cannot help", () => {
 });
 
 const replying = (rewrite: unknown) => ({ ...DEFAULT_REPLIES, rewrite });
+const OUTPUTS = ["規程.書き直し案.txt", "規程.変更点.md", "規程.書き直し案.tadashi.json"];
+const assertNoOutputs = (dir: string) =>
+  OUTPUTS.forEach((name) => assert.equal(existsSync(path.join(dir, name)), false, name));
 
 describe("rewrite when the model gives nothing to apply", () => {
   it("writes no file and fails when no change could be applied", () =>
@@ -189,7 +192,7 @@ describe("rewrite when the model gives nothing to apply", () => {
           /注意: 第9条 への直しは入れませんでした（この番号の条文が見つかりません）/,
         );
         assert.match(run.stdout, /使える直しがなかったので、書き直し案は作っていません。/);
-        assert.equal(existsSync(path.join(run.dir, "規程.書き直し案.txt")), false);
+        assertNoOutputs(run.dir);
       },
     ));
 
@@ -197,7 +200,7 @@ describe("rewrite when the model gives nothing to apply", () => {
     withRewrite({ state: checkedState(), replies: replying({ changes: [] }) }, (run) => {
       assert.equal(run.status, 1, run.stderr);
       assert.match(run.stdout, /直すところは見つかりませんでした。書き直し案は作っていません。/);
-      assert.equal(existsSync(path.join(run.dir, "規程.変更点.md")), false);
+      assertNoOutputs(run.dir);
     }));
 
   it("exits 0 when the model changes nothing and no rule was formalized to check", () => {
@@ -207,6 +210,7 @@ describe("rewrite when the model gives nothing to apply", () => {
     return withRewrite({ state, replies: replying({ changes: [] }) }, (run) => {
       assert.equal(run.status, 0, run.stderr);
       assert.match(run.stdout, /直すところは見つかりませんでした/);
+      assertNoOutputs(run.dir);
     });
   });
 
@@ -225,6 +229,25 @@ describe("rewrite when the model gives nothing to apply", () => {
 
 describe("rewrite of a converted document", () => {
   const MARKDOWN = "# 出張規程\n\n1. 出張は**事前に**申請する。\n2. 日帰りの出張は申請しない。\n";
+
+  it("stops before sending when only the layout changed since the check", async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "tadashi-kun-read-"));
+    const file = path.join(dir, "規程.md");
+    writeFileSync(file, "国内\n☑\n");
+    const checked = await readDocument(file);
+    rmSync(dir, { recursive: true, force: true });
+    await withRewrite(
+      {
+        state: checkedState({ sourceDigest: sourceDigest(checked.text, checked.layout) }),
+        source: { name: "規程.md", text: "国内\n\n☑\n" },
+      },
+      (run, bodies) => {
+        assert.equal(run.status, 2, run.stderr);
+        assert.match(run.stderr, /変わっている/);
+        assert.deepEqual(bodies, []);
+      },
+    );
+  });
 
   it("rewrites the text read from the file, not the file as written", async () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "tadashi-kun-read-"));
