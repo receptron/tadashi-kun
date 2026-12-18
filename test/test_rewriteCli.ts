@@ -45,6 +45,7 @@ describe("rewrite, from a finished check to a checked rewrite", () => {
       assert.ok(run.stdout.includes(compared.join("\n")), run.stdout);
       assert.ok(bodies[0].includes("書き直しを手伝う校閲者"), "the rewrite is asked first");
       assert.ok(bodies[0].includes(SAVED.answers[0].answer));
+      assert.ok(bodies[0].includes("矛盾 1:"), "the conflict found by the check is sent");
       const preview = run.stdout.indexOf("ファイルから読み取った条文（5 件）:");
       const sent = run.stdout.indexOf(
         "この条文と、質問への答え、見つかった矛盾を言語モデルに送ります",

@@ -244,6 +244,8 @@ describe("rewriteRefusal", () => {
       state: checked({ formalization: broken }),
     };
     assert.match(rewriteRefusal(unknownAndBroken) ?? "", /記録がない/);
+    const changedAndBroken: RewriteInput = { ...unknownAndBroken, status: "changed" };
+    assert.match(rewriteRefusal(changedAndBroken) ?? "", /変わっている.+check/);
   });
 });
 

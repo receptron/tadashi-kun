@@ -1,5 +1,13 @@
 import assert from "node:assert/strict";
-import { existsSync, linkSync, mkdirSync, readFileSync, symlinkSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  linkSync,
+  mkdirSync,
+  readFileSync,
+  statSync,
+  symlinkSync,
+} from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { checkedState, SOURCE, withRewrite } from "./rewriteCliRun.js";
@@ -8,6 +16,8 @@ const REWRITE = "規程.書き直し案.txt";
 const TABLE = "規程.変更点.md";
 const REWRITE_STATE = "規程.書き直し案.tadashi.json";
 const STOPPED = /前に作ったファイルがあるので止めました（.+）。手で直したものは名前を変え/;
+const PRIVATE = 0o600;
+const SHARED = 0o077;
 const read = (dir: string, name: string): string => readFileSync(path.join(dir, name), "utf8");
 const isRewriteRequest = (body: string): boolean => body.includes("書き直しを手伝う校閲者");
 
@@ -88,4 +98,18 @@ describe("rewrite says what it did not send", () => {
       assert.match(run.stdout, /書き直し案: 調べ終えていないので、比べられません/);
       assert.deepEqual(bodies.map(isRewriteRequest), [true]);
     }));
+});
+
+describe("rewrite keeps a private document private", () => {
+  it("creates every output no more readable than the document", (context) => {
+    if (process.platform === "win32") return context.skip("POSIX permission bits only");
+    const privately = (dir: string) => chmodSync(path.join(dir, "規程.txt"), PRIVATE);
+    return withRewrite({ state: checkedState(), prepare: privately }, (run) => {
+      assert.equal(run.status, 0, run.stderr);
+      [REWRITE, TABLE, REWRITE_STATE].forEach((name) => {
+        const mode = statSync(path.join(run.dir, name)).mode & 0o777;
+        assert.equal(mode & SHARED, 0, `${name} is ${mode.toString(8)}`);
+      });
+    });
+  });
 });

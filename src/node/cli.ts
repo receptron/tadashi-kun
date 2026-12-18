@@ -45,7 +45,7 @@ import { textToRestore } from "../core/declineRestore.js";
 import { askStep, exitCodeFor, formalizeStep, verifyStep, type Deps, type Io } from "./pipeline.js";
 import { createTerminalIo } from "./terminal.js";
 import { CANCELLED_REWRITE_EXIT_CODE, rewriteStep, type RewriteDeps } from "./rewrite.js";
-import { countsAfter, existingOutputs, unreadableDraft, writeNewFile } from "./rewriteOutputs.js";
+import { countsAfter, existingOutputs, newFileWriter, unreadableDraft } from "./rewriteOutputs.js";
 import { rewriteRefusal } from "../core/rewritePlan.js";
 import { createTokenizer } from "./tokenizer.js";
 
@@ -397,7 +397,7 @@ const runCommand = async (
 
 // A Lean file written beside the outputs could land on one of them; verify can write it later.
 const LEAN_OUT_IN_REWRITE =
-  "rewrite では --lean-out は使えません。書き直し案を調べたあとで、書き直し案のファイルを指定して verify --lean-out を実行してください";
+  "rewrite では --lean-out は使えません。書き直し案を調べたあとで、まだ使っていない名前を指定して verify を実行してください（例: tadashi-kun verify --lean-out 出張規程.確認.lean 出張規程.書き直し案.txt）";
 const RECHECK_DECLINED = "やめました。書き直し案は言語モデルに送っていません。";
 
 const runRewrite = async (paths: Paths, values: Options, io: Io): Promise<number> => {
@@ -422,7 +422,7 @@ const runRewrite = async (paths: Paths, values: Options, io: Io): Promise<number
     generate,
     yes: values.yes,
     existing: existingOutputs,
-    writeNew: writeNewFile,
+    writeNew: await newFileWriter(source.file),
     unreadable: unreadableDraft,
     countsAfter,
     check: (file) => runCommand("check", resolvePaths(file), values, io, RECHECK_DECLINED),

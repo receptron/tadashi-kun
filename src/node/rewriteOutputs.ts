@@ -1,4 +1,4 @@
-import { lstat, readFile, writeFile } from "node:fs/promises";
+import { lstat, readFile, stat, writeFile } from "node:fs/promises";
 import { binaryKind } from "../core/binarySignature.js";
 import { decodeText } from "../core/decodeText.js";
 import { checkedFormalization } from "../core/rewritePlan.js";
@@ -27,9 +27,13 @@ export const existingOutputs = async (files: string[]): Promise<string[]> => {
   return files.filter((_, index) => present[index]);
 };
 
-// "wx" refuses a name that appeared after it was looked for, link or not.
-export const writeNewFile = (file: string, text: string): Promise<void> =>
-  writeFile(file, text, { flag: "wx" });
+const PERMISSION_BITS = 0o666;
+
+// "wx" refuses a name that appeared after it was looked for; the copy is shared no wider than the document.
+export const newFileWriter = async (source: string) => {
+  const mode = (await stat(source)).mode & PERMISSION_BITS;
+  return (file: string, text: string): Promise<void> => writeFile(file, text, { flag: "wx", mode });
+};
 
 // The draft is read back by check at once, so it must pass the same reader first.
 export const unreadableDraft = (text: string): string | null => {

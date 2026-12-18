@@ -9,7 +9,7 @@ import {
   countsAfter,
   existingOutputs,
   unreadableDraft,
-  writeNewFile,
+  newFileWriter,
 } from "../src/node/rewriteOutputs.js";
 import { checkedState } from "./rewriteCliRun.js";
 
@@ -31,7 +31,8 @@ describe("rewrite outputs", () => {
       await assert.rejects(existingOutputs([path.join(there, "under-a-file")]), {
         code: "ENOTDIR",
       });
-      await assert.rejects(writeNewFile(there, "new"), { code: "EEXIST" });
+      const writeNew = await newFileWriter(there);
+      await assert.rejects(writeNew(there, "new"), { code: "EEXIST" });
     }));
 
   it("counts only a finished check of exactly this rewrite", () =>
@@ -49,12 +50,17 @@ describe("rewrite outputs", () => {
       assert.equal(await countsAfter(file, text), null);
       save({ progress: { questions: [], sectionsRead: 0, sectionCount: 1, byModel: true } });
       assert.equal(await countsAfter(file, text), null);
+      const formalization = checkedState().formalization;
+      if (formalization === null) throw new Error("the example has a formula");
+      save({ formalizing: { formalization, sectionsDone: 1, sectionCount: 2 } });
+      assert.equal(await countsAfter(file, text), null);
       assert.equal(await countsAfter(path.join(dir, "none.json"), text), null);
     }));
 
   it("refuses a rewrite the reader would turn away", () => {
     assert.equal(unreadableDraft("第1条 A。\n"), null);
     assert.match(unreadableDraft("%PDF-1.7\n") ?? "", /読み直せない/);
+    assert.match(unreadableDraft("\uFEFF第1条 A。\n") ?? "", /読み直せない/);
     assert.match(unreadableDraft("あ".repeat(MAX_DOCUMENT_BYTES / 3 + 1)) ?? "", /大きすぎて/);
   });
 });
