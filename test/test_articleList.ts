@@ -49,6 +49,7 @@ describe("articleListLines", () => {
 describe("visibleText", () => {
   it("shows characters that move the cursor or reorder text as their code", () => {
     assert.equal(visibleText("申請\r承認"), "申請<U+000D>承認");
+    assert.equal(visibleText("申請\n承認"), "申請<U+000A>承認");
     assert.equal(visibleText("a\u001b[2Kb\bc"), "a<U+001B>[2Kb<U+0008>c");
     assert.equal(
       visibleText("x\u202ey\u2066z\u200fw\u0085v\u0000"),

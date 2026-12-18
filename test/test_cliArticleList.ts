@@ -10,6 +10,7 @@ import { examplePath } from "./helpers.js";
 
 const HEADER = /ファイルから読み取った条文（\d+ 件）:/;
 const FIRST_ARTICLE = "第1条 出張する場合は、事前に申請する。";
+const WILL_ASK_HINT = "と聞かれたら「いいえ」と答えて";
 
 describe("the list of read articles", () => {
   it("is shown before asking, without a question when nothing goes to the model", () => {
@@ -21,6 +22,7 @@ describe("the list of read articles", () => {
       assert.match(result.stdout, HEADER);
       assert.ok(result.stdout.includes(`  ${FIRST_ARTICLE}`), result.stdout);
       assert.ok(!result.stdout.includes(`${SEND_ARTICLES_QUESTION} [Y/n]`));
+      assert.ok(!result.stdout.includes(WILL_ASK_HINT), result.stdout);
       assert.ok(result.stdout.indexOf(FIRST_ARTICLE) < result.stdout.indexOf("曖昧な箇所"));
     });
   });
@@ -68,6 +70,7 @@ describe("answering the question about the read articles", () => {
           assert.match(result.stdout, HEADER);
           assert.ok(result.stdout.includes(SEND_ARTICLES_QUESTION), result.stdout);
           assert.ok(result.stdout.includes(NOTHING_SENT_MESSAGE), result.stdout);
+          assert.ok(result.stdout.includes(WILL_ASK_HINT), result.stdout);
         });
         assert.equal(existsSync(path.join(dir, "called")), false);
         assert.equal(existsSync(path.join(dir, "r.tadashi.json")), false);
@@ -98,6 +101,7 @@ describe("the question before formalize, and verify", () => {
         assert.equal(result.status, 0, result.stderr);
         assert.ok(result.stdout.includes(SEND_ARTICLES_QUESTION), result.stdout);
         assert.ok(result.stdout.includes(NOTHING_SENT_MESSAGE), result.stdout);
+        assert.ok(result.stdout.includes(WILL_ASK_HINT), result.stdout);
         assert.equal(existsSync(path.join(dir, "called")), false);
         assert.equal(readFileSync(state, "utf8"), before);
       });

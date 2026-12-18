@@ -10,6 +10,7 @@ import { examplePath } from "./helpers.js";
 
 const HEADER = "ファイルから読み取った条文（";
 const ASKED = `${SEND_ARTICLES_QUESTION} [Y/n]`;
+const WILL_ASK_HINT = "と聞かれたら「いいえ」と答えて";
 const runWith = (env: NodeJS.ProcessEnv, input: string, ...args: string[]) =>
   spawnSync(process.execPath, ["--import", "tsx", cli, ...args], { encoding: "utf8", env, input });
 const count = (text: string, part: string): number => text.split(part).length - 1;
@@ -58,6 +59,7 @@ describe("the send question comes at the first request to the model", () => {
       assert.equal(count(result.stdout, ASKED), 1);
       assert.ok(result.stdout.indexOf(HEADER) < result.stdout.indexOf(ASKED));
       assert.ok(result.stdout.includes(NOTHING_SENT_MESSAGE), result.stdout);
+      assert.ok(result.stdout.includes(WILL_ASK_HINT), result.stdout);
       assert.equal(existsSync(calledIn(dir)), false);
       assert.equal(readFileSync(state, "utf8"), before);
     });
