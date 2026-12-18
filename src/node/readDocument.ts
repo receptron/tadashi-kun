@@ -27,6 +27,7 @@ import {
 } from "../core/wordCheckboxes.js";
 import { HIDDEN_STYLE_MESSAGE, HIDDEN_TEXT_MESSAGE, hasHiddenText } from "../core/wordHidden.js";
 import { hasRowMerge } from "../core/wordMerges.js";
+import { DUPLICATE_PROPERTIES_MESSAGE, hasDuplicateProperties } from "../core/wordProperties.js";
 import { hasTouchingTables } from "../core/wordTableJoins.js";
 import {
   CELL_MERGING_MESSAGE,
@@ -116,6 +117,8 @@ export const CDATA_MESSAGE =
 // mammoth keeps hidden text, so the parts it reads text from are checked first.
 const storyCheck = async (xml: string): Promise<PartCheck> => {
   const tree = await readWordTree(xml);
+  if (hasDuplicateProperties(tree))
+    return { problem: DUPLICATE_PROPERTIES_MESSAGE, checkboxes: NO_CHECKBOXES };
   if (hasHiddenText(tree)) return { problem: HIDDEN_TEXT_MESSAGE, checkboxes: NO_CHECKBOXES };
   // mammoth's reader drops CDATA text, which Word reads.
   if (hasCdataSection(xml)) return { problem: CDATA_MESSAGE, checkboxes: NO_CHECKBOXES };
@@ -134,6 +137,8 @@ const commentsCheck = async (xml: string): Promise<PartCheck> => {
 
 const stylesCheck = async (xml: string): Promise<PartCheck> => {
   const tree = await readWordTree(xml);
+  if (hasDuplicateProperties(tree))
+    return { problem: DUPLICATE_PROPERTIES_MESSAGE, checkboxes: NO_CHECKBOXES };
   if (hasHiddenText(tree)) return { problem: HIDDEN_STYLE_MESSAGE, checkboxes: NO_CHECKBOXES };
   const problem = hasStyledScript(tree) ? STYLED_SCRIPT_MESSAGE : null;
   return { problem, checkboxes: NO_CHECKBOXES };
