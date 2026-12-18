@@ -59,7 +59,7 @@ const onStylesOpen = (scan: StylesScan, name: XmlName, attributes: Record<string
 // Word ignores a longer style id, and XML can spell whitespace or a control character in a value
 // more than one way, so only an id free of both is matched by its spelling.
 const MAX_STYLE_ID_LENGTH = 253;
-const PLAIN_ID = new RegExp(`^[^\\s\\p{C}\\u0085\\u2028\\u2029]{1,${MAX_STYLE_ID_LENGTH}}$`, "u");
+const PLAIN_ID = new RegExp(`^[^\\s\\p{C}]{1,${MAX_STYLE_ID_LENGTH}}$`, "u");
 export const isPlainStyleId = (id: string): boolean => PLAIN_ID.test(id);
 
 const isNarrow = (entry: StyleEntry): boolean =>
