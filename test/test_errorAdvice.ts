@@ -40,6 +40,19 @@ const garbledClaude = (dir: string): string => {
   return bin;
 };
 
+// A claude that answers the availability check and then deletes itself, so running it fails to start.
+const vanishingClaude = (dir: string): string => {
+  const bin = path.join(dir, "bin");
+  mkdirSync(bin);
+  const script = [
+    "#!/usr/bin/env node",
+    'process.getBuiltinModule("node:fs").unlinkSync(process.argv[1]);',
+    "process.exit(0);",
+  ].join("\n");
+  writeFileSync(path.join(bin, "claude"), script, { mode: 0o755 });
+  return bin;
+};
+
 describe("errors from the language model say what to do next", () => {
   it("claude exiting with an error", SHEBANG_SKIP, () =>
     inTempDir((dir) => {
@@ -84,7 +97,7 @@ describe("other errors say what to do next", () => {
       const result = run(envWith(markingClaude(dir)), "", "check", copyExample(dir));
       assert.equal(result.status, 2);
       assert.ok(result.stderr.includes(INPUT_ENDED), result.stderr);
-      assert.match(result.stderr, /止めました。もう一度実行して、聞かれたことに答えてください/);
+      assert.match(result.stderr, /止めました。もう一度実行して、聞かれたことに答えてください$/m);
     }),
   );
 
@@ -146,4 +159,22 @@ describe("file errors say what to do next only where it helps", () => {
       );
       assert.match(result.stderr, /（--no-lean を付けると、Lean での確認を省いて進めます）$/m);
     }));
+});
+
+describe("a claude command that cannot be started", () => {
+  it("says to check Claude Code", SHEBANG_SKIP, () =>
+    inTempDir((dir) => {
+      // Only node stays on PATH, so no other claude is found once the fake one is gone.
+      const env = {
+        ...childEnv,
+        PATH: [vanishingClaude(dir), path.dirname(process.execPath)].join(path.delimiter),
+      };
+      const result = run(env, "", "check", copyExample(dir), "--yes", "--llm", "claude");
+      assert.equal(result.status, 2, result.stderr);
+      assert.match(
+        result.stderr,
+        /claude コマンドを実行できませんでした: .+。Claude Code が使える状態か/,
+      );
+    }),
+  );
 });

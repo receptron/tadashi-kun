@@ -205,7 +205,7 @@ describe("formalizeStep stopping partway through a long document", () => {
     const generate = formalizeGenerate([], { failIn: "2" });
     await assert.rejects(
       formalizeStep(longText, longState(), deps({ save, generate })),
-      /式に直すのが区切り 2\/3（第2条）で止まりました。それまでの区切りの分は保存してある.*理由: 長すぎます/,
+      /式に直すのが区切り 2\/3（第2条）で止まりました。それまでの区切りの分は保存してあるので、文章を変えずにもう一度実行すると続きから始められます。理由: 長すぎます/,
     );
     assert.deepEqual(
       saved.map((state) => state.formalizing?.sectionsDone),
@@ -226,7 +226,7 @@ describe("formalizeStep stopping partway through a long document", () => {
         : questions(schema, prompt);
     await assert.rejects(
       askStep(longText, emptyState("x"), deps({ generate })),
-      /質問を作るのが区切り 2\/3（第2条）で止まりました。それまでの区切りの分は保存してある.*理由: 長すぎます/,
+      /質問を作るのが区切り 2\/3（第2条）で止まりました。それまでの区切りの分は保存してあるので、文章を変えずにもう一度実行すると続きから始められます。理由: 長すぎます/,
     );
   });
 
