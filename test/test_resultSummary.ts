@@ -3,7 +3,9 @@ import { describe, it } from "node:test";
 import {
   LEAN_FAILED_SUMMARY,
   LEAN_NOT_RUN_SUMMARY,
+  LEAN_STOPPED_SUMMARY,
   resultSummary,
+  type LeanOutcome,
   type LeanSummary,
 } from "../src/core/resultSummary.js";
 import { analyze } from "../src/core/solve.js";
@@ -22,14 +24,16 @@ const ran = (ok: boolean, skippedConflicts: number[] = []): LeanSummary => ({
   skippedConflicts,
 });
 
-const summaryOf = (formalization: typeof empty, lean: LeanSummary | null): string[] =>
+const everyOutcome: LeanOutcome[] = [null, ran(true), ran(true, [1]), ran(false), "stopped"];
+
+const summaryOf = (formalization: typeof empty, lean: LeanOutcome): string[] =>
   resultSummary(formalization, analyze(formalization), lean);
 
 describe("resultSummary", () => {
   it("counts the conflicts in the first line", () => {
     assert.equal(analyze(contradicting).conflicts.length, 2);
     assert.deepEqual(summaryOf(contradicting, null), [
-      "結果: 条文どうしの矛盾が 2 件見つかりました。",
+      "結果: 式にした範囲で、矛盾が 2 件見つかりました。",
       LEAN_NOT_RUN_SUMMARY,
     ]);
   });
@@ -41,14 +45,26 @@ describe("resultSummary", () => {
     ]);
   });
 
-  it("names the conflicts Lean did not confirm", () => {
-    assert.equal(
-      summaryOf(contradicting, ran(true, [1, 2]))[1],
-      "この結果は Lean でも確かめました（矛盾 1・矛盾 2 は、確かめを省きました）。",
-    );
+  it("names the conflicts Lean did not confirm, and does not claim a check when it skipped all", () => {
     assert.equal(
       summaryOf(contradicting, ran(true, [2]))[1],
       "この結果は Lean でも確かめました（矛盾 2 は、確かめを省きました）。",
+    );
+    assert.equal(
+      summaryOf(contradicting, ran(true, [1, 2]))[1],
+      "Lean での確かめは、どの矛盾についても省きました（矛盾 1・矛盾 2）。",
+    );
+  });
+
+  it("calls a conflict a conflict even when only one rule and an assumption are in it", () => {
+    const single = formalizationOf(["A"], [rule("r1", [], "all", [lit("A", true)])], [[lit("A")]]);
+    assert.deepEqual(analyze(single).conflicts[0].ruleIds, ["r1"]);
+    assert.equal(summaryOf(single, null)[0], "結果: 式にした範囲で、矛盾が 1 件見つかりました。");
+  });
+
+  it("says Lean did not confirm anything when its run stopped, even with no rules", () => {
+    [contradicting, consistent, empty].forEach((formalization) =>
+      assert.equal(summaryOf(formalization, "stopped").at(-1), LEAN_STOPPED_SUMMARY),
     );
   });
 
@@ -70,9 +86,7 @@ describe("resultSummary", () => {
 
   it("always gives the Lean line when there are rules", () => {
     [contradicting, consistent].forEach((formalization) =>
-      [null, ran(true), ran(true, [1]), ran(false)].forEach((lean) =>
-        assert.equal(summaryOf(formalization, lean).length, 2),
-      ),
+      everyOutcome.forEach((lean) => assert.equal(summaryOf(formalization, lean).length, 2)),
     );
   });
 });

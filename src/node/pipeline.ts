@@ -6,7 +6,7 @@ import { DOCUMENT_KIND_NAMES, guessDocumentKind, type DocumentKind } from "../co
 import { describeAnalysis, describeFormalization } from "../core/explain.js";
 import { generateLean, type LeanSkip } from "../core/lean.js";
 import { judgeLeanRun, type LeanRun, type LeanVerdict } from "../core/leanOutput.js";
-import { LEAN_RUNNING_MESSAGE, resultSummary, type LeanSummary } from "../core/resultSummary.js";
+import { LEAN_RUNNING_MESSAGE, resultSummary, type LeanOutcome } from "../core/resultSummary.js";
 import { mergeFormalizations, sectionProblems } from "../core/mergeFormalization.js";
 import {
   answersForSections,
@@ -394,26 +394,32 @@ const printLeanVerdict = (verdict: LeanVerdict, io: Io): void => {
 };
 
 type LeanCheck = { verdict: LeanVerdict; skipped: LeanSkip[] };
+type LeanStop = { stopped: unknown };
 
 const checkWithLean = async (
   formalization: Formalization,
   analysis: Analysis,
   deps: Deps,
-): Promise<LeanCheck | null> => {
+): Promise<LeanCheck | LeanStop | null> => {
   if (deps.runLean === null) return null;
   deps.io.print(LEAN_RUNNING_MESSAGE);
   const document = generateLean(formalization, analysis);
-  const verdict = judgeLeanRun(await deps.runLean(document.source), document.theorems);
-  return { verdict, skipped: document.skipped };
+  try {
+    const verdict = judgeLeanRun(await deps.runLean(document.source), document.theorems);
+    return { verdict, skipped: document.skipped };
+  } catch (error) {
+    return { stopped: error };
+  }
 };
 
-const leanSummaryOf = (check: LeanCheck | null): LeanSummary | null =>
-  check === null
-    ? null
-    : {
-        ok: check.verdict.ok,
-        skippedConflicts: check.skipped.map((skip) => skip.conflictIndex + 1),
-      };
+const leanOutcomeOf = (lean: LeanCheck | LeanStop | null): LeanOutcome => {
+  if (lean === null) return null;
+  if ("stopped" in lean) return "stopped";
+  return {
+    ok: lean.verdict.ok,
+    skippedConflicts: lean.skipped.map((skip) => skip.conflictIndex + 1),
+  };
+};
 
 const printLeanDetails = (check: LeanCheck, io: Io): void => {
   io.print("");
@@ -423,6 +429,19 @@ const printLeanDetails = (check: LeanCheck, io: Io): void => {
   printLeanVerdict(check.verdict, io);
 };
 
+const printResult = (
+  formalization: Formalization,
+  analysis: Analysis,
+  lean: LeanOutcome,
+  io: Io,
+) => {
+  io.print("");
+  resultSummary(formalization, analysis, lean).forEach((line) => io.print(line));
+  io.print("");
+  describeAnalysis(formalization, analysis).forEach((line) => io.print(line));
+};
+
+// A Lean run that throws still leaves a finished analysis worth showing before the error.
 export const verifyStep = async (state: State, deps: Deps): Promise<VerifyResult> => {
   if (state.formalization === null)
     throw new Error("まだ論理式がありません。先に check を実行してください");
@@ -430,14 +449,11 @@ export const verifyStep = async (state: State, deps: Deps): Promise<VerifyResult
   if (problems.length > 0) throw new Error(`論理式に問題があります: ${problems.join(" / ")}`);
   const analysis = analyze(state.formalization);
   const lean = await checkWithLean(state.formalization, analysis, deps);
-  deps.io.print("");
-  resultSummary(state.formalization, analysis, leanSummaryOf(lean)).forEach((line) =>
-    deps.io.print(line),
-  );
-  deps.io.print("");
-  describeAnalysis(state.formalization, analysis).forEach((line) => deps.io.print(line));
-  if (lean !== null) printLeanDetails(lean, deps.io);
-  return { analysis, lean: lean?.verdict ?? null };
+  printResult(state.formalization, analysis, leanOutcomeOf(lean), deps.io);
+  if (lean === null) return { analysis, lean: null };
+  if ("stopped" in lean) throw lean.stopped;
+  printLeanDetails(lean, deps.io);
+  return { analysis, lean: lean.verdict };
 };
 
 export const exitCodeFor = (result: VerifyResult): number => {
