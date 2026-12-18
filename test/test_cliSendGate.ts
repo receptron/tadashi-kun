@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { NOTHING_SENT_MESSAGE, SEND_ARTICLES_QUESTION } from "../src/core/articleList.js";
@@ -19,6 +19,8 @@ import { examplePath } from "./helpers.js";
 
 const HEADER = "ファイルから読み取った条文（";
 const ASKED = `${SEND_ARTICLES_QUESTION} [Y/n]`;
+const FORMULA_RESUME = "式に直すのを、前回の続きから始めますか？";
+const READ_ONLY = 0o444;
 const WILL_ASK_HINT = "と聞かれたら「いいえ」と答えて";
 const runWith = (env: NodeJS.ProcessEnv, input: string, ...args: string[]) =>
   spawnSync(process.execPath, ["--import", "tsx", cli, ...args], { encoding: "utf8", env, input });
@@ -68,7 +70,7 @@ describe("the send question comes at the first request to the model", () => {
         "claude",
       );
       assert.equal(resumed.status, 0, resumed.stderr);
-      assert.ok(resumed.stdout.includes("前回の続きから始めますか？"), resumed.stdout);
+      assertInOrder(resumed.stdout, [HEADER, "前回の続きから始めますか？"]);
       assert.ok(!resumed.stdout.includes(ASKED), resumed.stdout);
       assert.equal(existsSync(calledIn(dir)), false);
     });
@@ -276,7 +278,7 @@ describe("resuming a half-made formula", () => {
         "claude",
       );
       assert.equal(result.status, 0, result.stderr);
-      assertInOrder(result.stdout, [HEADER, ASKED, NOTHING_SENT_MESSAGE]);
+      assertInOrder(result.stdout, [HEADER, FORMULA_RESUME, ASKED, NOTHING_SENT_MESSAGE]);
       assert.equal(existsSync(calledIn(dir)), false);
       assert.equal(readFileSync(state, "utf8"), before);
     });
@@ -294,8 +296,28 @@ describe("resuming a half-made formula", () => {
         "claude",
       );
       assert.equal(result.status, 0, result.stderr);
+      assertInOrder(result.stdout, [HEADER, FORMULA_RESUME]);
       assert.ok(!result.stdout.includes(ASKED), result.stdout);
       assert.equal(existsSync(calledIn(dir)), false);
+    });
+  });
+
+  it("declines with a read-only saved file and still stops cleanly", SHEBANG_SKIP, () => {
+    inTempDir((dir) => {
+      const state = withFormalizing(dir, 1);
+      chmodSync(state, READ_ONLY);
+      const before = readFileSync(state, "utf8");
+      const result = runWith(
+        envWith(markingClaude(dir)),
+        "y\nn\n",
+        "formalize",
+        path.join(dir, "long.txt"),
+        "--llm",
+        "claude",
+      );
+      assert.equal(result.status, 0, result.stderr);
+      assert.ok(result.stdout.includes(NOTHING_SENT_MESSAGE), result.stdout);
+      assert.equal(readFileSync(state, "utf8"), before);
     });
   });
 });

@@ -32,6 +32,7 @@ import { siblingSourcePath } from "./sourcePath.js";
 import { replaceFile } from "./stateFile.js";
 import { createGenerator, isClaudeAvailable, type GenerateJson } from "./llm.js";
 import { askedBeforeFirstSend, isSendDeclined } from "./sendGate.js";
+import { textToRestore } from "../core/declineRestore.js";
 import { askStep, exitCodeFor, formalizeStep, verifyStep, type Deps, type Io } from "./pipeline.js";
 import { createTerminalIo } from "./terminal.js";
 import { createTokenizer } from "./tokenizer.js";
@@ -106,8 +107,13 @@ const readStateText = async (paths: Paths): Promise<string | null> => {
 const parseState = (paths: Paths, raw: string | null): State =>
   raw === null ? emptyState(path.basename(paths.source)) : stateSchema.parse(JSON.parse(raw));
 
-const saveState = (paths: Paths, state: State): Promise<void> =>
-  replaceFile(paths.state, `${JSON.stringify(state, null, 2)}\n`);
+type Written = { text: string | null };
+
+const saveState = (paths: Paths, state: State, written: Written): Promise<void> => {
+  const text = `${JSON.stringify(state, null, 2)}\n`;
+  written.text = text;
+  return replaceFile(paths.state, text);
+};
 
 const sourcePath = (paths: Paths, state: State): string =>
   paths.source !== ""
@@ -269,9 +275,15 @@ const gatedLlm = (values: Options, io: Io): GenerateJson | null => {
     : askedBeforeFirstSend(generate, () => io.confirm(SEND_ARTICLES_QUESTION));
 };
 
-const buildDeps = async (plan: StepPlan, values: Options, io: Io, paths: Paths): Promise<Deps> => ({
+const buildDeps = async (
+  plan: StepPlan,
+  values: Options,
+  io: Io,
+  paths: Paths,
+  written: Written,
+): Promise<Deps> => ({
   io,
-  save: (state) => saveState(paths, withSourceFile(paths, state)),
+  save: (state) => saveState(paths, withSourceFile(paths, state), written),
   tokenize: plan.ask ? await createTokenizer() : () => [],
   generate: plan.ask || plan.formalize ? gatedLlm(values, io) : null,
   runLean: plan.verify ? createLeanRunner(values, io.print) : null,
@@ -283,16 +295,17 @@ const runSteps = async (
   source: SourceRead,
   state: State,
   deps: Deps,
+  written: Written,
 ): Promise<number> => {
   const text = plan.ask || plan.formalize ? requireText(source) : "";
   const asked = plan.ask
     ? withSourceFile(paths, await askStep(text, state, deps, source.layout))
     : state;
-  if (plan.ask) await saveState(paths, asked);
+  if (plan.ask) await saveState(paths, asked, written);
   const formalized = plan.formalize
     ? withSourceFile(paths, await formalizeStep(text, asked, deps, source.layout))
     : asked;
-  if (plan.formalize) await saveState(paths, formalized);
+  if (plan.formalize) await saveState(paths, formalized, written);
   return plan.verify ? exitCodeFor(await verifyStep(formalized, deps)) : 0;
 };
 
@@ -306,15 +319,24 @@ const countingChoices = (io: Io): { io: Io; choicesMade: () => number } => {
   return { io: { ...io, choose }, choicesMade: () => counter.made };
 };
 
-// A decline keeps only answers typed in this run; any other write since the start is put back.
+const currentText = async (paths: Paths): Promise<string | null> => {
+  try {
+    return await readFile(paths.state, "utf8");
+  } catch {
+    return null;
+  }
+};
+
 const declined = async (
   command: Command,
   paths: Paths,
-  before: string | null,
-  choicesMade: number,
+  files: { before: string | null; written: Written; choicesMade: number },
   io: Io,
 ): Promise<number> => {
-  if (before !== null && choicesMade === 0) await replaceFile(paths.state, before);
+  const { before, written, choicesMade } = files;
+  const current = await currentText(paths);
+  const restore = textToRestore({ before, lastWritten: written.text, current, choicesMade });
+  if (restore !== null) await replaceFile(paths.state, restore);
   return stopped(command, NOTHING_SENT_MESSAGE, io);
 };
 
@@ -338,11 +360,13 @@ const runCommand = async (
     return stopped(command, "やめました。保存済みのものはそのままです。", io);
   reportReuse(plan, command, state, io);
   showArticles(plan, command, source, values, io);
-  const deps = await buildDeps(plan, values, io, paths);
+  const written: Written = { text: null };
+  const deps = await buildDeps(plan, values, io, paths, written);
   try {
-    return await runSteps(plan, paths, source, state, deps);
+    return await runSteps(plan, paths, source, state, deps, written);
   } catch (error) {
-    if (isSendDeclined(error)) return declined(command, paths, before, choicesMade(), io);
+    if (isSendDeclined(error))
+      return declined(command, paths, { before, written, choicesMade: choicesMade() }, io);
     throw error;
   }
 };
