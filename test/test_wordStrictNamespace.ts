@@ -80,3 +80,12 @@ describe("an attribute from another namespace on those elements is not Word's", 
     assert.equal(await drops(notes, "footnotes"), false);
   });
 });
+
+describe("a deleted row in the strict namespace", () => {
+  it("leaves out the reference it holds", async () => {
+    const reference = '<s:r><s:footnoteReference s:id="1"/></s:r>';
+    const row = `<s:tr><s:trPr><s:del s:id="2" s:author="a"/></s:trPr><s:tc><s:p>${reference}</s:p></s:tc></s:tr>`;
+    const body = `<s:p>${run("第1条 前。")}</s:p><s:tbl>${row}</s:tbl>`;
+    assert.deepEqual(readStory(await readWordTree(document(body)), "document").references, []);
+  });
+});

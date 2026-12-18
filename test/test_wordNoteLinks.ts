@@ -43,6 +43,24 @@ describe("readStory gathers the references the document makes", () => {
   });
 });
 
+describe("readStory and a row deletion that is not the row's own", () => {
+  const row = (properties: string): string =>
+    `<w:tbl><w:tr><w:trPr>${properties}</w:trPr><w:tc><w:p>${reference("footnote", "1")}</w:p></w:tc></w:tr></w:tbl>`;
+  it("keeps the reference when the deletion is only in the row's history, or foreign", async () => {
+    const properties = [
+      '<w:trPrChange w:id="1"><w:trPr><w:del w:id="2" w:author="a"/></w:trPr></w:trPrChange>',
+      '<x:del xmlns:x="urn:example:other"/>',
+    ];
+    const stories = await Promise.all(
+      properties.map((inside) => readsOf(document(`</w:p>${row(inside)}<w:p>`), "document")),
+    );
+    assert.deepEqual(
+      stories.map((story) => story.references),
+      [["footnote:1"], ["footnote:1"]],
+    );
+  });
+});
+
 describe("readStory and a deleted table row", () => {
   const row = (properties: string, inside: string): string =>
     `<w:tr><w:trPr>${properties}</w:trPr><w:tc><w:p>${inside}</w:p></w:tc></w:tr>`;
