@@ -50,15 +50,16 @@ const targetsOf = async (
   types: string[],
 ): Promise<string[][]> => {
   const element = await readXmlFromZipFile(docx, relations);
-  if (element === null) return [];
+  // mammoth reads a missing or rootless relationship file as no relationships.
+  if (element === null || element === undefined) return [];
   const relationships = readRelationships(element);
   if (!isTargetFinder(relationships)) throw new DocumentProblem(RIVAL_PARTS_MESSAGE);
   return types.map((type) =>
     z
-      .array(z.unknown())
+      .array(z.string().optional())
       .parse(relationships.findTargetsByType(`${RELATIONSHIPS}${type}`))
-      .filter((target): target is string => typeof target === "string")
-      .map((target) => joinPath(base, target).replace(/^\//, "")),
+      // An absent target joins as nothing, leaving the folder, as in mammoth.
+      .map((target) => joinPath(base, target ?? "").replace(/^\//, "")),
   );
 };
 

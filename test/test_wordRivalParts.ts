@@ -115,3 +115,59 @@ describe("readDocumentText on a part of the body named by two relationships", ()
       );
     }));
 });
+
+describe("readDocumentText on rival parts mammoth resolves in other ways", () => {
+  const typed = (type: string, target: string | null): string =>
+    `<Relationship Id="rId${target ?? "none"}" Type="${TYPES}${type}"${target === null ? "" : ` Target="${target}"`}/>`;
+  const relationsOf = (entries: string[]): string =>
+    `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${entries.join("")}</Relationships>`;
+  it("refuses a target left out, which names the body's folder, beside a real part", () =>
+    inFolder(async (folder) => {
+      const orders = [
+        [typed("styles", null), typed("styles", "styles.xml")],
+        [typed("styles", "styles.xml"), typed("styles", "")],
+      ];
+      await Promise.all(
+        orders.map(async (entries) =>
+          assert.rejects(
+            readDocumentText(
+              await wordWith(folder, said("本文"), {
+                "word/_rels/document.xml.rels": relationsOf(entries),
+                "word/styles.xml": emptyPart("styles"),
+                word: emptyPart("styles"),
+              }),
+            ),
+            refusesWith(RIVAL_PARTS_MESSAGE),
+          ),
+        ),
+      );
+    }));
+  it("reads relationship files with no root as no relationships", () =>
+    inFolder(async (folder) => {
+      const compatibility = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+      const rootless = `<mc:AlternateContent xmlns:mc="${compatibility}"><mc:Fallback/></mc:AlternateContent>`;
+      const texts = await Promise.all(
+        ["_rels/.rels", "word/_rels/document.xml.rels"].map(async (name) =>
+          readDocumentText(await wordWith(folder, said("本文"), { [name]: rootless })),
+        ),
+      );
+      assert.deepEqual(texts, ["本文", "本文"]);
+    }));
+  it("refuses rivals named beside a body kept in another folder", () =>
+    inFolder(async (folder) => {
+      const file = await wordWith(
+        folder,
+        said("本文"),
+        {
+          "word/sub/_rels/body.xml.rels": relationsOf([
+            typed("styles", "first.xml"),
+            typed("styles", "second.xml"),
+          ]),
+          "word/sub/first.xml": emptyPart("styles"),
+          "word/sub/second.xml": emptyPart("styles"),
+        },
+        "word/sub/body.xml",
+      );
+      await assert.rejects(readDocumentText(file), refusesWith(RIVAL_PARTS_MESSAGE));
+    }));
+});
