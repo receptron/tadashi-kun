@@ -16,18 +16,24 @@ const LEADING_GAP = /^[\s\p{Default_Ignorable_Code_Point}]+/u;
 const SPACE_FIRST = /^[\s\u3000]/;
 const SPACE_LAST = /[\s\u3000]$/;
 const SPACES = /[\s\u3000]/g;
-const NUMERALS = "0-9〇零一二三四五六七八九十百千";
+// The characters a number is written with: digits, kanji numerals (with the older forms some laws
+// use) and ①-⑳. Only these are read as numbers; any other way of writing one is read as text.
+const NUMERALS = "0-9〇零一二三四五六七八九十百千万億壱弐参壹貳參拾\u2460-\u2473";
+const NUMBER = `[${NUMERALS}](?:[\\s\u3000]*[${NUMERALS}])*`;
+const GAP = "[\\s\u3000]*";
 // The line numbers the clause list adds, which are never part of a clause's text: in brackets
-// anywhere, or leading the text before a space.
+// anywhere, or leading the text before a space or a colon.
 const LINE_NOTE = new RegExp(`[（(][${NUMERALS}]+行目[)）]`);
-const LEADING_LINE_LABEL = new RegExp(`^[${NUMERALS}]+[\\s\u3000]*行目(?:[\\s\u3000]|$)`);
-// A clause's heading, read for its numbers: 第三条の二 and 第 3 条 の 2 are the same.
+const LEADING_LINE_LABEL = new RegExp(`^${NUMBER}${GAP}行${GAP}目(?:[\\s\u3000:：]|$)`);
+// A clause's heading, read for its numbers: 第三条の二, 第 3 条 の 2 and 第3條ノ2 are the same.
 const HEADING = new RegExp(
-  `^第[\\s\u3000]*([${NUMERALS}]+)[\\s\u3000]*([条項号章節款目])((?:[\\s\u3000]*の[\\s\u3000]*[${NUMERALS}]+)*)(?=[\\s\u3000]|$)`,
+  `^第${GAP}(${NUMBER})${GAP}([条條項号章節款目編部])((?:${GAP}[のノ]${GAP}${NUMBER})*)(?=[\\s\u3000]|$)`,
 );
-// The letters a clause number is written with (第三条の二, 2行目, 壱); a body has some other letter.
-// Digits, ① and brackets are not letters already. Deliberately strict: 「項目」 alone is skipped.
-const NUMBERING_LETTERS = "〇零一二三四五六七八九十百千万壱弐参拾第条項号章節款目編の行";
+// The letters a clause number is written with (第三条の二, 2行目, 第壹條); a body has some other
+// letter. Digits, ① and brackets are not letters already. Deliberately strict: 「項目」 alone is
+// skipped.
+const NUMBERING_LETTERS =
+  "〇零一二三四五六七八九十百千万億壱弐参壹貳參拾第条條項号章節款目編部のノ行";
 const WORD_LETTER = new RegExp(`(?![${NUMBERING_LETTERS}])\\p{L}`, "u");
 
 // Characters that show nothing are left out of every decision, so they cannot hide a number.
@@ -76,8 +82,12 @@ const hasLineNote = (text: string): boolean =>
 const headingNumbers = (text: string): string | null => {
   const found = HEADING.exec(text);
   if (found === null) return null;
-  const subNumbers = found[3].replace(SPACES, "").split("の").slice(1);
-  return [found[1], ...subNumbers].map(numberValue).join("の") + found[2];
+  const subNumbers = found[3]
+    .replace(SPACES, "")
+    .split(/[のノ]/)
+    .slice(1);
+  const unit = found[2] === "條" ? "条" : found[2];
+  return [found[1], ...subNumbers].map(numberValue).join("の") + unit;
 };
 // 「第三条 新。」 and 「第03条 新。」 write the clause's own number a second time.
 const repeatsHeading = (text: string, label: string): boolean => {
@@ -85,13 +95,26 @@ const repeatsHeading = (text: string, label: string): boolean => {
   return own !== null && headingNumbers(text) === own;
 };
 
+// An item's number with its brackets and dot, read by value so 「01.」 is 「1.」.
+const ITEM_NUMBER = /^(\(?)([0-9]+)([.)]?)|^()([\u2460-\u2473])()/;
+const itemNumber = (text: string): { key: string; length: number } | null => {
+  const found = ITEM_NUMBER.exec(text);
+  if (found === null) return null;
+  const [open, digits, close] = found[2] === undefined ? found.slice(4, 7) : found.slice(1, 4);
+  return { key: `${open}${numberValue(digits)}${close}`, length: found[0].length };
+};
+
 // 「1.1.」 and 「①3日」 repeat an item's number; only a number ending in a dot can start a decimal
 // such as 「1.5倍」, and 「第3条に定める」 is a reference to the clause itself.
 const repeatsItemNumber = (text: string, marker: string): boolean => {
-  if (marker.length === 0 || marker.startsWith("第") || !text.startsWith(marker)) return false;
-  const next = text.slice(marker.length);
-  if (next.startsWith(marker)) return true;
-  return !(marker.endsWith(".") && /^[0-9]/.test(next));
+  if (marker.length === 0 || marker.startsWith("第")) return false;
+  const own = itemNumber(marker);
+  const written = itemNumber(text);
+  if (own === null) return text.startsWith(marker);
+  if (written?.key !== own.key) return false;
+  const next = text.slice(written.length);
+  if (itemNumber(next)?.key === own.key) return true;
+  return !(own.key.endsWith(".") && /^[0-9]/.test(next));
 };
 
 // Permits a text whose own number, if written, comes once and exactly, followed by words;

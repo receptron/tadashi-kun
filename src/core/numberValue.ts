@@ -1,9 +1,16 @@
+// The digits of a number in kanji, including the forms older laws use (壱, 參).
 const KANJI_DIGITS: Record<string, number> = {
   〇: 0,
   零: 0,
   一: 1,
+  壱: 1,
+  壹: 1,
   二: 2,
+  弐: 2,
+  貳: 2,
   三: 3,
+  参: 3,
+  參: 3,
   四: 4,
   五: 5,
   六: 6,
@@ -11,26 +18,62 @@ const KANJI_DIGITS: Record<string, number> = {
   八: 8,
   九: 9,
 };
-const KANJI_UNITS: Record<string, number> = { 十: 10, 百: 100, 千: 1000 };
+const SMALL_UNITS: Record<string, number> = { 十: 10, 拾: 10, 百: 100, 千: 1000 };
+const LARGE_UNITS: Record<string, number> = { 万: 10_000, 億: 100_000_000 };
+const CIRCLED_ONE = 0x2460;
+const CIRCLED_TWENTY = 0x2473;
+const SPACES = /[\s\u3000]/g;
 
-// The digit read so far, or null when the next unit counts once (十 alone is ten).
-type KanjiRead = { total: number; digit: number | null };
-const START: KanjiRead = { total: 0, digit: null };
+const digitOf = (character: string): number | undefined =>
+  /^[0-9]$/.test(character) ? Number(character) : KANJI_DIGITS[character];
 
-const kanjiValue = (text: string): number => {
-  const read = [...text].reduce<KanjiRead>((sum, character) => {
-    const unit = KANJI_UNITS[character];
-    if (unit === undefined) return { total: sum.total, digit: KANJI_DIGITS[character] ?? NaN };
-    return { total: sum.total + (sum.digit ?? 1) * unit, digit: null };
-  }, START);
-  return read.total + (read.digit ?? 0);
+// 一二 and 1二 are digit by digit, kept as a string so a long number keeps every digit.
+const digitByDigit = (characters: string[]): string | null => {
+  const digits = characters.map(digitOf);
+  if (digits.some((digit) => digit === undefined)) return null;
+  return digits.join("").replace(/^0+(?=[0-9])/, "");
 };
 
-// A number written in digits or in kanji (三, 十二, 三百五), as a string so 「03」 and 「3」 agree;
+// The digit read so far, or null when the next unit counts once (十 alone is ten).
+type UnitRead = { total: number; section: number; digit: number | null };
+const START: UnitRead = { total: 0, section: 0, digit: null };
+
+const readUnit = (sum: UnitRead, character: string): UnitRead => {
+  const small = SMALL_UNITS[character];
+  if (small !== undefined)
+    return { ...sum, section: sum.section + (sum.digit ?? 1) * small, digit: null };
+  const large = LARGE_UNITS[character];
+  if (large !== undefined) {
+    const section = sum.section + (sum.digit ?? 0) || 1;
+    return { total: sum.total + section * large, section: 0, digit: null };
+  }
+  return { ...sum, digit: digitOf(character) ?? 0 };
+};
+
+const isNumeral = (character: string): boolean =>
+  digitOf(character) !== undefined ||
+  SMALL_UNITS[character] !== undefined ||
+  LARGE_UNITS[character] !== undefined;
+
+// 二十三, 三百五, 一万二千: digits counted by the units after them.
+const byUnits = (characters: string[]): string => {
+  const read = characters.reduce(readUnit, START);
+  return String(read.total + read.section + (read.digit ?? 0));
+};
+
+const circledValue = (text: string): string | null => {
+  const code = text.length === 1 ? text.charCodeAt(0) : NaN;
+  return code >= CIRCLED_ONE && code <= CIRCLED_TWENTY ? String(code - CIRCLED_ONE + 1) : null;
+};
+
+// A number written in digits, in kanji or circled (①), as a string so 「03」 and 「3」 agree;
 // anything else is returned as written.
 export const numberValue = (text: string): string => {
-  if (/^[0-9]+$/.test(text)) return String(Number(text));
-  if (text === "") return text;
-  const value = kanjiValue(text);
-  return Number.isNaN(value) ? text : String(value);
+  const characters = [...text.replace(SPACES, "")];
+  if (characters.length === 0) return text;
+  const circled = circledValue(characters.join(""));
+  if (circled !== null) return circled;
+  const plain = digitByDigit(characters);
+  if (plain !== null) return plain;
+  return characters.every(isNumeral) ? byUnits(characters) : text;
 };

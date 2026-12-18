@@ -51,6 +51,11 @@ describe("rewrite only ever creates names that are free", () => {
             assert.match(run.stderr, STOPPED);
             assert.equal(read(run.dir, name), "手で直した\n");
             assert.deepEqual(bodies, []);
+            [REWRITE, TABLE, REWRITE_STATE]
+              .filter((other) => other !== name)
+              .forEach((other) =>
+                assert.equal(existsSync(path.join(run.dir, other)), false, other),
+              );
           },
         );
       }
