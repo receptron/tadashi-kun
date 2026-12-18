@@ -3,7 +3,8 @@ import { MAIN_NAMESPACES, MARKUP_COMPATIBILITY, type XmlName } from "./wordXmlTr
 // Word reads an alternate content's choice and mammoth its fallback. Word writes one shape only: in
 // a run, a choice then a fallback, each holding one drawing whose only Word content is in text boxes,
 // the same in both, with the fallback's boxes where mammoth reads them. Anything else is refused,
-// except a drawing's own settings, such as its position, chosen in alternate content with no text.
+// except a drawing's own settings, such as its position, chosen in alternate content with no text
+// and no image description.
 
 const RELATIONSHIPS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const WORD_2010 = "http://schemas.microsoft.com/office/word/2010/wordml";
@@ -89,6 +90,10 @@ const onTextBox = (tracker: AlternateTracker, readable: boolean, parent?: XmlNam
 
 const DRAWING_NAMESPACE = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
 const DRAWING_FRAMES = new Set(["anchor", "inline"]);
+// mammoth keeps the first image description as the picture's alternative text, which is compared;
+// only a drawing in this namespace has its settings let through, so only its description matters.
+const isDescription = (name: XmlName): boolean =>
+  name.namespace === DRAWING_NAMESPACE && name.local === "docPr";
 
 export const alternateOpen = (
   tracker: AlternateTracker,
@@ -114,7 +119,7 @@ export const alternateOpen = (
     });
     return;
   }
-  if (MAIN_NAMESPACES.has(element.namespace))
+  if (MAIN_NAMESPACES.has(element.namespace) || isDescription(element))
     tracker.forEach((alternate) => {
       alternate.wordContent = true;
     });

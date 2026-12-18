@@ -74,25 +74,28 @@ const childFrame = (key: string, parent: Frame, isRoot: boolean): Frame => ({
   skipped: skipsContent(key, parent, isRoot),
 });
 
+type Walk = { root: Frame; frames: Frame[]; found: boolean };
+
+const onOpening = (walk: Walk, name: XmlName): void => {
+  const parent = walk.frames.at(-1) ?? walk.root;
+  const key = keyOf(name);
+  if (!parent.skipped && readOnceUnder(parent)?.has(key)) {
+    if (parent.kinds.has(key)) walk.found = true;
+    parent.kinds.add(key);
+  }
+  walk.frames.push(childFrame(key, parent, walk.frames.length === 1));
+};
+
 // Whether a second copy under one parent is there, where mammoth reads the first and Word may not.
 export const hasRepeatedProperties = (part: unknown): boolean => {
   const root: Frame = { key: "", path: "", kinds: new Set(), skipped: false };
-  const frames: Frame[] = [root];
-  const found = { any: false };
+  const walk: Walk = { root, frames: [root], found: false };
   walkXmlTree(part, {
-    onOpen: (name) => {
-      const parent = frames.at(-1) ?? root;
-      const key = keyOf(name);
-      if (!parent.skipped && readOnceUnder(parent)?.has(key)) {
-        if (parent.kinds.has(key)) found.any = true;
-        parent.kinds.add(key);
-      }
-      frames.push(childFrame(key, parent, frames.length === 1));
-    },
+    onOpen: (name) => onOpening(walk, name),
     onClose: () => {
-      frames.pop();
+      walk.frames.pop();
     },
     onText: () => undefined,
   });
-  return found.any;
+  return walk.found;
 };

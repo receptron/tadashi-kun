@@ -475,3 +475,36 @@ describe("scanCheckboxes on moved marks in parts mammoth may still write", () =>
     );
   });
 });
+
+describe("scanCheckboxes on an image description in a drawing's alternate content", () => {
+  const TRANSITIONAL = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
+  const STRICT = "http://purl.oclc.org/ooxml/drawingml/wordprocessingDrawing";
+  const alternate = (inside: string): string =>
+    `<mc:AlternateContent xmlns:mc="${MARKUP}"><mc:Choice Requires="wp14">${inside}</mc:Choice><mc:Fallback>${inside}</mc:Fallback></mc:AlternateContent>`;
+  const drawing = (frame: string, namespace: string, inside: string): string =>
+    `<w:p><w:r><w:drawing><wp:${frame} xmlns:wp="${namespace}">${inside}</wp:${frame}></w:drawing></w:r></w:p>`;
+  const shapes = (inside: (description: string) => string): string[] =>
+    ["inline", "anchor"].flatMap((frame) =>
+      [TRANSITIONAL, STRICT].map((namespace) =>
+        drawing(frame, namespace, inside('<wp:docPr descr="B"/>')),
+      ),
+    );
+
+  it("refuses one beside or instead of the drawing's own, in either order", async () => {
+    const direct = '<wp:docPr descr="A"/>';
+    const bodies = [
+      ...shapes((description) => `${direct}${alternate(description)}`),
+      ...shapes((description) => `${alternate(description)}${direct}`),
+      ...shapes((description) => alternate(description)),
+    ];
+    await expectProblem(bodies.map(part), ALTERNATE_STRUCTURE_MESSAGE);
+  });
+
+  it("still reads a position chosen in alternate content beside the description", async () => {
+    const position = alternate("<wp:positionH/>");
+    await expectProblem(
+      [drawing("anchor", TRANSITIONAL, `<wp:docPr descr="A"/>${position}`)].map(part),
+      null,
+    );
+  });
+});

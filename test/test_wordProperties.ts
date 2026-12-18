@@ -9,7 +9,9 @@ import {
   REPEATED_PROPERTIES_MESSAGE,
 } from "../src/core/wordProperties.js";
 import { SETTINGS_ALTERNATE_MESSAGE } from "../src/core/wordSettingsAlternates.js";
-import { readDocumentText } from "../src/node/readDocument.js";
+import { HIDDEN_STYLE_MESSAGE, HIDDEN_TEXT_MESSAGE } from "../src/core/wordHidden.js";
+import { SHAPE_TEXT_MESSAGE } from "../src/core/wordShapes.js";
+import { CDATA_MESSAGE, readDocumentText } from "../src/node/readDocument.js";
 import { readWordTree } from "../src/node/wordParts.js";
 import { inFolder, MAIN, refusesWith, W14, wordWith } from "./wordFiles.js";
 
@@ -96,6 +98,15 @@ describe("hasRepeatedProperties where the parent decides", () => {
       found,
       shared.map(() => true),
     );
+  });
+
+  it("reads both spellings of an image's description under both kinds of drawing", async () => {
+    const strict = "http://purl.oclc.org/ooxml/drawingml/wordprocessingDrawing";
+    const frames = ["inline", "anchor"].map(
+      (frame) => `<s:${frame} xmlns:s="${strict}"><s:docPr/><wp:docPr/></s:${frame}>`,
+    );
+    const found = await Promise.all(frames.map((body) => repeats(body)));
+    assert.deepEqual(found, [true, true]);
   });
 
   it("reads the strict namespace alike, even mixed with the usual one", async () => {
@@ -304,6 +315,54 @@ describe("readDocumentText on repeated settings in the other parts", () => {
       await Promise.all(
         files.map((file) =>
           assert.rejects(readDocumentText(file), refusesWith(REPEATED_PROPERTIES_MESSAGE)),
+        ),
+      );
+    }));
+});
+
+const HIDDEN = "<w:p><w:r><w:rPr><w:vanish/></w:rPr><w:t>隠し</w:t></w:r></w:p>";
+const CDATA = "<w:p><w:r><w:t><![CDATA[字]]></w:t></w:r></w:p>";
+const SHAPE =
+  '<w:p><w:r><w:pict><v:shapetype xmlns:v="urn:schemas-microsoft-com:vml"><v:textpath string="禁止"/></v:shapetype></w:pict></w:r></w:p>';
+const HIDDEN_STYLE = `<w:styles xmlns:w="${MAIN}"><w:style w:type="paragraph" w:styleId="X"><w:rPr><w:vanish/></w:rPr></w:style></w:styles>`;
+const REPEATED_STYLE = HIDDEN_STYLE.replace(
+  "<w:rPr>",
+  '<w:name w:val="a"/><w:name w:val="b"/><w:rPr>',
+);
+
+describe("readDocumentText when a repeat meets another refusal", () => {
+  it("names the other problem when it is alone, so the order below is the one tested", () =>
+    inFolder(async (folder) => {
+      const alone: [string, Record<string, string>, string][] = [
+        [HIDDEN, {}, HIDDEN_TEXT_MESSAGE],
+        [CDATA, {}, CDATA_MESSAGE],
+        [SHAPE, {}, SHAPE_TEXT_MESSAGE],
+        [TEXT, { "word/styles.xml": HIDDEN_STYLE }, HIDDEN_STYLE_MESSAGE],
+      ];
+      await Promise.all(
+        alone.map(async ([body, parts, message]) =>
+          assert.rejects(
+            readDocumentText(await wordWith(folder, body, parts)),
+            refusesWith(message),
+          ),
+        ),
+      );
+    }));
+
+  it("names the repeat first, in the body and in styles", () =>
+    inFolder(async (folder) => {
+      const together: [string, Record<string, string>][] = [
+        [REPEATED_PARAGRAPH + HIDDEN, {}],
+        [REPEATED_PARAGRAPH + CDATA, {}],
+        [REPEATED_PARAGRAPH + SHAPE, {}],
+        [TEXT, { "word/styles.xml": REPEATED_STYLE }],
+      ];
+      await Promise.all(
+        together.map(async ([body, parts]) =>
+          assert.rejects(
+            readDocumentText(await wordWith(folder, body, parts)),
+            refusesWith(REPEATED_PROPERTIES_MESSAGE),
+          ),
         ),
       );
     }));
