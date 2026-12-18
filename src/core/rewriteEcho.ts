@@ -16,16 +16,22 @@ const SPACE_FIRST = /^[\s\u3000]/;
 const SPACE_LAST = /[\s\u3000]$/;
 // The line numbers the clause list adds, which are never part of a clause's text.
 const LINE_NOTE = /[（(][0-9]+行目[)）]/;
-// Numbers written with letters (第三条, 2行目); digits, ① and brackets are not letters already.
-const LETTERED_NUMBERS =
-  /第[0-9一二三四五六七八九十百千]+[条項号章節款目](の[0-9一二三四五六七八九十]+)*|[0-9]+行目/g;
-const FULL_WIDTH_DIGIT = /[０-９]/g;
+// Numbers written with letters (第三条, 4条, の2, 2行目, 三); digits, ① and brackets are not
+// letters already. Matched with spaces taken out, as 「第 4 条」 is the same number.
+const KANJI_DIGITS = "一二三四五六七八九十百千";
+const LETTERED_NUMBERS = new RegExp(
+  `第?[0-9${KANJI_DIGITS}]+[条項号章節款目]|の[0-9${KANJI_DIGITS}]+|[0-9]+行目|[${KANJI_DIGITS}]+`,
+  "g",
+);
+const SPACES = /[\s\u3000]/g;
 
 // Characters that show nothing are left out of every decision, so they cannot hide a number.
 export const visible = (text: string): string => text.replace(INVISIBLE, "").trim();
-// Full-width digits read as the same number; each maps to one character, so lengths agree.
+// Full-width digits, dots and brackets read as the same number; each maps to one character, so
+// lengths agree with the text as written.
+const FULL_WIDTH_MARKS = /[０-９．（）]/g;
 const narrowDigits = (text: string): string =>
-  text.replace(FULL_WIDTH_DIGIT, (digit) => String.fromCharCode(digit.charCodeAt(0) - 0xfee0));
+  text.replace(FULL_WIDTH_MARKS, (mark) => String.fromCharCode(mark.charCodeAt(0) - 0xfee0));
 
 // Line numbers move with position, so two headings match when all but the line number agree.
 export const sameHeading = (a: string, b: string): boolean =>
@@ -55,15 +61,18 @@ const parsedEcho = (text: string, target: EchoTarget): number => {
 const echoLength = (text: string, target: EchoTarget): number =>
   exactEcho(text, target) || parsedEcho(text, target);
 
-const hasWords = (text: string): boolean => /\p{L}/u.test(text.replace(LETTERED_NUMBERS, ""));
+const hasWords = (text: string): boolean =>
+  /\p{L}/u.test(text.replace(SPACES, "").replace(LETTERED_NUMBERS, ""));
+const hasLineNote = (text: string): boolean => LINE_NOTE.test(text.replace(SPACES, ""));
 
-// 「1.1.」 and 「①①」 repeat an item's number with no space; 「1.5倍」 is a decimal, and
-// 「第3条に定める」 a reference to the clause itself.
-const repeatsItemNumber = (text: string, marker: string): boolean =>
-  marker.length > 0 &&
-  !marker.startsWith("第") &&
-  text.startsWith(marker) &&
-  !/^[0-9]/.test(text.slice(marker.length));
+// 「1.1.」 and 「①3日」 repeat an item's number; only a number ending in a dot can start a decimal
+// such as 「1.5倍」, and 「第3条に定める」 is a reference to the clause itself.
+const repeatsItemNumber = (text: string, marker: string): boolean => {
+  if (marker.length === 0 || marker.startsWith("第") || !text.startsWith(marker)) return false;
+  const next = text.slice(marker.length);
+  if (next.startsWith(marker)) return true;
+  return !(marker.endsWith(".") && /^[0-9]/.test(next));
+};
 
 // Permits a text whose own number, if written, comes once and exactly, followed by words;
 // anything else is skipped with a reason rather than guessed at.
@@ -73,7 +82,7 @@ export const echoVerdict = (proposed: string, target: EchoTarget): EchoVerdict =
   const echo = echoLength(shown, own);
   const rest = shown.slice(echo).trim();
   if (rest === "") return { why: EMPTY_TEXT };
-  if (LINE_NOTE.test(rest)) return { why: LINE_NOTE_IN_TEXT };
+  if (hasLineNote(rest)) return { why: LINE_NOTE_IN_TEXT };
   if (echoLength(rest, own) > 0 || repeatsItemNumber(rest, own.marker))
     return { why: DOUBLED_NUMBER };
   if (!hasWords(rest)) return { why: NUMBER_ONLY };

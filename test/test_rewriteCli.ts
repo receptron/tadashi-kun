@@ -13,6 +13,7 @@ import {
   SAVED,
   SOURCE,
   withRewrite,
+  assertNoOutputs,
 } from "./rewriteCliRun.js";
 
 describe("rewrite, from a finished check to a checked rewrite", () => {
@@ -218,9 +219,6 @@ describe("rewrite stops before sending anything when it cannot help", () => {
 });
 
 const replying = (rewrite: unknown) => ({ ...DEFAULT_REPLIES, rewrite });
-const OUTPUTS = ["規程.書き直し案.txt", "規程.変更点.md", "規程.書き直し案.tadashi.json"];
-const assertNoOutputs = (dir: string) =>
-  OUTPUTS.forEach((name) => assert.equal(existsSync(path.join(dir, name)), false, name));
 
 describe("rewrite when the model gives nothing to apply", () => {
   it("writes no file and fails when no change could be applied", () =>

@@ -11,7 +11,14 @@ import {
 import path from "node:path";
 import { describe, it } from "node:test";
 import { SEND_ARTICLES_QUESTION } from "../src/core/articleList.js";
-import { checkedState, NEW_ARTICLE3, SOURCE, withRewrite } from "./rewriteCliRun.js";
+import { stateSchema } from "../src/core/state.js";
+import {
+  assertNoOutputs,
+  checkedState,
+  NEW_ARTICLE3,
+  SOURCE,
+  withRewrite,
+} from "./rewriteCliRun.js";
 
 const REWRITE = "規程.書き直し案.txt";
 const TABLE = "規程.変更点.md";
@@ -94,6 +101,7 @@ describe("rewrite says what it did not send", () => {
   it("shows the articles before the first question and sends nothing on a no", () =>
     withRewrite({ state: checkedState(), extra: [], input: "n\n" }, (run, bodies) => {
       assert.equal(run.status, 2, run.stderr);
+      assertNoOutputs(run.dir);
       const lastClause = run.stdout.indexOf("  第5条 日帰りの出張の旅費は支給する。");
       const notice = run.stdout.indexOf(
         "この条文と、質問への答え、見つかった矛盾を言語モデルに送ります",
@@ -114,6 +122,10 @@ describe("rewrite says what it did not send", () => {
       assert.doesNotMatch(run.stdout, /言語モデルには何も送っていません/);
       assert.match(run.stdout, /書き直し案: 調べ終えていないので、比べられません/);
       assert.deepEqual(bodies.map(isRewriteRequest), [true]);
+      assert.ok(read(run.dir, "規程.書き直し案.txt").includes(NEW_ARTICLE3));
+      assert.ok(read(run.dir, "規程.変更点.md").includes(NEW_ARTICLE3));
+      const fresh = stateSchema.parse(JSON.parse(read(run.dir, "規程.書き直し案.tadashi.json")));
+      assert.deepEqual(fresh.answers, []);
       const questions = positionsOf(run.stdout, `${SEND_ARTICLES_QUESTION} [`);
       const lists = positionsOf(run.stdout, "ファイルから読み取った条文（");
       const draftLine = run.stdout.indexOf(`第3条 ${NEW_ARTICLE3}\n`, lists[1]);

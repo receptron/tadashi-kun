@@ -1,7 +1,8 @@
 // Runs rewrite against a fake API that answers by the system prompt each request carries.
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
+import assert from "node:assert/strict";
 import os from "node:os";
 import path from "node:path";
 import { sourceDigest } from "../src/core/sourceChange.js";
@@ -11,6 +12,10 @@ import { examplePath } from "./helpers.js";
 
 const CHILD_TIMEOUT_MS = 120_000;
 export const SOURCE = readFileSync(examplePath("出張規程.txt"), "utf8");
+export const OUTPUTS = ["規程.書き直し案.txt", "規程.変更点.md", "規程.書き直し案.tadashi.json"];
+export const assertNoOutputs = (dir: string): void =>
+  OUTPUTS.forEach((name) => assert.equal(existsSync(path.join(dir, name)), false, name));
+
 export const SAVED = stateSchema.parse(
   JSON.parse(readFileSync(examplePath("出張規程.tadashi.json"), "utf8")),
 );
