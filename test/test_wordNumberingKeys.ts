@@ -45,6 +45,7 @@ describe("hasRepeatedNumbering", () => {
       abstract("0", level("0")) +
         num("1", "0", `<w:lvlOverride w:ilvl="0">${level("0")}${level("0")}</w:lvlOverride>`),
       abstract("0", level("0") + level("00")),
+      abstract("1", level("0")) + num("1", "1"),
     ];
     const found = await Promise.all(shapes.map((shape) => repeated(shape)));
     assert.deepEqual(
