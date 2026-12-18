@@ -1,0 +1,78 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  LEAN_FAILED_SUMMARY,
+  LEAN_NOT_RUN_SUMMARY,
+  resultSummary,
+  type LeanSummary,
+} from "../src/core/resultSummary.js";
+import { analyze } from "../src/core/solve.js";
+import { formalizationOf, lit, rule } from "./helpers.js";
+
+const contradicting = formalizationOf(
+  ["A", "B"],
+  [rule("r1", [lit("A")], "all", [lit("B")]), rule("r2", [lit("A")], "all", [lit("B", true)])],
+  [[lit("A")], [lit("A"), lit("B")]],
+);
+const consistent = formalizationOf(["A", "B"], [rule("r1", [lit("A")], "all", [lit("B")])]);
+const empty = formalizationOf(["A"], []);
+
+const ran = (ok: boolean, skippedConflicts: number[] = []): LeanSummary => ({
+  ok,
+  skippedConflicts,
+});
+
+const summaryOf = (formalization: typeof empty, lean: LeanSummary | null): string[] =>
+  resultSummary(formalization, analyze(formalization), lean);
+
+describe("resultSummary", () => {
+  it("counts the conflicts in the first line", () => {
+    assert.equal(analyze(contradicting).conflicts.length, 2);
+    assert.deepEqual(summaryOf(contradicting, null), [
+      "結果: 条文どうしの矛盾が 2 件見つかりました。",
+      LEAN_NOT_RUN_SUMMARY,
+    ]);
+  });
+
+  it("says no conflict was found within what was turned into rules", () => {
+    assert.deepEqual(summaryOf(consistent, ran(true)), [
+      "結果: 式にした範囲では、矛盾は見つかりませんでした。",
+      "この結果は Lean でも確かめました。",
+    ]);
+  });
+
+  it("names the conflicts Lean did not confirm", () => {
+    assert.equal(
+      summaryOf(contradicting, ran(true, [1, 2]))[1],
+      "この結果は Lean でも確かめました（矛盾 1・矛盾 2 は、確かめを省きました）。",
+    );
+    assert.equal(
+      summaryOf(contradicting, ran(true, [2]))[1],
+      "この結果は Lean でも確かめました（矛盾 2 は、確かめを省きました）。",
+    );
+  });
+
+  it("tells the reader not to trust the result when Lean fails, skipped or not", () => {
+    [contradicting, consistent, empty].forEach((formalization) => {
+      [ran(false), ran(false, [1])].forEach((lean) =>
+        assert.equal(summaryOf(formalization, lean).at(-1), LEAN_FAILED_SUMMARY),
+      );
+    });
+  });
+
+  it("with no rules, says nothing was checked and claims nothing about Lean unless it failed", () => {
+    const headline = "結果: 式にした規則が一つもないので、矛盾は調べていません。";
+    [null, ran(true), ran(true, [1])].forEach((lean) =>
+      assert.deepEqual(summaryOf(empty, lean), [headline]),
+    );
+    assert.deepEqual(summaryOf(empty, ran(false)), [headline, LEAN_FAILED_SUMMARY]);
+  });
+
+  it("always gives the Lean line when there are rules", () => {
+    [contradicting, consistent].forEach((formalization) =>
+      [null, ran(true), ran(true, [1]), ran(false)].forEach((lean) =>
+        assert.equal(summaryOf(formalization, lean).length, 2),
+      ),
+    );
+  });
+});

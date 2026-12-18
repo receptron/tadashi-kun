@@ -4,8 +4,9 @@ import { detectCandidatesByArticle, type Tokenize } from "../core/detect.js";
 import { canContinue, isUnfinished, UNFINISHED_MESSAGE } from "../core/plan.js";
 import { DOCUMENT_KIND_NAMES, guessDocumentKind, type DocumentKind } from "../core/documentKind.js";
 import { describeAnalysis, describeFormalization } from "../core/explain.js";
-import { generateLean } from "../core/lean.js";
+import { generateLean, type LeanSkip } from "../core/lean.js";
 import { judgeLeanRun, type LeanRun, type LeanVerdict } from "../core/leanOutput.js";
+import { LEAN_RUNNING_MESSAGE, resultSummary, type LeanSummary } from "../core/resultSummary.js";
 import { mergeFormalizations, sectionProblems } from "../core/mergeFormalization.js";
 import {
   answersForSections,
@@ -383,7 +384,6 @@ export const formalizeStep = async (
 };
 
 const printLeanVerdict = (verdict: LeanVerdict, io: Io): void => {
-  io.print("");
   io.print(
     verdict.ok
       ? "Lean: 検査を通りました（sorry なし、標準の公理だけ）。"
@@ -393,19 +393,34 @@ const printLeanVerdict = (verdict: LeanVerdict, io: Io): void => {
   verdict.problems.forEach((problem) => io.print(`  ${problem}`));
 };
 
+type LeanCheck = { verdict: LeanVerdict; skipped: LeanSkip[] };
+
 const checkWithLean = async (
   formalization: Formalization,
   analysis: Analysis,
   deps: Deps,
-): Promise<LeanVerdict | null> => {
+): Promise<LeanCheck | null> => {
   if (deps.runLean === null) return null;
+  deps.io.print(LEAN_RUNNING_MESSAGE);
   const document = generateLean(formalization, analysis);
-  document.skipped.forEach((skip) =>
-    deps.io.print(`Lean: 矛盾 ${skip.conflictIndex + 1} の確認を省きました（${skip.reason}）`),
-  );
   const verdict = judgeLeanRun(await deps.runLean(document.source), document.theorems);
-  printLeanVerdict(verdict, deps.io);
-  return verdict;
+  return { verdict, skipped: document.skipped };
+};
+
+const leanSummaryOf = (check: LeanCheck | null): LeanSummary | null =>
+  check === null
+    ? null
+    : {
+        ok: check.verdict.ok,
+        skippedConflicts: check.skipped.map((skip) => skip.conflictIndex + 1),
+      };
+
+const printLeanDetails = (check: LeanCheck, io: Io): void => {
+  io.print("");
+  check.skipped.forEach((skip) =>
+    io.print(`Lean: 矛盾 ${skip.conflictIndex + 1} の確認を省きました（${skip.reason}）`),
+  );
+  printLeanVerdict(check.verdict, io);
 };
 
 export const verifyStep = async (state: State, deps: Deps): Promise<VerifyResult> => {
@@ -414,9 +429,15 @@ export const verifyStep = async (state: State, deps: Deps): Promise<VerifyResult
   const problems = validateFormalization(state.formalization);
   if (problems.length > 0) throw new Error(`論理式に問題があります: ${problems.join(" / ")}`);
   const analysis = analyze(state.formalization);
+  const lean = await checkWithLean(state.formalization, analysis, deps);
+  deps.io.print("");
+  resultSummary(state.formalization, analysis, leanSummaryOf(lean)).forEach((line) =>
+    deps.io.print(line),
+  );
   deps.io.print("");
   describeAnalysis(state.formalization, analysis).forEach((line) => deps.io.print(line));
-  return { analysis, lean: await checkWithLean(state.formalization, analysis, deps) };
+  if (lean !== null) printLeanDetails(lean, deps.io);
+  return { analysis, lean: lean?.verdict ?? null };
 };
 
 export const exitCodeFor = (result: VerifyResult): number => {
