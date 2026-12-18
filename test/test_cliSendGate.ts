@@ -30,6 +30,7 @@ const HEADER = "ファイルから読み取った条文（";
 const ASKED = `${SEND_ARTICLES_QUESTION} [Y/n]`;
 const FORMULA_RESUME = "式に直すのを、前回の続きから始めますか？";
 const READ_ONLY = 0o444;
+const CHILD_TIMEOUT_MS = 60_000;
 const WILL_ASK_HINT = "と聞かれたら「いいえ」と答えて";
 const runWith = (env: NodeJS.ProcessEnv, input: string, ...args: string[]) =>
   spawnSync(process.execPath, ["--import", "tsx", cli, ...args], { encoding: "utf8", env, input });
@@ -337,7 +338,10 @@ const answerNoAfterEditing = (
   args: string[],
 ): Promise<{ status: number | null; stdout: string }> =>
   new Promise((resolve) => {
-    const child = spawn(process.execPath, ["--import", "tsx", cli, ...args], { env });
+    const child = spawn(process.execPath, ["--import", "tsx", cli, ...args], {
+      env,
+      timeout: CHILD_TIMEOUT_MS,
+    });
     const output = { stdout: "", answered: false };
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (chunk: string) => {
