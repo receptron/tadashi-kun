@@ -111,6 +111,12 @@ describe("hasRepeatedProperties where the parent decides", () => {
     assert.deepEqual(found, [true, true]);
   });
 
+  it("finds a second copy with other settings between them, but not one in a sibling", async () => {
+    assert.equal(await repeats("<w:r><w:rPr><w:b/><w:i/><w:b/></w:rPr></w:r>"), true);
+    const apart = "<w:r><w:rPr><w:b/></w:rPr></w:r><w:r><w:rPr><w:b/></w:rPr></w:r>";
+    assert.equal(await repeats(apart), false);
+  });
+
   it("reads the strict namespace alike, even mixed with the usual one", async () => {
     assert.equal(await repeats("<w:p><w:pPr/><w:pPr/></w:p>", STRICT), true);
     const mixed = `<w:p xmlns:s="${STRICT}"><w:pPr/><s:pPr/></w:p>`;
