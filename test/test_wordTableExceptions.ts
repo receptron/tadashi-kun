@@ -53,6 +53,10 @@ describe("hasUnreadTableException", () => {
       "<w:tblPrExChange><w:tblW/></w:tblPrExChange>",
       '<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"/>',
       '<x:note xmlns:x="urn:example"/>',
+      '<x:tblW xmlns:x="urn:example"/>',
+      '<w:tblCellMar><x:top xmlns:x="urn:example"/></w:tblCellMar>',
+      '<w:shd w:val="clear"><w:r/></w:shd>',
+      '<w:tblBorders><w:top w:val="single"><w:color/></w:top></w:tblBorders>',
     ];
     const found = await Promise.all(insides.map((inside) => unreadIn(table(exception(inside)))));
     assert.deepEqual(
