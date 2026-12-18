@@ -30,6 +30,7 @@ const kanjiValue = (text: string): number => {
 // anything else is returned as written.
 export const numberValue = (text: string): string => {
   if (/^[0-9]+$/.test(text)) return String(Number(text));
+  if (text === "") return text;
   const value = kanjiValue(text);
   return Number.isNaN(value) ? text : String(value);
 };
