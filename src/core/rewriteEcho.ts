@@ -99,8 +99,8 @@ const repeatsHeading = (text: string, label: string): boolean => {
 };
 
 // An item's number as the parser writes one: 1. 1) (1) or ①, with spaces allowed inside and the
-// number in any numeral (（一）, 01.). The style is part of the key, so 「3日」 is no item and ③ is
-// not 3.
+// number in any numeral (（一）, 01.). A plain number always has its dot or brackets, so 「3日」
+// is no item and ③ never reads as one.
 const ITEM_NUMBER = new RegExp(
   `^(?:(\\()${GAP}(${NUMBER})${GAP}(\\))|(${NUMBER})${GAP}([.)])|([\u2460-\u2473]))`,
 );
@@ -110,7 +110,7 @@ const itemNumber = (text: string): { key: string; length: number } | null => {
   const [, open, inBrackets, close, bare, after, circled] = found;
   const key =
     circled !== undefined
-      ? `circled ${numberValue(circled)}`
+      ? numberValue(circled)
       : `${open ?? ""}${numberValue(inBrackets ?? bare)}${close ?? after}`;
   return { key, length: found[0].length };
 };
@@ -122,7 +122,7 @@ const repeatsItemNumber = (text: string, marker: string): boolean => {
   const written = itemNumber(text);
   if (own === null || written?.key !== own.key) return false;
   const next = text.slice(written.length);
-  if (itemNumber(next.trimStart())?.key === own.key) return true;
+  if (itemNumber(next)?.key === own.key) return true;
   return !(own.key.endsWith(".") && /^[0-9]/.test(next));
 };
 
