@@ -7,15 +7,21 @@ import { inFolder, MAIN, refusesWith, wordWith } from "./wordFiles.js";
 
 const STRICT = "http://purl.oclc.org/ooxml/wordprocessingml/main";
 const numbering = (inside: string, namespace = MAIN): string =>
-  `<w:numbering xmlns:w="${namespace}">${inside}</w:numbering>`;
+  `<w:numbering xmlns:w="${namespace}" xmlns:s="${namespace === MAIN ? STRICT : MAIN}" xmlns:f="urn:f">${inside}</w:numbering>`;
 const level = (index: string | null, format = "decimal"): string =>
   `<w:lvl${index === null ? "" : ` w:ilvl="${index}"`}><w:numFmt w:val="${format}"/></w:lvl>`;
-const abstract = (id: string, levels: string): string =>
-  `<w:abstractNum w:abstractNumId="${id}">${levels}</w:abstractNum>`;
-const num = (id: string, abstractId: string, inside = ""): string =>
-  `<w:num w:numId="${id}"><w:abstractNumId w:val="${abstractId}"/>${inside}</w:num>`;
-const repeated = async (inside: string, namespace = MAIN): Promise<boolean> =>
-  hasRepeatedNumbering(await readWordTree(numbering(inside, namespace)));
+const abstract = (id: string | null, levels: string): string =>
+  `<w:abstractNum${id === null ? "" : ` w:abstractNumId="${id}"`}>${levels}</w:abstractNum>`;
+const num = (id: string | null, abstractId: string, inside = ""): string =>
+  `<w:num${id === null ? "" : ` w:numId="${id}"`}><w:abstractNumId w:val="${abstractId}"/>${inside}</w:num>`;
+const repeatedIn = async (shapes: string[]): Promise<boolean[]> =>
+  Promise.all(
+    [MAIN, STRICT].flatMap((namespace) =>
+      shapes.map(async (shape) =>
+        hasRepeatedNumbering(await readWordTree(numbering(shape, namespace))),
+      ),
+    ),
+  );
 
 describe("hasRepeatedNumbering", () => {
   it("finds a key mammoth would read twice, in either order and either namespace", async () => {
@@ -25,32 +31,44 @@ describe("hasRepeatedNumbering", () => {
       abstract("0", level(null) + level(null, "bullet")),
       abstract("0", level("0")) + abstract("0", level("1")),
       abstract("0", level("0")) + num("1", "0") + num("1", "0"),
-      abstract("0", level("0") + abstract("1", level("0"))),
+      abstract(null, level("0")) + abstract("undefined", level("0", "bullet")),
+      abstract("0", level("0")) + num(null, "0") + num("undefined", "0"),
+      abstract("0", level("0") + '<w:lvl w:ilvl="1" s:ilvl="0"/>'),
+      abstract("0", level("0")) + '<w:abstractNum w:abstractNumId="1" s:abstractNumId="0"/>',
     ];
-    const found = await Promise.all(
-      [MAIN, STRICT].flatMap((namespace) => shapes.map((shape) => repeated(shape, namespace))),
-    );
+    const found = await repeatedIn(shapes);
     assert.deepEqual(
       found,
-      [...shapes, ...shapes].map(() => true),
+      found.map(() => true),
     );
   });
 
-  it("passes keys that differ, a level without its index beside level 0, and overrides", async () => {
+  it("passes keys mammoth reads apart, and what it does not read", async () => {
     const shapes = [
       abstract("0", level("0") + level("1") + level("2")),
       abstract("0", level("0")) + abstract("1", level("0")),
       abstract("0", level(null) + level("0")),
+      abstract("0", level(null) + level(null, "bullet") + level("0")),
+      abstract("0", level("0") + level(null) + level(null, "bullet")),
       abstract("0", level("0")) + num("1", "0") + num("2", "0"),
       abstract("0", level("0")) +
         num("1", "0", `<w:lvlOverride w:ilvl="0">${level("0")}${level("0")}</w:lvlOverride>`),
       abstract("0", level("0") + level("00")),
       abstract("1", level("0")) + num("1", "1"),
+      abstract("0", level("0") + abstract("1", level("0"))),
+      abstract("0", level("0")) +
+        `<w:x>${abstract("0", level("0"))}${num("1", "0")}</w:x>` +
+        num("1", "0"),
+      abstract("0", level("0") + `<w:x>${level("0")}</w:x>`),
+      abstract("0", level("0") + '<w:lvl s:ilvl="0" w:ilvl="1"/>'),
+      abstract("0", level("0") + '<w:lvl w:ilvl="1" f:ilvl="0"/>'),
+      abstract("0", level("0") + '<w:lvl w:ilvl="1" ilvl="0"/>'),
+      abstract("0", level("0")) + '<w:abstractNum w:abstractNumId="1" f:abstractNumId="0"/>',
     ];
-    const found = await Promise.all(shapes.map((shape) => repeated(shape)));
+    const found = await repeatedIn(shapes);
     assert.deepEqual(
       found,
-      shapes.map(() => false),
+      found.map(() => false),
     );
   });
 });
