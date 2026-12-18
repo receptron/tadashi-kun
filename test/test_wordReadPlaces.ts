@@ -75,6 +75,9 @@ describe("dropsStoryText refuses text mammoth drops without a warning", () => {
     "a run inside a content control's properties": paragraph(
       `<w:sdt><w:sdtPr>${TEXT}</w:sdtPr><w:sdtContent/></w:sdt>`,
     ),
+    "a text element straight in a content control's properties": paragraph(
+      "<w:sdt><w:sdtPr><w:t>隠れた第2条</w:t></w:sdtPr><w:sdtContent/></w:sdt>",
+    ),
     "a symbol inside run properties": paragraph(
       '<w:r><w:rPr><w:sym w:font="Symbol" w:char="F0A3"/></w:rPr></w:r>',
     ),
@@ -95,6 +98,14 @@ describe("reading a Word file with text mammoth drops", () => {
   it("refuses it, naming why", () =>
     inFolder(async (folder) => {
       const file = await wordWith(folder, paragraph(`<w:proofErr>${TEXT}</w:proofErr>`));
+      await assert.rejects(readDocument(file), refusesWith(DROPPED_TEXT_MESSAGE));
+    }));
+
+  it("refuses it when a later part is clean", () =>
+    inFolder(async (folder) => {
+      const notes = `<w:footnotes xmlns:w="${MAIN}"><w:footnote w:id="1">${paragraph("")}</w:footnote></w:footnotes>`;
+      const body = paragraph(`<w:proofErr>${TEXT}</w:proofErr>`);
+      const file = await wordWith(folder, body, { "word/footnotes.xml": notes });
       await assert.rejects(readDocument(file), refusesWith(DROPPED_TEXT_MESSAGE));
     }));
 
