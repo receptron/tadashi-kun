@@ -12,13 +12,25 @@ const digestOf = async (body: string): Promise<string> =>
 const BASE = '<w:p><w:pPr><w:jc w:val="left"/></w:pPr><w:r><w:t>甲</w:t></w:r></w:p><w:p/>';
 
 describe("partStructureDigest", () => {
-  it("ignores copy identifiers and the empty marks Word rewrites on a save", async () => {
-    const resaved = [
-      '<w:p w:rsidR="00A1" w14:paraId="1A2B" w14:textId="3C4D"><w:pPr><w:jc w:val="left"/></w:pPr><w:r w:rsidRPr="00B2"><w:t>甲</w:t></w:r></w:p><w:p/>',
-      '<w:p><w:pPr><w:jc w:val="left"/></w:pPr><w:proofErr w:type="spellStart"/><w:r><w:lastRenderedPageBreak/><w:t>甲</w:t></w:r></w:p><w:bookmarkStart w:id="0" w:name="_GoBack"/><w:bookmarkEnd w:id="0"/><w:p/>',
-    ];
-    const digests = await Promise.all([BASE, BASE, ...resaved].map(digestOf));
+  it("ignores copy identifiers", async () => {
+    const copied =
+      '<w:p w:rsidR="00A1" w14:paraId="1A2B" w14:textId="3C4D"><w:pPr><w:jc w:val="left"/></w:pPr><w:r w:rsidRPr="00B2"><w:t>甲</w:t></w:r></w:p><w:p/>';
+    const digests = await Promise.all([BASE, BASE, copied].map(digestOf));
     assert.equal(new Set(digests).size, 1);
+  });
+
+  it("changes with every mark, wherever it stands and whatever it holds", async () => {
+    const marked = [
+      '<w:p><w:pPr><w:jc w:val="left"/></w:pPr><w:proofErr w:type="spellStart"/><w:r><w:t>甲</w:t></w:r></w:p><w:p/>',
+      '<w:p><w:pPr><w:jc w:val="left"/></w:pPr><w:r><w:lastRenderedPageBreak/><w:t>甲</w:t></w:r></w:p><w:p/>',
+      `${BASE}<w:bookmarkStart w:id="0" w:name="_GoBack"/><w:bookmarkEnd w:id="0"/>`,
+      `<w:proofErr>${BASE}</w:proofErr>`,
+      `<w:proofErr><w:p/></w:proofErr>${BASE}`,
+      `<w:p/>${BASE}`,
+      `${BASE}<w:lastRenderedPageBreak/>`,
+    ];
+    const digests = await Promise.all([BASE, ...marked].map(digestOf));
+    assert.equal(new Set(digests).size, marked.length + 1);
   });
 
   it("changes with any other element, attribute, text or nesting", async () => {
@@ -32,20 +44,5 @@ describe("partStructureDigest", () => {
     ];
     const digests = await Promise.all([BASE, ...edited].map(digestOf));
     assert.equal(new Set(digests).size, edited.length + 1);
-  });
-
-  it("counts what a mark holds, where it stands, but not the mark itself", async () => {
-    const shapes = [
-      BASE,
-      `<w:proofErr><w:p/></w:proofErr>${BASE}`,
-      `<w:proofErr><w:p/><w:p/></w:proofErr>${BASE}`,
-      `${BASE}<w:proofErr><w:p/></w:proofErr>`,
-    ];
-    const digests = await Promise.all(shapes.map(digestOf));
-    assert.equal(new Set(digests).size, shapes.length);
-    assert.equal(
-      await digestOf(`<w:proofErr><w:p/></w:proofErr>${BASE}`),
-      await digestOf(`<w:p/>${BASE}`),
-    );
   });
 });

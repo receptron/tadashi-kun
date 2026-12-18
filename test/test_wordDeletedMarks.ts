@@ -506,17 +506,31 @@ describe("readDocument layout when the styles or numbering decide what such a pa
 });
 
 describe("readDocument layout for such a paragraph inside an empty mark", () => {
-  it("tells apart where such a paragraph inside an empty mark's place stands", () =>
+  it("tells apart which deleted paragraph a mark leaves unmerged", () =>
     inFolder(async (folder) => {
-      const wrapped = `<w:proofErr w:type="spellStart">${deleted()}</w:proofErr>`;
-      const [inFirst, inSecond, twice] = await Promise.all(
-        [
-          twoCells(said("甲") + wrapped, said("乙")),
-          twoCells(said("甲"), said("乙") + wrapped),
-          twoCells(said("甲") + wrapped + wrapped, said("乙")),
-        ].map(async (body) => readDocument(await wordWith(folder, body))),
+      const wraps = [
+        (inside: string): string => `<w:proofErr w:type="spellStart">${inside}</w:proofErr>`,
+        (inside: string): string =>
+          `<w:bookmarkStart w:id="0" w:name="a">${inside}</w:bookmarkStart>`,
+        (inside: string): string => `${inside}<w:lastRenderedPageBreak/>`,
+      ];
+      await Promise.all(
+        wraps.map(async (wrap) => {
+          const [direct, wrapped] = [deleted(), wrap(deleted())];
+          const readings = await Promise.all(
+            [
+              [direct, wrapped],
+              [wrapped, direct],
+              [wrapped, wrapped],
+            ].map(async ([first = "", second = ""]) =>
+              readDocument(
+                await wordWith(folder, twoCells(first + said("甲"), second + said("乙"))),
+              ),
+            ),
+          );
+          assert.equal(new Set(readings.map((reading) => reading.text)).size, 1);
+          assert.equal(new Set(readings.map((reading) => reading.layout)).size, readings.length);
+        }),
       );
-      assert.equal(inFirst?.text, inSecond?.text);
-      assert.equal(new Set([inFirst, inSecond, twice].map((reading) => reading?.layout)).size, 3);
     }));
 });
