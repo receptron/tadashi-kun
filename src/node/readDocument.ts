@@ -292,8 +292,15 @@ const wordHtml = (bytes: Uint8Array, forLayout: boolean) =>
 
 // mammoth drops a deleted-mark paragraph no plain paragraph follows, where Word may still show an
 // empty line; its place cannot be named in mammoth's layout, so the whole part's structure joins it.
-const withUnmergedMarks = (layout: string, marks: string[]): string =>
-  marks.length === 0 ? layout : [layout, ...marks.map((mark) => `deleted-mark ${mark}`)].join("\n");
+// The note references go with it, since they decide which displayed note holds such a paragraph.
+const withUnmergedMarks = (layout: string, marks: string[], references: string[]): string =>
+  marks.length === 0
+    ? layout
+    : [
+        layout,
+        ...marks.map((mark) => `deleted-mark ${mark}`),
+        `note-references ${JSON.stringify(references)}`,
+      ].join("\n");
 
 // An empty paragraph in a cell moves the box below it down a line, so the layout keeps it; the
 // text leaves it out, as it would add a line of bare separators.
@@ -317,7 +324,7 @@ const docxReading = async (bytes: Uint8Array): Promise<HtmlReading> => {
   const { layout } = htmlToReading(withEmpty.value, WORD_READING);
   return {
     text: htmlToReading(value, WORD_READING).text,
-    layout: withUnmergedMarks(layout, unmergedMarks ?? []),
+    layout: withUnmergedMarks(layout, unmergedMarks ?? [], references ?? []),
   };
 };
 

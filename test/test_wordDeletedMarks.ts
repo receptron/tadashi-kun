@@ -274,3 +274,57 @@ describe("readDocument layout when offsetting edits hide where a deleted mark mo
       assert.notEqual(before.layout, after.layout);
     }));
 });
+
+describe("readDocument layout for a deleted mark in a note or comment", () => {
+  const kinds = [
+    ["footnote", "footnotes"],
+    ["endnote", "endnotes"],
+  ];
+  const noted = (kind: string, ids: number[]): string =>
+    `<w:p><w:r><w:t>本文</w:t></w:r>${ids.map((id) => `<w:r><w:${kind}Reference w:id="${id}"/></w:r>`).join("")}</w:p>`;
+  const notesOf = (kind: string, part: string, marked: boolean): Record<string, string> => {
+    const cell = (extra: string): string =>
+      `<w:tbl><w:tblGrid><w:gridCol/></w:tblGrid><w:tr><w:tc>${said("☐ 甲")}${extra}</w:tc></w:tr></w:tbl>${said("注")}`;
+    const entry = (id: number, extra: string): string =>
+      `<w:${kind} w:id="${id}">${cell(extra)}</w:${kind}>`;
+    return {
+      [`word/${part}.xml`]: `<w:${part} xmlns:w="${MAIN}">${entry(1, marked ? deleted() : "")}${entry(2, "")}</w:${part}>`,
+    };
+  };
+  it("changes when only the references swap which displayed note holds it", () =>
+    inFolder(async (folder) => {
+      await Promise.all(
+        kinds.map(async ([kind = "", part = ""]) => {
+          const [before, after] = await Promise.all(
+            [
+              [1, 2],
+              [2, 1],
+            ].map(async (ids) =>
+              readDocument(await wordWith(folder, noted(kind, ids), notesOf(kind, part, true))),
+            ),
+          );
+          assert.equal(before.text, after.text);
+          assert.notEqual(before.layout, after.layout);
+          assert.match(before.layout ?? "", new RegExp(`deleted-mark ${part}:`));
+        }),
+      );
+    }));
+
+  it("records a comment holding such a paragraph", () =>
+    inFolder(async (folder) => {
+      const comments = {
+        "word/comments.xml": `<w:comments xmlns:w="${MAIN}"><w:comment w:id="0">${said("意見")}${deleted()}</w:comment></w:comments>`,
+      };
+      const reading = await readDocument(await wordWith(folder, said("本文"), comments));
+      assert.match(reading.layout ?? "", /deleted-mark comments:/);
+    }));
+
+  it("counts each such paragraph and none a plain paragraph follows", async () => {
+    const counts = await Promise.all(
+      [deleted() + deleted(), deleted() + deleted() + "<w:p/>"].map(
+        async (body) => scanCheckboxes(await readWordTree(part(body))).unmergedMarks,
+      ),
+    );
+    assert.deepEqual(counts, [2, 0]);
+  });
+});
