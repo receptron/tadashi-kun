@@ -193,6 +193,15 @@ describe("dropsStoryText passes a merged cell that shows nothing", () => {
   });
 });
 
+describe("dropsStoryText reads inside the fallback it takes", () => {
+  it("refuses text under a proofing mark in the fallback's box", async () => {
+    const hidden = `<w:proofErr>${TEXT}</w:proofErr>`;
+    const fallback = `<w:pict><v:shape xmlns:v="${VML}"><v:textbox>${box(hidden)}</v:textbox></v:shape></w:pict>`;
+    const body = alternate(`<w:drawing>${anchor(shapeBox(hidden))}</w:drawing>`, fallback);
+    assert.equal(await dropsIn(paragraph(`<w:r>${body}</w:r>`)), true);
+  });
+});
+
 describe("dropsStoryText refuses Word text under a container from another namespace", () => {
   const OTHER = 'xmlns:x="urn:example:other"';
   const drawing = (shape: string): string => `<w:r><w:pict>${shape}</w:pict></w:r>`;
