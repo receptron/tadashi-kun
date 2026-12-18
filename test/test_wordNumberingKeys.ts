@@ -95,3 +95,33 @@ describe("readDocumentText on a numbering part with a repeated key", () => {
       assert.match(text, /出張/);
     }));
 });
+
+describe("hasRepeatedNumbering on the namespace of the elements", () => {
+  it("counts the strict form of each element with the ordinary one", async () => {
+    const found = await repeatedIn([
+      abstract("0", level("0")) + '<s:abstractNum w:abstractNumId="0"/>',
+      abstract("0", level("0")) + num("1", "0") + '<s:num w:numId="1"/>',
+      abstract("0", level("0") + '<s:lvl w:ilvl="0"/>'),
+    ]);
+    assert.deepEqual(
+      found,
+      found.map(() => true),
+    );
+  });
+
+  it("passes foreign and unqualified elements of the same names", async () => {
+    const found = await repeatedIn(
+      ["f:", ""].map(
+        (prefix) =>
+          abstract("0", level("0") + `<${prefix}lvl w:ilvl="0"/>`) +
+          `<${prefix}abstractNum w:abstractNumId="0"/>` +
+          num("1", "0") +
+          `<${prefix}num w:numId="1"/>`,
+      ),
+    );
+    assert.deepEqual(
+      found,
+      found.map(() => false),
+    );
+  });
+});
