@@ -4,6 +4,7 @@ import JSZip from "jszip";
 import mammoth from "mammoth";
 import { extractFormFields, extractText, getDocumentProxy, inspectPages } from "unpdf";
 import { binaryKind, binaryKindMessage } from "../core/binarySignature.js";
+import { DocumentProblem } from "../core/documentProblem.js";
 import { decodeText } from "../core/decodeText.js";
 import { chooseFormat, type DocumentFormat } from "../core/documentFormat.js";
 import { formProblem } from "../core/htmlForms.js";
@@ -83,12 +84,12 @@ const hasTextBox = async (pdf: PdfDocument): Promise<boolean> => {
 
 const refusePartialPdf = async (pdf: PdfDocument): Promise<void> => {
   const filled = filledFieldNames(await extractFormFields(pdf));
-  if (filled.length > 0) throw new Error(filledFieldsMessage(filled));
-  if (await hasTextBox(pdf)) throw new Error(TEXT_BOX_MESSAGE);
+  if (filled.length > 0) throw new DocumentProblem(filledFieldsMessage(filled));
+  if (await hasTextBox(pdf)) throw new DocumentProblem(TEXT_BOX_MESSAGE);
   const { pages } = await inspectPages(pdf);
   const { text } = await extractText(pdf);
   const scanned = scannedPageNumbers(pages.map((page, i) => ({ ...page, text: text[i] ?? "" })));
-  if (scanned.length > 0) throw new Error(scannedPagesMessage(scanned));
+  if (scanned.length > 0) throw new DocumentProblem(scannedPagesMessage(scanned));
 };
 
 const pdfText = async (bytes: Uint8Array): Promise<string> => {
@@ -179,7 +180,7 @@ const plainReading = (text: string): DocumentReading => ({ text, layout: null })
 
 const webPageReading = (html: string): HtmlReading => {
   const problem = formProblem(html);
-  if (problem !== null) throw new Error(problem);
+  if (problem !== null) throw new DocumentProblem(problem);
   return htmlToReading(html);
 };
 
@@ -205,7 +206,7 @@ const LAYOUT_STYLE_MAP = [
 ];
 
 const refuseTouchingTables = (document: unknown): unknown => {
-  if (hasTouchingTables(document)) throw new Error(TOUCHING_TABLES_MESSAGE);
+  if (hasTouchingTables(document)) throw new DocumentProblem(TOUCHING_TABLES_MESSAGE);
   return document;
 };
 
@@ -226,19 +227,24 @@ const wordHtml = (bytes: Uint8Array, forLayout: boolean) =>
 // text leaves it out, as it would add a line of bare separators.
 const docxReading = async (bytes: Uint8Array): Promise<HtmlReading> => {
   const { problem, checkboxes, mergesRows } = await checkWordParts(bytes);
-  if (problem !== null) throw new Error(problem);
+  if (problem !== null) throw new DocumentProblem(problem);
   const { value, messages } = await wordHtml(bytes, false);
   const dropped = droppedElements(messages);
-  if (dropped.length > 0) throw new Error(droppedElementsMessage(dropped));
-  if (mergesRows === true && losesCellMerging(messages)) throw new Error(CELL_MERGING_MESSAGE);
+  if (dropped.length > 0) throw new DocumentProblem(droppedElementsMessage(dropped));
+  if (mergesRows === true && losesCellMerging(messages))
+    throw new DocumentProblem(CELL_MERGING_MESSAGE);
   // Any box mammoth drew that the parts do not declare, or the other way round, is a box misread.
-  if (!sameTally(checkboxes, drawnCheckboxes(value))) throw new Error(CHECKBOX_VALUE_MESSAGE);
+  if (!sameTally(checkboxes, drawnCheckboxes(value)))
+    throw new DocumentProblem(CHECKBOX_VALUE_MESSAGE);
   const withEmpty = await wordHtml(bytes, true);
   const { layout } = htmlToReading(withEmpty.value, WORD_READING);
   return { text: htmlToReading(value, WORD_READING).text, layout };
 };
 
 const BINARY_NAMES: Partial<Record<DocumentFormat, string>> = { pdf: "PDF", docx: "Word" };
+
+const LIBRARY_FAILURE_ADVICE =
+  "ファイル名の末尾（.pdf・.docx）が中身の形式と合っているかを確かめてください。合っているときは、元のアプリで開いて保存し直すと読めることがあります";
 
 // A broken or mislabelled file surfaces as a library error; say which format was expected.
 const binaryReading = async (
@@ -250,8 +256,9 @@ const binaryReading = async (
     return await read();
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
+    const advice = error instanceof DocumentProblem ? "" : `。${LIBRARY_FAILURE_ADVICE}`;
     throw new UnreadableDocument(
-      `${BINARY_NAMES[format] ?? format} のファイルとして読めません: ${file}（${reason}）。元のアプリで開いて、同じ形式のまま保存し直してから使ってください（開けないときは、ファイルが壊れています）`,
+      `${BINARY_NAMES[format] ?? format} のファイルとして読めません: ${file}（${reason}）${advice}`,
       { cause: error },
     );
   }

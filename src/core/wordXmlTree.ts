@@ -1,3 +1,4 @@
+import { DocumentProblem } from "./documentProblem.js";
 // A Word part as mammoth's own XML reader gives it, with names left as {namespace}local so the
 // checks read exactly the elements, attributes and text that mammoth converts.
 export type XmlName = { namespace: string; local: string };
@@ -44,9 +45,9 @@ export const xmlName = (name: string): XmlName => {
 };
 
 export const walkXmlTree = (node: unknown, visitor: XmlVisitor): void => {
-  if (!isRecord(node)) throw new Error(UNREADABLE_PART_MESSAGE);
+  if (!isRecord(node)) throw new DocumentProblem(UNREADABLE_PART_MESSAGE);
   if (node.type === "text" && typeof node.value === "string") return visitor.onText(node.value);
-  if (!isXmlElement(node)) throw new Error(UNREADABLE_PART_MESSAGE);
+  if (!isXmlElement(node)) throw new DocumentProblem(UNREADABLE_PART_MESSAGE);
   visitor.onOpen(xmlName(node.name), node.attributes);
   node.children.forEach((child) => walkXmlTree(child, visitor));
   visitor.onClose();

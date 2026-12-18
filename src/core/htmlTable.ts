@@ -1,3 +1,4 @@
+import { DocumentProblem } from "./documentProblem.js";
 // Cells are kept apart, empty ones included, so a mark moved to the next column reads differently.
 // A merged cell counts every column it covers, and a cell reaching down from the row above
 // counts as a cell in each row it covers; otherwise a mark next to it would shift columns.
@@ -22,7 +23,7 @@ export const newTableState = (): TableState => ({ grids: [], rows: [], mergedWor
 
 const spend = (table: TableState, work: number): void => {
   table.mergedWork += work;
-  if (table.mergedWork > MAX_MERGED_WORK) throw new Error(TOO_MANY_MERGED_MESSAGE);
+  if (table.mergedWork > MAX_MERGED_WORK) throw new DocumentProblem(TOO_MANY_MERGED_MESSAGE);
 };
 
 const nextSlot = (row: Row): string => {

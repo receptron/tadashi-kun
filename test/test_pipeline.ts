@@ -353,7 +353,7 @@ describe("verifyStep", () => {
     const saved = { ...emptyState("x"), formalization: broken };
     await assert.rejects(
       verifyStep(saved, deps({})),
-      /前提「assume1」が、同じ性質を.*。文章のファイルを指定して formalize を実行し、論理式を作り直してください（文章を変えたときや、質問の途中で止めたときは、check を実行してください）/,
+      /前提「assume1」が、同じ性質を.*。文章のファイルを指定して formalize を実行し、論理式を作り直してください（formalize が止まったときは、そこに出る手順に従ってください）/,
     );
   });
 });

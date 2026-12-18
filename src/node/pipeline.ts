@@ -448,7 +448,7 @@ export const verifyStep = async (state: State, deps: Deps): Promise<VerifyResult
   const problems = validateFormalization(state.formalization);
   if (problems.length > 0)
     throw new Error(
-      `論理式に問題があります: ${problems.join(" / ")}。文章のファイルを指定して formalize を実行し、論理式を作り直してください（文章を変えたときや、質問の途中で止めたときは、check を実行してください）`,
+      `論理式に問題があります: ${problems.join(" / ")}。文章のファイルを指定して formalize を実行し、論理式を作り直してください（formalize が止まったときは、そこに出る手順に従ってください）`,
     );
   const analysis = analyze(state.formalization);
   const lean = await checkWithLean(state.formalization, analysis, deps);

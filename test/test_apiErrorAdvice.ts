@@ -11,6 +11,7 @@ import { examplePath } from "./helpers.js";
 const OK_STATUS = 200;
 const UNAUTHORIZED_STATUS = 401;
 const RATE_LIMITED_STATUS = 429;
+const NOT_FOUND_STATUS = 404;
 
 const apiError = (type: string) => ({ type: "error", error: { type, message: "x" } });
 const CHILD_TIMEOUT_MS = 60_000;
@@ -124,5 +125,37 @@ describe("API failures that already say how to fix them", () => {
         assert.doesNotMatch(stderr, /接続/);
       },
       RATE_LIMITED_STATUS,
+    ));
+});
+
+describe("API answers the SDK cannot parse", () => {
+  const RETRY_ONLY =
+    /^エラー: 言語モデルの答えを決まった形として読めませんでした。もう一度実行してください$/m;
+  it("a cut-off answer says to run again, without connection advice", () =>
+    withServer(message("max_tokens", [{ type: "text", text: '{"questions":[' }]), (stderr) => {
+      assert.match(stderr, RETRY_ONLY);
+      assert.doesNotMatch(stderr, /呼び出しに失敗しました|接続/);
+    }));
+
+  // The SDK parses before the stop reason can be read, so a refusal in words reads as an unreadable answer.
+  it("a refusal written as text says to run again, without connection advice", () =>
+    withServer(message("refusal", [{ type: "text", text: "I cannot do that." }]), (stderr) => {
+      assert.match(stderr, RETRY_ONLY);
+      assert.doesNotMatch(stderr, /呼び出しに失敗しました|接続/);
+    }));
+});
+
+describe("a model the API does not know", () => {
+  it("says to check the model name", () =>
+    withServer(
+      apiError("not_found_error"),
+      (stderr) => {
+        assert.match(
+          stderr,
+          /。モデルの名前（--model に指定したもの）を確かめてから、もう一度実行してください$/m,
+        );
+        assert.doesNotMatch(stderr, /接続/);
+      },
+      NOT_FOUND_STATUS,
     ));
 });

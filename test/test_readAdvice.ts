@@ -6,7 +6,8 @@ import { describe, it } from "node:test";
 import { MAX_DOCUMENT_BYTES, readDocumentText } from "../src/node/readDocument.js";
 import { fixturePath } from "./helpers.js";
 
-const SAVE_AGAIN = "。元のアプリで開いて、同じ形式のまま保存し直してから使ってください";
+const LIBRARY_ADVICE =
+  "。ファイル名の末尾（.pdf・.docx）が中身の形式と合っているかを確かめてください。合っているときは、元のアプリで開いて保存し直すと読めることがあります";
 
 const inFolder = async (body: (folder: string) => Promise<void>): Promise<void> => {
   const folder = await mkdtemp(path.join(tmpdir(), "tadashi-advice-"));
@@ -29,12 +30,12 @@ describe("unreadable documents say what to do next", () => {
         [
           "broken.pdf",
           "これは PDF ではない",
-          new RegExp(`PDF のファイルとして読めません: .+${SAVE_AGAIN}`),
+          new RegExp(`PDF のファイルとして読めません: .+${LIBRARY_ADVICE}$`),
         ],
         [
           "broken.docx",
           "これは Word ではない",
-          new RegExp(`Word のファイルとして読めません: .+${SAVE_AGAIN}`),
+          new RegExp(`Word のファイルとして読めません: .+${LIBRARY_ADVICE}$`),
         ],
       ];
       for (const [name, data, expected] of cases) {
@@ -59,5 +60,21 @@ describe("unreadable documents say what to do next", () => {
       readDocumentText(fixturePath("白紙.pdf")),
       /画像だけの PDF かもしれません）。文字を選んで写せる形（テキストなど）で保存し直してから使ってください$/,
     );
+  });
+});
+
+describe("a document whose problem is already explained", () => {
+  it("keeps only the reader's own advice", async () => {
+    const cases: [string, RegExp][] = [
+      [
+        "入力欄.pdf",
+        /入力欄を確定した（平らにした）PDF にするか、テキストで保存し直してください）$/,
+      ],
+      ["隠し文字.docx", /隠し文字を消すか、PDF かテキストで保存し直してください）$/],
+    ];
+    for (const [name, expected] of cases) {
+      const reading = readDocumentText(fixturePath(name));
+      await assert.rejects(reading, expected, name);
+    }
   });
 });

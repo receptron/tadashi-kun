@@ -1,3 +1,4 @@
+import { DocumentProblem } from "../core/documentProblem.js";
 import { _findPartPaths } from "mammoth/lib/docx/docx-reader.js";
 import { readString } from "mammoth/lib/xml/reader.js";
 import { openArrayBuffer } from "mammoth/lib/zipfile.js";
@@ -57,7 +58,7 @@ export const LONG_NAMESPACE_MESSAGE =
 // reached through a relationship can have any name, so every part is checked, not only *.xml.
 const refuseHeavyPart = async (entry: JSZip.JSZipObject, maxBytes: number): Promise<void> => {
   const bytes = await readCapped(entry, maxBytes, true);
-  if (hasLongNamespace(bytes.toString("utf8"))) throw new Error(LONG_NAMESPACE_MESSAGE);
+  if (hasLongNamespace(bytes.toString("utf8"))) throw new DocumentProblem(LONG_NAMESPACE_MESSAGE);
 };
 
 // Every part costs a read however small it is; a Word file holds tens of parts, not thousands.
@@ -70,7 +71,7 @@ export const refuseHeavyParts = async (
   maxParts = MAX_PARTS,
 ): Promise<void> => {
   const parts = Object.values(zip.files).filter((entry) => !entry.dir);
-  if (parts.length > maxParts) throw new Error(TOO_MANY_PARTS_MESSAGE);
+  if (parts.length > maxParts) throw new DocumentProblem(TOO_MANY_PARTS_MESSAGE);
   await parts.reduce<Promise<void>>(async (earlier, entry) => {
     await earlier;
     await refuseHeavyPart(entry, maxBytes);

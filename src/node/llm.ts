@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { BackendName } from "../core/backend.js";
 import { parseClaudeOutput } from "../core/claudeOutput.js";
 import type { Prompt } from "../core/prompts.js";
+import type { MessageCreateParamsNonStreaming } from "@anthropic-ai/sdk/resources/beta/messages/messages";
 import { sentences } from "../core/sentences.js";
 import { runQuietly } from "./quietRun.js";
 
@@ -41,12 +42,26 @@ const describeApiError = (error: unknown): string => {
   return error instanceof Error ? error.message : String(error);
 };
 
-// Credentials and rate limits come with their own fix, so only other failures get the general one.
+const MODEL_ADVICE =
+  "モデルの名前（--model に指定したもの）を確かめてから、もう一度実行してください";
+const UNREADABLE_ANSWER_MESSAGE = sentences(
+  "言語モデルの答えを決まった形として読めませんでした",
+  RETRY_ADVICE,
+);
+
+// One next step per cause: credentials and rate limits already carry theirs.
+const adviceFor = (error: unknown): string => {
+  if (error instanceof Anthropic.AuthenticationError || error instanceof Anthropic.RateLimitError)
+    return "";
+  return error instanceof Anthropic.NotFoundError ? MODEL_ADVICE : API_ADVICE;
+};
+
+// The SDK parses the answer before returning it, so an unreadable answer arrives as a non-API error.
 const apiFailure = (model: string, error: unknown): Error => {
-  const explained =
-    error instanceof Anthropic.AuthenticationError || error instanceof Anthropic.RateLimitError;
+  if (error instanceof Anthropic.AnthropicError && !(error instanceof Anthropic.APIError))
+    return new Error(UNREADABLE_ANSWER_MESSAGE, { cause: error });
   const failed = `Claude API（${model}）の呼び出しに失敗しました: ${describeApiError(error)}`;
-  return new Error(explained ? failed : sentences(failed, API_ADVICE), { cause: error });
+  return new Error(sentences(failed, adviceFor(error)), { cause: error });
 };
 
 const explainingFailure = async <Result>(
@@ -60,25 +75,26 @@ const explainingFailure = async <Result>(
   }
 };
 
+const parseRequest = <Schema extends z.ZodType>(model: string, schema: Schema, prompt: Prompt) =>
+  ({
+    model,
+    max_tokens: MAX_OUTPUT_TOKENS,
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+    system: prompt.system,
+    messages: [{ role: "user", content: prompt.user }],
+    output_config: { effort: "high", format: betaZodOutputFormat(schema) },
+  }) satisfies MessageCreateParamsNonStreaming;
+
 export const createApiGenerator = (model: string): GenerateJson => {
   const client = new Anthropic({ timeout: API_TIMEOUT_MS });
   return async (schema, prompt) => {
     const response = await explainingFailure(model, () =>
-      client.beta.messages.parse({
-        model,
-        max_tokens: MAX_OUTPUT_TOKENS,
-        betas: ["server-side-fallback-2026-07-01"],
-        fallbacks: "default",
-        system: prompt.system,
-        messages: [{ role: "user", content: prompt.user }],
-        output_config: { effort: "high", format: betaZodOutputFormat(schema) },
-      }),
+      client.beta.messages.parse(parseRequest(model, schema, prompt)),
     );
     if (response.stop_reason === "refusal") throw new Error(REFUSAL_MESSAGE);
     if (response.parsed_output === null || response.parsed_output === undefined)
-      throw new Error(
-        sentences("言語モデルの答えを決まった形として読めませんでした", RETRY_ADVICE),
-      );
+      throw new Error(UNREADABLE_ANSWER_MESSAGE);
     return response.parsed_output;
   };
 };

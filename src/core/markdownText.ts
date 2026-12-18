@@ -1,3 +1,4 @@
+import { DocumentProblem } from "./documentProblem.js";
 import MarkdownItParser, { type MarkdownIt, type StateBlock, type Token } from "markdown-it";
 import { htmlToReading, type HtmlReading } from "./htmlText.js";
 import { cellsInTableRow } from "./markdownTableRow.js";
@@ -23,7 +24,7 @@ const checkTableWidth = (state: StateBlock, tokens: Token[]): void => {
   const columns = tokens.filter((token) => token.type === "th_open").length;
   const rows = bodyRowLines(tokens).slice(1);
   if (rows.some((line) => cellsInTableRow(lineOf(state, line)) > columns)) {
-    throw new Error(EXTRA_CELLS_MESSAGE);
+    throw new DocumentProblem(EXTRA_CELLS_MESSAGE);
   }
 };
 
