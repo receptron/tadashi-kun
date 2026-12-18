@@ -93,7 +93,8 @@ describe("scanCheckboxes on where a story ends", () => {
   const begin = '<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r></w:p>';
   const notes = (outer: string, inside: string): string =>
     `<w:${outer}s xmlns:w="${MAIN}"><w:${outer} w:id="1">${inside}</w:${outer}><w:${outer} w:id="2"><w:p/></w:${outer}></w:${outer}s>`;
-  const deletedMark = '<w:p><w:pPr><w:rPr><w:del w:id="1" w:author="a"/></w:rPr></w:pPr></w:p>';
+  const deletedMark =
+    '<w:p><w:pPr><w:rPr><w:del w:id="1" w:author="a"/></w:rPr></w:pPr><w:r><w:t>旧</w:t></w:r></w:p>';
 
   it("refuses a field still open when a note, comment, cell, text box or body ends", async () => {
     await expectProblem(
@@ -137,7 +138,8 @@ describe("scanCheckboxes on where a story ends", () => {
 });
 
 describe("scanCheckboxes on review round 14's shapes", () => {
-  const deletedMark = '<w:pPr><w:rPr><w:del w:id="1" w:author="a"/></w:rPr></w:pPr>';
+  const deletedMark =
+    '<w:pPr><w:rPr><w:del w:id="1" w:author="a"/></w:rPr></w:pPr><w:r><w:t>旧</w:t></w:r>';
   const cells = (first: string): string =>
     `<w:tbl><w:tr><w:tc>${first}</w:tc><w:tc><w:p/></w:tc></w:tr></w:tbl>`;
   const control = (inside: string): string =>

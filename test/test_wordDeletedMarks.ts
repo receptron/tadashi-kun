@@ -1,0 +1,103 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { scanCheckboxes } from "../src/core/wordCheckboxes.js";
+import { carriesReadContent } from "../src/core/wordDeletedMarks.js";
+import { DELETED_MARK_MESSAGE } from "../src/core/wordMessages.js";
+import { readDocumentText } from "../src/node/readDocument.js";
+import { readWordTree } from "../src/node/wordParts.js";
+import { inFolder, MAIN, refusesWith, wordWith } from "./wordFiles.js";
+
+const STRICT = "http://purl.oclc.org/ooxml/wordprocessingml/main";
+const MARK = '<w:pPr><w:rPr><w:del w:id="1" w:author="a"/></w:rPr></w:pPr>';
+const deleted = (inside = ""): string => `<w:p>${MARK}${inside}</w:p>`;
+const said = (text: string): string => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`;
+const cell = (inside: string): string =>
+  `<w:tbl><w:tr><w:tc>${inside}</w:tc><w:tc>${said("次のマス")}</w:tc></w:tr></w:tbl>`;
+const part = (body: string): string =>
+  `<w:document xmlns:w="${MAIN}"><w:body>${body}</w:body></w:document>`;
+const problemsOf = async (bodies: string[]): Promise<(string | null)[]> =>
+  Promise.all(bodies.map(async (body) => scanCheckboxes(await readWordTree(part(body))).problem));
+
+const QUIET = [
+  "",
+  '<w:del w:id="2" w:author="a"><w:r><w:delText>旧</w:delText></w:r></w:del>',
+  '<w:bookmarkEnd w:id="3"/>',
+  '<w:proofErr w:type="spellStart"/>',
+  '<w:commentRangeStart w:id="4"/><w:commentRangeEnd w:id="4"/>',
+];
+const READ = [
+  "<w:r><w:t>旧</w:t></w:r>",
+  '<w:ins w:id="5" w:author="a"><w:r><w:t>新</w:t></w:r></w:ins>',
+  '<w:bookmarkStart w:id="6" w:name="a"/>',
+  '<w:hyperlink w:anchor="a"><w:r><w:t>先</w:t></w:r></w:hyperlink>',
+  '<x:mark xmlns:x="urn:x"/>',
+];
+
+describe("carriesReadContent", () => {
+  it("passes only what mammoth skips when it moves a deleted mark's paragraph on", async () => {
+    const names = ["pPr", "del", "bookmarkEnd", "proofErr", "commentRangeStart", "commentRangeEnd"];
+    const quiet = [MAIN, STRICT].flatMap((namespace) =>
+      names.map((local) => carriesReadContent({ namespace, local })),
+    );
+    assert.deepEqual(quiet, Array<boolean>(quiet.length).fill(false));
+    const read = ["r", "ins", "bookmarkStart", "hyperlink", "sdt", "moveTo"].map((local) =>
+      carriesReadContent({ namespace: MAIN, local }),
+    );
+    assert.deepEqual(read, Array<boolean>(read.length).fill(true));
+    assert.equal(carriesReadContent({ namespace: "urn:x", local: "pPr" }), true);
+  });
+});
+
+describe("scanCheckboxes on a deleted mark with nothing mammoth reads", () => {
+  it("reads it at the end of a cell, a body or before a table or control", async () => {
+    const bodies = QUIET.flatMap((inside) => [
+      cell(`${said("☑ 出張")}${deleted(inside)}`),
+      `${said("本文")}${deleted(inside)}`,
+      `${deleted(inside)}${cell(said("表"))}`,
+      `${deleted(inside)}<w:sdt><w:sdtContent>${said("中")}</w:sdtContent></w:sdt>`,
+      cell(`${deleted(inside)}${deleted(inside)}`),
+    ]);
+    const found = await problemsOf(bodies);
+    assert.deepEqual(
+      found,
+      bodies.map(() => null),
+    );
+  });
+
+  it("refuses it when anything mammoth reads would move past the cell, body or table", async () => {
+    const bodies = READ.flatMap((inside) => [
+      cell(deleted(inside)),
+      deleted(inside),
+      `${deleted(inside)}${cell(said("表"))}`,
+      cell(`${deleted(inside)}${deleted()}`),
+      cell(`${deleted(inside)}${deleted(QUIET[1])}`),
+    ]);
+    const found = await problemsOf(bodies);
+    assert.deepEqual(
+      found,
+      bodies.map(() => DELETED_MARK_MESSAGE),
+    );
+  });
+
+  it("reads content that lands in a plain paragraph before the story ends", async () => {
+    const bodies = READ.map((inside) => cell(`${deleted(inside)}${said("続き")}${deleted()}`));
+    const found = await problemsOf(bodies);
+    assert.deepEqual(
+      found,
+      bodies.map(() => null),
+    );
+  });
+});
+
+describe("readDocumentText on a cell ending in a deleted mark", () => {
+  it("reads the cell as Word shows it, and refuses when text would move to the next cell", () =>
+    inFolder(async (folder) => {
+      const grid = "<w:tblGrid><w:gridCol/><w:gridCol/></w:tblGrid>";
+      const table = (inside: string): string =>
+        `<w:tbl>${grid}<w:tr><w:tc>${said("☑ 出張")}${inside}</w:tc><w:tc>${said("☐ 宿泊")}</w:tc></w:tr></w:tbl><w:p/>`;
+      const quiet = await wordWith(folder, table(deleted(QUIET[1])));
+      assert.equal(await readDocumentText(quiet), "☑ 出張 | ☐ 宿泊");
+      const moving = await wordWith(folder, table(deleted(READ[0])));
+      await assert.rejects(readDocumentText(moving), refusesWith(DELETED_MARK_MESSAGE));
+    }));
+});
