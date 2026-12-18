@@ -24,10 +24,10 @@ const isLineNumber = (label: string): boolean => label.includes("行目");
 export const sameHeading = (a: string, b: string): boolean =>
   a.replace(/[0-9]+行目/, "") === b.replace(/[0-9]+行目/, "");
 
+// The listed label is the number plus 「（n行目）」, so at most one of the two can precede a space.
 const exactEcho = (text: string, target: EchoTarget): number => {
-  const heads = [target.label, target.marker].filter((head) => head.length > 0);
-  const echo = heads
-    .sort((a, b) => b.length - a.length)
+  const echo = [target.label, target.marker]
+    .filter((head) => head.length > 0)
     .find(
       (head) =>
         text === head || (text.startsWith(head) && SPACE_FIRST.test(text.slice(head.length))),
