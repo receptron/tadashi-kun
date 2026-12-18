@@ -62,7 +62,7 @@ const textOf = (bytes: Uint8Array, file: string): string => {
   const text = decodeText(bytes);
   if (text === null)
     throw new UnreadableDocument(
-      `文字のファイルとして読めません: ${file}（UTF-8 でも Shift_JIS でもありません）`,
+      `文字のファイルとして読めません: ${file}（UTF-8 でも Shift_JIS でもありません）。UTF-8 のテキストとして保存し直してから使ってください`,
     );
   return text;
 };
@@ -251,7 +251,7 @@ const binaryReading = async (
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     throw new UnreadableDocument(
-      `${BINARY_NAMES[format] ?? format} のファイルとして読めません: ${file}（${reason}）`,
+      `${BINARY_NAMES[format] ?? format} のファイルとして読めません: ${file}（${reason}）。元のアプリで開いて、同じ形式のまま保存し直してから使ってください（開けないときは、ファイルが壊れています）`,
       { cause: error },
     );
   }
@@ -277,14 +277,16 @@ const requireWords = (
 ): DocumentReading => {
   if (format === "text" || reading.text.trim().length > 0) return reading;
   const hint = format === "pdf" ? "（画像だけの PDF かもしれません）" : "";
-  throw new UnreadableDocument(`文章から文字を取り出せませんでした: ${file}${hint}`);
+  throw new UnreadableDocument(
+    `文章から文字を取り出せませんでした: ${file}${hint}。文字を選んで写せる形（テキストなど）で保存し直してから使ってください`,
+  );
 };
 
 const refuseOversized = async (file: string): Promise<void> => {
   const { size } = await stat(file);
   if (size > MAX_DOCUMENT_BYTES)
     throw new UnreadableDocument(
-      `文章のファイルが大きすぎます: ${file}（${MAX_DOCUMENT_MEBIBYTES} MiB まで）`,
+      `文章のファイルが大きすぎます: ${file}（${MAX_DOCUMENT_MEBIBYTES} MiB まで）。必要な部分だけを別のファイルに保存してから使ってください`,
     );
 };
 

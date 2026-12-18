@@ -45,7 +45,10 @@ describe("errors from the language model say what to do next", () => {
     inTempDir((dir) => {
       const result = run(envWith(markingClaude(dir)), "", "check", copyExample(dir), "--yes");
       assert.equal(result.status, 2);
-      assert.match(result.stderr, /claude コマンドが終了値 3 で終わりました/);
+      assert.match(
+        result.stderr,
+        /claude コマンドが終了値 3 で終わりました。Claude Code が使える状態か/,
+      );
       assert.ok(result.stderr.includes(CLAUDE_CODE_ADVICE), result.stderr);
       assert.match(
         result.stderr,
@@ -81,7 +84,7 @@ describe("other errors say what to do next", () => {
       const result = run(envWith(markingClaude(dir)), "", "check", copyExample(dir));
       assert.equal(result.status, 2);
       assert.ok(result.stderr.includes(INPUT_ENDED), result.stderr);
-      assert.match(result.stderr, /止めました。もう一度実行して、質問に答えてください/);
+      assert.match(result.stderr, /止めました。もう一度実行して、聞かれたことに答えてください/);
     }),
   );
 
@@ -117,4 +120,30 @@ describe("other errors say what to do next", () => {
       );
     }),
   );
+});
+
+describe("file errors say what to do next only where it helps", () => {
+  it("does not ask about permissions when the document's content is the problem", () =>
+    inTempDir((dir) => {
+      const table = path.join(dir, "表.md");
+      writeFileSync(table, "| a | b |\n| --- | --- |\n| 1 | 2 | 3 |\n");
+      const result = run(childEnv, "", "check", table, "--no-llm");
+      assert.equal(result.status, 2);
+      assert.match(result.stderr, /見出しの行よりマスの多い行があります/);
+      assert.doesNotMatch(result.stderr, /許可/);
+    }));
+
+  it("a Lean file that cannot be kept where --lean-out says", () =>
+    inTempDir((dir) => {
+      const saved = path.join(dir, "出張規程.tadashi.json");
+      copyFileSync(examplePath("出張規程.tadashi.json"), saved);
+      const args = ["verify", saved, "--lean", process.execPath, "--lean-out", dir];
+      const result = run(childEnv, "", ...args);
+      assert.equal(result.status, 2);
+      assert.match(
+        result.stderr,
+        /用意できませんでした（.+）: .+。一時ファイルを置く場所に書き込めるか、--lean-out を付けたときはその場所に書き込めるか/,
+      );
+      assert.match(result.stderr, /（--no-lean を付けると、Lean での確認を省いて進めます）$/m);
+    }));
 });

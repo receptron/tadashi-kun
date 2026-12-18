@@ -14,7 +14,11 @@ export const createTokenizer = async (): Promise<Tokenize> => {
     (resolve, reject) => {
       kuromoji.builder({ dicPath }).build((error, built) => {
         if (error)
-          reject(new Error(`形態素解析の辞書を読めませんでした（${dicPath}）: ${error.message}`));
+          reject(
+            new Error(
+              `形態素解析の辞書を読めませんでした（${dicPath}）: ${error.message}。tadashi-kun を入れ直してください`,
+            ),
+          );
         else resolve(built);
       });
     },

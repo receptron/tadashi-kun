@@ -4,6 +4,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { LeanRun } from "../core/leanOutput.js";
+import { sentences } from "../core/sentences.js";
 import { runQuietly } from "./quietRun.js";
 
 export const LEAN_FILE_ADVICE =
@@ -87,7 +88,10 @@ const spawnLean = (leanPath: string, file: string): Promise<LeanRun> =>
 
 const preparationError = (place: string, error: unknown): Error =>
   new Error(
-    `Lean の検査用ファイルを用意できませんでした（${place}）: ${error instanceof Error ? error.message : String(error)}。${LEAN_FILE_ADVICE}`,
+    sentences(
+      `Lean の検査用ファイルを用意できませんでした（${place}）: ${error instanceof Error ? error.message : String(error)}`,
+      LEAN_FILE_ADVICE,
+    ),
     { cause: error },
   );
 

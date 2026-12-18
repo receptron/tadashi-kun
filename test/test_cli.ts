@@ -450,12 +450,18 @@ describe("saved work", () => {
         symlinkSync(path.basename(source), source);
         const asked = runCliWithInput("", "ask", state, "--no-llm");
         assert.equal(asked.status, 2);
-        assert.match(asked.stderr, /文章のファイルを読み込めません/);
+        assert.match(
+          asked.stderr,
+          /文章のファイルを読み込めません: .+（.+）。ファイルの名前と場所を確かめてください/,
+        );
         assert.doesNotMatch(asked.stdout, /捨てて/);
         const verified = runCli("verify", state, "--no-lean");
         assert.equal(verified.status, 1, verified.stderr);
         assert.match(verified.stdout, /矛盾 1:/);
-        assert.match(verified.stdout, /注意: 文章のファイルを読み込めません.*確かめていません/);
+        assert.match(
+          verified.stdout,
+          /注意: 文章のファイルを読み込めません: .+。ファイルの名前と場所を確かめてください。文章が変わったかどうかは確かめていません。/,
+        );
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }
@@ -598,7 +604,7 @@ describe("saved work", () => {
           assert.equal(result.status, 2, input);
           assert.match(
             result.stderr,
-            /保存ファイルを読み込めません: .+。ファイルの場所と、読み取りの許可を確かめてください/,
+            /保存ファイルを読み込めません: .+（.+）。ファイルの名前と場所を確かめてください/,
             input,
           );
           assert.doesNotMatch(result.stdout, /曖昧な箇所/, input);

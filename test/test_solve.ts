@@ -226,7 +226,7 @@ describe("edge cases", () => {
     const oneMore = rule("x", [], "all", [lit("Q0000")]);
     assert.throws(
       () => findWitness([fits, oneMore], NONE),
-      /検査できる大きさを超えています。条文を減らすか、文書をいくつかに分けて調べてください/,
+      /検査できる大きさを超えています。条文を減らすか、文書をいくつかに分けて、それぞれ check で調べ直してください/,
     );
     const neverApplies = [lit("Q0000", true), ...padded(SQUARE_SIDE - 1)];
     const idle = rule("r", neverApplies, "all", padded(SQUARE_SIDE - 1).map(negate));
@@ -440,7 +440,7 @@ describe("edge cases", () => {
     const ids = Array.from({ length: WIDE_PREDICATES + 1 }, (__, index) => lit(`P${index}`));
     assert.throws(
       () => findWitness([rule("r", ids, "all", [])], { id: "a", description: "", literals: [] }),
-      /扱える上限 \d+ 個を超えています。条文を減らすか、文書をいくつかに分けて調べてください/,
+      /扱える上限 \d+ 個を超えています。条文を減らすか、文書をいくつかに分けて、それぞれ check で調べ直してください/,
     );
   });
 });
