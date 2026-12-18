@@ -504,3 +504,19 @@ describe("readDocument layout when the styles or numbering decide what such a pa
       );
     }));
 });
+
+describe("readDocument layout for such a paragraph inside an empty mark", () => {
+  it("tells apart where such a paragraph inside an empty mark's place stands", () =>
+    inFolder(async (folder) => {
+      const wrapped = `<w:proofErr w:type="spellStart">${deleted()}</w:proofErr>`;
+      const [inFirst, inSecond, twice] = await Promise.all(
+        [
+          twoCells(said("甲") + wrapped, said("乙")),
+          twoCells(said("甲"), said("乙") + wrapped),
+          twoCells(said("甲") + wrapped + wrapped, said("乙")),
+        ].map(async (body) => readDocument(await wordWith(folder, body))),
+      );
+      assert.equal(inFirst?.text, inSecond?.text);
+      assert.equal(new Set([inFirst, inSecond, twice].map((reading) => reading?.layout)).size, 3);
+    }));
+});

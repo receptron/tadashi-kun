@@ -34,11 +34,18 @@ describe("partStructureDigest", () => {
     assert.equal(new Set(digests).size, edited.length + 1);
   });
 
-  it("keeps an element inside a skipped mark out without losing what follows", async () => {
-    const [plain, wrapped] = await Promise.all(
-      [BASE, `<w:proofErr><w:p/></w:proofErr>${BASE}`].map(digestOf),
+  it("counts what a mark holds, where it stands, but not the mark itself", async () => {
+    const shapes = [
+      BASE,
+      `<w:proofErr><w:p/></w:proofErr>${BASE}`,
+      `<w:proofErr><w:p/><w:p/></w:proofErr>${BASE}`,
+      `${BASE}<w:proofErr><w:p/></w:proofErr>`,
+    ];
+    const digests = await Promise.all(shapes.map(digestOf));
+    assert.equal(new Set(digests).size, shapes.length);
+    assert.equal(
+      await digestOf(`<w:proofErr><w:p/></w:proofErr>${BASE}`),
+      await digestOf(`<w:p/>${BASE}`),
     );
-    assert.equal(plain, wrapped);
-    assert.notEqual(await digestOf(`<w:proofErr/>${BASE}<w:p/>`), plain);
   });
 });

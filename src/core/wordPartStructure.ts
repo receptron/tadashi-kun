@@ -11,22 +11,20 @@ const RESAVED_MARKS = new Set([
 ]);
 
 // Every element, attribute and text of a part but the copy identifiers and those marks, so any
-// other edit to the part changes it.
+// other edit to the part changes it; what a mark holds still counts, where it stands.
 export const partStructureDigest = (part: unknown): string => {
   const tokens = lineDigest();
-  const skipped = { depth: 0 };
+  const written: boolean[] = [];
   walkXmlTree(part, {
     onOpen: (name, attributes) => {
-      if (skipped.depth > 0 || isMainElement(name, RESAVED_MARKS)) skipped.depth += 1;
-      else tokens.add(openToken(name, attributes));
+      const isMark = isMainElement(name, RESAVED_MARKS);
+      written.push(!isMark);
+      if (!isMark) tokens.add(openToken(name, attributes));
     },
     onClose: () => {
-      if (skipped.depth > 0) skipped.depth -= 1;
-      else tokens.add(">");
+      if (written.pop() === true) tokens.add(">");
     },
-    onText: (text) => {
-      if (skipped.depth === 0) tokens.add(JSON.stringify(text));
-    },
+    onText: (text) => tokens.add(JSON.stringify(text)),
   });
   return tokens.digest();
 };
