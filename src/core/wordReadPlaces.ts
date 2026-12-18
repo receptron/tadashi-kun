@@ -186,6 +186,7 @@ const recordNote = (walk: Walk, frame: Frame, attributes: Attributes, role: Stor
 };
 
 // Inside a note entry: the frames are the part's root, the entry, then what the entry holds.
+// Any text or mark counts, shown or not, so a note nothing refers to is refused unless empty.
 const markNoteContent = (walk: Walk): void => {
   const note = walk.frames.length > 2 ? walk.reading.notes.at(-1) : undefined;
   if (note !== undefined) note.holdsContent = true;
@@ -207,7 +208,8 @@ const repeatsNote = (
   return repeated;
 };
 
-// mammoth skips a deleted row whole, so a reference in it shows no note.
+// mammoth skips a deleted row whole, so a reference in it shows no note. Any properties block
+// counts, where mammoth reads the first; Word writes one, and the stricter reading refuses more.
 const markRow = (walk: Walk, frame: Frame): void => {
   if (isMain(frame.name, "tr"))
     frame.row = { referencesBefore: walk.reading.references.length, deleted: false };
