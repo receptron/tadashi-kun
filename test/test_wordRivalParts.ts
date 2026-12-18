@@ -153,7 +153,7 @@ describe("readDocumentText on rival parts mammoth resolves in other ways", () =>
       );
       assert.deepEqual(texts, ["本文", "本文"]);
     }));
-  it("refuses rivals named beside a body kept in another folder", () =>
+  it("refuses rivals named beside a body kept in another folder, one from the root", () =>
     inFolder(async (folder) => {
       const file = await wordWith(
         folder,
@@ -161,7 +161,7 @@ describe("readDocumentText on rival parts mammoth resolves in other ways", () =>
         {
           "word/sub/_rels/body.xml.rels": relationsOf([
             typed("styles", "first.xml"),
-            typed("styles", "second.xml"),
+            typed("styles", "/word/sub/second.xml"),
           ]),
           "word/sub/first.xml": emptyPart("styles"),
           "word/sub/second.xml": emptyPart("styles"),
