@@ -94,12 +94,20 @@ describe("dropsStoryText in the other story parts", () => {
     );
     assert.deepEqual(drops, [false, false, false]);
   });
-  it("refuses text in a footnote separator line, which mammoth skips", async () => {
-    const notes = (type: string): string =>
-      `<w:footnotes xmlns:w="${MAIN}"><w:footnote w:type="${type}" w:id="0">${paragraph(TEXT)}</w:footnote></w:footnotes>`;
-    assert.equal(dropsStoryText(await readWordTree(notes("separator"))), true);
-    assert.equal(dropsStoryText(await readWordTree(notes("continuationSeparator"))), true);
-    assert.equal(dropsStoryText(await readWordTree(notes("normal"))), false);
+  it("refuses text in a footnote or endnote separator line, which mammoth skips", async () => {
+    const notes = (parts: string, entry: string, type: string): string =>
+      `<w:${parts} xmlns:w="${MAIN}"><w:${entry} w:type="${type}" w:id="0">${paragraph(TEXT)}</w:${entry}></w:${parts}>`;
+    const kinds = [
+      ["footnotes", "footnote"],
+      ["endnotes", "endnote"],
+    ];
+    const types = ["separator", "continuationSeparator", "normal"];
+    const drops = await Promise.all(
+      kinds.flatMap(([parts, entry]) =>
+        types.map(async (type) => dropsStoryText(await readWordTree(notes(parts, entry, type)))),
+      ),
+    );
+    assert.deepEqual(drops, [true, true, false, true, true, false]);
   });
   it("refuses a text box picture straight in a footnote, outside its paragraphs", async () => {
     const notes = `<w:footnotes xmlns:w="${MAIN}"><w:footnote w:id="1">${paragraph("")}${picture(TEXT)}</w:footnote></w:footnotes>`;
