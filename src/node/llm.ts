@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { format } from "node:util";
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
@@ -10,6 +11,7 @@ import { apiFailureMessage, RETRY_ADVICE, UNREADABLE_ANSWER_MESSAGE } from "../c
 import { sentences } from "../core/sentences.js";
 import { classifyApiError } from "./apiErrors.js";
 import { runQuietly } from "./quietRun.js";
+import { writeError } from "./terminalWrite.js";
 
 const REFUSAL_MESSAGE = `言語モデルが回答を断りました。${RETRY_ADVICE}`;
 const detailOf = (stderr: string[]): string => {
@@ -55,8 +57,14 @@ const parseRequest = <Schema extends z.ZodType>(model: string, schema: Schema, p
     output_config: { effort: "high", format: betaZodOutputFormat(schema) },
   }) satisfies MessageCreateParamsNonStreaming;
 
+// The SDK logs to the console by default, which would pass control characters to the terminal.
+const logEscaped = (message: string, ...rest: unknown[]): void => {
+  writeError(`${format(message, ...rest)}\n`);
+};
+const SDK_LOGGER = { error: logEscaped, warn: logEscaped, info: logEscaped, debug: logEscaped };
+
 export const createApiGenerator = (model: string): GenerateJson => {
-  const client = new Anthropic({ timeout: API_TIMEOUT_MS });
+  const client = new Anthropic({ timeout: API_TIMEOUT_MS, logger: SDK_LOGGER });
   return async (schema, prompt) => {
     const response = await explainingFailure(model, () =>
       client.beta.messages.parse(parseRequest(model, schema, prompt)),
