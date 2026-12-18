@@ -165,7 +165,7 @@ describe("reading a Word file with text mammoth drops", () => {
       await assert.rejects(readDocument(file), /w:ruby/);
     }));
 
-  it("still reads a file Word wrote", () =>
+  it("reads text after an empty proofing mark", () =>
     inFolder(async (folder) => {
       const file = await wordWith(folder, paragraph(`<w:proofErr w:type="spellStart"/>${TEXT}`));
       assert.match((await readDocument(file)).text, /隠れた第2条/);
