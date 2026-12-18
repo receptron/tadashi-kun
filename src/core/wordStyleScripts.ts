@@ -126,11 +126,7 @@ export const stylesReachingText = (story: unknown): string[] => {
   walkXmlTree(story, {
     onOpen: (name, attributes) => onStoryOpen(scan, name, attributes),
     onClose: () => onStoryClose(scan),
-    onText: (text) => {
-      const parent = scan.open.at(-1);
-      if (parent !== undefined && isMainElement(parent.name, RUN) && text.trim() !== "")
-        parent.carries = true;
-    },
+    onText: () => undefined,
   });
   return [...scan.styles];
 };
