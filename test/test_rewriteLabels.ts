@@ -80,27 +80,81 @@ describe("an edit without a reason", () => {
   });
 });
 
+const skipped = (text: string, article: string, after: string): string | undefined => {
+  const result = applyRewrite(text, [change(article, after)]);
+  assert.equal(result.text, text, after);
+  return result.skipped[0]?.why;
+};
+
 describe("an echoed number, however it is spaced or repeated", () => {
-  it("keeps the old clause when only the number comes back", () => {
-    [
-      ["第3条 旧。", "第3条", "第 3 条"],
-      ["第3条 旧。", "第3条", "第3条 第3条"],
-      ["第3条 旧。", "第3条", "第 3 条　第3条"],
-      ["1. 旧。", "1.（1行目）", "1. 1."],
-    ].forEach(([text, article, after]) => {
-      const result = applyRewrite(text, [change(article, after)]);
-      assert.equal(result.text, text, after);
-      assert.deepEqual(result.skipped, [{ article, why: "直した文が空です" }], after);
-    });
+  it("keeps the old clause when only numbers come back, saying why", () => {
+    const cases: [string, string, string, string][] = [
+      ["第3条 旧。", "第3条", "第 3 条", "直した文が空です"],
+      ["第3条 旧。", "第3条", "第3条\u200B", "直した文が空です"],
+      ["前\n1. 旧。", "1.（2行目）", "1.（2行目）", "直した文が空です"],
+      ["第3条 旧。", "第3条", "第3条 第3条", "直した文が条文の番号だけです"],
+      ["第3条 旧。", "第3条", "第 3 条　第3条", "直した文が条文の番号だけです"],
+      ["第3条 旧。", "第3条", "第4条", "直した文が条文の番号だけです"],
+      ["第3条 旧。", "第3条", "第3条の2", "直した文が条文の番号だけです"],
+      ["第3条 旧。", "第3条", "第3条第3条", "直した文が条文の番号だけです"],
+      ["第3条 旧。", "第3条", "第3条 第4条", "直した文が条文の番号だけです"],
+      ["1. 旧。", "1.（1行目）", "1. 1.", "直した文で、条文の番号が二重になります"],
+      ["第3条 旧。", "第3条", "第3条 第3条 新。", "直した文で、条文の番号が二重になります"],
+      [
+        "前\n1. 旧。",
+        "1.（2行目）",
+        "1.（2行目） 1.（2行目） 新。",
+        "直した文で、条文の番号が二重になります",
+      ],
+      ["第3条 旧。", "第3条", "第\u200B3条 新。", "直した文の、条文の番号の書き方が読み取れません"],
+    ];
+    cases.forEach(([text, article, after, why]) =>
+      assert.equal(skipped(text, article, after), why, after),
+    );
   });
-  it("writes one number for a spaced or repeated echo with a text", () => {
+  it("keeps the clause when the listed line comes back unchanged", () => {
+    assert.equal(skipped("前\n1. 旧。", "1.（2行目）", "1.（2行目） 旧。"), "もとの文と同じです");
+    assert.equal(skipped("前\n旧。", "2行目", "2行目 旧。"), "もとの文と同じです");
+    assert.equal(skipped("第3条 旧。", "第3条", "旧。\u200B"), "もとの文と同じです");
+  });
+  it("writes one number for an echo followed by a text", () => {
     assert.equal(lineOf("第3条 旧。", change("第3条", "第 3 条 新。")), "第3条 新。");
-    assert.equal(lineOf("第3条 旧。", change("第3条", "第3条 第3条 新。")), "第3条 新。");
+    assert.equal(lineOf("第3条 旧。", change("第3条", "第3条\u200B 新。")), "第3条 新。");
+    assert.equal(lineOf("前\n1. 旧。", change("1.（2行目）", "1.（2行目） 新。")), "前\n1. 新。");
+    assert.equal(lineOf("前\n旧。", change("2行目", "2行目 新。")), "前\n新。");
   });
-  it("keeps a reference to the clause's own number as text", () => {
+  it("keeps a reference to the clause's own number, or another, as text", () => {
     assert.equal(
       lineOf("第3条 旧。", change("第3条", "第 3 条に定める額を払う。")),
       "第3条 第 3 条に定める額を払う。",
+    );
+    assert.equal(
+      lineOf("第3条 旧。", change("第3条", "第3条第1項を参照。")),
+      "第3条 第3条第1項を参照。",
+    );
+    assert.equal(lineOf("1. 旧。", change("1.（1行目）", "1.5倍とする。")), "1. 1.5倍とする。");
+  });
+});
+
+describe("an edit the echo rule cannot read", () => {
+  it("skips a very long run of repeated numbers without failing the other edits", () => {
+    const result = applyRewrite("1. 旧。\n第2条 旧。", [
+      change("1.（1行目）", `${"1. ".repeat(7500)}新。`),
+      change("第2条", "新。"),
+    ]);
+    assert.equal(result.text, "1. 旧。\n第2条 新。");
+    assert.deepEqual(result.skipped, [
+      { article: "1.（1行目）", why: "直した文で、条文の番号が二重になります" },
+    ]);
+  });
+  it("skips a direction override and a text that rereads as another number", () => {
+    assert.equal(
+      skipped("第3条 旧。", "第3条", "A\u202EB"),
+      "直した文に、文字として読めない記号が入っています",
+    );
+    assert.equal(
+      skipped("第3条 旧。", "第3条", "の2 本文。"),
+      "直した文では、条文の番号の読み方が変わってしまいます",
     );
   });
 });

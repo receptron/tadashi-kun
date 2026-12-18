@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { splitArticles, type Article } from "./articles.js";
+import { echoVerdict, sameHeading, visible, type EchoTarget } from "./rewriteEcho.js";
 
 export const rewriteSchema = z.object({
   changes: z.array(
@@ -41,31 +42,8 @@ const headOf = (line: Line): string => {
 };
 const markerOf = (line: Line): string => headOf(line).trim();
 
-const compact = (text: string): string => text.replace(/[\s\u3000]/g, "");
-// Line numbers move with position, so two headings match when all but the line number agree.
-const sameHeading = (a: string, b: string): boolean =>
-  a.replace(/[0-9]+行目/, "") === b.replace(/[0-9]+行目/, "");
-
-// A leading echo is this clause's own heading as the parser reads it, followed by a space or
-// the end; 「第1条に定める」 has no space and stays as text. Repeated echoes are all removed.
-const withoutEcho = (after: string, line: Line): string => {
-  const label = line.article?.label ?? "";
-  const echoes = [label, markerOf(line)].filter((echo) => echo.length > 0).map(compact);
-  const strip = (text: string): string => {
-    const trimmed = text.trim();
-    if (echoes.includes(compact(trimmed))) return "";
-    const parsed = splitArticles(trimmed)[0];
-    if (parsed === undefined || !sameHeading(parsed.label, label)) return trimmed;
-    if (!trimmed.endsWith(parsed.text)) return trimmed;
-    const head = trimmed.slice(0, trimmed.length - parsed.text.length);
-    return head.trim().length > 0 && /[\s\u3000]$/.test(head) ? strip(parsed.text) : trimmed;
-  };
-  return strip(after);
-};
-
-// Spaces and characters that show nothing (zero-width spaces, joiners) do not make a text.
-const isBlank = (text: string): boolean =>
-  text.replace(/[\s\p{Default_Ignorable_Code_Point}]/gu, "").length === 0;
+// Spaces and characters that show nothing (zero-width spaces, joiners) do not make a reason.
+const isBlank = (text: string): boolean => visible(text).length === 0;
 
 // The number and its gap stay as written; a space is added where there was none.
 const lineWith = (line: Line, after: string): string => {
@@ -89,10 +67,22 @@ const skipReason = (line: Line | undefined, count: number, proposed: string): st
   if (LINE_BREAK.test(proposed)) return "直した文が一行に収まっていません";
   if (CONTROL.test(proposed.replace(TAB_FREE, "")))
     return "直した文に、文字として読めない記号が入っています";
-  const after = withoutEcho(proposed, line);
-  if (isBlank(after)) return "直した文が空です";
-  if (after === line.article?.text) return "もとの文と同じです";
-  return relabels(line, after) ? "直した文では、条文の番号の読み方が変わってしまいます" : null;
+  const verdict = echoVerdict(proposed, targetOf(line));
+  if ("why" in verdict) return verdict.why;
+  if (visible(verdict.text) === visible(line.article?.text ?? "")) return "もとの文と同じです";
+  return relabels(line, verdict.text)
+    ? "直した文では、条文の番号の読み方が変わってしまいます"
+    : null;
+};
+
+const targetOf = (line: Line): EchoTarget => ({
+  label: line.article?.label ?? "",
+  marker: markerOf(line),
+});
+
+const acceptedText = (proposed: string, line: Line): string => {
+  const verdict = echoVerdict(proposed, targetOf(line));
+  return "text" in verdict ? verdict.text : proposed.trim();
 };
 
 // A new text can turn 「1.」 into 「1.3日」 or start with another number; the label must survive.
@@ -135,7 +125,7 @@ const addChange =
       sorted.skipped.push({ article: change.article, why: why ?? DUPLICATE_CHANGE });
       return sorted;
     }
-    const after = withoutEcho(change.after, line);
+    const after = acceptedText(change.after, line);
     sorted.accepted.set(change.article, { ...change, after, before: line.article?.text ?? "" });
     return sorted;
   };
