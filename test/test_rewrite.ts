@@ -238,6 +238,12 @@ describe("rewriteRefusal", () => {
       rewriteRefusal({ ...ready, state: checked({ formalization: broken }) }) ?? "",
       /論理式に問題がある.+formalize を実行し/,
     );
+    const unknownAndBroken: RewriteInput = {
+      ...ready,
+      status: "unknown",
+      state: checked({ formalization: broken }),
+    };
+    assert.match(rewriteRefusal(unknownAndBroken) ?? "", /記録がない/);
   });
 });
 

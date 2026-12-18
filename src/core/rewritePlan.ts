@@ -27,11 +27,11 @@ export const rewriteRefusal = (input: RewriteInput): string | null => {
     return `まだ調べていないので、書き直し案を作れません。${RUN_CHECK_FIRST}`;
   if (input.status === "changed")
     return `文章が、調べたときから変わっているので、書き直し案を作れません。${RUN_CHECK_FIRST}`;
+  if (input.status === "unknown")
+    return `保存した答えのファイル（${visibleText(input.stateName)}）には、どの文章を調べたかの記録がないので、書き直し案を作れません。そのファイルを別の場所に移してから、同じ文章のファイルを指定して check をもう一度実行してください`;
   const problems = validateFormalization(input.state.formalization);
   if (problems.length > 0)
     return `保存した論理式に問題があるので、書き直し案を作れません（${problems.join(" / ")}）。同じ文章のファイルを指定して formalize を実行し、論理式を作り直してください`;
-  if (input.status === "unknown")
-    return `保存した答えのファイル（${visibleText(input.stateName)}）には、どの文章を調べたかの記録がないので、書き直し案を作れません。そのファイルを別の場所に移してから、同じ文章のファイルを指定して check をもう一度実行してください`;
   return null;
 };
 
