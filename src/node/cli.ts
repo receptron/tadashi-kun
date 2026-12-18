@@ -44,6 +44,9 @@ import { askedBeforeFirstSend, isSendDeclined } from "./sendGate.js";
 import { textToRestore } from "../core/declineRestore.js";
 import { askStep, exitCodeFor, formalizeStep, verifyStep, type Deps, type Io } from "./pipeline.js";
 import { createTerminalIo } from "./terminal.js";
+import { CANCELLED_REWRITE_EXIT_CODE, rewriteStep, type RewriteDeps } from "./rewrite.js";
+import { countsAfter, existingOutputs, unreadableDraft, writeNewFile } from "./rewriteOutputs.js";
+import { rewriteRefusal } from "../core/rewritePlan.js";
 import { createTokenizer } from "./tokenizer.js";
 
 const STATE_SUFFIX = ".tadashi.json";
@@ -57,6 +60,7 @@ const USAGE = `使い方: tadashi-kun <コマンド> <ファイル> [オプシ�
   check <文章>        ask → formalize → verify を続けて行う（文章が変わっていなければ保存済みの答えと論理式を使い回す）
   ask <文章>          曖昧な箇所を拾って質問し、答えを保存する
   formalize <文章>    答えをもとに論理式に直し、読み方を確かめる
+  rewrite <文章>      check で集めた答えと見つかった矛盾をもとに書き直し案を作り、続けて書き直し案を check する
   verify <文章>       保存した論理式で矛盾を探し、Lean で確かめる（言語モデルは使わない）
 
 オプション:
@@ -65,11 +69,11 @@ const USAGE = `使い方: tadashi-kun <コマンド> <ファイル> [オプシ�
   --no-llm                言語モデルを使わない（ask は辞書の質問をそのまま出す。言語モデルで作り終えた質問の途中なら、その続きを聞く）
   --lean <パス>           lean コマンドの場所
   --no-lean               Lean での確認を省く
-  --lean-out <ファイル>   作った Lean のファイルを保存する
+  --lean-out <ファイル>   作った Lean のファイルを保存する（rewrite では使えない）
   --yes                   質問に最初の候補で答え、確認を「はい」にする（保存済みのものを捨てる場面では止まる）
   -h, --help              この説明を出す
 
-終了値（doctor 以外）: 0 矛盾なし（調べる規則がない場合も含む） / 1 矛盾あり / 2 エラー、Lean の検査に失敗、または check の取りやめ`;
+終了値（doctor 以外）: 0 矛盾なし（調べる規則がない場合も含む） / 1 矛盾あり / 2 エラー、Lean の検査に失敗、または check・rewrite の取りやめ`;
 
 const OPTIONS = {
   llm: { type: "string", default: "auto" },
@@ -339,17 +343,19 @@ const currentText = async (paths: Paths): Promise<string | null> => {
   }
 };
 
+type DeclinedFiles = { before: string | null; written: Written; choicesMade: number };
+
 const declined = async (
   command: Command,
   paths: Paths,
-  files: { before: string | null; written: Written; choicesMade: number },
+  files: DeclinedFiles & { nothingSent: string },
   io: Io,
 ): Promise<number> => {
   const { before, written, choicesMade } = files;
   const current = await currentText(paths);
   const restore = textToRestore({ before, lastWritten: written.text, current, choicesMade });
   if (restore !== null) await replaceFile(paths.state, restore);
-  return stopped(command, NOTHING_SENT_MESSAGE, io);
+  return stopped(command, files.nothingSent, io);
 };
 
 const runCommand = async (
@@ -357,6 +363,7 @@ const runCommand = async (
   paths: Paths,
   values: Options,
   terminal: Io,
+  nothingSent: string = NOTHING_SENT_MESSAGE,
 ): Promise<number> => {
   const before = await readStateText(paths);
   const state = parseState(paths, before);
@@ -378,8 +385,55 @@ const runCommand = async (
     return await runSteps(plan, paths, source, state, deps, written);
   } catch (error) {
     if (isSendDeclined(error))
-      return declined(command, paths, { before, written, choicesMade: choicesMade() }, io);
+      return declined(
+        command,
+        paths,
+        { before, written, choicesMade: choicesMade(), nothingSent },
+        io,
+      );
     throw error;
+  }
+};
+
+// A Lean file written beside the outputs could land on one of them; verify can write it later.
+const LEAN_OUT_IN_REWRITE =
+  "rewrite では --lean-out は使えません。書き直し案を調べたあとで、まだ使っていない名前を指定して verify を実行してください（例: tadashi-kun verify --lean-out 出張規程.確認.lean 出張規程.書き直し案.txt）";
+const RECHECK_DECLINED =
+  "やめました。書き直し案は言語モデルに送っていません。書き直し案を調べるときは、書き直し案のファイルを指定して check を実行してください。";
+
+const runRewrite = async (paths: Paths, values: Options, io: Io): Promise<number> => {
+  if (values["lean-out"] !== undefined) throw new Error(LEAN_OUT_IN_REWRITE);
+  const state = parseState(paths, await readStateText(paths));
+  const source = await readSource(sourcePath(paths, state));
+  const status = compareSource(state.sourceDigest, source.text, source.layout);
+  const stateName = path.basename(paths.state);
+  const usesModel = !values["no-llm"];
+  const refusal = rewriteRefusal({
+    state,
+    status,
+    sourceProblem: source.problem,
+    usesModel,
+    stateName,
+  });
+  if (refusal !== null) throw new Error(refusal);
+  const generate = gatedLlm(values, io);
+  if (generate === null) throw new Error("書き直し案を作るには言語モデルが要ります");
+  const deps: RewriteDeps = {
+    io,
+    generate,
+    yes: values.yes,
+    existing: existingOutputs,
+    writeNew: writeNewFile,
+    unreadable: unreadableDraft,
+    countsAfter,
+    check: (file) => runCommand("check", resolvePaths(file), values, io, RECHECK_DECLINED),
+  };
+  try {
+    return await rewriteStep({ file: source.file, text: requireText(source) }, state, deps);
+  } catch (error) {
+    if (!isSendDeclined(error)) throw error;
+    io.print(NOTHING_SENT_MESSAGE);
+    return CANCELLED_REWRITE_EXIT_CODE;
   }
 };
 
@@ -418,12 +472,14 @@ const main = async (): Promise<number> => {
     if (values.help) process.stdout.write(`${DOCTOR_USAGE}\n`);
     return values.help ? 0 : runDoctor(values, positionals.slice(1));
   }
-  if (values.help || !isCommand(command) || file === undefined) {
+  const runs = command === "rewrite" || isCommand(command);
+  if (values.help || !runs || file === undefined) {
     process.stdout.write(`${USAGE}\n`);
     return values.help ? 0 : 2;
   }
   const terminal = createTerminalIo(values.yes);
   try {
+    if (command === "rewrite") return await runRewrite(resolvePaths(file), values, terminal.io);
     return await runCommand(command, resolvePaths(file), values, terminal.io);
   } finally {
     terminal.close();
