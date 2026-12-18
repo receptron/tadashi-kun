@@ -331,11 +331,13 @@ describe("readDocument layout for a deleted mark in a note or comment", () => {
 
   it("counts each such paragraph and none a plain paragraph follows", async () => {
     const counts = await Promise.all(
-      [deleted() + deleted(), deleted() + deleted() + "<w:p/>"].map(
-        async (body) => scanCheckboxes(await readWordTree(part(body))).unmergedMarks,
-      ),
+      [
+        deleted() + deleted(),
+        deleted() + deleted() + "<w:p/>",
+        deleted() + twoCells(said("表"), said("他")) + twoCells(said("表"), said("他")),
+      ].map(async (body) => scanCheckboxes(await readWordTree(part(body))).unmergedMarks),
     );
-    assert.deepEqual(counts, [2, 0]);
+    assert.deepEqual(counts, [2, 0, 1]);
   });
 });
 
