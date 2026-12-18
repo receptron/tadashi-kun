@@ -26,8 +26,9 @@ const GAP = "[\\s\u3000]*";
 const LINE_NOTE = new RegExp(`[（(][${NUMERALS}]+行目[)）]`);
 const LEADING_LINE_LABEL = new RegExp(`^${NUMBER}${GAP}行${GAP}目(?:[\\s\u3000:：]|$)`);
 // A clause's heading, read for its numbers: 第三条の二, 第 3 条 の 2 and 第3條ノ2 are the same.
+// The parser reads only 条 as a clause, so a label is always one of these.
 const HEADING = new RegExp(
-  `^第${GAP}(${NUMBER})${GAP}([条條項号章節款目編部])((?:${GAP}[のノ]${GAP}${NUMBER})*)(?=[\\s\u3000]|$)`,
+  `^第${GAP}(${NUMBER})${GAP}([条條])((?:${GAP}[のノ]${GAP}${NUMBER})*)(?=[\\s\u3000]|$)`,
 );
 // The letters a clause number is written with (第三条の二, 2行目, 第壹條); a body has some other
 // letter. Digits, ① and brackets are not letters already. Deliberately strict: 「項目」 alone is
@@ -104,14 +105,12 @@ const itemNumber = (text: string): { key: string; length: number } | null => {
   return { key: `${open}${numberValue(digits)}${close}`, length: found[0].length };
 };
 
-// 「1.1.」 and 「①3日」 repeat an item's number; only a number ending in a dot can start a decimal
+// 「1.1.」 and 「①3日」 repeat an item's number (the parser's items are 1. 1) (1) ①); only a number ending in a dot can start a decimal
 // such as 「1.5倍」, and 「第3条に定める」 is a reference to the clause itself.
 const repeatsItemNumber = (text: string, marker: string): boolean => {
-  if (marker.length === 0 || marker.startsWith("第")) return false;
   const own = itemNumber(marker);
   const written = itemNumber(text);
-  if (own === null) return text.startsWith(marker);
-  if (written?.key !== own.key) return false;
+  if (own === null || written?.key !== own.key) return false;
   const next = text.slice(written.length);
   if (itemNumber(next)?.key === own.key) return true;
   return !(own.key.endsWith(".") && /^[0-9]/.test(next));
