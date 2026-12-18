@@ -64,6 +64,9 @@ describe("hasRepeatedNumbering", () => {
       abstract("0", level("0") + '<w:lvl w:ilvl="1" f:ilvl="0"/>'),
       abstract("0", level("0") + '<w:lvl w:ilvl="1" ilvl="0"/>'),
       abstract("0", level("0")) + '<w:abstractNum w:abstractNumId="1" f:abstractNumId="0"/>',
+      abstract("0", level(null) + level("1")),
+      abstract("0", level(null) + level("1")) + abstract("1", level(null) + level("1")),
+      abstract("0", level("0")) + `<w:x>${level("0")}</w:x>`,
     ];
     const found = await repeatedIn(shapes);
     assert.deepEqual(
