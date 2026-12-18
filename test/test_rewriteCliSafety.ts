@@ -114,10 +114,14 @@ describe("rewrite says what it did not send", () => {
       assert.doesNotMatch(run.stdout, /言語モデルには何も送っていません/);
       assert.match(run.stdout, /書き直し案: 調べ終えていないので、比べられません/);
       assert.deepEqual(bodies.map(isRewriteRequest), [true]);
-      const changed = run.stdout.lastIndexOf(NEW_ARTICLE3);
       const questions = positionsOf(run.stdout, `${SEND_ARTICLES_QUESTION} [`);
+      const lists = positionsOf(run.stdout, "ファイルから読み取った条文（");
+      const draftLine = run.stdout.indexOf(`第3条 ${NEW_ARTICLE3}\n`, lists[1]);
       assert.equal(questions.length, 2, run.stdout);
-      assert.ok(questions[0] < changed && changed < questions[1], run.stdout);
+      assert.ok(
+        questions[0] < lists[1] && lists[1] < draftLine && draftLine < questions[1],
+        run.stdout,
+      );
     }));
 });
 
