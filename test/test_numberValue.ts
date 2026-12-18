@@ -25,6 +25,9 @@ describe("numberValue reads a number written in digits or kanji", () => {
     ["拾", "10"],
     ["一万二千", "12000"],
     ["一億", "100000000"],
+    ["12万", "120000"],
+    ["一億二千万", "120000000"],
+    ["十二万三千四百五十六", "123456"],
     ["万", "10000"],
     ["②", "2"],
     ["⑳", "20"],
@@ -42,6 +45,7 @@ describe("numberValue returns anything else as written", () => {
   it("never reads two different numbers as the same", () => {
     assert.notEqual(numberValue("十二"), numberValue("二十"));
     assert.notEqual(numberValue("三"), numberValue("三十"));
+    assert.notEqual(numberValue("12万"), numberValue("2万"));
     assert.notEqual(numberValue("9007199254740992"), numberValue("9007199254740993"));
   });
 });

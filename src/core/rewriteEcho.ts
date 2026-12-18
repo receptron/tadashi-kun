@@ -23,8 +23,10 @@ const NUMBER = `[${NUMERALS}](?:[\\s\u3000]*[${NUMERALS}])*`;
 const GAP = "[\\s\u3000]*";
 // The line numbers the clause list adds, which are never part of a clause's text: in brackets
 // anywhere, or leading the text before a space or a colon.
-const LINE_NOTE = new RegExp(`[（(][${NUMERALS}]+行目[)）]`);
-const LEADING_LINE_LABEL = new RegExp(`^${NUMBER}${GAP}行${GAP}目(?:[\\s\u3000:：]|$)`);
+const LINE_NOTE = new RegExp(`[（(]第?[${NUMERALS}]+行目[)）]`);
+const LEADING_LINE_LABEL = new RegExp(
+  `^(?:第${GAP})?${NUMBER}${GAP}行${GAP}目(?:[\\s\u3000:：]|$)`,
+);
 // A clause's heading, read for its numbers: 第三条の二, 第 3 条 の 2 and 第3條ノ2 are the same.
 // The parser reads only 条 as a clause, so a label is always one of these.
 const HEADING = new RegExp(
@@ -96,23 +98,31 @@ const repeatsHeading = (text: string, label: string): boolean => {
   return own !== null && headingNumbers(text) === own;
 };
 
-// An item's number with its brackets and dot, read by value so 「01.」 is 「1.」.
-const ITEM_NUMBER = /^(\(?)([0-9]+)([.)]?)|^()([\u2460-\u2473])()/;
+// An item's number as the parser writes one: 1. 1) (1) or ①, with spaces allowed inside and the
+// number in any numeral (（一）, 01.). The style is part of the key, so 「3日」 is no item and ③ is
+// not 3.
+const ITEM_NUMBER = new RegExp(
+  `^(?:(\\()${GAP}(${NUMBER})${GAP}(\\))|(${NUMBER})${GAP}([.)])|([\u2460-\u2473]))`,
+);
 const itemNumber = (text: string): { key: string; length: number } | null => {
   const found = ITEM_NUMBER.exec(text);
   if (found === null) return null;
-  const [open, digits, close] = found[2] === undefined ? found.slice(4, 7) : found.slice(1, 4);
-  return { key: `${open}${numberValue(digits)}${close}`, length: found[0].length };
+  const [, open, inBrackets, close, bare, after, circled] = found;
+  const key =
+    circled !== undefined
+      ? `circled ${numberValue(circled)}`
+      : `${open ?? ""}${numberValue(inBrackets ?? bare)}${close ?? after}`;
+  return { key, length: found[0].length };
 };
 
-// 「1.1.」 and 「①3日」 repeat an item's number (the parser's items are 1. 1) (1) ①); only a number ending in a dot can start a decimal
-// such as 「1.5倍」, and 「第3条に定める」 is a reference to the clause itself.
+// 「1.1.」 and 「① ①3日」 repeat an item's number; only a number ending in a dot can start a
+// decimal such as 「1.5倍」, and only when nothing comes between; 「第3条に定める」 is a reference.
 const repeatsItemNumber = (text: string, marker: string): boolean => {
   const own = itemNumber(marker);
   const written = itemNumber(text);
   if (own === null || written?.key !== own.key) return false;
   const next = text.slice(written.length);
-  if (itemNumber(next)?.key === own.key) return true;
+  if (itemNumber(next.trimStart())?.key === own.key) return true;
   return !(own.key.endsWith(".") && /^[0-9]/.test(next));
 };
 
@@ -128,7 +138,7 @@ export const echoVerdict = (proposed: string, target: EchoTarget): EchoVerdict =
   const doubled =
     echoLength(rest, own) > 0 ||
     repeatsHeading(rest, own.label) ||
-    repeatsItemNumber(rest.replace(SPACES, ""), own.marker);
+    repeatsItemNumber(rest, own.marker);
   if (doubled) return { why: DOUBLED_NUMBER };
   if (!hasWords(rest)) return { why: NUMBER_ONLY };
   const original = proposed.trim();
