@@ -139,7 +139,8 @@ const opened = (frames: Frame[], name: XmlName, attributes: Attributes, role: St
   return frame;
 };
 
-// Only shown text counts: a deletion or a field's instruction is not shown in the cell anyway.
+// Only a w:t with letters counts, not a deletion's or a field's text; marks count wherever they
+// are, so a moved-away or deleted mark still refuses, which is stricter than mammoth.
 const isReadContent = (frame: Frame, text: string): boolean =>
   frame.place === "read" && isMain(frame.name, "t") && text.trim() !== "";
 

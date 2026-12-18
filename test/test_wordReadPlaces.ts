@@ -173,6 +173,35 @@ describe("dropsStoryText refuses content mammoth merges away, or a note it would
   });
 });
 
+describe("dropsStoryText passes a merged cell that shows nothing", () => {
+  const empty: Record<string, string> = {
+    "a merged cell holding only deleted text": mergedTable(
+      cell("<w:vMerge/>", "<w:p><w:del><w:r><w:delText>消した</w:delText></w:r></w:del></w:p>"),
+    ),
+    "a merged cell holding only a field's instruction": mergedTable(
+      cell(
+        "<w:vMerge/>",
+        '<w:p><w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r></w:p>',
+      ),
+    ),
+    "a merged cell holding only spaces": mergedTable(
+      cell("<w:vMerge/>", '<w:p><w:r><w:t xml:space="preserve">  </w:t></w:r></w:p>'),
+    ),
+  };
+  Object.entries(empty).forEach(([name, body]) => {
+    it(name, async () => assert.equal(await dropsIn(body), false));
+  });
+});
+
+describe("dropsStoryText refuses a run's text elements from another namespace", () => {
+  ["t", "instrText", "delText", "delInstrText"].forEach((local) => {
+    it(local, async () => {
+      const foreign = `<x:${local} xmlns:x="urn:example:other">第2条</x:${local}>`;
+      assert.equal(await dropsIn(paragraph(`<w:r>${foreign}</w:r>`)), true);
+    });
+  });
+});
+
 describe("dropsStoryText refuses text under elements mammoth ignores", () => {
   const ignored = [
     "bookmarkEnd",
