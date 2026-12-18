@@ -237,7 +237,9 @@ const formalizeRound = async (
   round: number,
 ): Promise<Formalization> => {
   if (round > MAX_REVISIONS)
-    throw new Error(`${MAX_REVISIONS} 回作り直しても読み方が決まりませんでした`);
+    throw new Error(
+      `${MAX_REVISIONS} 回作り直しても読み方が決まりませんでした。条文の書き方を見直してから、もう一度調べてください`,
+    );
   const formalization = await generate(formalizationSchema, attempt.request(feedback));
   const problems = attempt.problems(formalization);
   if (problems.length > 0)
@@ -412,7 +414,10 @@ export const verifyStep = async (state: State, deps: Deps): Promise<VerifyResult
   if (state.formalization === null)
     throw new Error("まだ論理式がありません。先に check を実行してください");
   const problems = validateFormalization(state.formalization);
-  if (problems.length > 0) throw new Error(`論理式に問題があります: ${problems.join(" / ")}`);
+  if (problems.length > 0)
+    throw new Error(
+      `論理式に問題があります: ${problems.join(" / ")}。文章のファイルを指定して formalize を実行し、論理式を作り直してください`,
+    );
   const analysis = analyze(state.formalization);
   deps.io.print("");
   describeAnalysis(state.formalization, analysis).forEach((line) => deps.io.print(line));

@@ -2,6 +2,9 @@
 // checks read exactly the elements, attributes and text that mammoth converts.
 export type XmlName = { namespace: string; local: string };
 
+const UNREADABLE_PART_MESSAGE =
+  "Word の部品を読めませんでした。Word で開いて、Word 形式のまま保存し直してから使ってください";
+
 // Word's main namespace, in the transitional and the strict form.
 export const MAIN_NAMESPACES = new Set([
   "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
@@ -41,9 +44,9 @@ export const xmlName = (name: string): XmlName => {
 };
 
 export const walkXmlTree = (node: unknown, visitor: XmlVisitor): void => {
-  if (!isRecord(node)) throw new Error("Word の部品を読めませんでした");
+  if (!isRecord(node)) throw new Error(UNREADABLE_PART_MESSAGE);
   if (node.type === "text" && typeof node.value === "string") return visitor.onText(node.value);
-  if (!isXmlElement(node)) throw new Error("Word の部品を読めませんでした");
+  if (!isXmlElement(node)) throw new Error(UNREADABLE_PART_MESSAGE);
   visitor.onOpen(xmlName(node.name), node.attributes);
   node.children.forEach((child) => walkXmlTree(child, visitor));
   visitor.onClose();

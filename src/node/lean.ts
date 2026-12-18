@@ -6,6 +6,8 @@ import path from "node:path";
 import type { LeanRun } from "../core/leanOutput.js";
 import { runQuietly } from "./quietRun.js";
 
+export const LEAN_FILE_ADVICE =
+  "一時ファイルを置く場所に書き込めるか、--lean-out を付けたときはその場所に書き込めるかを確かめてください（--no-lean を付けると、Lean での確認を省いて進めます）";
 const LEAN_TIMEOUT_MS = 5 * 60 * 1000;
 const IS_WINDOWS = process.platform === "win32";
 
@@ -83,22 +85,34 @@ const spawnLean = (leanPath: string, file: string): Promise<LeanRun> =>
     );
   });
 
+const preparationError = (place: string, error: unknown): Error =>
+  new Error(
+    `Lean の検査用ファイルを用意できませんでした（${place}）: ${error instanceof Error ? error.message : String(error)}。${LEAN_FILE_ADVICE}`,
+    { cause: error },
+  );
+
+const checkDirectory = async (): Promise<string> => {
+  const prefix = path.join(os.tmpdir(), "tadashi-kun-");
+  try {
+    return await mkdtemp(prefix);
+  } catch (error) {
+    throw preparationError(prefix, error);
+  }
+};
+
 export const runLean = async (
   leanPath: string,
   source: string,
   keepAt: string | undefined,
 ): Promise<LeanRun> => {
-  const directory = await mkdtemp(path.join(os.tmpdir(), "tadashi-kun-"));
+  const directory = await checkDirectory();
   const file = path.join(directory, "Check.lean");
   try {
     await writeFile(file, source, "utf8");
     if (keepAt) await writeFile(keepAt, source, "utf8");
     return await spawnLean(leanPath, file);
   } catch (error) {
-    throw new Error(
-      `Lean の検査用ファイルを用意できませんでした（${file}）: ${error instanceof Error ? error.message : String(error)}`,
-      { cause: error },
-    );
+    throw preparationError(file, error);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

@@ -72,7 +72,7 @@ describe("firstSatisfying", () => {
     );
     assert.throws(
       () => firstSatisfying(ids, everyAssignmentExcluded, 1),
-      /上限 1 手のうちに調べ終わりませんでした/,
+      /上限 1 手のうちに調べ終わりませんでした）。条文を減らすか、文書をいくつかに分けて調べてください/,
     );
     assert.equal(firstSatisfying(ids, everyAssignmentExcluded, STEP_LIMIT), null);
   });

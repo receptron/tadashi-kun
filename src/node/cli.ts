@@ -94,12 +94,18 @@ const readStateText = async (paths: Paths): Promise<string | null> => {
   } catch (error) {
     if (!isMissing(error)) {
       const reason = error instanceof Error ? error.message : String(error);
-      throw new Error(`保存ファイルを読み込めません: ${paths.state}（${reason}）`, {
-        cause: error,
-      });
+      throw new Error(
+        `保存ファイルを読み込めません: ${paths.state}（${reason}）。ファイルの場所と、読み取りの許可を確かめてください`,
+        {
+          cause: error,
+        },
+      );
     }
     if (paths.source === "")
-      throw new Error(`保存ファイルが見つかりません: ${paths.state}`, { cause: error });
+      throw new Error(
+        `保存ファイルが見つかりません: ${paths.state}。先に、文章のファイルを指定して check を実行してください`,
+        { cause: error },
+      );
     return null;
   }
 };
@@ -138,13 +144,25 @@ const unread = (file: string, problem: string, missing = false): SourceRead => (
 
 const readSource = async (file: string): Promise<SourceRead> => {
   try {
-    if (!statSync(file).isFile()) return unread(file, `文章のファイルではありません: ${file}`);
+    if (!statSync(file).isFile())
+      return unread(
+        file,
+        `文章のファイルではありません: ${file}。文章を保存したファイル（.txt・.docx・.pdf など）を指定してください`,
+      );
     return { file, ...(await readDocument(file)), problem: null, missing: false };
   } catch (error) {
     if (error instanceof UnreadableDocument) return unread(file, error.message);
-    if (isMissing(error)) return unread(file, `文章のファイルが見つかりません: ${file}`, true);
+    if (isMissing(error))
+      return unread(
+        file,
+        `文章のファイルが見つかりません: ${file}。ファイルの名前と場所を確かめてください`,
+        true,
+      );
     const reason = error instanceof Error ? error.message : String(error);
-    return unread(file, `文章のファイルを読み込めません: ${file}（${reason}）`);
+    return unread(
+      file,
+      `文章のファイルを読み込めません: ${file}（${reason}）。ファイルの読み取りの許可を確かめてください`,
+    );
   }
 };
 
@@ -165,7 +183,10 @@ const withSourceFile = (paths: Paths, state: State): State =>
   paths.source !== "" ? { ...state, sourceFile: path.basename(paths.source) } : state;
 
 const requireText = (source: SourceRead): string => {
-  if (source.text === null) throw new Error(source.problem ?? `文章がありません: ${source.file}`);
+  if (source.text === null)
+    throw new Error(
+      source.problem ?? `文章がありません: ${source.file}。ファイルの名前と場所を確かめてください`,
+    );
   return source.text;
 };
 

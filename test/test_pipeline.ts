@@ -302,7 +302,7 @@ describe("formalizeStep", () => {
     const io = fakeIo({ confirms: Array.from({ length: MAX_REVISIONS }, () => false), inputs: [] });
     await assert.rejects(
       formalizeStep(sourceText, emptyState("x"), deps({ io, generate })),
-      /決まりませんでした/,
+      /決まりませんでした。条文の書き方を見直してから、もう一度調べてください/,
     );
   });
 
@@ -351,6 +351,9 @@ describe("verifyStep", () => {
   it("refuses a saved formula whose assumption contradicts itself", async () => {
     const broken = formalizationOf(["A"], [], [[lit("A"), lit("A", true)]]);
     const saved = { ...emptyState("x"), formalization: broken };
-    await assert.rejects(verifyStep(saved, deps({})), /前提「assume1」が、同じ性質を/);
+    await assert.rejects(
+      verifyStep(saved, deps({})),
+      /前提「assume1」が、同じ性質を.*。文章のファイルを指定して formalize を実行し、論理式を作り直してください/,
+    );
   });
 });

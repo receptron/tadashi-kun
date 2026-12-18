@@ -7,6 +7,13 @@ import { parseClaudeOutput } from "../core/claudeOutput.js";
 import type { Prompt } from "../core/prompts.js";
 import { runQuietly } from "./quietRun.js";
 
+export const RETRY_ADVICE = "もう一度実行してください";
+const REFUSAL_MESSAGE = `言語モデルが回答を断りました。${RETRY_ADVICE}`;
+export const API_ADVICE =
+  "認証情報とインターネットへの接続を確かめてから、もう一度実行してください（tadashi-kun doctor で用意を確かめられます）";
+export const CLAUDE_CODE_ADVICE =
+  "Claude Code が使える状態か（ログインしているかなど）を確かめてから、もう一度実行してください";
+
 export const DEFAULT_MODEL = "claude-opus-5-5";
 const MAX_OUTPUT_TOKENS = 16000;
 const API_TIMEOUT_MS = 10 * 60 * 1000;
@@ -41,13 +48,13 @@ export const createApiGenerator = (model: string): GenerateJson => {
         messages: [{ role: "user", content: prompt.user }],
         output_config: { effort: "high", format: betaZodOutputFormat(schema) },
       });
-      if (response.stop_reason === "refusal") throw new Error("言語モデルが回答を断りました");
+      if (response.stop_reason === "refusal") throw new Error(REFUSAL_MESSAGE);
       if (response.parsed_output === null || response.parsed_output === undefined)
-        throw new Error("言語モデルの答えを決まった形として読めませんでした");
+        throw new Error(`言語モデルの答えを決まった形として読めませんでした。${RETRY_ADVICE}`);
       return response.parsed_output;
     } catch (error) {
       throw new Error(
-        `Claude API（${model}）の呼び出しに失敗しました: ${describeApiError(error)}`,
+        `Claude API（${model}）の呼び出しに失敗しました: ${describeApiError(error)}。${API_ADVICE}`,
         {
           cause: error,
         },
@@ -91,7 +98,9 @@ const runClaude = (input: string, model: string | null): Promise<string> =>
       code === 0
         ? resolve(stdout.join(""))
         : reject(
-            new Error(`claude コマンドが終了値 ${code} で終わりました: ${stderr.join("").trim()}`),
+            new Error(
+              `claude コマンドが終了値 ${code} で終わりました: ${stderr.join("").trim()}。${CLAUDE_CODE_ADVICE}`,
+            ),
           ),
     );
     child.stdin.end(input);
@@ -110,7 +119,9 @@ export const createClaudeGenerator =
       const result = parseClaudeOutput(schema, stdout);
       if (result.ok) return result.value;
       if (remaining <= 1)
-        throw new Error(`claude コマンドの答えを決まった形として読めませんでした: ${result.error}`);
+        throw new Error(
+          `claude コマンドの答えを決まった形として読めませんでした: ${result.error}。${RETRY_ADVICE}`,
+        );
       return attempt(remaining - 1, result.error);
     };
     return attempt(MAX_CLAUDE_ATTEMPTS, null);

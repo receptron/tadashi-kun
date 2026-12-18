@@ -1,0 +1,120 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { describe, it } from "node:test";
+import { LEAN_FILE_ADVICE } from "../src/node/lean.js";
+import { API_ADVICE, CLAUDE_CODE_ADVICE, RETRY_ADVICE } from "../src/node/llm.js";
+import { INPUT_ENDED } from "../src/node/terminal.js";
+import { envWith, inTempDir, markingClaude, SHEBANG_SKIP } from "./cliFakes.js";
+import { childEnv, cli } from "./cliRun.js";
+import { examplePath } from "./helpers.js";
+
+const CHILD_TIMEOUT_MS = 60_000;
+const UNREACHABLE_API = "http://127.0.0.1:9";
+
+const run = (env: NodeJS.ProcessEnv, input: string, ...args: string[]) =>
+  spawnSync(process.execPath, ["--import", "tsx", cli, ...args], {
+    encoding: "utf8",
+    env,
+    input,
+    timeout: CHILD_TIMEOUT_MS,
+  });
+
+const copyExample = (dir: string): string => {
+  const file = path.join(dir, "規程.txt");
+  copyFileSync(examplePath("出張規程.txt"), file);
+  return file;
+};
+
+// A claude that answers with text the program cannot read as the shape it asked for.
+const garbledClaude = (dir: string): string => {
+  const bin = path.join(dir, "bin");
+  mkdirSync(bin);
+  const script = [
+    "#!/usr/bin/env node",
+    'if (process.argv.includes("--version")) process.exit(0);',
+    'process.stdout.write("形になっていない答え");',
+  ].join("\n");
+  writeFileSync(path.join(bin, "claude"), script, { mode: 0o755 });
+  return bin;
+};
+
+describe("errors from the language model say what to do next", () => {
+  it("claude exiting with an error", SHEBANG_SKIP, () =>
+    inTempDir((dir) => {
+      const result = run(envWith(markingClaude(dir)), "", "check", copyExample(dir), "--yes");
+      assert.equal(result.status, 2);
+      assert.match(result.stderr, /claude コマンドが終了値 3 で終わりました/);
+      assert.ok(result.stderr.includes(CLAUDE_CODE_ADVICE), result.stderr);
+      assert.match(
+        result.stderr,
+        /ログインしているかなど）を確かめてから、もう一度実行してください/,
+      );
+    }),
+  );
+
+  it("claude answering in a shape that cannot be read", SHEBANG_SKIP, () =>
+    inTempDir((dir) => {
+      const result = run(envWith(garbledClaude(dir)), "", "check", copyExample(dir), "--yes");
+      assert.equal(result.status, 2);
+      assert.match(result.stderr, /claude コマンドの答えを決まった形として読めませんでした/);
+      assert.match(result.stderr, new RegExp(`。${RETRY_ADVICE}$`, "m"));
+      assert.match(result.stderr, /。もう一度実行してください/);
+    }),
+  );
+
+  it("the Claude API failing to answer", () =>
+    inTempDir((dir) => {
+      const env = { ...childEnv, ANTHROPIC_API_KEY: "x", ANTHROPIC_BASE_URL: UNREACHABLE_API };
+      const result = run(env, "", "check", copyExample(dir), "--yes", "--llm", "api");
+      assert.equal(result.status, 2);
+      assert.match(result.stderr, /Claude API（.+）の呼び出しに失敗しました/);
+      assert.ok(result.stderr.includes(API_ADVICE), result.stderr);
+      assert.match(result.stderr, /認証情報とインターネットへの接続を確かめてから/);
+    }));
+});
+
+describe("other errors say what to do next", () => {
+  it("input ending at a question", SHEBANG_SKIP, () =>
+    inTempDir((dir) => {
+      const result = run(envWith(markingClaude(dir)), "", "check", copyExample(dir));
+      assert.equal(result.status, 2);
+      assert.ok(result.stderr.includes(INPUT_ENDED), result.stderr);
+      assert.match(result.stderr, /止めました。もう一度実行して、質問に答えてください/);
+    }),
+  );
+
+  it("a missing document file", () =>
+    inTempDir((dir) => {
+      const result = run(childEnv, "", "check", path.join(dir, "無い.txt"), "--no-llm");
+      assert.equal(result.status, 2);
+      assert.match(
+        result.stderr,
+        /文章のファイルが見つかりません: .+。ファイルの名前と場所を確かめてください/,
+      );
+    }));
+
+  it("a directory given as the document", () =>
+    inTempDir((dir) => {
+      mkdirSync(path.join(dir, "フォルダ"));
+      const result = run(childEnv, "", "check", path.join(dir, "フォルダ"), "--no-llm");
+      assert.equal(result.status, 2);
+      assert.match(result.stderr, /文章のファイルではありません: .+。文章を保存したファイル/);
+    }));
+
+  it("a Lean check file that cannot be written", { skip: process.platform === "win32" }, () =>
+    inTempDir((dir) => {
+      const saved = path.join(dir, "出張規程.tadashi.json");
+      copyFileSync(examplePath("出張規程.tadashi.json"), saved);
+      const env = { ...childEnv, TMPDIR: path.join(dir, "無いフォルダ") };
+      const result = run(env, "", "verify", saved, "--lean", process.execPath);
+      assert.equal(result.status, 2);
+      assert.ok(result.stderr.includes(LEAN_FILE_ADVICE), result.stderr);
+      assert.match(
+        result.stderr,
+        /用意できませんでした（.+）: .+。一時ファイルを置く場所に書き込めるか/,
+      );
+    }),
+  );
+});

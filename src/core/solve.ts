@@ -1,6 +1,6 @@
 import type { Assumption, Formalization, Literal, Rule } from "./schema.js";
 import { fitsClauseForm, toClauses } from "./clauses.js";
-import { assertSearchable, firstSatisfying, type Assignment } from "./search.js";
+import { assertSearchable, firstSatisfying, SPLIT_ADVICE, type Assignment } from "./search.js";
 
 // Worst-case search is exponential; one step is one literal the search looks at, so this bounds
 // the search time of one call (not the preparation), and a hard input stops with a plain message.
@@ -78,7 +78,7 @@ export const findWitnessWithin = (
     return firstSatisfying(predicateIds, toClauses(rules, assumption), limitFor(predicateIds));
   if (predicateIds.length <= ENUMERABLE_PREDICATES)
     return firstByEnumeration(predicateIds, satisfiedBy(rules, assumption));
-  throw new Error("条文の条件と結論が多すぎて、検査できる大きさを超えています");
+  throw new Error(`条文の条件と結論が多すぎて、検査できる大きさを超えています。${SPLIT_ADVICE}`);
 };
 
 export const findWitness = (rules: Rule[], assumption: Assumption): Assignment | null =>

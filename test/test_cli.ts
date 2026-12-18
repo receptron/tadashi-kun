@@ -533,7 +533,11 @@ describe("saved work", () => {
       ["verify", "check", "ask"].forEach((command) => {
         const result = runCli(command, missing, "--no-lean", "--no-llm", "--yes");
         assert.equal(result.status, 2, command);
-        assert.match(result.stderr, /保存ファイルが見つかりません/, command);
+        assert.match(
+          result.stderr,
+          /保存ファイルが見つかりません: .+。先に、文章のファイルを指定して check を実行してください/,
+          command,
+        );
         assert.doesNotMatch(result.stdout, /文章のファイル/, command);
       });
     } finally {
@@ -592,7 +596,11 @@ describe("saved work", () => {
         [loop, path.join(dir, "loop.txt")].forEach((input) => {
           const result = runCli("ask", input, "--no-llm", "--yes");
           assert.equal(result.status, 2, input);
-          assert.match(result.stderr, /保存ファイルを読み込めません/, input);
+          assert.match(
+            result.stderr,
+            /保存ファイルを読み込めません: .+。ファイルの場所と、読み取りの許可を確かめてください/,
+            input,
+          );
           assert.doesNotMatch(result.stdout, /曖昧な箇所/, input);
         });
       } finally {

@@ -1,5 +1,8 @@
 import type { Literal } from "./schema.js";
 
+export const SPLIT_ADVICE =
+  "条文を減らすか、文書をいくつかに分けて調べてください（分けて調べると、分けた部分どうしにまたがる矛盾は見つけられません）";
+
 export type Assignment = Record<string, boolean>;
 
 // A clause holds when at least one of its literals holds.
@@ -36,7 +39,7 @@ const spend = (budget: Budget, cost: number): void => {
   budget.remaining -= cost;
   if (budget.remaining < 0)
     throw new Error(
-      `検査を終えられませんでした（組み合わせが多く、上限 ${budget.limit} 手のうちに調べ終わりませんでした）。文書を分けて検査すると、分けた部分どうしにまたがる矛盾は見つけられません`,
+      `検査を終えられませんでした（組み合わせが多く、上限 ${budget.limit} 手のうちに調べ終わりませんでした）。${SPLIT_ADVICE}`,
     );
 };
 
@@ -160,7 +163,7 @@ const solutionFrom = (problem: Problem, values: Values, budget: Budget): Values 
 export const assertSearchable = (predicateIds: string[]): void => {
   if (predicateIds.length > MAX_SEARCH_PREDICATES)
     throw new Error(
-      `述語が ${predicateIds.length} 個あり、扱える上限 ${MAX_SEARCH_PREDICATES} 個を超えています`,
+      `述語が ${predicateIds.length} 個あり、扱える上限 ${MAX_SEARCH_PREDICATES} 個を超えています。${SPLIT_ADVICE}`,
     );
 };
 
@@ -279,7 +282,7 @@ export const firstSatisfying = (
   } catch (error) {
     if (!(error instanceof RangeError)) throw error;
     throw new Error(
-      "検査を終えられませんでした（決めることが多く、探索が深くなりすぎました）。文書を分けて検査すると、分けた部分どうしにまたがる矛盾は見つけられません",
+      `検査を終えられませんでした（決めることが多く、探索が深くなりすぎました）。${SPLIT_ADVICE}`,
       { cause: error },
     );
   }
