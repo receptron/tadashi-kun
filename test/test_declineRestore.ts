@@ -11,6 +11,7 @@ describe("textToRestore", () => {
 
   it("leaves the file when this run wrote nothing", () => {
     assert.equal(textToRestore({ ...wrote, lastWritten: null, current: "old" }), null);
+    assert.equal(textToRestore({ ...wrote, lastWritten: null, current: null }), null);
   });
 
   it("leaves the file when someone changed it after this run's last write", () => {

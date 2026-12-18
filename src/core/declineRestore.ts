@@ -12,6 +12,4 @@ export const textToRestore = ({
   current,
   choicesMade,
 }: DeclineFiles): string | null =>
-  before !== null && lastWritten !== null && current === lastWritten && choicesMade === 0
-    ? before
-    : null;
+  lastWritten !== null && current === lastWritten && choicesMade === 0 ? before : null;
