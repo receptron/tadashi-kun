@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { droppedElements, droppedElementsMessage } from "../src/core/wordMessages.js";
+import { droppedElements } from "../src/core/wordMessages.js";
 import {
   hasUnreadTableException,
+  TABLE_EXCEPTION_MESSAGE,
   TABLE_EXCEPTION_WARNING,
 } from "../src/core/wordTableExceptions.js";
 import { readDocumentText } from "../src/node/readDocument.js";
@@ -41,6 +42,11 @@ describe("hasUnreadTableException", () => {
     const found = await Promise.all(bodies.map((body) => unreadIn(body)));
     assert.deepEqual(found, [false, false, false, false]);
     assert.equal(await unreadIn(table(exception(MARGINS)), STRICT), false);
+    const nested = "<w:tblPrExChange><w:tblPrEx><w:tblStyle/></w:tblPrEx></w:tblPrExChange>";
+    const strictRefused = await Promise.all(
+      ["<w:tblStyle/>", nested, "字"].map((inside) => unreadIn(table(exception(inside)), STRICT)),
+    );
+    assert.deepEqual(strictRefused, [true, true, true]);
   });
 
   it("refuses text, an unlisted setting, or another namespace's element in them", async () => {
@@ -90,12 +96,12 @@ describe("readDocumentText on a table with a row's exceptions", () => {
       assert.equal(text, "第1条 出張は認める\n第2条 日当は出す");
     }));
 
-  it("refuses as before when they hold anything else", () =>
+  it("refuses, naming the table, when they hold anything else", () =>
     inFolder(async (folder) => {
       const body = table(exception("<w:r><w:t>隠れた第3条</w:t></w:r>"));
       await assert.rejects(
         readDocumentText(await wordWith(folder, body)),
-        refusesWith(droppedElementsMessage(["w:tblPrEx"])),
+        refusesWith(TABLE_EXCEPTION_MESSAGE),
       );
     }));
 });

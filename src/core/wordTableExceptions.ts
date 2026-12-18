@@ -3,6 +3,9 @@ import { MAIN_NAMESPACES, walkXmlTree, type XmlName } from "./wordXmlTree.js";
 // mammoth names a Word element with the w: prefix whatever the file wrote.
 export const TABLE_EXCEPTION_WARNING = "An unrecognised element was ignored: w:tblPrEx";
 
+export const TABLE_EXCEPTION_MESSAGE =
+  "Word の表で、一部の行だけに付けた設定（w:tblPrEx）の中に、ただし君が読み取れないものがあり、Word と同じに読めるか確かめられません。元のファイルを残したまま、その表を作り直すか、PDF かテキストで保存し直してください";
+
 const EXCEPTION = "tblPrEx";
 const SIDES = ["top", "left", "start", "bottom", "right", "end"];
 

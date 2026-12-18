@@ -53,7 +53,7 @@ import {
   SETTINGS_ALTERNATE_MESSAGE,
 } from "../core/wordSettingsAlternates.js";
 import { hasUnreadShapeText, SHAPE_TEXT_MESSAGE } from "../core/wordShapes.js";
-import { hasUnreadTableException } from "../core/wordTableExceptions.js";
+import { hasUnreadTableException, TABLE_EXCEPTION_MESSAGE } from "../core/wordTableExceptions.js";
 import { hasStyledScript, STYLED_SCRIPT_MESSAGE } from "../core/wordStyles.js";
 import {
   readWordPart,
@@ -149,7 +149,7 @@ const REPEATED_PROPERTIES: PartCheck = {
 };
 
 const TABLE_EXCEPTION_DROPPED: PartCheck = {
-  problem: droppedElementsMessage(["w:tblPrEx"]),
+  problem: TABLE_EXCEPTION_MESSAGE,
   checkboxes: NO_CHECKBOXES,
 };
 
