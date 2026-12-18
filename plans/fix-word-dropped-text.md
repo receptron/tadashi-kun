@@ -1,42 +1,32 @@
-# Word: refuse text mammoth drops without a warning (#59)
+# Word で mammoth が警告なしに捨てる場所の文字を止める（#59）
 
-## Problem
+## 何が起きているか
 
-mammoth warns about elements it does not know, and tadashi-kun stops on those warnings. But it
-silently drops two other kinds of content: the contents of elements it ignores (bookmark start,
-proofing marks, run and paragraph properties, …), and children its reader does not look at
-(anything but `w:sdtContent` in a content control, an anchor outside a drawing, …). Characters
-written straight into a paragraph instead of a `w:t` are dropped too. A crafted file can hide a
-clause in any of these places, and tadashi-kun reads on without it.
+mammoth は、知らない要素には警告を出し、ただし君はその警告で止まる。けれども、次の二つは警告なしに捨てる。
 
-## Rule (what is permitted)
+- 無視すると決めている要素（しおりの始まり・校正の印・文字や段落の書式の指定など）の中身
+- 読み取りで見ない子（内容コントロールの中身以外、図形の外に置いた `wp:anchor` の中など）
 
-`src/core/wordReadPlaces.ts` walks each story part (body, footnotes, endnotes, comments) as
-mammoth's own XML reader gives it. Instead of listing bad places, it lists where mammoth reads:
+段落の中に `w:t` で包まずに直接書いた文字も捨てる。細工したファイルでは、こうした場所に条文を隠せて、ただし君はそれを抜いたまま読み進める。`main` で、issue に挙げた五つの例がどれも抜けることを確かめた。
 
-- the Word elements whose every child mammoth's body reader reads (paragraph, run, link, table,
-  row, cell, insertion, move-to, smart tag, custom XML, object, drawing, picture, text box content,
-  content-control content, and the old-style shapes it follows);
-- in a content control, only its content; in alternate content, only the fallback;
-- text only inside `w:t`, `w:instrText`, `w:delText` and `w:delInstrText`;
-- a deletion and a move's old place, which mammoth drops on purpose, as Word does not show them as
-  text;
-- a drawing's placement numbers;
-- Word's own branch of alternate content, which the alternate-content check already compares with
-  mammoth's.
+## 決まり（許す場所を挙げる）
 
-Any other non-blank text, and any `w:sym` in a place mammoth does not read, is refused. This
-rejects some files Word would show, on purpose: what is not listed fails closed.
+`src/core/wordReadPlaces.ts` は、本文・脚注・文末脚注・コメントの部品を、mammoth 自身の XML の読み取りと同じ形で順にたどる。捨てられる場所を挙げるのではなく、mammoth が読む場所を挙げる。
 
-## Order
+- mammoth の本文の読み取りが、子をすべて読む Word の要素（段落・文字のまとまり・リンク・表・行・マス・挿入・移動先・スマートタグ・独自の XML・埋め込み・図・絵・テキストボックスの中身・内容コントロールの中身、mammoth がたどる古い形の図形）
+- 内容コントロールでは中身だけ、互換のための書き分けでは古い版向けの書き分けだけ
+- 文字は `w:t`・`w:instrText`・`w:delText`・`w:delInstrText` の中だけ
+- 削除と移動元は、Word も今の文字として出さないので、mammoth が捨ててよい
+- 図形の置き場所の数字
+- 互換のための書き分けの、Word が読む側の書き分け（Word が読む側と mammoth が読む側が同じかは、別の確かめで比べている）
 
-The check runs after mammoth's own warnings, so a file with, say, ruby keeps the message that names
-`w:ruby`.
+これ以外の場所にある空白でない文字と、mammoth が読まない場所にある `w:sym` は止める。挙げていない場所は止まる側に倒すので、Word なら出す文字を持つファイルも、わざと止める。
 
-## Tests
+## 順番
 
-- `test/test_wordReadPlaces.ts`: each permitted place passes, and each dropped place from the issue
-  (plus properties, content-control properties, a field mark, text inside `w:t`, alternate content
-  outside both branches) is refused; the message order; a file Word writes still reads.
-- Every real Word file the suite has, plus a local folder of real-world files, reads or is refused
-  exactly as before.
+この確かめは mammoth の警告を見たあとに行う。ルビなどを含むファイルは、`w:ruby` と名前を挙げる今までの知らせのままになる。
+
+## 試験
+
+- `test/test_wordReadPlaces.ts`: 許す場所はどれも通ること、issue の五つの例と、書式の指定・内容コントロールの指定・フィールドの印・`w:t` の中・どちらの書き分けの外も止まること、知らせの順番、Word が書く形のファイルは読めること。
+- 試験にある実際の Word ファイルと、手元の実際の Word ファイルは、どれも変える前と同じに読めるか、同じに止まる。
