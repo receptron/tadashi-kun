@@ -105,8 +105,15 @@ const refusePartialPdf = async (pdf: PdfDocument): Promise<void> => {
   if (scanned.length > 0) throw new DocumentProblem(scannedPagesMessage(scanned));
 };
 
+// pdf.js warns on the console with names taken from the file, past the escaping terminal writer.
+const PDF_ERRORS_ONLY = 0;
+
 const pdfText = async (bytes: Uint8Array): Promise<string> => {
-  const pdf = await getDocumentProxy(bytes, { cMapUrl: CMAP_DIRECTORY, cMapPacked: true });
+  const pdf = await getDocumentProxy(bytes, {
+    cMapUrl: CMAP_DIRECTORY,
+    cMapPacked: true,
+    verbosity: PDF_ERRORS_ONLY,
+  });
   try {
     await refusePartialPdf(pdf);
     const { text } = await extractText(pdf, { mergePages: true });

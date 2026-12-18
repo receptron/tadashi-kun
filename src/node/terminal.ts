@@ -1,6 +1,8 @@
 import { createInterface, type Interface } from "node:readline/promises";
 import { parseYesNo } from "../core/reply.js";
+import { terminalText } from "../core/terminalText.js";
 import type { Io } from "./pipeline.js";
+import { writeOut } from "./terminalWrite.js";
 
 const OTHER_OPTION = "その他（自分で書く）";
 
@@ -20,7 +22,7 @@ const INTERRUPTED_EXIT_CODE = 130;
 // readline rejects with an English "Aborted with Ctrl+D" when the terminal closes its input.
 const askTerminal = async (readline: Interface, prompt: string): Promise<string> => {
   try {
-    return await readline.question(prompt);
+    return await readline.question(terminalText(prompt));
   } catch (error) {
     throw new Error(INPUT_ENDED, { cause: error });
   }
@@ -34,7 +36,7 @@ const createAsk = (readline: Interface): Ask => {
   if (isInteractive()) return (prompt) => askTerminal(readline, prompt);
   const lines = readline[Symbol.asyncIterator]();
   return async (prompt) => {
-    process.stdout.write(prompt);
+    writeOut(prompt);
     const next = await lines.next();
     if (next.done === true) throw new Error(INPUT_ENDED);
     return String(next.value);
@@ -43,7 +45,7 @@ const createAsk = (readline: Interface): Ask => {
 
 const chooseInteractively = async (ask: Ask, options: string[]): Promise<string> => {
   const all = [...options, OTHER_OPTION];
-  all.forEach((option, index) => process.stdout.write(`    ${index + 1}. ${option}\n`));
+  all.forEach((option, index) => writeOut(`    ${index + 1}. ${option}\n`));
   const reply = await ask("  番号を選んでください: ");
   const choice = parseChoice(reply, all);
   if (choice === null) return chooseInteractively(ask, options);
@@ -54,7 +56,7 @@ const chooseInteractively = async (ask: Ask, options: string[]): Promise<string>
 const confirmInteractively = async (ask: Ask, message: string): Promise<boolean> => {
   const answer = parseYesNo(await ask(`${message} [Y/n]: `));
   if (answer !== null) return answer;
-  process.stdout.write("  y か n で答えてください。\n");
+  writeOut("  y か n で答えてください。\n");
   return confirmInteractively(ask, message);
 };
 
@@ -63,7 +65,7 @@ const confirmInteractively = async (ask: Ask, message: string): Promise<boolean>
 // On Windows the console already sends Ctrl+C to every process in it, and kill(0) would end this
 // one with code 1 (which means "contradiction found"), so only POSIX passes it on.
 const interrupt = (): void => {
-  process.stdout.write("\n");
+  writeOut("\n");
   try {
     if (process.platform !== "win32") process.kill(0, "SIGINT");
   } finally {
@@ -77,7 +79,7 @@ export const createTerminalIo = (assumeYes: boolean): { io: Io; close: () => voi
     : createInterface({ input: process.stdin, output: process.stdout, terminal: isInteractive() });
   readline?.on("SIGINT", interrupt);
   const ask = readline === null ? null : createAsk(readline);
-  const print = (line: string) => process.stdout.write(`${line}\n`);
+  const print = (line: string) => writeOut(`${line}\n`);
   const io: Io = {
     print,
     choose: async (__question, options) => {

@@ -162,3 +162,13 @@ describe("tadashi-kun doctor choosing as check does", SHEBANG_ONLY, () => {
       assert.match(fallback.stdout, /broken-lean を動かせませんでした/);
     }));
 });
+
+describe("tadashi-kun doctor on what Lean answers", SHEBANG_ONLY, () => {
+  it("shows control characters in Lean's answer as their codes", () =>
+    withFakes("Lean (version 3.4.2)\u001b[2K", 0, (fakes) => {
+      const result = doctor(fakes, false, "--lean", path.join(fakes.dir, "lean"));
+      assert.equal(result.status, 2, result.stdout);
+      assert.ok(result.stdout.includes("3.4.2)<U+001B>[2K"), result.stdout);
+      assert.ok(!result.stdout.includes("\u001b"), result.stdout);
+    }));
+});
