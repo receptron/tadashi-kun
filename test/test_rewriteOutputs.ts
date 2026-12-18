@@ -55,6 +55,17 @@ describe("rewrite outputs", () => {
       if (formalization === null) throw new Error("the example has a formula");
       save({ formalizing: { formalization, sectionsDone: 1, sectionCount: 2 } });
       assert.equal(await countsAfter(file, text), null);
+      save({ sourceDigest: undefined });
+      assert.equal(await countsAfter(file, text), null, "no record of which text was checked");
+      const unknownPredicate = {
+        ...formalization,
+        rules: formalization.rules.map((rule) => ({
+          ...rule,
+          when: [{ predicate: "nowhere", negated: false }],
+        })),
+      };
+      save({ formalization: unknownPredicate });
+      assert.equal(await countsAfter(file, text), null, "a formula naming an unknown predicate");
       assert.equal(await countsAfter(path.join(dir, "none.json"), text), null);
     }));
 

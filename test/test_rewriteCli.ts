@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { splitArticles } from "../src/core/articles.js";
+import { renderedLine, splitArticles } from "../src/core/articles.js";
 import { sourceDigest } from "../src/core/sourceChange.js";
 import { readDocument } from "../src/node/readDocument.js";
 import {
@@ -49,6 +49,11 @@ describe("rewrite, from a finished check to a checked rewrite", () => {
         JSON.stringify(checkedState()),
       );
       assert.ok(bodies[0].includes("書き直しを手伝う校閲者"), "the rewrite is asked first");
+      const firstUser = JSON.stringify(splitArticles(SOURCE).map(renderedLine).join("\n")).slice(
+        1,
+        -1,
+      );
+      assert.ok(bodies[0].includes(firstUser), "the rendered article list is sent");
       assert.ok(bodies[0].includes(SAVED.answers[0].answer));
       assert.ok(bodies[0].includes("矛盾 1:"), "the conflict found by the check is sent");
       const preview = run.stdout.indexOf("ファイルから読み取った条文（5 件）:");

@@ -84,9 +84,12 @@ describe("rewrite says what it did not send", () => {
   it("shows the articles before the first question and sends nothing on a no", () =>
     withRewrite({ state: checkedState(), extra: [], input: "n\n" }, (run, bodies) => {
       assert.equal(run.status, 2, run.stderr);
-      const preview = run.stdout.indexOf("ファイルから読み取った条文");
-      const question = run.stdout.indexOf("この条文を言語モデルに送って");
-      assert.ok(preview >= 0 && question > preview, run.stdout);
+      const lastClause = run.stdout.indexOf("  第5条 日帰りの出張の旅費は支給する。");
+      const notice = run.stdout.indexOf(
+        "この条文と、質問への答え、見つかった矛盾を言語モデルに送ります",
+      );
+      const question = run.stdout.indexOf("この条文を言語モデルに送って進めますか？ [Y/n]:");
+      assert.ok(lastClause >= 0 && lastClause < notice && notice < question, run.stdout);
       assert.match(run.stdout, /やめました。言語モデルには何も送っていません。/);
       assert.deepEqual(bodies, []);
     }));
