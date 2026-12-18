@@ -6,6 +6,7 @@ export type EchoVerdict = { text: string } | { why: string };
 
 export const EMPTY_TEXT = "直した文が空です";
 const NUMBER_ONLY = "直した文が条文の番号だけです";
+const LINE_NOTE_IN_TEXT = "直した文に、条文の一覧の行番号（「（2行目）」など）が入っています";
 const DOUBLED_NUMBER = "直した文で、条文の番号が二重になります";
 const UNREADABLE_NUMBER = "直した文の、条文の番号の書き方が読み取れません";
 
@@ -13,13 +14,19 @@ const INVISIBLE = /\p{Default_Ignorable_Code_Point}/gu;
 const LEADING_GAP = /^[\s\p{Default_Ignorable_Code_Point}]+/u;
 const SPACE_FIRST = /^[\s\u3000]/;
 const SPACE_LAST = /[\s\u3000]$/;
-// No clause text runs this many numbers before its words, so the check stops there.
-const MAX_HEADINGS = 8;
+// The line numbers the clause list adds, which are never part of a clause's text.
+const LINE_NOTE = /[（(][0-9]+行目[)）]/;
+// Every way a number is written in a clause; what is left must hold a word.
+const NUMBER_TOKENS =
+  /第[0-9一二三四五六七八九十百千]+[条項号章節款目](の[0-9一二三四五六七八九十]+)*|[0-9]+行目|[（(][0-9]+[)）]|[\u2460-\u24FF\u3251-\u325F\u32B1-\u32BF]|[0-9]+/g;
+const FULL_WIDTH_DIGIT = /[０-９]/g;
 
 // Characters that show nothing are left out of every decision, so they cannot hide a number.
 export const visible = (text: string): string => text.replace(INVISIBLE, "").trim();
+// Full-width digits read as the same number; each maps to one character, so lengths agree.
+const narrowDigits = (text: string): string =>
+  text.replace(FULL_WIDTH_DIGIT, (digit) => String.fromCharCode(digit.charCodeAt(0) - 0xfee0));
 
-const isLineNumber = (label: string): boolean => label.includes("行目");
 // Line numbers move with position, so two headings match when all but the line number agree.
 export const sameHeading = (a: string, b: string): boolean =>
   a.replace(/[0-9]+行目/, "") === b.replace(/[0-9]+行目/, "");
@@ -48,24 +55,29 @@ const parsedEcho = (text: string, target: EchoTarget): number => {
 const echoLength = (text: string, target: EchoTarget): number =>
   exactEcho(text, target) || parsedEcho(text, target);
 
-const isNumbersOnly = (text: string, depth = 0): boolean => {
-  if (text === "") return depth > 0;
-  if (depth >= MAX_HEADINGS) return true;
-  const parsed = splitArticles(text)[0];
-  if (parsed === undefined || isLineNumber(parsed.label)) return false;
-  return isNumbersOnly(parsed.text.trim(), depth + 1);
-};
+const hasWords = (text: string): boolean => /\p{L}/u.test(text.replace(NUMBER_TOKENS, ""));
+
+// 「1.1.」 and 「①①」 repeat an item's number with no space; 「1.5倍」 is a decimal, and
+// 「第3条に定める」 a reference to the clause itself.
+const repeatsItemNumber = (text: string, marker: string): boolean =>
+  marker.length > 0 &&
+  !marker.startsWith("第") &&
+  text.startsWith(marker) &&
+  !/^[0-9]/.test(text.slice(marker.length));
 
 // Permits a text whose own number, if written, comes once and exactly, followed by words;
 // anything else is skipped with a reason rather than guessed at.
 export const echoVerdict = (proposed: string, target: EchoTarget): EchoVerdict => {
-  const shown = visible(proposed);
-  const echo = echoLength(shown, target);
+  const own = { label: narrowDigits(target.label), marker: narrowDigits(target.marker) };
+  const shown = narrowDigits(visible(proposed));
+  const echo = echoLength(shown, own);
   const rest = shown.slice(echo).trim();
   if (rest === "") return { why: EMPTY_TEXT };
-  if (isNumbersOnly(rest)) return { why: NUMBER_ONLY };
-  if (echoLength(rest, target) > 0) return { why: DOUBLED_NUMBER };
+  if (LINE_NOTE.test(rest)) return { why: LINE_NOTE_IN_TEXT };
+  if (echoLength(rest, own) > 0 || repeatsItemNumber(rest, own.marker))
+    return { why: DOUBLED_NUMBER };
+  if (!hasWords(rest)) return { why: NUMBER_ONLY };
   const original = proposed.trim();
-  if (!original.startsWith(shown.slice(0, echo))) return { why: UNREADABLE_NUMBER };
+  if (!narrowDigits(original).startsWith(shown.slice(0, echo))) return { why: UNREADABLE_NUMBER };
   return { text: original.slice(echo).replace(LEADING_GAP, "") };
 };

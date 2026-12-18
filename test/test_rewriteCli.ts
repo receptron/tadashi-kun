@@ -57,7 +57,10 @@ describe("rewrite, from a finished check to a checked rewrite", () => {
         -1,
       );
       assert.ok(bodies[0].includes(firstUser), "the rendered article list is sent");
-      assert.ok(bodies[0].includes(SAVED.answers[0].answer));
+      SAVED.answers.forEach(({ question, answer }) => {
+        assert.ok(bodies[0].includes(question), question);
+        assert.ok(bodies[0].includes(answer), answer);
+      });
       assert.ok(bodies[0].includes("矛盾 1:"), "the conflict found by the check is sent");
       const preview = run.stdout.indexOf("ファイルから読み取った条文（5 件）:");
       const sent = run.stdout.indexOf(
