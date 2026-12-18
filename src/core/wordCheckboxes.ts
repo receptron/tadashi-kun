@@ -92,8 +92,6 @@ type Frame = {
   readable: boolean;
   // Children met directly inside this element that may appear only once.
   seenOnce: string[];
-  // A paragraph whose mark is deleted closed here, and no ordinary paragraph has followed it yet.
-  awaitsParagraph: boolean;
   inInstruction: boolean;
   inText: boolean;
 };
@@ -386,7 +384,6 @@ const newFrame = (
     skipped,
     unwritten: parent?.unwritten === true || isUnwritten(element, attributes, parent),
     seenOnce: [],
-    awaitsParagraph: false,
     ...enclosing(element, skipped, parent),
   };
 };
@@ -609,8 +606,7 @@ const storyOf = (scan: CheckboxScan): Frame | undefined =>
 const onStoryClose = (scan: CheckboxScan, frame: Frame): void => {
   if (isMainElement(frame.name, STORIES) && scan.fields.some((field) => field.story === frame))
     refuse(scan, FIELD_SHAPE_MESSAGE);
-  if (frame.awaitsParagraph && scan.carries.carriedPast.has(frame))
-    refuse(scan, DELETED_MARK_MESSAGE);
+  if (scan.carries.carriedPast.has(frame)) refuse(scan, DELETED_MARK_MESSAGE);
 };
 
 const onDeletedMark = (scan: CheckboxScan, element: Name): void => {
@@ -650,7 +646,6 @@ const onClose = (scan: CheckboxScan): void => {
     refuse(scan, ALTERNATE_STRUCTURE_MESSAGE);
   onStoryClose(scan, frame);
   onCarryClose(scan.carries, frame, scan.deletedMarks.has(frame), parent);
-  if (scan.deletedMarks.has(frame) && parent !== undefined) parent.awaitsParagraph = true;
   if (frame.box?.kind === "content") count(scan, frame.box);
   const shown = frame.shown;
   if (shown !== undefined && (shown.runs > 1 || shown.chars > 1)) refuse(scan);

@@ -21,7 +21,7 @@ export type CarryTracker<Frame extends object> = {
   carriedPast: WeakSet<Frame>;
 };
 
-type Framed = { name: XmlName; awaitsParagraph: boolean };
+type Framed = { name: XmlName };
 const PARAGRAPH = new Set(["p"]);
 
 export const newCarryTracker = <Frame extends object>(): CarryTracker<Frame> => ({
@@ -52,13 +52,12 @@ export const onCarryClose = <Frame extends Framed>(
 
 const QUIET_SIBLINGS = new Set(["bookmarkStart", "bookmarkEnd", "proofErr"]);
 
-// Ends a story's wait for a paragraph at this child, and says whether carried content moves past it.
+// Whether opening this child of a story sends content still being carried past where it lands.
 export const movesPastStory = <Frame extends Framed>(
   tracker: CarryTracker<Frame>,
   child: XmlName,
   parent?: Frame,
 ): boolean => {
-  if (parent?.awaitsParagraph !== true || isMainElement(child, QUIET_SIBLINGS)) return false;
-  parent.awaitsParagraph = false;
+  if (parent === undefined || isMainElement(child, QUIET_SIBLINGS)) return false;
   return !isMainElement(child, PARAGRAPH) && tracker.carriedPast.has(parent);
 };
