@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { styleScripts, stylesReachingText } from "../src/core/wordStyleScripts.js";
+import {
+  isPlainStyleId,
+  scriptReachesText,
+  styleScripts,
+  stylesReachingText,
+} from "../src/core/wordStyleScripts.js";
 import { STYLED_SCRIPT_MESSAGE } from "../src/core/wordStyles.js";
 import { readDocumentText } from "../src/node/readDocument.js";
 import { readWordTree } from "../src/node/wordParts.js";
@@ -219,6 +224,62 @@ describe("stylesReachingText on a run naming its style twice", () => {
       ],
     );
   });
+});
+
+describe("style ids matched by their spelling", () => {
+  const MAX = 253;
+  it("matches only an id of a bounded length without whitespace or control characters", () => {
+    const plain = ["FootnoteReference", "a3", "脚注参照", "A".repeat(MAX)];
+    const odd = ["", "A B", "A\u2028B", "A\u0085B", "A\tB", "A\u0000B", "A".repeat(MAX + 1)];
+    assert.deepEqual(
+      plain.map(isPlainStyleId),
+      plain.map(() => true),
+    );
+    assert.deepEqual(
+      odd.map(isPlainStyleId),
+      odd.map(() => false),
+    );
+  });
+
+  it("treats a scripted style or a base with an odd id as reaching everything", async () => {
+    const shapes = [
+      `<w:style w:type="character" w:styleId="A\u2028B">${SUPER}</w:style>`,
+      style("character", "A".repeat(MAX + 1)),
+      `<w:style w:type="character">${SUPER}</w:style>`,
+      style("character", "S") + style("character", "T", '<w:basedOn w:val="S "/>'),
+    ];
+    const found = await Promise.all(shapes.map((inside) => scriptsOf(inside)));
+    assert.deepEqual(
+      found.map(({ everywhere }) => everywhere),
+      shapes.map(() => true),
+    );
+    assert.deepEqual(await scriptsOf(style("character", "A".repeat(MAX))), {
+      everywhere: false,
+      characterStyles: ["A".repeat(MAX)],
+    });
+    const plainBase = style("character", "S") + style("character", "T", '<w:basedOn w:val="S"/>');
+    assert.equal((await scriptsOf(plainBase)).everywhere, false);
+    const noScript = await scriptsOf(
+      style("character", "T", '<w:basedOn w:val="S "/><w:rPr><w:b/></w:rPr>'),
+    );
+    assert.equal(noScript.everywhere, false);
+  });
+
+  it("counts a run naming an odd id as reaching any scripted style", () => {
+    assert.equal(scriptReachesText(["S"], ["S"]), true);
+    assert.equal(scriptReachesText(["S"], ["T"]), false);
+    assert.equal(scriptReachesText(["S"], ["S\u2028"]), true);
+    assert.equal(scriptReachesText([], ["S\u2028"]), false);
+    assert.equal(scriptReachesText([], []), false);
+  });
+
+  it("refuses a run whose style is spelled with a character XML may rewrite", () =>
+    inFolder(async (folder) => {
+      const file = await wordWith(folder, BODY(run("<w:t>2</w:t>", "FootnoteReference&#x2028;")), {
+        "word/styles.xml": NOTE_STYLES,
+      });
+      await assert.rejects(readDocumentText(file), refusesWith(STYLED_SCRIPT_MESSAGE));
+    }));
 });
 
 describe("readDocumentText on a style with a script", () => {

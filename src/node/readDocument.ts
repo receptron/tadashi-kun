@@ -53,7 +53,7 @@ import {
   SETTINGS_ALTERNATE_MESSAGE,
 } from "../core/wordSettingsAlternates.js";
 import { hasUnreadShapeText, SHAPE_TEXT_MESSAGE } from "../core/wordShapes.js";
-import { styleScripts, stylesReachingText } from "../core/wordStyleScripts.js";
+import { scriptReachesText, styleScripts, stylesReachingText } from "../core/wordStyleScripts.js";
 import { STYLED_SCRIPT_MESSAGE } from "../core/wordStyles.js";
 import {
   readWordPart,
@@ -228,8 +228,7 @@ const mergeChecks = (earlier: PartCheck, part: PartCheck): PartCheck => ({
 
 // mammoth reads a script only from a run's own formatting, so a styled one would read as plain.
 const withStyledScripts = (found: PartCheck): PartCheck => {
-  const texts = new Set(found.textStyles ?? []);
-  const reached = (found.scriptedStyles ?? []).some((style) => texts.has(style));
+  const reached = scriptReachesText(found.scriptedStyles ?? [], found.textStyles ?? []);
   return found.problem === null && reached ? { ...found, problem: STYLED_SCRIPT_MESSAGE } : found;
 };
 

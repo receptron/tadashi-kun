@@ -56,12 +56,18 @@ const onStylesOpen = (scan: StylesScan, name: XmlName, attributes: Record<string
   scan.open.push(current);
 };
 
+// Word ignores a longer style id, and XML can spell whitespace or a control character in a value
+// more than one way, so only an id free of both is matched by its spelling.
+const MAX_STYLE_ID_LENGTH = 253;
+const PLAIN_ID = new RegExp(`^[^\\s\\p{C}\\u0085\\u2028\\u2029]{1,${MAX_STYLE_ID_LENGTH}}$`, "u");
+export const isPlainStyleId = (id: string): boolean => PLAIN_ID.test(id);
+
 const isNarrow = (entry: StyleEntry): boolean =>
   entry.types.length > 0 &&
   entry.types.every((type) => type === "character") &&
   !entry.isDefault &&
   entry.ids.length > 0 &&
-  entry.ids.every((id) => id !== "");
+  entry.ids.every(isPlainStyleId);
 
 // Styles with a script and every style whose chain of bases reaches one, each visited once.
 const reachingScript = (entries: StyleEntry[]): Set<StyleEntry> => {
@@ -97,8 +103,10 @@ export const styleScripts = (styles: unknown): StyleScripts => {
     onText: () => undefined,
   });
   const reached = [...reachingScript(scan.entries)];
+  const oddBase = scan.entries.some((entry) => !entry.parents.every(isPlainStyleId));
   return {
-    everywhere: scan.loose || reached.some((entry) => !isNarrow(entry)),
+    everywhere:
+      scan.loose || reached.some((entry) => !isNarrow(entry)) || (oddBase && reached.length > 0),
     characterStyles: [...new Set(reached.flatMap((entry) => entry.ids))],
   };
 };
@@ -147,4 +155,10 @@ export const stylesReachingText = (story: unknown): string[] => {
     onText: () => undefined,
   });
   return [...scan.styles];
+};
+
+// A run naming an id that cannot be matched by its spelling might name any scripted style.
+export const scriptReachesText = (scriptedStyles: string[], textStyles: string[]): boolean => {
+  const scripted = new Set(scriptedStyles);
+  return textStyles.some((id) => scripted.has(id) || (!isPlainStyleId(id) && scripted.size > 0));
 };
