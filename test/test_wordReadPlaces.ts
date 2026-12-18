@@ -226,6 +226,14 @@ describe("reading a Word file with text mammoth drops", () => {
       await assert.rejects(readDocument(file), refusesWith(DROPPED_TEXT_MESSAGE));
     }));
 
+  it("refuses a comments part written as a list of footnotes, which mammoth does not read", () =>
+    inFolder(async (folder) => {
+      const notes = `<w:footnotes xmlns:w="${MAIN}"><w:footnote w:id="1">${paragraph(TEXT)}</w:footnote></w:footnotes>`;
+      const body = paragraph('<w:r><w:commentReference w:id="1"/></w:r>');
+      const file = await wordWith(folder, body, { "word/comments.xml": notes });
+      await assert.rejects(readDocument(file), refusesWith(DROPPED_TEXT_MESSAGE));
+    }));
+
   it("refuses it when a later part is clean", () =>
     inFolder(async (folder) => {
       const notes = `<w:footnotes xmlns:w="${MAIN}"><w:footnote w:id="1">${paragraph("")}</w:footnote></w:footnotes>`;
