@@ -1,4 +1,5 @@
 import { sentences } from "../core/sentences.js";
+import { ATTRIBUTE_TWINS_MESSAGE, hasAttributeTwins } from "../core/wordAttributeTwins.js";
 import { readFile, stat } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import JSZip from "jszip";
@@ -142,6 +143,8 @@ type PartCheck = {
 export const CDATA_MESSAGE =
   "Word ファイルの中に、変換の道具が読み飛ばす書き方（CDATA）の文字があって読めません。Word で開いて保存し直してから使ってください";
 
+const ATTRIBUTE_TWINS: PartCheck = { problem: ATTRIBUTE_TWINS_MESSAGE, checkboxes: NO_CHECKBOXES };
+
 const REPEATED_PROPERTIES: PartCheck = {
   problem: REPEATED_PROPERTIES_MESSAGE,
   checkboxes: NO_CHECKBOXES,
@@ -152,6 +155,7 @@ const storyCheck =
   (role: StoryRole) =>
   async (xml: string): Promise<PartCheck> => {
     const tree = await readWordTree(xml);
+    if (hasAttributeTwins(tree)) return ATTRIBUTE_TWINS;
     if (hasRepeatedProperties(tree)) return REPEATED_PROPERTIES;
     if (hasHiddenText(tree)) return { problem: HIDDEN_TEXT_MESSAGE, checkboxes: NO_CHECKBOXES };
     // mammoth's reader drops CDATA text, which Word reads.
@@ -184,6 +188,7 @@ const SETTINGS_ALTERNATE: PartCheck = {
 
 const stylesCheck = async (xml: string): Promise<PartCheck> => {
   const tree = await readWordTree(xml);
+  if (hasAttributeTwins(tree)) return ATTRIBUTE_TWINS;
   if (hasSettingsAlternate(tree)) return SETTINGS_ALTERNATE;
   if (hasRepeatedProperties(tree)) return REPEATED_PROPERTIES;
   if (hasHiddenText(tree)) return { problem: HIDDEN_STYLE_MESSAGE, checkboxes: NO_CHECKBOXES };
@@ -194,6 +199,7 @@ const stylesCheck = async (xml: string): Promise<PartCheck> => {
 // mammoth reads list numbering from this part and no text.
 const numberingCheck = async (xml: string): Promise<PartCheck> => {
   const tree = await readWordTree(xml);
+  if (hasAttributeTwins(tree)) return ATTRIBUTE_TWINS;
   if (hasSettingsAlternate(tree)) return SETTINGS_ALTERNATE;
   if (hasRepeatedProperties(tree)) return REPEATED_PROPERTIES;
   return { problem: null, checkboxes: NO_CHECKBOXES };
