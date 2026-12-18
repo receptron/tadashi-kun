@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { scanCheckboxes } from "../src/core/wordCheckboxes.js";
 import { carriesReadContent } from "../src/core/wordDeletedMarks.js";
+import { sourceDigest } from "../src/core/sourceChange.js";
 import { DELETED_MARK_MESSAGE } from "../src/core/wordMessages.js";
 import { readDocument, readDocumentText } from "../src/node/readDocument.js";
 import { readWordTree } from "../src/node/wordParts.js";
@@ -119,7 +120,7 @@ describe("readDocument layout around a deleted mark no plain paragraph follows",
       assert.equal(new Set(layouts).size, shapes.length);
     }));
 
-  it("records each such paragraph by where it sits, before a table too", () =>
+  it("records a part holding such a paragraph wherever it sits and however many", () =>
     inFolder(async (folder) => {
       const cells = (first: string, second: string): string =>
         `<w:tbl><w:tblGrid><w:gridCol/><w:gridCol/></w:tblGrid><w:tr><w:tc>${said("☑ 出張")}${first}</w:tc><w:tc>${said("☐ 宿泊")}${second}</w:tc></w:tr></w:tbl><w:p/>`;
@@ -134,15 +135,17 @@ describe("readDocument layout around a deleted mark no plain paragraph follows",
           cells("", ""),
         ].map(layoutOf),
       );
-      assert.notEqual(inFirst, inSecond);
-      const marks = (layout: string): number =>
-        layout.split("\n").filter((line) => line.startsWith("deleted-mark ")).length;
-      assert.deepEqual([inFirst, twice, beforeTable, plainTable].map(marks), [1, 2, 1, 0]);
+      assert.equal(new Set([inFirst, inSecond, twice, beforeTable, plainTable]).size, 5);
+      assert.doesNotMatch(plainTable, /deleted-mark/);
     }));
 
   it("keeps the layout of a deleted mark a plain paragraph follows as it was", () =>
     inFolder(async (folder) => {
       const before = await readDocument(await wordWith(folder, `${said("本文")}<w:p/>`));
+      assert.equal(
+        sourceDigest(before.text, before.layout),
+        "articles-cyrb53-v2:9e470e210cca9;layout-cyrb53-v1:188fdd7fca0a13",
+      );
       const joined = await readDocument(
         await wordWith(folder, `${said("本文")}${deleted()}<w:p/>`),
       );
@@ -210,5 +213,64 @@ describe("readDocument layout when a deleted mark no plain paragraph follows mov
         assert.equal(text, "旧本文");
         assert.doesNotMatch(layout ?? "", /deleted-mark/);
       });
+    }));
+});
+
+describe("readDocument layout when offsetting edits hide where a deleted mark moved", () => {
+  const box = (text: string): string => control(said(`☐ ${text}`));
+  const row = (cells: string[], properties = ""): string =>
+    `<w:tr>${properties}${cells.map((inside) => `<w:tc>${inside}</w:tc>`).join("")}</w:tr>`;
+  const table = (rows: string): string =>
+    `<w:tbl><w:tblGrid><w:gridCol/><w:gridCol/></w:tblGrid>${rows}</w:tbl><w:p/>`;
+  const second = box("乙") + "<w:p/>";
+  const pairs = [
+    [
+      table(row([said("甲") + deleted(), second], "<w:trPr/>")),
+      table(row([said("甲"), `<w:tcPr/>${deleted()}${second}`])),
+    ],
+    [
+      table(row([box("甲") + deleted() + control(said("乙")) + "<w:p/>", said("丙")])),
+      table(row([`<w:tcPr/>${deleted()}${box("甲")}${control(said("乙"))}<w:p/>`, said("丙")])),
+    ],
+  ];
+  it("changes when properties offset a move across cells or past a box", () =>
+    inFolder(async (folder) => {
+      const readings = await Promise.all(
+        pairs.map(async (pair) =>
+          Promise.all(pair.map(async (body) => readDocument(await wordWith(folder, body)))),
+        ),
+      );
+      readings.forEach(([before, after]) => {
+        assert.equal(before?.text, after?.text);
+        assert.notEqual(before?.layout, after?.layout);
+      });
+    }));
+
+  it("changes when the paragraph moves to the other displayed note", () =>
+    inFolder(async (folder) => {
+      const reference = (id: number): string => `<w:r><w:footnoteReference w:id="${id}"/></w:r>`;
+      const body = `<w:p><w:r><w:t>本文</w:t></w:r>${reference(1)}${reference(2)}</w:p>`;
+      const note = (id: number, inside: string): string =>
+        `<w:footnote w:id="${id}">${inside}</w:footnote>`;
+      const shown = (text: string): string => control(said(text)) + "<w:p/>";
+      const footnotes = (entries: string): Record<string, string> => ({
+        "word/footnotes.xml": `<w:footnotes xmlns:w="${MAIN}">${entries}</w:footnotes>`,
+      });
+      const before = await readDocument(
+        await wordWith(
+          folder,
+          body,
+          footnotes(note(1, deleted() + shown("甲")) + note(2, shown("乙"))),
+        ),
+      );
+      const after = await readDocument(
+        await wordWith(
+          folder,
+          body,
+          footnotes(note(2, deleted() + shown("乙")) + note(1, shown("甲"))),
+        ),
+      );
+      assert.equal(before.text, after.text);
+      assert.notEqual(before.layout, after.layout);
     }));
 });

@@ -1,3 +1,4 @@
+import { partStructureDigest } from "../core/wordPartStructure.js";
 import { sentences } from "../core/sentences.js";
 import { readFile, stat } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
@@ -163,7 +164,7 @@ const storyCheck =
     return {
       problem,
       checkboxes: tally,
-      unmergedMarks: unmergedMarks.map((place) => `${role}:${place}`),
+      unmergedMarks: unmergedMarks > 0 ? [`${role}:${partStructureDigest(tree)}`] : [],
       mergesRows: hasRowMerge(tree),
       dropsText: story.dropsText,
       references: story.references,
@@ -290,7 +291,7 @@ const wordHtml = (bytes: Uint8Array, forLayout: boolean) =>
   );
 
 // mammoth drops a deleted-mark paragraph no plain paragraph follows, where Word may still show an
-// empty line, so where each one sat joins the layout; a layout without any stays as it was.
+// empty line; its place cannot be named in mammoth's layout, so the whole part's structure joins it.
 const withUnmergedMarks = (layout: string, marks: string[]): string =>
   marks.length === 0 ? layout : [layout, ...marks.map((mark) => `deleted-mark ${mark}`)].join("\n");
 

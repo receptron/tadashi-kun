@@ -176,7 +176,7 @@ describe("scanCheckboxes tally", () => {
     assert.deepEqual(await scanXml(xml), {
       problem: null,
       tally: { ticked: 3, clear: 2 },
-      unmergedMarks: [],
+      unmergedMarks: 0,
     });
   });
 });

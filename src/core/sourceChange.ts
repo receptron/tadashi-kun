@@ -30,6 +30,8 @@ const cyrb53 = (text: string): number => {
   return TWO_TO_32 * (high & HIGH_LANE_MASK) + (low >>> 0);
 };
 
+export const shortDigest = (text: string): string => cyrb53(text).toString(HEX_RADIX);
+
 const LAYOUT_PREFIX = "layout-cyrb53-v1:";
 const PART_SEPARATOR = ";";
 
