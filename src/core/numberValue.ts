@@ -36,21 +36,22 @@ const digitByDigit = (characters: string[]): string | null => {
 
 // The coefficient read so far, or null when the next unit counts once (十 alone is ten). Big
 // integers, so 一億二千万 and longer keep every digit; 12万 reads its coefficient whole.
-type UnitRead = { total: bigint; section: bigint; coefficient: bigint | null };
-const START: UnitRead = { total: 0n, section: 0n, coefficient: null };
+// A section is null until a digit or a small unit is read, so 0千万 is zero and 万 alone is one 万.
+type UnitRead = { total: bigint; section: bigint | null; coefficient: bigint | null };
+const START: UnitRead = { total: 0n, section: null, coefficient: null };
 const TEN = 10n;
 
 const readUnit = (sum: UnitRead, character: string): UnitRead => {
   const small = SMALL_UNITS[character];
   if (small !== undefined) {
-    const section = sum.section + (sum.coefficient ?? 1n) * BigInt(small);
+    const section = (sum.section ?? 0n) + (sum.coefficient ?? 1n) * BigInt(small);
     return { ...sum, section, coefficient: null };
   }
   const large = LARGE_UNITS[character];
   if (large !== undefined) {
-    const omitted = sum.coefficient === null && sum.section === 0n;
-    const counted = omitted ? 1n : sum.section + (sum.coefficient ?? 0n);
-    return { total: sum.total + counted * BigInt(large), section: 0n, coefficient: null };
+    const omitted = sum.coefficient === null && sum.section === null;
+    const counted = omitted ? 1n : (sum.section ?? 0n) + (sum.coefficient ?? 0n);
+    return { total: sum.total + counted * BigInt(large), section: null, coefficient: null };
   }
   const digit = BigInt(digitOf(character) ?? 0);
   return { ...sum, coefficient: (sum.coefficient ?? 0n) * TEN + digit };
@@ -64,7 +65,7 @@ const isNumeral = (character: string): boolean =>
 // 二十三, 三百五, 一万二千: digits counted by the units after them.
 const byUnits = (characters: string[]): string => {
   const read = characters.reduce(readUnit, START);
-  return String(read.total + read.section + (read.coefficient ?? 0n));
+  return String(read.total + (read.section ?? 0n) + (read.coefficient ?? 0n));
 };
 
 const circledValue = (text: string): string | null => {
