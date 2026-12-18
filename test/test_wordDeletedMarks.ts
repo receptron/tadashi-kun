@@ -457,3 +457,37 @@ describe("readDocument layout when only the body holds such a paragraph", () => 
       assert.equal(new Set(readings.map((reading) => reading.layout)).size, readings.length);
     }));
 });
+
+describe("readDocument layout when the styles or numbering decide what such a paragraph is", () => {
+  const markedCell = (properties: string): string =>
+    `<w:tbl><w:tblGrid><w:gridCol/></w:tblGrid><w:tr><w:tc>${said("甲")}<w:p><w:pPr>${properties}<w:rPr><w:del w:id="1" w:author="a"/></w:rPr></w:pPr></w:p></w:tc></w:tr></w:tbl><w:p/>`;
+  const numbering = (format: string): string =>
+    `<w:numbering xmlns:w="${MAIN}"><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:numFmt w:val="${format}"/><w:lvlText w:val="%1."/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>`;
+  const styles = (name: string): string =>
+    `<w:styles xmlns:w="${MAIN}"><w:style w:type="paragraph" w:styleId="X"><w:name w:val="${name}"/></w:style></w:styles>`;
+  const pairs: [string, Record<string, string>[]][] = [
+    [
+      '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>',
+      ["decimal", "bullet"].map((format) => ({ "word/numbering.xml": numbering(format) })),
+    ],
+    [
+      '<w:pStyle w:val="X"/>',
+      ["Normal", "heading 1"].map((name) => ({ "word/styles.xml": styles(name) })),
+    ],
+  ];
+
+  it("changes when only the numbering or the styles change", () =>
+    inFolder(async (folder) => {
+      await Promise.all(
+        pairs.map(async ([properties, parts]) => {
+          const [first, second] = await Promise.all(
+            parts.map(async (part) =>
+              readDocument(await wordWith(folder, markedCell(properties), part)),
+            ),
+          );
+          assert.equal(first?.text, second?.text);
+          assert.notEqual(first?.layout, second?.layout);
+        }),
+      );
+    }));
+});

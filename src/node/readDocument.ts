@@ -193,7 +193,11 @@ const stylesCheck = async (xml: string): Promise<PartCheck> => {
   if (hasRepeatedProperties(tree)) return REPEATED_PROPERTIES;
   if (hasHiddenText(tree)) return { problem: HIDDEN_STYLE_MESSAGE, checkboxes: NO_CHECKBOXES };
   const problem = hasStyledScript(tree) ? STYLED_SCRIPT_MESSAGE : null;
-  return { problem, checkboxes: NO_CHECKBOXES };
+  return {
+    problem,
+    checkboxes: NO_CHECKBOXES,
+    structures: [`styles:${partStructureDigest(tree)}`],
+  };
 };
 
 // mammoth reads list numbering from this part and no text.
@@ -201,7 +205,11 @@ const numberingCheck = async (xml: string): Promise<PartCheck> => {
   const tree = await readWordTree(xml);
   if (hasSettingsAlternate(tree)) return SETTINGS_ALTERNATE;
   if (hasRepeatedProperties(tree)) return REPEATED_PROPERTIES;
-  return { problem: null, checkboxes: NO_CHECKBOXES };
+  return {
+    problem: null,
+    checkboxes: NO_CHECKBOXES,
+    structures: [`numbering:${partStructureDigest(tree)}`],
+  };
 };
 
 // Comments first, so a box there is named as such before a count elsewhere could balance it.
@@ -294,8 +302,8 @@ const wordHtml = (bytes: Uint8Array, forLayout: boolean) =>
   );
 
 // mammoth drops a deleted-mark paragraph no plain paragraph follows, where Word may still show an
-// empty line. Where it shows depends on every story, not only the one holding it, so each story's
-// whole structure joins the layout; a layout without such a paragraph stays as it was.
+// empty line. Where and as what it shows depends on every story, the styles and the numbering, so
+// each of those parts' whole structure joins the layout; a layout without one stays as it was.
 const withUnmergedMarks = (layout: string, marks: string[], structures: string[]): string =>
   marks.length === 0
     ? layout
