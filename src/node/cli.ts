@@ -45,7 +45,7 @@ import { textToRestore } from "../core/declineRestore.js";
 import { askStep, exitCodeFor, formalizeStep, verifyStep, type Deps, type Io } from "./pipeline.js";
 import { createTerminalIo } from "./terminal.js";
 import { CANCELLED_REWRITE_EXIT_CODE, rewriteStep, type RewriteDeps } from "./rewrite.js";
-import { countsAfter, existingOutputs, newFileWriter, unreadableDraft } from "./rewriteOutputs.js";
+import { countsAfter, existingOutputs, unreadableDraft, writeNewFile } from "./rewriteOutputs.js";
 import { rewriteRefusal } from "../core/rewritePlan.js";
 import { createTokenizer } from "./tokenizer.js";
 
@@ -422,7 +422,7 @@ const runRewrite = async (paths: Paths, values: Options, io: Io): Promise<number
     generate,
     yes: values.yes,
     existing: existingOutputs,
-    writeNew: await newFileWriter(source.file),
+    writeNew: writeNewFile,
     unreadable: unreadableDraft,
     countsAfter,
     check: (file) => runCommand("check", resolvePaths(file), values, io, RECHECK_DECLINED),

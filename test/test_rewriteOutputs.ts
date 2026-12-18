@@ -9,7 +9,7 @@ import {
   countsAfter,
   existingOutputs,
   unreadableDraft,
-  newFileWriter,
+  writeNewFile,
 } from "../src/node/rewriteOutputs.js";
 import { checkedState } from "./rewriteCliRun.js";
 
@@ -31,8 +31,7 @@ describe("rewrite outputs", () => {
       await assert.rejects(existingOutputs([path.join(there, "under-a-file")]), {
         code: "ENOTDIR",
       });
-      const writeNew = await newFileWriter(there);
-      await assert.rejects(writeNew(there, "new"), { code: "EEXIST" });
+      await assert.rejects(writeNewFile(there, "new"), { code: "EEXIST" });
     }));
 
   it("counts only a finished check of exactly this rewrite", () =>

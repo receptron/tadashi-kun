@@ -57,6 +57,37 @@ describe("rewrite, from a finished check to a checked rewrite", () => {
     }));
 });
 
+describe("rewrite checks the rewritten text itself", () => {
+  const question = {
+    id: "q1",
+    articles: ["第3条"],
+    kind: "missing_subject",
+    question: "事前に申請するのは誰ですか？",
+    options: ["出張する社員", "上長"],
+    reason: "申請する人が書かれていない",
+  };
+  it("asks about the changed clause, saves the answer, and counts the question", () =>
+    withRewrite(
+      {
+        state: checkedState(),
+        replies: { ...DEFAULT_REPLIES, questions: { questions: [question] } },
+        input: "1\n",
+      },
+      (run, bodies) => {
+        assert.equal(run.status, 0, run.stderr);
+        const asked = bodies.find(
+          (body) =>
+            !body.includes("書き直しを手伝う校閲者") &&
+            !body.includes("論理式のデータに直す担当者"),
+        );
+        assert.ok(asked?.includes(NEW_ARTICLE3), "the question request reads the rewritten clause");
+        const saved = readFileSync(path.join(run.dir, "規程.書き直し案.tadashi.json"), "utf8");
+        assert.ok(saved.includes('"answer": "出張する社員"'), saved);
+        assert.ok(run.stdout.includes("  書き直し案: 質問 1 個、矛盾 0 件"), run.stdout);
+      },
+    ));
+});
+
 describe("rewrite stops before sending anything when it cannot help", () => {
   it("without a finished check, says to run check first", () =>
     withRewrite({ state: null }, (run, bodies) => {

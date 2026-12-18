@@ -16,8 +16,9 @@ const REWRITE = "規程.書き直し案.txt";
 const TABLE = "規程.変更点.md";
 const REWRITE_STATE = "規程.書き直し案.tadashi.json";
 const STOPPED = /前に作ったファイルがあるので止めました（.+）。手で直したものは名前を変え/;
-const PRIVATE = 0o600;
-const SHARED = 0o077;
+const OWNER_READ_WRITE = 0o600;
+const READ_ONLY = 0o444;
+const GROUP_READABLE = 0o640;
 const read = (dir: string, name: string): string => readFileSync(path.join(dir, name), "utf8");
 const isRewriteRequest = (body: string): boolean => body.includes("書き直しを手伝う校閲者");
 
@@ -100,16 +101,35 @@ describe("rewrite says what it did not send", () => {
     }));
 });
 
-describe("rewrite keeps a private document private", () => {
-  it("creates every output no more readable than the document", (context) => {
+describe("rewrite creates its outputs for the owner only", () => {
+  const ownerOnly = (dir: string) =>
+    [REWRITE, TABLE, REWRITE_STATE].forEach((name) => {
+      const mode = statSync(path.join(dir, name)).mode & 0o777;
+      assert.equal(mode, OWNER_READ_WRITE, `${name} is ${mode.toString(8)}`);
+    });
+  it("from a private document", (context) => {
     if (process.platform === "win32") return context.skip("POSIX permission bits only");
-    const privately = (dir: string) => chmodSync(path.join(dir, "規程.txt"), PRIVATE);
+    const privately = (dir: string) => chmodSync(path.join(dir, "規程.txt"), OWNER_READ_WRITE);
     return withRewrite({ state: checkedState(), prepare: privately }, (run) => {
       assert.equal(run.status, 0, run.stderr);
-      [REWRITE, TABLE, REWRITE_STATE].forEach((name) => {
-        const mode = statSync(path.join(run.dir, name)).mode & 0o777;
-        assert.equal(mode & SHARED, 0, `${name} is ${mode.toString(8)}`);
-      });
+      ownerOnly(run.dir);
     });
+  });
+  it("from a read-only or group-readable document, and the check still saves its answers", (context) => {
+    if (process.platform === "win32") return context.skip("POSIX permission bits only");
+    return Promise.all(
+      [READ_ONLY, GROUP_READABLE].map((mode) =>
+        withRewrite(
+          { state: checkedState(), prepare: (dir) => chmodSync(path.join(dir, "規程.txt"), mode) },
+          (run) => {
+            assert.equal(run.status, 0, run.stderr);
+            ownerOnly(run.dir);
+            const saved = readFileSync(path.join(run.dir, REWRITE_STATE), "utf8");
+            assert.ok(saved.includes('"formalization"'), saved);
+            assert.ok(run.stdout.includes("書き直し案: 質問 0 個、矛盾 0 件"), run.stdout);
+          },
+        ),
+      ),
+    ).then(() => undefined);
   });
 });
