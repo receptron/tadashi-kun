@@ -223,4 +223,16 @@ describe("rewrite when the model finds nothing to change, or a rewrite already e
       );
       assert.equal(existsSync(path.join(run.dir, "規程.変更点.md")), false);
     }));
+
+  it("reports a conflict the rewrite still has", () =>
+    withRewrite(
+      {
+        state: checkedState(),
+        replies: { ...DEFAULT_REPLIES, formalization: SAVED.formalization },
+      },
+      (run) => {
+        assert.equal(run.status, 1, run.stderr);
+        assert.ok(run.stdout.includes("  書き直し案: 質問 0 個、矛盾 1 件"), run.stdout);
+      },
+    ));
 });
