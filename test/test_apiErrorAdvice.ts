@@ -9,15 +9,23 @@ import { childEnv, cli } from "./cliRun.js";
 import { examplePath } from "./helpers.js";
 
 const OK_STATUS = 200;
+const UNAUTHORIZED_STATUS = 401;
+const RATE_LIMITED_STATUS = 429;
+
+const apiError = (type: string) => ({ type: "error", error: { type, message: "x" } });
 const CHILD_TIMEOUT_MS = 60_000;
 
 // An API that answers every request with the same well-formed message.
-const answeringServer = (message: Record<string, unknown>): Promise<Server> =>
+const answeringServer = (message: Record<string, unknown>, status = OK_STATUS): Promise<Server> =>
   new Promise((resolve) => {
     const server = createServer((request, response) => {
       request.resume();
       request.on("end", () => {
-        response.writeHead(OK_STATUS, { "content-type": "application/json" });
+        // x-should-retry keeps the SDK from waiting and retrying a refused request.
+        response.writeHead(status, {
+          "content-type": "application/json",
+          "x-should-retry": "false",
+        });
         response.end(JSON.stringify(message));
       });
     });
@@ -63,8 +71,12 @@ const stderrOfCheck = async (port: number): Promise<string> => {
   }
 };
 
-const withServer = async (answer: Record<string, unknown>, body: (stderr: string) => void) => {
-  const server = await answeringServer(answer);
+const withServer = async (
+  answer: Record<string, unknown>,
+  body: (stderr: string) => void,
+  status = OK_STATUS,
+) => {
+  const server = await answeringServer(answer, status);
   try {
     body(await stderrOfCheck(portOf(server)));
   } finally {
@@ -88,4 +100,29 @@ describe("answers the API gives that are not failures of the request", () => {
       );
       assert.doesNotMatch(stderr, /呼び出しに失敗しました|接続/);
     }));
+});
+
+describe("API failures that already say how to fix them", () => {
+  it("an authentication failure says how to log in, and nothing more", () =>
+    withServer(
+      apiError("authentication_error"),
+      (stderr) => {
+        assert.match(
+          stderr,
+          /API の認証に失敗しました（`ant auth login` か ANTHROPIC_API_KEY を確認してください）$/m,
+        );
+        assert.doesNotMatch(stderr, /接続/);
+      },
+      UNAUTHORIZED_STATUS,
+    ));
+
+  it("a rate limit says to wait, and nothing more", () =>
+    withServer(
+      apiError("rate_limit_error"),
+      (stderr) => {
+        assert.match(stderr, /API の利用上限に達しました。少し待ってからやり直してください$/m);
+        assert.doesNotMatch(stderr, /接続/);
+      },
+      RATE_LIMITED_STATUS,
+    ));
 });

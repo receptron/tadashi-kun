@@ -87,7 +87,10 @@ describe("errors from the language model say what to do next", () => {
       assert.equal(result.status, 2);
       assert.match(result.stderr, /Claude API（.+）の呼び出しに失敗しました/);
       assert.ok(result.stderr.includes(API_ADVICE), result.stderr);
-      assert.match(result.stderr, /認証情報とインターネットへの接続を確かめてから/);
+      assert.match(
+        result.stderr,
+        /認証情報とインターネットへの接続を確かめてから、もう一度実行してください（tadashi-kun doctor --llm api で用意を確かめられます）$/m,
+      );
     }));
 });
 
