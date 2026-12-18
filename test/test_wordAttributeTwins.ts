@@ -5,6 +5,7 @@ import { readDocumentText } from "../src/node/readDocument.js";
 import { partHasAttributeTwins } from "../src/node/wordAttributeNames.js";
 import { inFolder, MAIN, refusesWith, wordWith } from "./wordFiles.js";
 
+const BODY = "<w:p><w:r><w:t>本文</w:t></w:r></w:p>";
 const STRICT = "http://purl.oclc.org/ooxml/wordprocessingml/main";
 const TWIN_PAIRS: [string, string][] = [
   [MAIN, STRICT],
@@ -138,6 +139,44 @@ describe("readDocumentText on twin attributes outside the body", () => {
             refusesWith(ATTRIBUTE_TWINS_MESSAGE),
           ),
         ),
+      );
+    }));
+});
+
+describe("readDocumentText on twin attributes in the files that point to the parts", () => {
+  const PACKAGE = "http://schemas.openxmlformats.org/package/2006/relationships";
+  const OFFICE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+  const packageRelationships = (target: string): Record<string, string> => ({
+    "_rels/.rels": `<Relationships xmlns="${PACKAGE}"><Relationship Id="rId1" Type="${OFFICE}/officeDocument" ${target}/></Relationships>`,
+  });
+  const storyRelationships = (target: string): Record<string, string> => ({
+    "word/_rels/document.xml.rels": `<Relationships xmlns="${PACKAGE}"><Relationship Id="rId9" Type="${OFFICE}/hyperlink" ${target} TargetMode="External"/></Relationships>`,
+  });
+  const contentTypes = (extension: string): Record<string, string> => ({
+    "[Content_Types].xml": `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml" ${extension}/></Types>`,
+  });
+  const files = [
+    [packageRelationships, 'Target="word/document.xml"', 'p:Target="word/document.xml"'],
+    [storyRelationships, 'Target="https://a.example/"', 'p:Target="https://b.example/"'],
+    [contentTypes, "", 'p:Extension="bin"'],
+  ] as const;
+
+  it("refuses an undeclared prefix that mammoth reads as the same name, in either order", () =>
+    inFolder(async (folder) => {
+      await Promise.all(
+        files.flatMap(([file, plain, twin]) => [
+          ...[`${plain} ${twin}`, `${twin} ${plain}`].map(async (attributes) =>
+            assert.rejects(
+              readDocumentText(await wordWith(folder, BODY, file(attributes))),
+              refusesWith(ATTRIBUTE_TWINS_MESSAGE),
+            ),
+          ),
+          (async () =>
+            assert.equal(
+              await readDocumentText(await wordWith(folder, BODY, file(plain))),
+              "本文",
+            ))(),
+        ]),
       );
     }));
 });

@@ -58,6 +58,7 @@ import { hasUnreadShapeText, SHAPE_TEXT_MESSAGE } from "../core/wordShapes.js";
 import { hasStyledScript, STYLED_SCRIPT_MESSAGE } from "../core/wordStyles.js";
 import {
   readWordPart,
+  relationshipsPath,
   readWordTree,
   refuseHeavyParts,
   type WordPartPaths,
@@ -216,12 +217,27 @@ const partChecks = (paths: WordPartPaths): [string, (xml: string) => Promise<Par
   [paths.numbering, numberingCheck],
 ];
 
+// mammoth also reads these to find the parts, link targets and file types.
+const PACKAGE_RELATIONSHIPS = "_rels/.rels";
+const metadataPaths = (paths: WordPartPaths): string[] => [
+  "[Content_Types].xml",
+  ...[paths.mainDocument, paths.footnotes, paths.endnotes, paths.comments].map(relationshipsPath),
+];
+
+const metadataHasTwins = async (zip: JSZip, paths: string[]): Promise<boolean> =>
+  paths.reduce<Promise<boolean>>(async (found, path) => {
+    const entry = zip.file(path);
+    return (await found) || (entry !== null && partHasAttributeTwins(await readWordPart(entry)));
+  }, Promise.resolve(false));
+
 // One part at a time, so only one part's text is held while it is checked.
 const checkWordParts = async (bytes: Uint8Array): Promise<PartCheck> => {
   const zip = await JSZip.loadAsync(bytes);
   await refuseHeavyParts(zip);
-  const checks = partChecks(await wordPartPaths(bytes));
-  return checks.reduce<Promise<PartCheck>>(
+  if (await metadataHasTwins(zip, [PACKAGE_RELATIONSHIPS])) return ATTRIBUTE_TWINS;
+  const paths = await wordPartPaths(bytes);
+  if (await metadataHasTwins(zip, metadataPaths(paths))) return ATTRIBUTE_TWINS;
+  return partChecks(paths).reduce<Promise<PartCheck>>(
     async (found, [path, check]) => {
       const earlier = await found;
       const entry = zip.file(path);
