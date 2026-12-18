@@ -40,6 +40,7 @@ import {
   losesCellMerging,
 } from "../core/wordMessages.js";
 import { wordLayoutDocument } from "../core/wordLayoutTree.js";
+import { shortDigest } from "../core/sourceChange.js";
 import { hasCdataSection } from "../core/xmlCdata.js";
 import {
   DROPPED_TEXT_MESSAGE,
@@ -187,6 +188,11 @@ const SETTINGS_ALTERNATE: PartCheck = {
   checkboxes: NO_CHECKBOXES,
 };
 
+// The tree drops CDATA, which these parts may hold without being refused, so its text joins whole.
+const settingsStructure = (role: string, xml: string, tree: unknown): string =>
+  hasCdataSection(xml)
+    ? `${role}:${partStructureDigest(tree)}:${shortDigest(xml)}`
+    : `${role}:${partStructureDigest(tree)}`;
 const stylesCheck = async (xml: string): Promise<PartCheck> => {
   const tree = await readWordTree(xml);
   if (hasSettingsAlternate(tree)) return SETTINGS_ALTERNATE;
@@ -196,7 +202,7 @@ const stylesCheck = async (xml: string): Promise<PartCheck> => {
   return {
     problem,
     checkboxes: NO_CHECKBOXES,
-    structures: [`styles:${partStructureDigest(tree)}`],
+    structures: [settingsStructure("styles", xml, tree)],
   };
 };
 
@@ -208,7 +214,7 @@ const numberingCheck = async (xml: string): Promise<PartCheck> => {
   return {
     problem: null,
     checkboxes: NO_CHECKBOXES,
-    structures: [`numbering:${partStructureDigest(tree)}`],
+    structures: [settingsStructure("numbering", xml, tree)],
   };
 };
 

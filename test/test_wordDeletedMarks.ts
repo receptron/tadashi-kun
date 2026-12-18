@@ -471,21 +471,22 @@ describe("readDocument layout when only the body holds such a paragraph", () => 
     }));
 });
 
+const cellMarkedWith = (properties: string): string =>
+  `<w:tbl><w:tblGrid><w:gridCol/></w:tblGrid><w:tr><w:tc>${said("甲")}<w:p><w:pPr>${properties}<w:rPr><w:del w:id="1" w:author="a"/></w:rPr></w:pPr></w:p></w:tc></w:tr></w:tbl><w:p/>`;
+const listNumbering = (format: string): string =>
+  `<w:numbering xmlns:w="${MAIN}"><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:numFmt w:val="${format}"/><w:lvlText w:val="%1."/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>`;
+const paragraphStyles = (name: string): string =>
+  `<w:styles xmlns:w="${MAIN}"><w:style w:type="paragraph" w:styleId="X"><w:name w:val="${name}"/></w:style></w:styles>`;
+
 describe("readDocument layout when the styles or numbering decide what such a paragraph is", () => {
-  const markedCell = (properties: string): string =>
-    `<w:tbl><w:tblGrid><w:gridCol/></w:tblGrid><w:tr><w:tc>${said("甲")}<w:p><w:pPr>${properties}<w:rPr><w:del w:id="1" w:author="a"/></w:rPr></w:pPr></w:p></w:tc></w:tr></w:tbl><w:p/>`;
-  const numbering = (format: string): string =>
-    `<w:numbering xmlns:w="${MAIN}"><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:numFmt w:val="${format}"/><w:lvlText w:val="%1."/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>`;
-  const styles = (name: string): string =>
-    `<w:styles xmlns:w="${MAIN}"><w:style w:type="paragraph" w:styleId="X"><w:name w:val="${name}"/></w:style></w:styles>`;
   const pairs: [string, Record<string, string>[]][] = [
     [
       '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>',
-      ["decimal", "bullet"].map((format) => ({ "word/numbering.xml": numbering(format) })),
+      ["decimal", "bullet"].map((format) => ({ "word/numbering.xml": listNumbering(format) })),
     ],
     [
       '<w:pStyle w:val="X"/>',
-      ["Normal", "heading 1"].map((name) => ({ "word/styles.xml": styles(name) })),
+      ["Normal", "heading 1"].map((name) => ({ "word/styles.xml": paragraphStyles(name) })),
     ],
   ];
 
@@ -495,11 +496,43 @@ describe("readDocument layout when the styles or numbering decide what such a pa
         pairs.map(async ([properties, parts]) => {
           const [first, second] = await Promise.all(
             parts.map(async (part) =>
-              readDocument(await wordWith(folder, markedCell(properties), part)),
+              readDocument(await wordWith(folder, cellMarkedWith(properties), part)),
             ),
           );
           assert.equal(first?.text, second?.text);
           assert.notEqual(first?.layout, second?.layout);
+        }),
+      );
+    }));
+
+  it("changes when only text kept as CDATA changes there", () =>
+    inFolder(async (folder) => {
+      const picture = (data: string): string =>
+        listNumbering("decimal").replace(
+          "<w:abstractNum ",
+          `<w:numPicBullet w:numPicBulletId="1"><w:pict><w:binData><![CDATA[${data}]]></w:binData></w:pict></w:numPicBullet><w:abstractNum `,
+        );
+      const extended = (data: string): string =>
+        paragraphStyles("Normal").replace(
+          "</w:styles>",
+          `<x:data xmlns:x="urn:x"><![CDATA[${data}]]></x:data></w:styles>`,
+        );
+      const changed: [string, Record<string, string>[]][] = [
+        [
+          pairs[0]?.[0] ?? "",
+          ["AA==", "AQ=="].map((data) => ({ "word/numbering.xml": picture(data) })),
+        ],
+        [pairs[1]?.[0] ?? "", ["甲", "乙"].map((data) => ({ "word/styles.xml": extended(data) }))],
+      ];
+      await Promise.all(
+        changed.map(async ([properties, parts]) => {
+          const readings = await Promise.all(
+            parts.map(async (part) =>
+              readDocument(await wordWith(folder, cellMarkedWith(properties), part)),
+            ),
+          );
+          assert.equal(readings[0]?.text, readings[1]?.text);
+          assert.notEqual(readings[0]?.layout, readings[1]?.layout);
         }),
       );
     }));
