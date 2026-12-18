@@ -193,6 +193,63 @@ describe("dropsStoryText passes a merged cell that shows nothing", () => {
   });
 });
 
+describe("dropsStoryText refuses Word text under a container from another namespace", () => {
+  const OTHER = 'xmlns:x="urn:example:other"';
+  const drawing = (shape: string): string => `<w:r><w:pict>${shape}</w:pict></w:r>`;
+  const cases: [string, string, StoryRole][] = [
+    [
+      "the root",
+      `<x:document ${OTHER} xmlns:w="${MAIN}"><w:body>${paragraph("")}</w:body></x:document>`,
+      "document",
+    ],
+    [
+      "the body",
+      `<w:document xmlns:w="${MAIN}"><x:body ${OTHER}>${paragraph("")}</x:body></w:document>`,
+      "document",
+    ],
+    [
+      "a note entry",
+      `<w:footnotes xmlns:w="${MAIN}"><x:footnote ${OTHER} w:id="1">${paragraph("")}</x:footnote></w:footnotes>`,
+      "footnotes",
+    ],
+    ["a link", part(`<w:p><x:hyperlink ${OTHER}>${TEXT}</x:hyperlink></w:p>`), "document"],
+    [
+      "a shape",
+      part(
+        paragraph(
+          drawing(
+            `<x:shape ${OTHER}><v:textbox xmlns:v="${VML}">${box(TEXT)}</v:textbox></x:shape>`,
+          ),
+        ),
+      ),
+      "document",
+    ],
+    [
+      "a text box",
+      part(
+        paragraph(
+          drawing(
+            `<v:shape xmlns:v="${VML}"><x:textbox ${OTHER}>${box(TEXT)}</x:textbox></v:shape>`,
+          ),
+        ),
+      ),
+      "document",
+    ],
+    [
+      "a fallback",
+      part(
+        paragraph(
+          `<w:r><x:AlternateContent ${OTHER}><x:Fallback><w:t>第2条</w:t></x:Fallback></x:AlternateContent></w:r>`,
+        ),
+      ),
+      "document",
+    ],
+  ];
+  cases.forEach(([name, xml, role]) => {
+    it(name, async () => assert.equal(dropsStoryText(await readWordTree(xml), role), true));
+  });
+});
+
 describe("dropsStoryText refuses a run's text elements from another namespace", () => {
   ["t", "instrText", "delText", "delInstrText"].forEach((local) => {
     it(local, async () => {
@@ -451,7 +508,8 @@ describe("reading a Word file with text mammoth drops", () => {
   it("refuses it when a later part is clean", () =>
     inFolder(async (folder) => {
       const notes = `<w:footnotes xmlns:w="${MAIN}"><w:footnote w:id="1">${paragraph("")}</w:footnote></w:footnotes>`;
-      const body = paragraph(`<w:proofErr>${TEXT}</w:proofErr>`);
+      const reference = '<w:r><w:footnoteReference w:id="1"/></w:r>';
+      const body = paragraph(`<w:proofErr>${TEXT}</w:proofErr>${reference}`);
       const file = await wordWith(folder, body, { "word/footnotes.xml": notes });
       await assert.rejects(readDocument(file), refusesWith(DROPPED_TEXT_MESSAGE));
     }));
