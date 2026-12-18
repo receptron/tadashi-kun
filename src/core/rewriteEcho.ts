@@ -27,10 +27,11 @@ const LINE_NOTE = new RegExp(`[（(]第?[${NUMERALS}]+行目[)）]`);
 const LEADING_LINE_LABEL = new RegExp(
   `^(?:第${GAP})?${NUMBER}${GAP}行${GAP}目(?:[\\s\u3000:：]|$)`,
 );
-// A clause's heading, read for its numbers: 第三条の二, 第 3 条 の 2 and 第3條ノ2 are the same.
+// A clause's heading, read for its numbers: 第三条の二, 第 3 条 の 2 and 第3條ノ2 are the same;
+// a sub-number has no spaces inside, so 「第三条の二 3 日」 is the heading and a quantity.
 // The parser reads only 条 as a clause, so a label is always one of these.
 const HEADING = new RegExp(
-  `^第${GAP}(${NUMBER})${GAP}([条條])((?:${GAP}[のノ]${GAP}${NUMBER})*)(?=[\\s\u3000]|$)`,
+  `^第${GAP}(${NUMBER})${GAP}([条條])((?:${GAP}[のノ]${GAP}[${NUMERALS}]+)*)(?=[\\s\u3000]|$)`,
 );
 // The letters a clause number is written with (第三条の二, 2行目, 第壹條); a body has some other
 // letter. Digits, ① and brackets are not letters already. Deliberately strict: 「項目」 alone is
@@ -102,12 +103,12 @@ const repeatsHeading = (text: string, label: string): boolean => {
 // number in any numeral (（一）, 01.). A plain number always has its dot or brackets, so 「3日」
 // is no item and ③ never reads as one.
 const ITEM_NUMBER = new RegExp(
-  `^(?:(\\()${GAP}(${NUMBER})${GAP}(\\))|(${NUMBER})${GAP}([.)])|([\u2460-\u2473]))`,
+  `^(?:([\u2460-\u2473])|(\\()${GAP}(${NUMBER})${GAP}(\\))|(${NUMBER})${GAP}([.)]))`,
 );
 const itemNumber = (text: string): { key: string; length: number } | null => {
   const found = ITEM_NUMBER.exec(text);
   if (found === null) return null;
-  const [, open, inBrackets, close, bare, after, circled] = found;
+  const [, circled, open, inBrackets, close, bare, after] = found;
   const key =
     circled !== undefined
       ? numberValue(circled)
@@ -115,15 +116,21 @@ const itemNumber = (text: string): { key: string; length: number } | null => {
   return { key, length: found[0].length };
 };
 
-// 「1.1.」 and 「① ①3日」 repeat an item's number; only a number ending in a dot can start a
-// decimal such as 「1.5倍」, and only when nothing comes between; 「第3条に定める」 is a reference.
+const isDecimalStart = (written: string): boolean => /^[0-9]+\.$/.test(written);
+
+// 「1.1.」 and 「①①3日」 repeat an item's number; only digits and a dot with nothing between can
+// start a decimal such as 「1.5倍」, and not a line label (1.2行目：); 「第3条に定める」 is a reference.
 const repeatsItemNumber = (text: string, marker: string): boolean => {
   const own = itemNumber(marker);
   const written = itemNumber(text);
   if (own === null || written?.key !== own.key) return false;
   const next = text.slice(written.length);
   if (itemNumber(next)?.key === own.key) return true;
-  return !(own.key.endsWith(".") && /^[0-9]/.test(next));
+  return !(
+    isDecimalStart(text.slice(0, written.length)) &&
+    /^[0-9]/.test(next) &&
+    !hasLineNote(next)
+  );
 };
 
 // Permits a text whose own number, if written, comes once and exactly, followed by words;

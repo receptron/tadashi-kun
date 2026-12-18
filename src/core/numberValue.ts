@@ -48,8 +48,8 @@ const readUnit = (sum: UnitRead, character: string): UnitRead => {
   }
   const large = LARGE_UNITS[character];
   if (large !== undefined) {
-    const section = sum.section + (sum.coefficient ?? 0n);
-    const counted = section === 0n ? 1n : section;
+    const omitted = sum.coefficient === null && sum.section === 0n;
+    const counted = omitted ? 1n : sum.section + (sum.coefficient ?? 0n);
     return { total: sum.total + counted * BigInt(large), section: 0n, coefficient: null };
   }
   const digit = BigInt(digitOf(character) ?? 0);
