@@ -40,6 +40,7 @@ import {
 } from "../core/wordMessages.js";
 import { wordLayoutDocument } from "../core/wordLayoutTree.js";
 import { hasCdataSection } from "../core/xmlCdata.js";
+import { DROPPED_TEXT_MESSAGE, dropsStoryText } from "../core/wordReadPlaces.js";
 import { hasUnreadShapeText, SHAPE_TEXT_MESSAGE } from "../core/wordShapes.js";
 import { hasStyledScript, STYLED_SCRIPT_MESSAGE } from "../core/wordStyles.js";
 import {
@@ -109,8 +110,14 @@ const skipImage = mammoth.images.imgElement(() => Promise.resolve({ src: "" }));
 
 const NO_CHECKBOXES: CheckboxTally = { ticked: 0, clear: 0 };
 
-// Whether a part has a vertical merge in force, which mammoth can lose; absent means none.
-type PartCheck = { problem: string | null; checkboxes: CheckboxTally; mergesRows?: boolean };
+// Whether a part has a vertical merge in force, which mammoth can lose, and text mammoth drops
+// silently; absent means none.
+type PartCheck = {
+  problem: string | null;
+  checkboxes: CheckboxTally;
+  mergesRows?: boolean;
+  dropsText?: boolean;
+};
 
 export const CDATA_MESSAGE =
   "Word ファイルの中に、変換の道具が読み飛ばす書き方（CDATA）の文字があって読めません。Word で開いて保存し直してから使ってください";
@@ -123,7 +130,12 @@ const storyCheck = async (xml: string): Promise<PartCheck> => {
   if (hasCdataSection(xml)) return { problem: CDATA_MESSAGE, checkboxes: NO_CHECKBOXES };
   if (hasUnreadShapeText(tree)) return { problem: SHAPE_TEXT_MESSAGE, checkboxes: NO_CHECKBOXES };
   const { problem, tally } = scanCheckboxes(tree);
-  return { problem, checkboxes: tally, mergesRows: hasRowMerge(tree) };
+  return {
+    problem,
+    checkboxes: tally,
+    mergesRows: hasRowMerge(tree),
+    dropsText: dropsStoryText(tree),
+  };
 };
 
 // mammoth does not show comments, so a box in one would only be counted, never read.
@@ -165,6 +177,7 @@ const checkWordParts = async (bytes: Uint8Array): Promise<PartCheck> => {
         problem: part.problem,
         checkboxes: addTally(earlier.checkboxes, part.checkboxes),
         mergesRows: earlier.mergesRows === true || part.mergesRows === true,
+        dropsText: earlier.dropsText === true || part.dropsText === true,
       };
     },
     Promise.resolve({ problem: null, checkboxes: NO_CHECKBOXES }),
@@ -227,11 +240,13 @@ const wordHtml = (bytes: Uint8Array, forLayout: boolean) =>
 // An empty paragraph in a cell moves the box below it down a line, so the layout keeps it; the
 // text leaves it out, as it would add a line of bare separators.
 const docxReading = async (bytes: Uint8Array): Promise<HtmlReading> => {
-  const { problem, checkboxes, mergesRows } = await checkWordParts(bytes);
+  const { problem, checkboxes, mergesRows, dropsText } = await checkWordParts(bytes);
   if (problem !== null) throw new DocumentProblem(problem);
   const { value, messages } = await wordHtml(bytes, false);
   const dropped = droppedElements(messages);
   if (dropped.length > 0) throw new DocumentProblem(droppedElementsMessage(dropped));
+  // After mammoth's own warnings, so an element it names keeps the message that names it.
+  if (dropsText === true) throw new DocumentProblem(DROPPED_TEXT_MESSAGE);
   if (mergesRows === true && losesCellMerging(messages))
     throw new DocumentProblem(CELL_MERGING_MESSAGE);
   // Any box mammoth drew that the parts do not declare, or the other way round, is a box misread.

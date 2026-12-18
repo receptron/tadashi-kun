@@ -1,0 +1,113 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { DROPPED_TEXT_MESSAGE, dropsStoryText } from "../src/core/wordReadPlaces.js";
+import { readDocument } from "../src/node/readDocument.js";
+import { readWordTree } from "../src/node/wordParts.js";
+import { inFolder, MAIN, refusesWith, wordWith } from "./wordFiles.js";
+
+const VML = "urn:schemas-microsoft-com:vml";
+const MARKUP = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+const DRAWING = "http://schemas.openxmlformats.org/drawingml/2006/main";
+const PLACEMENT = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
+const SHAPES = "http://schemas.microsoft.com/office/word/2010/wordprocessingShape";
+
+const part = (body: string): string =>
+  `<w:document xmlns:w="${MAIN}"><w:body>${body}</w:body></w:document>`;
+const dropsIn = async (body: string): Promise<boolean> =>
+  dropsStoryText(await readWordTree(part(body)));
+const TEXT = "<w:r><w:t>隠れた第2条</w:t></w:r>";
+const paragraph = (inside: string): string =>
+  `<w:p><w:r><w:t>第1条 前。</w:t></w:r>${inside}</w:p>`;
+const box = (inside: string): string => `<w:txbxContent><w:p>${inside}</w:p></w:txbxContent>`;
+const vmlBox = (inside: string): string =>
+  `<w:r><w:pict><v:shape xmlns:v="${VML}"><v:path/><v:textbox>${box(inside)}</v:textbox></v:shape></w:pict></w:r>`;
+const anchor = (inside: string): string =>
+  `<wp:anchor xmlns:wp="${PLACEMENT}"><wp:positionH relativeFrom="column"><wp:posOffset>12700</wp:posOffset></wp:positionH>${inside}</wp:anchor>`;
+const shapeBox = (inside: string): string =>
+  `<a:graphic xmlns:a="${DRAWING}"><a:graphicData><wps:wsp xmlns:wps="${SHAPES}"><wps:txbx>${box(inside)}</wps:txbx></wps:wsp></a:graphicData></a:graphic>`;
+const alternate = (choice: string, fallback: string): string =>
+  `<mc:AlternateContent xmlns:mc="${MARKUP}"><mc:Choice Requires="wps">${choice}</mc:Choice><mc:Fallback>${fallback}</mc:Fallback></mc:AlternateContent>`;
+
+describe("dropsStoryText passes text where mammoth reads it", () => {
+  const kept: Record<string, string> = {
+    "a plain run": paragraph(""),
+    "a run in a link": paragraph(`<w:hyperlink w:anchor="a">${TEXT}</w:hyperlink>`),
+    "a run in a content control": paragraph(
+      `<w:sdt><w:sdtPr><w:alias w:val="x"/></w:sdtPr><w:sdtContent>${TEXT}</w:sdtContent></w:sdt>`,
+    ),
+    "an insertion, smart tag and custom XML": paragraph(
+      `<w:ins>${TEXT}</w:ins><w:smartTag>${TEXT}</w:smartTag><w:customXml>${TEXT}</w:customXml>`,
+    ),
+    "a moved-to run": paragraph(`<w:moveTo>${TEXT}</w:moveTo>`),
+    "a deletion and a move's old place": paragraph(
+      `<w:del><w:r><w:delText>消した</w:delText></w:r></w:del><w:moveFrom>${TEXT}</w:moveFrom>`,
+    ),
+    "a field's instruction": paragraph("<w:r><w:instrText> PAGE </w:instrText></w:r>"),
+    "a table cell": `<w:tbl><w:tblPr/><w:tr><w:trPr/><w:tc><w:tcPr/>${paragraph("")}</w:tc></w:tr></w:tbl>`,
+    "an old-style text box": paragraph(vmlBox(TEXT)),
+    "a newer-style box with its fallback": paragraph(
+      `<w:r>${alternate(`<w:drawing>${anchor(shapeBox(TEXT))}</w:drawing>`, `<w:pict><v:shape xmlns:v="${VML}"><v:textbox>${box(TEXT)}</v:textbox></v:shape></w:pict>`)}</w:r>`,
+    ),
+    "a drawing's position numbers": paragraph(`<w:r><w:drawing>${anchor("")}</w:drawing></w:r>`),
+    "properties, bookmarks and proofing marks holding only spaces": `<w:p><w:pPr><w:jc w:val="left"/></w:pPr><w:bookmarkStart w:id="0" w:name="a"> </w:bookmarkStart><w:proofErr w:type="spellStart"/>${TEXT}<w:bookmarkEnd w:id="0"/></w:p>`,
+    "a symbol in a run": paragraph('<w:r><w:sym w:font="Symbol" w:char="F0A3"/></w:r>'),
+    "an empty body": "",
+  };
+  Object.entries(kept).forEach(([name, body]) => {
+    it(name, async () => assert.equal(await dropsIn(body), false));
+  });
+});
+
+describe("dropsStoryText refuses text mammoth drops without a warning", () => {
+  const dropped: Record<string, string> = {
+    "a run inside a bookmark": paragraph(
+      `<w:bookmarkStart w:id="1" w:name="x">${TEXT}</w:bookmarkStart>`,
+    ),
+    "a run inside a proofing mark": paragraph(
+      `<w:proofErr w:type="spellStart">${TEXT}</w:proofErr>`,
+    ),
+    "a text box inside run properties": `<w:p><w:r><w:rPr><w:pict><v:shape xmlns:v="${VML}"><v:textbox>${box(TEXT)}</v:textbox></v:shape></w:pict></w:rPr><w:t>第1条 前。</w:t></w:r></w:p>`,
+    "a run inside paragraph properties": `<w:p><w:pPr>${TEXT}</w:pPr></w:p>`,
+    "a run inside table properties": `<w:tbl><w:tblPr>${TEXT}</w:tblPr><w:tr><w:tc>${paragraph("")}</w:tc></w:tr></w:tbl>`,
+    "a text box in an anchor outside a drawing": paragraph(`<w:r>${anchor(box(TEXT))}</w:r>`),
+    "characters written straight into a paragraph": paragraph("隠れた第2条"),
+    "characters written straight into a text box paragraph": paragraph(vmlBox("隠れた第2条")),
+    "a run inside a content control's properties": paragraph(
+      `<w:sdt><w:sdtPr>${TEXT}</w:sdtPr><w:sdtContent/></w:sdt>`,
+    ),
+    "a symbol inside run properties": paragraph(
+      '<w:r><w:rPr><w:sym w:font="Symbol" w:char="F0A3"/></w:rPr></w:r>',
+    ),
+    "a run inside a text element": paragraph(`<w:r><w:t>前${TEXT}</w:t></w:r>`),
+    "a run in alternate content outside both branches": paragraph(
+      `<w:r><mc:AlternateContent xmlns:mc="${MARKUP}">${TEXT}</mc:AlternateContent></w:r>`,
+    ),
+    "a run inside a field mark": paragraph(
+      `<w:r><w:fldChar w:fldCharType="begin">${TEXT}</w:fldChar></w:r>`,
+    ),
+  };
+  Object.entries(dropped).forEach(([name, body]) => {
+    it(name, async () => assert.equal(await dropsIn(body), true));
+  });
+});
+
+describe("reading a Word file with text mammoth drops", () => {
+  it("refuses it, naming why", () =>
+    inFolder(async (folder) => {
+      const file = await wordWith(folder, paragraph(`<w:proofErr>${TEXT}</w:proofErr>`));
+      await assert.rejects(readDocument(file), refusesWith(DROPPED_TEXT_MESSAGE));
+    }));
+
+  it("keeps the message that names an element mammoth warns about", () =>
+    inFolder(async (folder) => {
+      const ruby = `<w:r><w:ruby><w:rubyBase>${TEXT}</w:rubyBase></w:ruby></w:r>`;
+      const file = await wordWith(folder, paragraph(`<w:proofErr>${TEXT}</w:proofErr>${ruby}`));
+      await assert.rejects(readDocument(file), /w:ruby/);
+    }));
+
+  it("still reads a file Word wrote", () =>
+    inFolder(async (folder) => {
+      const file = await wordWith(folder, paragraph(`<w:proofErr w:type="spellStart"/>${TEXT}`));
+      assert.match((await readDocument(file)).text, /隠れた第2条/);
+    }));
+});
