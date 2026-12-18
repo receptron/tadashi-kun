@@ -398,7 +398,8 @@ const runCommand = async (
 // A Lean file written beside the outputs could land on one of them; verify can write it later.
 const LEAN_OUT_IN_REWRITE =
   "rewrite では --lean-out は使えません。書き直し案を調べたあとで、まだ使っていない名前を指定して verify を実行してください（例: tadashi-kun verify --lean-out 出張規程.確認.lean 出張規程.書き直し案.txt）";
-const RECHECK_DECLINED = "やめました。書き直し案は言語モデルに送っていません。";
+const RECHECK_DECLINED =
+  "やめました。書き直し案は言語モデルに送っていません。書き直し案を調べるときは、書き直し案のファイルを指定して check を実行してください。";
 
 const runRewrite = async (paths: Paths, values: Options, io: Io): Promise<number> => {
   if (values["lean-out"] !== undefined) throw new Error(LEAN_OUT_IN_REWRITE);

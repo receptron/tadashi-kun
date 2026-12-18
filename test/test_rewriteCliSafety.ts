@@ -97,7 +97,10 @@ describe("rewrite says what it did not send", () => {
   it("on a no for the rewrite, says the rewrite was not sent and compares nothing", () =>
     withRewrite({ state: checkedState(), extra: [], input: "y\nn\n" }, (run, bodies) => {
       assert.equal(run.status, 2, run.stderr);
-      assert.match(run.stdout, /やめました。書き直し案は言語モデルに送っていません。/);
+      assert.match(
+        run.stdout,
+        /やめました。書き直し案は言語モデルに送っていません。書き直し案を調べるときは、書き直し案のファイルを指定して check を実行してください。/,
+      );
       assert.doesNotMatch(run.stdout, /言語モデルには何も送っていません/);
       assert.match(run.stdout, /書き直し案: 調べ終えていないので、比べられません/);
       assert.deepEqual(bodies.map(isRewriteRequest), [true]);

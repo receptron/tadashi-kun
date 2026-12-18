@@ -107,6 +107,8 @@ const indexOf = (lines: Line[]): Index =>
 type Sorted = { accepted: Map<string, Change>; skipped: Skipped[] };
 
 const DUPLICATE_CHANGE = "同じ条文への直しが二つあります";
+// The reader decides from the reason which rule was kept, so an edit without one is not applied.
+const NO_REASON = "直した理由が書かれていません";
 
 const addChange =
   (index: Index) =>
@@ -114,7 +116,8 @@ const addChange =
     const line = index.byLabel.get(change.article);
     const why = sorted.accepted.has(change.article)
       ? DUPLICATE_CHANGE
-      : skipReason(line, index.counts.get(change.article) ?? 0, change.after);
+      : (skipReason(line, index.counts.get(change.article) ?? 0, change.after) ??
+        (change.reason.trim() === "" ? NO_REASON : null));
     if (why !== null || line === undefined) {
       sorted.skipped.push({ article: change.article, why: why ?? DUPLICATE_CHANGE });
       return sorted;

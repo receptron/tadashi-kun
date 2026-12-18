@@ -60,3 +60,7 @@ export const rewriteFiles = (source: string): RewriteFiles => {
     rewriteState: `${base}.書き直し案.tadashi.json`,
   };
 };
+
+// After the draft is saved, running rewrite again stops at its own files, so point at check instead.
+export const resumeAdvice = (draft: string): string =>
+  `書き直し案は保存してあります。続きは rewrite ではなく、書き直し案のファイル（${visibleText(draft)}）を指定して check を実行してください（rewrite をもう一度実行すると、前に作ったファイルがあるので止まります）`;

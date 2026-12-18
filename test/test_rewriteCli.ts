@@ -26,7 +26,9 @@ describe("rewrite, from a finished check to a checked rewrite", () => {
       );
       const table = readFileSync(path.join(run.dir, "規程.変更点.md"), "utf8");
       assert.ok(
-        table.includes(`| 第3条 | 日帰りの出張は、申請を要しない。 | ${NEW_ARTICLE3} |`),
+        table.includes(
+          `| 第3条 | 日帰りの出張は、申請を要しない。 | ${NEW_ARTICLE3} | 第1条と食い違うので、第1条に合わせた |`,
+        ),
         table,
       );
       const shown = [
@@ -34,6 +36,7 @@ describe("rewrite, from a finished check to a checked rewrite", () => {
         "第3条",
         "  もとの文: 日帰りの出張は、申請を要しない。",
         `  直した文: ${NEW_ARTICLE3}`,
+        "  理由: 第1条と食い違うので、第1条に合わせた",
       ].join("\n");
       assert.ok(run.stdout.includes(shown), run.stdout);
       assert.ok(existsSync(path.join(run.dir, "規程.書き直し案.tadashi.json")));
@@ -100,6 +103,44 @@ describe("rewrite checks the rewritten text itself", () => {
           JSON.stringify(checkedState()),
         );
         assert.ok(run.stdout.includes("  書き直し案: 質問 1 個、矛盾 0 件"), run.stdout);
+      },
+    ));
+});
+
+describe("rewrite with mixed or failing replies", () => {
+  it("applies the usable edit, warns about the other, and checks the rewrite", () =>
+    withRewrite(
+      {
+        state: checkedState(),
+        replies: {
+          ...DEFAULT_REPLIES,
+          rewrite: {
+            changes: [
+              { article: "第3条", after: NEW_ARTICLE3, reason: "第1条に合わせた" },
+              { article: "第9条", after: "x", reason: "r" },
+            ],
+          },
+        },
+      },
+      (run, bodies) => {
+        assert.equal(run.status, 0, run.stderr);
+        assert.match(run.stdout, /注意: 第9条 への直しは入れませんでした/);
+        const rewrite = readFileSync(path.join(run.dir, "規程.書き直し案.txt"), "utf8");
+        assert.ok(rewrite.includes(NEW_ARTICLE3), rewrite);
+        assert.ok(bodies.some((body) => body.includes("論理式のデータに直す担当者")));
+      },
+    ));
+
+  it("after a failed re-check, says to continue with check on the saved rewrite", () =>
+    withRewrite(
+      { state: checkedState(), replies: { ...DEFAULT_REPLIES, questions: { invalid: "x" } } },
+      (run) => {
+        assert.equal(run.status, 2, run.stderr);
+        assert.ok(existsSync(path.join(run.dir, "規程.書き直し案.txt")));
+        assert.match(
+          run.stderr,
+          /書き直し案は保存してあります。続きは rewrite ではなく、書き直し案のファイル（.*規程\.書き直し案\.txt）を指定して check を実行してください/,
+        );
       },
     ));
 });

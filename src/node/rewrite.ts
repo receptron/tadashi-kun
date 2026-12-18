@@ -4,6 +4,7 @@ import { splitArticles } from "../core/articles.js";
 import { applyRewrite, rewriteSchema, type Rewrite } from "../core/rewrite.js";
 import {
   checkedFormalization,
+  resumeAdvice,
   rewriteFiles,
   unchangedExitCode,
   type RewriteFiles,
@@ -17,6 +18,7 @@ import {
   checkCounts,
   type CheckCounts,
 } from "../core/rewriteReport.js";
+import { sentences } from "../core/sentences.js";
 import { analyze } from "../core/solve.js";
 import { emptyState, type State } from "../core/state.js";
 import type { GenerateJson } from "./llm.js";
@@ -124,6 +126,15 @@ const noChanges = (rewrite: Rewrite, counts: CheckCounts, io: Io): number => {
   return unchangedExitCode(rewrite.skipped.length, counts.conflicts ?? 0);
 };
 
+const checkDraft = async (draft: string, deps: RewriteDeps): Promise<number> => {
+  try {
+    return await deps.check(draft);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(sentences(reason, resumeAdvice(draft)), { cause: error });
+  }
+};
+
 export const rewriteStep = async (
   source: RewriteSource,
   state: State,
@@ -136,7 +147,7 @@ export const rewriteStep = async (
   if (rewrite.changes.length === 0) return noChanges(rewrite, counts, deps.io);
   const text = await save(source, rewrite, files, deps);
   report(rewrite, files, deps.io);
-  const exitCode = await deps.check(files.rewrite);
+  const exitCode = await checkDraft(files.rewrite, deps);
   const after = await deps.countsAfter(files.rewriteState, text);
   comparisonLines(counts, after).forEach((line) => deps.io.print(line));
   return exitCode;

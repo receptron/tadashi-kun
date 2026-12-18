@@ -69,3 +69,13 @@ describe("a new text that is only a number, or breaks the line", () => {
     });
   });
 });
+
+describe("an edit without a reason", () => {
+  it("is skipped, as the reader decides from the reason which rule was kept", () => {
+    ["", "  ", "\u3000"].forEach((reason) => {
+      const result = applyRewrite("第1条 A。", [{ article: "第1条", after: "B。", reason }]);
+      assert.equal(result.text, "第1条 A。");
+      assert.deepEqual(result.skipped, [{ article: "第1条", why: "直した理由が書かれていません" }]);
+    });
+  });
+});
