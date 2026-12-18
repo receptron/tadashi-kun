@@ -1,0 +1,158 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { MAX_LEAN_CASE_SPLITS } from "../src/core/lean.js";
+import {
+  LEAN_FAILED_SUMMARY,
+  LEAN_RUNNING_MESSAGE,
+  LEAN_STOPPED_SUMMARY,
+} from "../src/core/resultSummary.js";
+import { emptyState, type State } from "../src/core/state.js";
+import type { LeanRun } from "../src/core/leanOutput.js";
+import { verifyStep } from "../src/node/pipeline.js";
+import { assertInOrder } from "./cliFakes.js";
+import { formalizationOf, lit, loadExampleState, rule } from "./helpers.js";
+import { deps, fakeIo } from "./pipelineFakes.js";
+
+const leanAnswering =
+  (stdout: string, exitCode = 0) =>
+  async (): Promise<LeanRun> => ({ exitCode, stdout, stderr: "", timedOut: false });
+
+const printedBy = async (
+  state: State,
+  runLean: ((source: string) => Promise<LeanRun>) | null,
+): Promise<string> => {
+  const io = fakeIo();
+  await verifyStep(state, deps({ io, runLean }));
+  return io.lines.join("\n");
+};
+
+const example = loadExampleState("出張規程.tadashi.json");
+
+describe("verifyStep output", () => {
+  it("says Lean is running, then gives the summary, the details and Lean's own lines", async () => {
+    const text = await printedBy(
+      example,
+      leanAnswering("'conflict_1' depends on axioms: [propext]\n"),
+    );
+    assertInOrder(text, [
+      LEAN_RUNNING_MESSAGE,
+      "結果: 式にした範囲で、矛盾が 1 件見つかりました。",
+      "この結果は Lean でも確かめました。",
+      "矛盾 1: ",
+      "Lean: 検査を通りました",
+      "conflict_1: ",
+    ]);
+  });
+
+  it("puts the summary first without Lean, and does not say Lean is running", async () => {
+    const text = await printedBy(example, null);
+    assert.equal(text.includes(LEAN_RUNNING_MESSAGE), false);
+    assert.equal(text.includes("Lean: "), false);
+    assertInOrder(text, ["結果: ", "Lean での確かめは行っていません。", "矛盾 1: "]);
+  });
+
+  it("warns in the summary when Lean fails, before the details", async () => {
+    const text = await printedBy(example, leanAnswering("x.lean:1:1: error: boom\n", 1));
+    assert.match(text, /ただし、Lean での確かめが通りませんでした。この結果をそのまま信じずに/);
+    assertInOrder(text, [LEAN_FAILED_SUMMARY, "矛盾 1: ", "Lean: 検査を通りませんでした。"]);
+  });
+
+  it("lists a conflict Lean skipped in the summary and again with the reason below", async () => {
+    const ids = Array.from({ length: MAX_LEAN_CASE_SPLITS + 1 }, (__, index) => `P${index}`);
+    const wide = formalizationOf(ids, [
+      rule(
+        "r1",
+        [],
+        "all",
+        ids.map((id) => lit(id)),
+      ),
+      rule("r2", [], "all", [lit("P0", true)]),
+    ]);
+    const text = await printedBy({ ...emptyState("x"), formalization: wide }, leanAnswering(""));
+    assertInOrder(text, [
+      "Lean での確かめは、どの矛盾についても省きました（矛盾 1）。",
+      "矛盾 1: ",
+      "Lean: 矛盾 1 の確認を省きました（述語が",
+      "Lean: 検査を通りました",
+    ]);
+  });
+});
+
+describe("verifyStep output without conflicts", () => {
+  it("puts the no-conflict summary before the example that satisfies every rule", async () => {
+    const text = await printedBy(loadExampleState("出張規程-修正版.tadashi.json"), null);
+    assertInOrder(text, [
+      "結果: 式にした範囲では、矛盾は見つかりませんでした。",
+      "Lean での確かめは行っていません。",
+      "式にした規則と前提を全部同時に満たす例:",
+    ]);
+  });
+
+  it("puts the no-rules summary before the no-rules detail", async () => {
+    const text = await printedBy(
+      { ...emptyState("x"), formalization: formalizationOf(["A"], []) },
+      null,
+    );
+    assertInOrder(text, [
+      "結果: 式にした規則が一つもないので、矛盾は調べていません。",
+      "矛盾を調べるものがありません",
+    ]);
+  });
+});
+
+describe("verifyStep output with a skipped second conflict", () => {
+  it("numbers the skipped conflict by its place among all conflicts", async () => {
+    const ids = Array.from({ length: MAX_LEAN_CASE_SPLITS + 1 }, (__, index) => `P${index}`);
+    const narrowThenWide = formalizationOf(
+      ids,
+      [
+        rule("r1", [lit("P0")], "all", [lit("P1")]),
+        rule("r2", [lit("P0")], "all", [lit("P1", true)]),
+        rule(
+          "r3",
+          [lit("P2")],
+          "all",
+          ids.map((id) => lit(id)),
+        ),
+        rule("r4", [lit("P2")], "all", [lit("P3", true)]),
+      ],
+      [[lit("P0")], [lit("P2")]],
+    );
+    const state = { ...emptyState("x"), formalization: narrowThenWide };
+    const text = await printedBy(
+      state,
+      leanAnswering("'conflict_1' depends on axioms: [propext]\n"),
+    );
+    assertInOrder(text, [
+      "（矛盾 2 は、確かめを省きました）",
+      "Lean: 矛盾 2 の確認を省きました（述語が",
+    ]);
+    assert.equal(text.includes("矛盾 1 は、確かめを省きました"), false);
+  });
+});
+
+describe("verifyStep output around the Lean run", () => {
+  it("has said Lean is running, and nothing of the result, while Lean runs", async () => {
+    const io = fakeIo();
+    const seen: string[][] = [];
+    const runLean = async (): Promise<LeanRun> => {
+      seen.push([...io.lines]);
+      return leanAnswering("'conflict_1' depends on axioms: [propext]\n")();
+    };
+    await verifyStep(example, deps({ io, runLean }));
+    assert.deepEqual(seen, [[LEAN_RUNNING_MESSAGE]]);
+  });
+
+  it("shows the finished analysis before the error when the Lean run throws", async () => {
+    const io = fakeIo();
+    const runLean = async (): Promise<LeanRun> => {
+      throw new Error("用意できませんでした");
+    };
+    await assert.rejects(verifyStep(example, deps({ io, runLean })), /用意できませんでした/);
+    const text = io.lines.join("\n");
+    assert.match(text, /^Lean で結果を確かめています/);
+    assert.match(text, /Lean で確かめる途中で止まったので、この結果は Lean では確かめていません/);
+    assertInOrder(text, [LEAN_RUNNING_MESSAGE, "結果: ", LEAN_STOPPED_SUMMARY, "矛盾 1: "]);
+    assert.equal(text.includes("Lean: 検査を"), false);
+  });
+});
