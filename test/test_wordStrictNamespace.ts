@@ -52,3 +52,31 @@ describe("the strict Word namespace on the attributes that decide what is read",
     );
   });
 });
+
+describe("an attribute from another namespace on those elements is not Word's", () => {
+  const OTHER = 'xmlns:x="urn:example:other"';
+  const valueless = (attribute: string, text: string): string =>
+    `<s:tc><s:tcPr><s:vMerge ${OTHER} ${attribute}/></s:tcPr><s:p>${run(text)}</s:p></s:tc>`;
+  it("reads a merge whose value is foreign as valueless, so its text is merged away", async () => {
+    const rows = `<s:tr>${cell("restart", "第1条 前。")}</s:tr><s:tr>${valueless('x:val="restart"', "隠れた第2条")}</s:tr>`;
+    assert.equal(await drops(document(`<s:tbl>${rows}</s:tbl>`), "document"), true);
+  });
+  it("reads a note whose type is foreign as an ordinary note", async () => {
+    const notes = footnotes(footnote(`${OTHER} x:type="separator" s:id="1"`, "注。"));
+    assert.equal(await drops(notes, "footnotes"), false);
+  });
+  it("reads no number from a foreign id on a reference or a note", async () => {
+    const body = `<s:p>${run("第1条 前。")}<s:r><s:footnoteReference ${OTHER} x:id="1"/></s:r></s:p>`;
+    const notes = footnotes(
+      footnote(`${OTHER} x:id="1"`, "一。") + footnote(`${OTHER} x:id="1"`, "二。"),
+    );
+    const documentReading = readStory(await readWordTree(document(body)), "document");
+    const notesReading = readStory(await readWordTree(notes), "footnotes");
+    assert.deepEqual(documentReading.references, []);
+    assert.deepEqual(
+      notesReading.notes.map((note) => note.key),
+      [null, null],
+    );
+    assert.equal(await drops(notes, "footnotes"), false);
+  });
+});
