@@ -173,7 +173,11 @@ describe("scanCheckboxes tally", () => {
         field([" FORMCHECKBOX "], legacy("<w:checked/>")),
       ].join(""),
     );
-    assert.deepEqual(await scanXml(xml), { problem: null, tally: { ticked: 3, clear: 2 } });
+    assert.deepEqual(await scanXml(xml), {
+      problem: null,
+      tally: { ticked: 3, clear: 2 },
+      unmergedMarks: [],
+    });
   });
 });
 
