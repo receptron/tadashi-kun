@@ -94,6 +94,17 @@ describe("readDocumentText on a part of the body named by two relationships", ()
         ),
       );
     }));
+  it("refuses rivals after a missing target that differ only in case", () =>
+    inFolder(async (folder) => {
+      const file = await wordWith(folder, said("本文"), {
+        "word/_rels/document.xml.rels": relations(
+          ["missing.xml", "First.xml", "first.xml"].map((target) => ["styles", target]),
+        ),
+        "word/First.xml": emptyPart("styles"),
+        "word/first.xml": emptyPart("styles"),
+      });
+      await assert.rejects(readDocumentText(file), refusesWith(RIVAL_PARTS_MESSAGE));
+    }));
   it("reads each kind named once or twice to one part, and kinds that may repeat", () =>
     inFolder(async (folder) => {
       const shapes: [string, string[]][] = [
