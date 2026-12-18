@@ -1,4 +1,10 @@
-import { MAIN_NAMESPACES, MARKUP_COMPATIBILITY, walkXmlTree, type XmlName } from "./wordXmlTree.js";
+import {
+  attributeValues,
+  MAIN_NAMESPACES,
+  MARKUP_COMPATIBILITY,
+  walkXmlTree,
+  type XmlName,
+} from "./wordXmlTree.js";
 
 const VML = "urn:schemas-microsoft-com:vml";
 
@@ -12,62 +18,103 @@ const PLACEMENT_NAMESPACES = new Set([
 // The Word elements whose every child mammoth's body reader reads, after its own reader table.
 // A deletion or a move's old place is dropped on purpose, as Word does not show it as text.
 const READS_ALL = new Set([
-  ...["document", "body", "footnotes", "footnote", "endnotes", "endnote", "comments", "comment"],
-  ...["p", "r", "hyperlink", "tbl", "tr", "tc", "customXml", "ins", "moveTo", "smartTag"],
-  ...["object", "drawing", "pict", "txbxContent", "sdtContent", "del", "moveFrom"],
+  ...["body", "footnote", "endnote", "comment", "p", "r", "hyperlink", "tbl", "tr", "tc"],
+  ...["customXml", "ins", "moveTo", "smartTag", "object", "drawing", "pict", "txbxContent"],
+  ...["sdtContent", "del", "moveFrom"],
 ]);
+// Parents mammoth reads one child of: the first of that name.
+const FIRST_ONLY = new Map([
+  ["document", "body"],
+  ["sdt", "sdtContent"],
+]);
+// Note and comment parts, whose readers take each note or comment but not the separator lines.
+const NOTE_PARTS = new Map([
+  ["footnotes", "footnote"],
+  ["endnotes", "endnote"],
+  ["comments", "comment"],
+]);
+const SEPARATORS = new Set(["separator", "continuationSeparator"]);
 const VML_READS_ALL = new Set(["roundrect", "shape", "textbox", "group", "rect"]);
 const TEXT_HOLDERS = new Set(["t", "instrText", "delText", "delInstrText"]);
 
-const isMain = (name: XmlName, locals: Set<string>): boolean =>
-  MAIN_NAMESPACES.has(name.namespace) && locals.has(name.local);
+const isMain = (name: XmlName, local: string): boolean =>
+  MAIN_NAMESPACES.has(name.namespace) && name.local === local;
 const isCompatibility = (name: XmlName, local: string): boolean =>
   name.namespace === MARKUP_COMPATIBILITY && name.local === local;
+const keyOf = (name: XmlName): string => `{${name.namespace}}${name.local}`;
 
 // read: mammoth reads it. unread: mammoth drops it with whatever it holds. choice: Word's own
 // branch of alternate content, which the alternate-content check compares with mammoth's.
 type Place = "read" | "unread" | "choice";
+type Frame = { name: XmlName; place: Place; inParagraph: boolean; seen: Set<string> };
+type Attributes = Record<string, string>;
 
-const readsChild = (parent: XmlName, child: XmlName): boolean => {
-  if (isMain(parent, READS_ALL)) return true;
-  if (parent.namespace === VML && VML_READS_ALL.has(parent.local)) return true;
-  if (isCompatibility(parent, "Fallback")) return true;
-  if (isCompatibility(parent, "AlternateContent")) return isCompatibility(child, "Fallback");
-  return isMain(parent, new Set(["sdt"])) && isMain(child, new Set(["sdtContent"]));
+const isSeparator = (attributes: Attributes): boolean =>
+  attributeValues(attributes, "type", MAIN_NAMESPACES).some((type) => SEPARATORS.has(type));
+
+const readsMainChild = (parent: Frame, child: XmlName, attributes: Attributes): boolean => {
+  const local = parent.name.local;
+  if (READS_ALL.has(local)) return true;
+  const only = FIRST_ONLY.get(local);
+  if (only !== undefined) return isMain(child, only) && !parent.seen.has(keyOf(child));
+  const note = NOTE_PARTS.get(local);
+  return note !== undefined && isMain(child, note) && !isSeparator(attributes);
 };
 
-const placeOf = (place: Place, parent: XmlName | undefined, child: XmlName): Place => {
-  if (place !== "read" || parent === undefined) return place;
-  if (isCompatibility(parent, "AlternateContent") && isCompatibility(child, "Choice"))
+const readsChild = (parent: Frame, child: XmlName, attributes: Attributes): boolean => {
+  const name = parent.name;
+  if (MAIN_NAMESPACES.has(name.namespace)) return readsMainChild(parent, child, attributes);
+  if (name.namespace === VML) return VML_READS_ALL.has(name.local);
+  if (isCompatibility(name, "Fallback")) return true;
+  if (!isCompatibility(name, "AlternateContent")) return false;
+  return isCompatibility(child, "Fallback") && !parent.seen.has(keyOf(child));
+};
+
+// A picture's content is placed by the paragraph around it; outside a paragraph mammoth drops it.
+const placeOf = (parent: Frame | undefined, child: XmlName, attributes: Attributes): Place => {
+  if (parent === undefined) return "read";
+  if (parent.place !== "read") return parent.place;
+  if (isCompatibility(parent.name, "AlternateContent") && isCompatibility(child, "Choice"))
     return "choice";
-  return readsChild(parent, child) ? "read" : "unread";
+  if (isMain(child, "pict") && !parent.inParagraph) return "unread";
+  return readsChild(parent, child, attributes) ? "read" : "unread";
 };
 
-const isShownText = (place: Place, parent: XmlName | undefined, text: string): boolean => {
-  if (place === "choice" || text.trim() === "") return false;
-  if (PLACEMENT_NAMESPACES.has(parent?.namespace ?? "")) return false;
-  return place === "unread" || parent === undefined || !isMain(parent, TEXT_HOLDERS);
+const isShownText = (frame: Frame | undefined, text: string): boolean => {
+  if (frame === undefined || frame.place === "choice" || text.trim() === "") return false;
+  if (PLACEMENT_NAMESPACES.has(frame.name.namespace)) return false;
+  return (
+    frame.place === "unread" ||
+    !TEXT_HOLDERS.has(frame.name.local) ||
+    !MAIN_NAMESPACES.has(frame.name.namespace)
+  );
 };
 
-const isUnreadSymbol = (place: Place, name: XmlName): boolean =>
-  place === "unread" && isMain(name, new Set(["sym"]));
+const opened = (parent: Frame | undefined, name: XmlName, attributes: Attributes): Frame => {
+  const frame = {
+    name,
+    place: placeOf(parent, name, attributes),
+    inParagraph: (parent?.inParagraph ?? false) || isMain(name, "p"),
+    seen: new Set<string>(),
+  };
+  parent?.seen.add(keyOf(name));
+  return frame;
+};
 
 // Permits text only where mammoth reads it: in w:t and its kin, inside elements whose children
 // mammoth reads. Anything else is refused, as mammoth drops it without a warning.
 export const dropsStoryText = (part: unknown): boolean => {
-  const open: XmlName[] = [];
-  const places: Place[] = [];
+  const frames: Frame[] = [];
   const found = { any: false };
   walkXmlTree(part, {
-    onOpen: (name) => {
-      const place = placeOf(places.at(-1) ?? "read", open.at(-1), name);
-      if (isUnreadSymbol(place, name)) found.any = true;
-      open.push(name);
-      places.push(place);
+    onOpen: (name, attributes) => {
+      const frame = opened(frames.at(-1), name, attributes);
+      if (frame.place === "unread" && isMain(name, "sym")) found.any = true;
+      frames.push(frame);
     },
-    onClose: () => void (open.pop(), places.pop()),
+    onClose: () => void frames.pop(),
     onText: (text) => {
-      if (isShownText(places.at(-1) ?? "read", open.at(-1), text)) found.any = true;
+      if (isShownText(frames.at(-1), text)) found.any = true;
     },
   });
   return found.any;

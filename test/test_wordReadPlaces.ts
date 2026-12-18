@@ -19,8 +19,9 @@ const TEXT = "<w:r><w:t>隠れた第2条</w:t></w:r>";
 const paragraph = (inside: string): string =>
   `<w:p><w:r><w:t>第1条 前。</w:t></w:r>${inside}</w:p>`;
 const box = (inside: string): string => `<w:txbxContent><w:p>${inside}</w:p></w:txbxContent>`;
-const vmlBox = (inside: string): string =>
-  `<w:r><w:pict><v:shape xmlns:v="${VML}"><v:path/><v:textbox>${box(inside)}</v:textbox></v:shape></w:pict></w:r>`;
+const picture = (inside: string): string =>
+  `<w:pict><v:shape xmlns:v="${VML}"><v:path/><v:textbox>${box(inside)}</v:textbox></v:shape></w:pict>`;
+const vmlBox = (inside: string): string => `<w:r>${picture(inside)}</w:r>`;
 const anchor = (inside: string): string =>
   `<wp:anchor xmlns:wp="${PLACEMENT}"><wp:positionH relativeFrom="column"><wp:posOffset>12700</wp:posOffset></wp:positionH>${inside}</wp:anchor>`;
 const shapeBox = (inside: string): string =>
@@ -52,6 +53,9 @@ describe("dropsStoryText passes text where mammoth reads it", () => {
     "properties, bookmarks and proofing marks holding only spaces": `<w:p><w:pPr><w:jc w:val="left"/></w:pPr><w:bookmarkStart w:id="0" w:name="a"> </w:bookmarkStart><w:proofErr w:type="spellStart"/>${TEXT}<w:bookmarkEnd w:id="0"/></w:p>`,
     "a symbol in a run": paragraph('<w:r><w:sym w:font="Symbol" w:char="F0A3"/></w:r>'),
     "an empty body": "",
+    "a text box picture in a link, an insertion and a content control": paragraph(
+      `<w:hyperlink>${vmlBox(TEXT)}</w:hyperlink><w:ins>${vmlBox(TEXT)}</w:ins><w:sdt><w:sdtContent>${vmlBox(TEXT)}</w:sdtContent></w:sdt>`,
+    ),
     "a box in a grouped round rectangle": paragraph(
       `<w:r><w:pict><v:group xmlns:v="${VML}"><v:roundrect><v:path/><v:textbox>${box(TEXT)}</v:textbox></v:roundrect></v:group></w:pict></w:r>`,
     ),
@@ -76,6 +80,17 @@ describe("dropsStoryText in the other story parts", () => {
     const notes = `<w:footnotes xmlns:w="${MAIN}"><w:footnote w:id="1">${paragraph(TEXT)}</w:footnote></w:footnotes>`;
     assert.equal(dropsStoryText(await readWordTree(comments)), false);
     assert.equal(dropsStoryText(await readWordTree(notes)), false);
+  });
+  it("refuses text in a footnote separator line, which mammoth skips", async () => {
+    const notes = (type: string): string =>
+      `<w:footnotes xmlns:w="${MAIN}"><w:footnote w:type="${type}" w:id="0">${paragraph(TEXT)}</w:footnote></w:footnotes>`;
+    assert.equal(dropsStoryText(await readWordTree(notes("separator"))), true);
+    assert.equal(dropsStoryText(await readWordTree(notes("continuationSeparator"))), true);
+    assert.equal(dropsStoryText(await readWordTree(notes("normal"))), false);
+  });
+  it("refuses a text box picture straight in a footnote, outside its paragraphs", async () => {
+    const notes = `<w:footnotes xmlns:w="${MAIN}"><w:footnote w:id="1">${paragraph("")}${picture(TEXT)}</w:footnote></w:footnotes>`;
+    assert.equal(dropsStoryText(await readWordTree(notes)), true);
   });
   it("refuses dropped text in a comment", async () => {
     const comments = `<w:comments xmlns:w="${MAIN}"><w:comment w:id="0">${paragraph(`<w:proofErr>${TEXT}</w:proofErr>`)}</w:comment></w:comments>`;
@@ -113,6 +128,15 @@ describe("dropsStoryText refuses text mammoth drops without a warning", () => {
     "a run inside a field mark": paragraph(
       `<w:r><w:fldChar w:fldCharType="begin">${TEXT}</w:fldChar></w:r>`,
     ),
+    "a text box picture outside any paragraph": paragraph("") + picture(TEXT),
+    "a text box picture straight in a table cell": `<w:tbl><w:tr><w:tc>${paragraph("")}${picture(TEXT)}</w:tc></w:tr></w:tbl>`,
+    "a second content of a content control": paragraph(
+      `<w:sdt><w:sdtContent><w:r><w:t>見える</w:t></w:r></w:sdtContent><w:sdtContent>${TEXT}</w:sdtContent></w:sdt>`,
+    ),
+    "a second fallback of alternate content": paragraph(
+      `<w:r><mc:AlternateContent xmlns:mc="${MARKUP}"><mc:Fallback><w:t>見える</w:t></mc:Fallback><mc:Fallback><w:t>隠れた第2条</w:t></mc:Fallback></mc:AlternateContent></w:r>`,
+    ),
+    "a second body": `${paragraph("")}</w:body><w:body>${paragraph(TEXT)}`,
   };
   Object.entries(dropped).forEach(([name, body]) => {
     it(name, async () => assert.equal(await dropsIn(body), true));
