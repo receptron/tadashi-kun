@@ -55,12 +55,36 @@ describe("styleScripts on chains of bases", () => {
     const narrow = [
       style("character", "T", '<x:group xmlns:x="urn:x"><w:basedOn w:val="S"/></x:group>'),
       style("character", "T", '<w:basedOn w:val="B"/><w:basedOn w:val="S"/>'),
+      style("character", "T", '<w:basedOn w:val="S"/><w:basedOn w:val="B"/>'),
       style("character", "T", `<w:basedOn xmlns:s="${STRICT}" s:val="B" w:val="S"/>`),
     ];
     const found = await Promise.all(narrow.map((inside) => scriptsOf(base + inside)));
     assert.deepEqual(
       found,
       narrow.map(() => ({ everywhere: false, characterStyles: ["S", "T"] })),
+    );
+  });
+});
+
+describe("styleScripts on values in two namespaces", () => {
+  it("counts each namespace's value of a style's name, type and default flag", async () => {
+    const both = (local: string, strict: string, main: string): string =>
+      ` xmlns:s="${STRICT}" s:${local}="${strict}" w:${local}="${main}"`;
+    const user = style("character", "U", '<w:basedOn w:val="S2"/>');
+    const scripted = `<w:style w:type="character"${both("styleId", "S1", "S2")}>${SUPER}</w:style>`;
+    assert.deepEqual(await scriptsOf(scripted + user), {
+      everywhere: false,
+      characterStyles: ["S1", "S2", "U"],
+    });
+    const broad = [
+      `<w:style w:styleId="S"${both("type", "paragraph", "character")}>${SUPER}</w:style>`,
+      `<w:style w:type="character" w:styleId="S"${both("default", "0", "1")}>${SUPER}</w:style>`,
+      `<w:style w:type="character"${both("styleId", "", "S")}>${SUPER}</w:style>`,
+    ];
+    const found = await Promise.all(broad.map((inside) => scriptsOf(inside)));
+    assert.deepEqual(
+      found.map(({ everywhere }) => everywhere),
+      [true, true, true],
     );
   });
 
