@@ -4,6 +4,7 @@ import { readString } from "mammoth/lib/xml/reader.js";
 import { openArrayBuffer } from "mammoth/lib/zipfile.js";
 import type JSZip from "jszip";
 import { z } from "zod";
+import { hasMoreElementsThan, MAX_PART_ELEMENTS } from "../core/xmlElements.js";
 import { hasLongNamespace } from "../core/xmlNamespaces.js";
 
 const partPathsSchema = z.object({
@@ -56,9 +57,16 @@ export const LONG_NAMESPACE_MESSAGE =
 // mammoth unpacks every part it opens whole, relationships and numbering included, and expands
 // every name in an XML part with its namespace; both are checked before mammoth opens any. A part
 // reached through a relationship can have any name, so every part is checked, not only *.xml.
-const refuseHeavyPart = async (entry: JSZip.JSZipObject, maxBytes: number): Promise<void> => {
-  const bytes = await readCapped(entry, maxBytes, true);
-  if (hasLongNamespace(bytes.toString("utf8"))) throw new DocumentProblem(LONG_NAMESPACE_MESSAGE);
+export const TOO_MANY_ELEMENTS_MESSAGE =
+  "Word ファイルの中に、段落や書式の区切りがとても多い部分があり、読むのにメモリがかかりすぎるので読めません。必要な文章だけを別のファイルに保存してから使ってください";
+
+type PartLimits = { maxBytes: number; maxElements: number };
+
+const refuseHeavyPart = async (entry: JSZip.JSZipObject, limits: PartLimits): Promise<void> => {
+  const text = (await readCapped(entry, limits.maxBytes, true)).toString("utf8");
+  if (hasLongNamespace(text)) throw new DocumentProblem(LONG_NAMESPACE_MESSAGE);
+  if (hasMoreElementsThan(text, limits.maxElements))
+    throw new DocumentProblem(TOO_MANY_ELEMENTS_MESSAGE);
 };
 
 // Every part costs a read however small it is; a Word file holds tens of parts, not thousands.
@@ -69,12 +77,13 @@ export const refuseHeavyParts = async (
   zip: JSZip,
   maxBytes = MAX_PART_BYTES,
   maxParts = MAX_PARTS,
+  maxElements = MAX_PART_ELEMENTS,
 ): Promise<void> => {
   const parts = Object.values(zip.files).filter((entry) => !entry.dir);
   if (parts.length > maxParts) throw new DocumentProblem(TOO_MANY_PARTS_MESSAGE);
   await parts.reduce<Promise<void>>(async (earlier, entry) => {
     await earlier;
-    await refuseHeavyPart(entry, maxBytes);
+    await refuseHeavyPart(entry, { maxBytes, maxElements });
   }, Promise.resolve());
 };
 

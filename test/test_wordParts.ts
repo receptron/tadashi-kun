@@ -14,8 +14,10 @@ import {
   readWordPart,
   readWordTree,
   refuseHeavyParts,
+  TOO_MANY_ELEMENTS_MESSAGE,
   TOO_MANY_PARTS_MESSAGE,
 } from "../src/node/wordParts.js";
+import { MAX_PART_ELEMENTS } from "../src/core/xmlElements.js";
 import { inFolder, MAIN, paragraphWith, refusesWith, wordWith } from "./wordFiles.js";
 
 // Word reads "off" as unticked and mammoth as ticked, so this box always stops the read.
@@ -193,4 +195,23 @@ describe("an oversized Word part", () => {
         error instanceof DocumentProblem && error.message === PART_TOO_LARGE_MESSAGE,
     );
   });
+});
+
+describe("refuseHeavyParts on the number of elements", () => {
+  it("refuses any part with more elements than the limit, before mammoth reads it", async () => {
+    const zip = new JSZip();
+    zip.file("word/document.xml", "<w:p/>".repeat(3));
+    zip.file("word/_rels/document.xml.rels", "<r/>".repeat(4));
+    await refuseHeavyParts(zip, MAX_PART_BYTES, MAX_PARTS, 4);
+    await assert.rejects(
+      refuseHeavyParts(zip, MAX_PART_BYTES, MAX_PARTS, 3),
+      refusesWith(TOO_MANY_ELEMENTS_MESSAGE),
+    );
+  });
+
+  it("stops reading a Word file whose body is a long run of empty paragraphs", () =>
+    inFolder(async (folder) => {
+      const file = await wordWith(folder, "<w:p/>".repeat(MAX_PART_ELEMENTS));
+      await assert.rejects(readDocumentText(file), refusesWith(TOO_MANY_ELEMENTS_MESSAGE));
+    }));
 });
