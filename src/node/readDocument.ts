@@ -39,7 +39,7 @@ import {
   droppedElementsMessage,
   losesCellMerging,
 } from "../core/wordMessages.js";
-import { wordLayoutDocument } from "../core/wordLayoutTree.js";
+import { noteReferenceKeys, wordLayoutDocument } from "../core/wordLayoutTree.js";
 import { hasCdataSection } from "../core/xmlCdata.js";
 import {
   DROPPED_TEXT_MESSAGE,
@@ -277,7 +277,11 @@ const refuseTouchingTables = (document: unknown): unknown => {
   return document;
 };
 
-const wordHtml = (bytes: Uint8Array, forLayout: boolean) =>
+const wordHtml = (
+  bytes: Uint8Array,
+  forLayout: boolean,
+  onLayoutDocument: (document: unknown) => void = () => undefined,
+) =>
   mammoth.convertToHtml(
     { buffer: Buffer.from(bytes) },
     // A style map embedded in the file could map words to nothing; read the text as written.
@@ -286,13 +290,18 @@ const wordHtml = (bytes: Uint8Array, forLayout: boolean) =>
       includeEmbeddedStyleMap: false,
       styleMap: forLayout ? LAYOUT_STYLE_MAP : WORD_STYLE_MAP,
       ignoreEmptyParagraphs: !forLayout,
-      transformDocument: forLayout ? wordLayoutDocument : refuseTouchingTables,
+      transformDocument: forLayout
+        ? (document: unknown) => {
+            onLayoutDocument(document);
+            return wordLayoutDocument(document);
+          }
+        : refuseTouchingTables,
     },
   );
 
 // mammoth drops a deleted-mark paragraph no plain paragraph follows, where Word may still show an
 // empty line; its place cannot be named in mammoth's layout, so the whole part's structure joins it.
-// The note references go with it, since they decide which displayed note holds such a paragraph.
+// The note references go with it in mammoth's order, which decides the note holding such a paragraph.
 const withUnmergedMarks = (layout: string, marks: string[], references: string[]): string =>
   marks.length === 0
     ? layout
@@ -320,11 +329,14 @@ const docxReading = async (bytes: Uint8Array): Promise<HtmlReading> => {
     throw new DocumentProblem(CHECKBOX_VALUE_MESSAGE);
   // After the box count, so a box in a note nothing refers to keeps the message about boxes.
   if (losesNote(references ?? [], notes ?? [])) throw new DocumentProblem(DROPPED_TEXT_MESSAGE);
-  const withEmpty = await wordHtml(bytes, true);
+  const noteOrder: string[] = [];
+  const withEmpty = await wordHtml(bytes, true, (document) => {
+    noteReferenceKeys(document).forEach((key) => noteOrder.push(key));
+  });
   const { layout } = htmlToReading(withEmpty.value, WORD_READING);
   return {
     text: htmlToReading(value, WORD_READING).text,
-    layout: withUnmergedMarks(layout, unmergedMarks ?? [], references ?? []),
+    layout: withUnmergedMarks(layout, unmergedMarks ?? [], noteOrder),
   };
 };
 

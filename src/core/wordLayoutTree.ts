@@ -121,6 +121,12 @@ const noteResolver = (document: Record<string, unknown>, order: Map<string, stri
   };
 };
 
+// The note references in the order mammoth reads them, which sets the numbers notes are shown by.
+export const noteReferenceKeys = (document: unknown): string[] =>
+  isNode(document)
+    ? [...referenceOrder(document, { numbers: new Map(), counts: new Map() }).keys()]
+    : [];
+
 export const wordLayoutDocument = (document: unknown): unknown => {
   if (!isNode(document)) return document;
   const order = referenceOrder(document, { numbers: new Map(), counts: new Map() });

@@ -275,22 +275,23 @@ describe("readDocument layout when offsetting edits hide where a deleted mark mo
     }));
 });
 
-describe("readDocument layout for a deleted mark in a note or comment", () => {
-  const kinds = [
-    ["footnote", "footnotes"],
-    ["endnote", "endnotes"],
-  ];
-  const noted = (kind: string, ids: number[]): string =>
-    `<w:p><w:r><w:t>本文</w:t></w:r>${ids.map((id) => `<w:r><w:${kind}Reference w:id="${id}"/></w:r>`).join("")}</w:p>`;
-  const notesOf = (kind: string, part: string, marked: boolean): Record<string, string> => {
-    const cell = (extra: string): string =>
-      `<w:tbl><w:tblGrid><w:gridCol/></w:tblGrid><w:tr><w:tc>${said("☐ 甲")}${extra}</w:tc></w:tr></w:tbl>${said("注")}`;
-    const entry = (id: number, extra: string): string =>
-      `<w:${kind} w:id="${id}">${cell(extra)}</w:${kind}>`;
-    return {
-      [`word/${part}.xml`]: `<w:${part} xmlns:w="${MAIN}">${entry(1, marked ? deleted() : "")}${entry(2, "")}</w:${part}>`,
-    };
+const kinds = [
+  ["footnote", "footnotes"],
+  ["endnote", "endnotes"],
+];
+const noted = (kind: string, ids: number[]): string =>
+  `<w:p><w:r><w:t>本文</w:t></w:r>${ids.map((id) => `<w:r><w:${kind}Reference w:id="${id}"/></w:r>`).join("")}</w:p>`;
+const notesOf = (kind: string, part: string, marked: boolean): Record<string, string> => {
+  const cell = (extra: string): string =>
+    `<w:tbl><w:tblGrid><w:gridCol/></w:tblGrid><w:tr><w:tc>${said("☐ 甲")}${extra}</w:tc></w:tr></w:tbl>${said("注")}`;
+  const entry = (id: number, extra: string): string =>
+    `<w:${kind} w:id="${id}">${cell(extra)}</w:${kind}>`;
+  return {
+    [`word/${part}.xml`]: `<w:${part} xmlns:w="${MAIN}">${entry(1, marked ? deleted() : "")}${entry(2, "")}</w:${part}>`,
   };
+};
+
+describe("readDocument layout for a deleted mark in a note or comment", () => {
   it("changes when only the references swap which displayed note holds it", () =>
     inFolder(async (folder) => {
       await Promise.all(
@@ -327,4 +328,45 @@ describe("readDocument layout for a deleted mark in a note or comment", () => {
     );
     assert.deepEqual(counts, [2, 0]);
   });
+});
+
+describe("readDocument layout for deleted marks in several parts", () => {
+  it("follows mammoth's order of references, which a text box moves", () =>
+    inFolder(async (folder) => {
+      const reference = (kind: string, id: number): string =>
+        `<w:r><w:${kind}Reference w:id="${id}"/></w:r>`;
+      const boxed = (kind: string, id: number): string =>
+        `<w:r><w:pict><v:shape xmlns:v="urn:schemas-microsoft-com:vml"><v:textbox><w:txbxContent><w:p><w:r><w:t>箱</w:t></w:r>${reference(kind, id)}</w:p></w:txbxContent></v:textbox></v:shape></w:pict></w:r>`;
+      const lead = "<w:r><w:t>本文</w:t></w:r>";
+      await Promise.all(
+        kinds.map(async ([kind = "", part = ""]) => {
+          const [before, after] = await Promise.all(
+            [
+              `<w:p>${lead}${boxed(kind, 1)}${reference(kind, 2)}</w:p>`,
+              `<w:p>${lead}${reference(kind, 1)}${boxed(kind, 2)}</w:p>`,
+            ].map(async (body) =>
+              readDocument(await wordWith(folder, body, notesOf(kind, part, true))),
+            ),
+          );
+          assert.equal(before.text, after.text);
+          assert.notEqual(before.layout, after.layout);
+        }),
+      );
+    }));
+
+  it("records every part holding such a paragraph in one file", () =>
+    inFolder(async (folder) => {
+      const body = noted("footnote", [1, 2]) + deleted();
+      const marked = (first: string, second: string): Record<string, string> => ({
+        "word/footnotes.xml": `<w:footnotes xmlns:w="${MAIN}"><w:footnote w:id="1">${said("注")}${first}</w:footnote><w:footnote w:id="2">${said("注")}${second}</w:footnote></w:footnotes>`,
+      });
+      const [inFirst, inSecond] = await Promise.all(
+        [marked(deleted(), "<w:p/>"), marked("<w:p/>", deleted())].map(async (notes) =>
+          readDocument(await wordWith(folder, body, notes)),
+        ),
+      );
+      assert.match(inFirst.layout ?? "", /deleted-mark document:[^\n]*\ndeleted-mark footnotes:/);
+      assert.equal(inFirst.text, inSecond.text);
+      assert.notEqual(inFirst.layout, inSecond.layout);
+    }));
 });
