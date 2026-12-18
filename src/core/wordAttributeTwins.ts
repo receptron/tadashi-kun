@@ -18,10 +18,12 @@ const MAMMOTH_PREFIXES = new Map([
   ["http://purl.oclc.org/ooxml/drawingml/picture", "pic"],
 ]);
 
-const namespaceGroup = (namespace: string): string => MAMMOTH_PREFIXES.get(namespace) ?? namespace;
-
-const mammothName = ({ namespace, local }: XmlName): string =>
-  namespace === "" ? local : `${namespaceGroup(namespace)}:${local}`;
+// As mammoth's reader names it: mapped prefix, else the namespace in braces, else the bare name.
+const mammothName = ({ namespace, local }: XmlName): string => {
+  if (namespace === "") return local;
+  const prefix = MAMMOTH_PREFIXES.get(namespace);
+  return prefix === undefined ? `{${namespace}}${local}` : `${prefix}:${local}`;
+};
 
 const hasTwins = (attributes: XmlName[]): boolean =>
   new Set(attributes.map(mammothName)).size < attributes.length;

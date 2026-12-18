@@ -55,6 +55,7 @@ describe("partHasAttributeTwins", () => {
         [MAIN, "http://schemas.openxmlformats.org/officeDocument/2006/relationships"],
       ],
       ["", [MAIN, STRICT]],
+      ['w:val="1" y:val="2"', ["urn:a", "w"]],
     ];
     const found = shapes.map(([attributes, pair]) => twinned(attributes, pair));
     assert.deepEqual(
