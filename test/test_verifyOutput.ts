@@ -77,6 +77,37 @@ describe("verifyStep output", () => {
   });
 });
 
+describe("verifyStep output with a skipped second conflict", () => {
+  it("numbers the skipped conflict by its place among all conflicts", async () => {
+    const ids = Array.from({ length: MAX_LEAN_CASE_SPLITS + 1 }, (__, index) => `P${index}`);
+    const narrowThenWide = formalizationOf(
+      ids,
+      [
+        rule("r1", [lit("P0")], "all", [lit("P1")]),
+        rule("r2", [lit("P0")], "all", [lit("P1", true)]),
+        rule(
+          "r3",
+          [lit("P2")],
+          "all",
+          ids.map((id) => lit(id)),
+        ),
+        rule("r4", [lit("P2")], "all", [lit("P3", true)]),
+      ],
+      [[lit("P0")], [lit("P2")]],
+    );
+    const state = { ...emptyState("x"), formalization: narrowThenWide };
+    const text = await printedBy(
+      state,
+      leanAnswering("'conflict_1' depends on axioms: [propext]\n"),
+    );
+    assertInOrder(text, [
+      "（矛盾 2 は、確かめを省きました）",
+      "Lean: 矛盾 2 の確認を省きました（述語が",
+    ]);
+    assert.equal(text.includes("矛盾 1 は、確かめを省きました"), false);
+  });
+});
+
 describe("verifyStep output around the Lean run", () => {
   it("has said Lean is running, and nothing of the result, while Lean runs", async () => {
     const io = fakeIo();
