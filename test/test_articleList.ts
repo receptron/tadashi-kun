@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { articleListLines } from "../src/core/articleList.js";
+import { articleListLines, visibleText } from "../src/core/articleList.js";
 import { renderedLine, splitArticles } from "../src/core/articles.js";
 
 describe("articleListLines", () => {
@@ -43,5 +43,33 @@ describe("articleListLines", () => {
       "ファイルから読み取った条文（1 件）:",
       "  1行目 1.5倍を支給する。",
     ]);
+  });
+});
+
+describe("visibleText", () => {
+  it("shows characters that move the cursor or reorder text as their code", () => {
+    assert.equal(visibleText("申請\r承認"), "申請<U+000D>承認");
+    assert.equal(visibleText("a\u001b[2Kb\bc"), "a<U+001B>[2Kb<U+0008>c");
+    assert.equal(
+      visibleText("x\u202ey\u2066z\u200fw\u0085v\u0000"),
+      "x<U+202E>y<U+2066>z<U+200F>w<U+0085>v<U+0000>",
+    );
+  });
+
+  it("leaves ordinary text, tabs and full-width spaces as they are", () => {
+    ["第1条　社員は出張できる。", "a\tb", "①（1）ｱ", "😀", ""].forEach((text) =>
+      assert.equal(visibleText(text), text),
+    );
+  });
+
+  it("stops at the edges of each range", () => {
+    assert.equal(
+      visibleText("\u0009\u0020\u007e\u00a0\u200d\u2029\u206a"),
+      "\u0009\u0020\u007e\u00a0\u200d\u2029\u206a",
+    );
+    assert.equal(
+      visibleText("\u001f\u007f\u009f\u200e\u202a\u2069"),
+      "<U+001F><U+007F><U+009F><U+200E><U+202A><U+2069>",
+    );
   });
 });

@@ -1,0 +1,38 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { childEnv } from "./cliRun.js";
+
+export const inTempDir = (body: (dir: string) => void): void => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "tadashi-kun-list-"));
+  try {
+    body(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
+// A claude that leaves a mark when called, so a test can prove nothing was sent.
+export const markingClaude = (dir: string): string => {
+  const bin = path.join(dir, "bin");
+  const script = [
+    "#!/usr/bin/env node",
+    'if (process.argv.includes("--version")) process.exit(0);',
+    `require("node:fs").writeFileSync(${JSON.stringify(path.join(dir, "called"))}, "");`,
+    "process.exit(3);",
+  ].join("\n");
+  mkdirSync(bin);
+  writeFileSync(path.join(bin, "claude"), script, { mode: 0o755 });
+  return bin;
+};
+
+export const calledIn = (dir: string): string => path.join(dir, "called");
+
+export const envWith = (bin: string): NodeJS.ProcessEnv => ({
+  ...childEnv,
+  PATH: `${bin}${path.delimiter}${childEnv.PATH ?? ""}`,
+});
+
+export const SHEBANG_SKIP = {
+  skip: process.platform === "win32" ? "the fake claude is a shebang script" : false,
+};

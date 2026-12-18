@@ -1,57 +1,26 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import {
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import os from "node:os";
+import { copyFileSync, existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { NOTHING_SENT_MESSAGE, SEND_ARTICLES_QUESTION } from "../src/core/articleList.js";
-import { childEnv, cli, runCli } from "./cliRun.js";
+import { childEnv, cli, ENOUGH_REPLIES, runCli, runCliWithInput } from "./cliRun.js";
+import { inTempDir, markingClaude } from "./cliFakes.js";
 import { examplePath } from "./helpers.js";
 
 const HEADER = /ファイルから読み取った条文（\d+ 件）:/;
 const FIRST_ARTICLE = "第1条 出張する場合は、事前に申請する。";
-
-const inTempDir = (body: (dir: string) => void): void => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "tadashi-kun-list-"));
-  try {
-    body(dir);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-};
-
-// A claude that leaves a mark when called, so a test can prove nothing was sent.
-const markingClaude = (dir: string): string => {
-  const bin = path.join(dir, "bin");
-  const script = [
-    "#!/usr/bin/env node",
-    'if (process.argv.includes("--version")) process.exit(0);',
-    `require("node:fs").writeFileSync(${JSON.stringify(path.join(dir, "called"))}, "");`,
-    "process.exit(3);",
-  ].join("\n");
-  mkdirSync(bin);
-  writeFileSync(path.join(bin, "claude"), script, { mode: 0o755 });
-  return bin;
-};
 
 describe("the list of read articles", () => {
   it("is shown before asking, without a question when nothing goes to the model", () => {
     inTempDir((dir) => {
       const source = path.join(dir, "r.txt");
       copyFileSync(examplePath("出張規程.txt"), source);
-      const result = runCli("ask", source, "--no-llm", "--yes");
+      const result = runCliWithInput("1\n".repeat(ENOUGH_REPLIES), "ask", source, "--no-llm");
       assert.equal(result.status, 0, result.stderr);
       assert.match(result.stdout, HEADER);
       assert.ok(result.stdout.includes(`  ${FIRST_ARTICLE}`), result.stdout);
-      assert.ok(!result.stdout.includes(SEND_ARTICLES_QUESTION));
+      assert.ok(!result.stdout.includes(`${SEND_ARTICLES_QUESTION} [Y/n]`));
       assert.ok(result.stdout.indexOf(FIRST_ARTICLE) < result.stdout.indexOf("曖昧な箇所"));
     });
   });

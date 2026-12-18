@@ -31,6 +31,7 @@ import { readDocument, UnreadableDocument } from "./readDocument.js";
 import { siblingSourcePath } from "./sourcePath.js";
 import { replaceFile } from "./stateFile.js";
 import { createGenerator, isClaudeAvailable, type GenerateJson } from "./llm.js";
+import { askedBeforeFirstSend, isSendDeclined } from "./sendGate.js";
 import { askStep, exitCodeFor, formalizeStep, verifyStep, type Deps, type Io } from "./pipeline.js";
 import { createTerminalIo } from "./terminal.js";
 import { createTokenizer } from "./tokenizer.js";
@@ -247,17 +248,16 @@ const sendsToModel = (plan: StepPlan, values: Options): boolean =>
   plan.formalize || (plan.ask && !values["no-llm"]);
 
 // Text a converter dropped without a warning cannot be caught here, so the reader sees what was read.
-const confirmArticles = async (
+const showArticles = (
   plan: StepPlan,
   command: Command,
   source: SourceRead,
   values: Options,
   io: Io,
-): Promise<boolean> => {
-  if (source.text === null || (!plan.ask && !plan.formalize && command !== "check")) return true;
-  const sends = sendsToModel(plan, values);
-  articleListLines(splitArticles(source.text), sends).forEach((line) => io.print(line));
-  return !sends || io.confirm(SEND_ARTICLES_QUESTION);
+): void => {
+  if (source.text === null || (!plan.ask && !plan.formalize && command !== "check")) return;
+  const mayAsk = sendsToModel(plan, values) && !values.yes;
+  articleListLines(splitArticles(source.text), mayAsk).forEach((line) => io.print(line));
 };
 
 const stopped = (command: Command, message: string, io: Io): number => {
@@ -265,11 +265,18 @@ const stopped = (command: Command, message: string, io: Io): number => {
   return command === "check" ? CANCELLED_CHECK_EXIT_CODE : 0;
 };
 
+const gatedLlm = (values: Options, io: Io): GenerateJson | null => {
+  const generate = createLlm(values);
+  return generate === null
+    ? null
+    : askedBeforeFirstSend(generate, () => io.confirm(SEND_ARTICLES_QUESTION));
+};
+
 const buildDeps = async (plan: StepPlan, values: Options, io: Io, paths: Paths): Promise<Deps> => ({
   io,
   save: (state) => saveState(paths, withSourceFile(paths, state)),
   tokenize: plan.ask ? await createTokenizer() : () => [],
-  generate: plan.ask || plan.formalize ? createLlm(values) : null,
+  generate: plan.ask || plan.formalize ? gatedLlm(values, io) : null,
   runLean: plan.verify ? createLeanRunner(values, io.print) : null,
 });
 
@@ -309,9 +316,14 @@ const runCommand = async (
   if (!(await confirmDiscard(plan, paths, values, io)))
     return stopped(command, "やめました。保存済みのものはそのままです。", io);
   reportReuse(plan, command, state, io);
-  if (!(await confirmArticles(plan, command, source, values, io)))
-    return stopped(command, NOTHING_SENT_MESSAGE, io);
-  return runSteps(plan, paths, source, state, await buildDeps(plan, values, io, paths));
+  showArticles(plan, command, source, values, io);
+  const deps = await buildDeps(plan, values, io, paths);
+  try {
+    return await runSteps(plan, paths, source, state, deps);
+  } catch (error) {
+    if (isSendDeclined(error)) return stopped(command, NOTHING_SENT_MESSAGE, io);
+    throw error;
+  }
 };
 
 const DOCTOR_USAGE = `使い方: tadashi-kun doctor [--llm auto|api|claude] [--lean <パス>]
