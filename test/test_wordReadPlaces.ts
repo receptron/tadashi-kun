@@ -305,6 +305,38 @@ describe("dropsStoryText reads each part for its role", () => {
   });
 });
 
+describe("dropsStoryText refuses text in a picture's details and in deleted text", () => {
+  const dropped: Record<string, string> = {
+    "a run inside a picture's wrapping": paragraph(
+      `<w:r><w:pict><v:shape xmlns:v="${VML}"><w10:wrap xmlns:w10="urn:schemas-microsoft-com:office:word">${TEXT}</w10:wrap></v:shape></w:pict></w:r>`,
+    ),
+    "a run inside a picture's shadow": paragraph(
+      `<w:r><w:pict><v:shape xmlns:v="${VML}"><v:shadow>${TEXT}</v:shadow></v:shape></w:pict></w:r>`,
+    ),
+    "a run inside a shape type": paragraph(
+      `<w:r><w:pict><v:shapetype xmlns:v="${VML}">${TEXT}</v:shapetype></w:pict></w:r>`,
+    ),
+    "a run inside deleted text": paragraph(
+      `<w:del><w:r><w:delText>前${TEXT}</w:delText></w:r></w:del>`,
+    ),
+    "a run inside a deleted field instruction": paragraph(
+      `<w:del><w:r><w:delInstrText>前${TEXT}</w:delInstrText></w:r></w:del>`,
+    ),
+    "words in a drawing's position": paragraph(
+      `<w:r><w:drawing>${anchor("").replace(">12700<", ">隠れた第2条<")}</w:drawing></w:r>`,
+    ),
+    "a run inside an inline drawing": paragraph(
+      `<w:r><w:drawing><wp:inline xmlns:wp="${PLACEMENT}">${TEXT}</wp:inline></w:drawing></w:r>`,
+    ),
+    "a run inside a picture's image data": paragraph(
+      `<w:r><w:pict><v:shape xmlns:v="${VML}"><v:imagedata>${TEXT}</v:imagedata></v:shape></w:pict></w:r>`,
+    ),
+  };
+  Object.entries(dropped).forEach(([name, body]) => {
+    it(name, async () => assert.equal(await dropsIn(body), true));
+  });
+});
+
 describe("dropsStoryText refuses text mammoth drops without a warning", () => {
   const dropped: Record<string, string> = {
     "a run inside a bookmark": paragraph(
@@ -336,15 +368,6 @@ describe("dropsStoryText refuses text mammoth drops without a warning", () => {
       `<w:r><w:fldChar w:fldCharType="begin">${TEXT}</w:fldChar></w:r>`,
     ),
     "a text box picture outside any paragraph": paragraph("") + picture(TEXT),
-    "words in a drawing's position": paragraph(
-      `<w:r><w:drawing>${anchor("").replace(">12700<", ">隠れた第2条<")}</w:drawing></w:r>`,
-    ),
-    "a run inside an inline drawing": paragraph(
-      `<w:r><w:drawing><wp:inline xmlns:wp="${PLACEMENT}">${TEXT}</wp:inline></w:drawing></w:r>`,
-    ),
-    "a run inside a picture's image data": paragraph(
-      `<w:r><w:pict><v:shape xmlns:v="${VML}"><v:imagedata>${TEXT}</v:imagedata></v:shape></w:pict></w:r>`,
-    ),
     "a text box picture straight in a table cell": `<w:tbl><w:tr><w:tc>${paragraph("")}${picture(TEXT)}</w:tc></w:tr></w:tbl>`,
     "a second content of a content control": paragraph(
       `<w:sdt><w:sdtContent><w:r><w:t>見える</w:t></w:r></w:sdtContent><w:sdtContent>${TEXT}</w:sdtContent></w:sdt>`,

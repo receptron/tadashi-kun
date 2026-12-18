@@ -52,6 +52,8 @@ type Frame = {
   seen: Set<string>;
   cells: Cell[];
   deleted: boolean;
+  // A table row: how many references were collected before it, and whether it is deleted.
+  row?: { referencesBefore: number; deleted: boolean };
 };
 export type StoryRole = "document" | "footnotes" | "endnotes" | "comments";
 type Attributes = Record<string, string>;
@@ -205,6 +207,20 @@ const repeatsNote = (
   return repeated;
 };
 
+// mammoth skips a deleted row whole, so a reference in it shows no note.
+const markRow = (walk: Walk, frame: Frame): void => {
+  if (isMain(frame.name, "tr"))
+    frame.row = { referencesBefore: walk.reading.references.length, deleted: false };
+  const [row, properties] = walk.frames.slice(-2);
+  const deletesRow = isMain(frame.name, "del") && properties !== undefined;
+  if (deletesRow && isMain(properties.name, "trPr") && row.row !== undefined)
+    row.row.deleted = true;
+};
+
+const closeRow = (walk: Walk, frame: Frame | undefined): void => {
+  if (frame?.row?.deleted === true) walk.reading.references.length = frame.row.referencesBefore;
+};
+
 const onOpen = (walk: Walk, name: XmlName, attributes: Attributes, role: StoryRole): void => {
   markMerge(walk.frames, name, attributes);
   const frame = opened(walk.frames, name, attributes, role);
@@ -212,6 +228,7 @@ const onOpen = (walk: Walk, name: XmlName, attributes: Attributes, role: StoryRo
   else if (isMarkContent(name)) holdContent(frame);
   recordReference(walk, frame, attributes, role);
   recordNote(walk, frame, attributes, role);
+  markRow(walk, frame);
   walk.frames.push(frame);
   if (isMarkContent(name)) markNoteContent(walk);
 };
@@ -228,7 +245,9 @@ export const readStory = (part: unknown, role: StoryRole): StoryReading => {
   walkXmlTree(part, {
     onOpen: (name, attributes) => onOpen(walk, name, attributes, role),
     onClose: () => {
-      if (closesDroppedCell(walk.frames.pop())) walk.found = true;
+      const frame = walk.frames.pop();
+      closeRow(walk, frame);
+      if (closesDroppedCell(frame)) walk.found = true;
     },
     onText: (text) => {
       const frame = walk.frames.at(-1);

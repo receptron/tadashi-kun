@@ -43,6 +43,31 @@ describe("readStory gathers the references the document makes", () => {
   });
 });
 
+describe("readStory and a deleted table row", () => {
+  const row = (properties: string, inside: string): string =>
+    `<w:tr><w:trPr>${properties}</w:trPr><w:tc><w:p>${inside}</w:p></w:tc></w:tr>`;
+  const table = (rows: string): string => `<w:tbl>${rows}</w:tbl>`;
+  const DELETED = '<w:cantSplit/><w:del w:id="9" w:author="a"/>';
+  it("leaves out a reference in a deleted row, of either kind, after other row settings", async () => {
+    const xml = (kind: string) =>
+      document(`</w:p>${table(row(DELETED, reference(kind, "1")))}<w:p>`);
+    const stories = await Promise.all(
+      ["footnote", "endnote"].map((kind) => readsOf(xml(kind), "document")),
+    );
+    assert.deepEqual(
+      stories.map((story) => story.references),
+      [[], []],
+    );
+  });
+  it("keeps a reference in a live row, and one before or nested beside a deleted row", async () => {
+    const nested = table(row("", "") + row(DELETED, ""));
+    const xml = document(
+      `${reference("footnote", "1")}</w:p>${table(row("", reference("footnote", "2") + `</w:p>${nested}<w:p>`))}<w:p>`,
+    );
+    assert.deepEqual((await readsOf(xml, "document")).references, ["footnote:1", "footnote:2"]);
+  });
+});
+
 describe("readStory gathers the notes a part holds", () => {
   it("says which notes hold something to show", async () => {
     const xml = notesPart(
@@ -74,6 +99,11 @@ describe("losesNote, a note shown only where the document refers to it", () => {
     assert.equal(losesNote(["footnote:1"], [shown]), false);
     assert.equal(losesNote([], [{ key: "footnote:2", holdsContent: false }]), false);
     assert.equal(losesNote([], []), false);
+  });
+  it("loses a note nothing refers to wherever it sits in the list", () => {
+    const later = { key: "footnote:2", holdsContent: true };
+    assert.equal(losesNote(["footnote:2"], [shown, later]), true);
+    assert.equal(losesNote(["footnote:1"], [shown, later]), true);
   });
   it("loses a note nothing refers to, of the other kind, or without one number", () => {
     assert.equal(losesNote([], [shown]), true);
@@ -112,10 +142,44 @@ describe("readDocument on a note nothing refers to", () => {
 
   it("refuses a footnote or an endnote the document never refers to", () =>
     inFolder(async (folder) => {
-      const kinds = ["footnote", "endnote"];
+      const cases = ["footnote", "endnote"].flatMap((kind) =>
+        ["1", "2"].map((id) => ({ kind, id })),
+      );
       await Promise.all(
-        kinds.map(async (kind) => {
-          const docx = await withNotes(folder, kind, reference(kind, "1"));
+        cases.map(async ({ kind, id }) => {
+          const docx = await withNotes(folder, kind, reference(kind, id));
+          await assert.rejects(readDocument(docx), refusesWith(DROPPED_TEXT_MESSAGE), kind + id);
+        }),
+      );
+    }));
+
+  it("refuses a footnote nothing refers to beside an endnote that is referred to", () =>
+    inFolder(async (folder) => {
+      const docx = await wordWith(folder, `<w:p>${reference("endnote", "1")}</w:p>`, {
+        "word/footnotes.xml": notesPart("footnote", entry("footnote", "1", TEXT)),
+        "word/endnotes.xml": notesPart("endnote", entry("endnote", "1", TEXT)),
+        "word/_rels/document.xml.rels": RELATIONSHIPS,
+      });
+      await assert.rejects(readDocument(docx), refusesWith(DROPPED_TEXT_MESSAGE));
+    }));
+
+  it("refuses a note referred to only from a deleted table row", () =>
+    inFolder(async (folder) => {
+      const deletedRow = (kind: string): string =>
+        `<w:tbl><w:tr><w:trPr><w:del w:id="9" w:author="a"/></w:trPr><w:tc><w:p>${reference(kind, "1")}</w:p></w:tc></w:tr></w:tbl>`;
+      await Promise.all(
+        ["footnote", "endnote"].map(async (kind) => {
+          const docx = await wordWith(
+            folder,
+            `<w:p/>${deletedRow(kind)}<w:p>${reference(kind, "2")}</w:p>`,
+            {
+              [`word/${kind}s.xml`]: notesPart(
+                kind,
+                entry(kind, "1", TEXT) + entry(kind, "2", TEXT),
+              ),
+              "word/_rels/document.xml.rels": RELATIONSHIPS,
+            },
+          );
           await assert.rejects(readDocument(docx), refusesWith(DROPPED_TEXT_MESSAGE), kind);
         }),
       );
