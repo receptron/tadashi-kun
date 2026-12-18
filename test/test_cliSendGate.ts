@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { NOTHING_SENT_MESSAGE, SEND_ARTICLES_QUESTION } from "../src/core/articleList.js";
@@ -319,5 +328,58 @@ describe("resuming a half-made formula", () => {
       assert.ok(result.stdout.includes(NOTHING_SENT_MESSAGE), result.stdout);
       assert.equal(readFileSync(state, "utf8"), before);
     });
+  });
+});
+
+const answerNoAfterEditing = (
+  env: NodeJS.ProcessEnv,
+  edit: () => void,
+  args: string[],
+): Promise<{ status: number | null; stdout: string }> =>
+  new Promise((resolve) => {
+    const child = spawn(process.execPath, ["--import", "tsx", cli, ...args], { env });
+    const output = { stdout: "", answered: false };
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (chunk: string) => {
+      output.stdout += chunk;
+      if (output.answered || !output.stdout.includes(ASKED)) return;
+      output.answered = true;
+      edit();
+      child.stdin.end("n\n");
+    });
+    child.stdin.write("y\n");
+    child.on("close", (status) => resolve({ status, stdout: output.stdout }));
+  });
+
+describe("declining after someone else changed the saved file", () => {
+  it("keeps their change instead of putting the start back", SHEBANG_SKIP, async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "tadashi-kun-edit-"));
+    try {
+      const source = path.join(dir, "r.txt");
+      const state = path.join(dir, "r.tadashi.json");
+      copyFileSync(examplePath("出張規程.txt"), source);
+      const progress = { questions: [], sectionsRead: 1, sectionCount: 1, byModel: true };
+      const saved = {
+        version: 1,
+        sourceFile: "r.txt",
+        sourceDigest: sourceDigest(readFileSync(source, "utf8")),
+        answers: [],
+        formalization: null,
+        progress,
+      };
+      writeFileSync(state, JSON.stringify(saved));
+      const edited = JSON.stringify({ ...saved, progress: undefined, note: "edited" });
+      const args = ["check", source, "--llm", "claude", "--no-lean"];
+      const result = await answerNoAfterEditing(
+        envWith(markingClaude(dir)),
+        () => writeFileSync(state, edited),
+        args,
+      );
+      assert.equal(result.status, 2, result.stdout);
+      assert.ok(result.stdout.includes(NOTHING_SENT_MESSAGE), result.stdout);
+      assert.equal(readFileSync(state, "utf8"), edited);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
