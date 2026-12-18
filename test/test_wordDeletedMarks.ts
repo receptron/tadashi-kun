@@ -119,6 +119,27 @@ describe("readDocument layout around a deleted mark no plain paragraph follows",
       assert.equal(new Set(layouts).size, shapes.length);
     }));
 
+  it("records each such paragraph by where it sits, before a table too", () =>
+    inFolder(async (folder) => {
+      const cells = (first: string, second: string): string =>
+        `<w:tbl><w:tblGrid><w:gridCol/><w:gridCol/></w:tblGrid><w:tr><w:tc>${said("☑ 出張")}${first}</w:tc><w:tc>${said("☐ 宿泊")}${second}</w:tc></w:tr></w:tbl><w:p/>`;
+      const layoutOf = async (body: string): Promise<string> =>
+        (await readDocument(await wordWith(folder, body))).layout ?? "";
+      const [inFirst, inSecond, twice, beforeTable, plainTable] = await Promise.all(
+        [
+          cells(deleted(), ""),
+          cells("", deleted()),
+          cells(deleted() + deleted(), ""),
+          deleted() + cells("", ""),
+          cells("", ""),
+        ].map(layoutOf),
+      );
+      assert.notEqual(inFirst, inSecond);
+      const marks = (layout: string): number =>
+        layout.split("\n").filter((line) => line.startsWith("deleted-mark ")).length;
+      assert.deepEqual([inFirst, twice, beforeTable, plainTable].map(marks), [1, 2, 1, 0]);
+    }));
+
   it("keeps the layout of a deleted mark a plain paragraph follows as it was", () =>
     inFolder(async (folder) => {
       const before = await readDocument(await wordWith(folder, `${said("本文")}<w:p/>`));
