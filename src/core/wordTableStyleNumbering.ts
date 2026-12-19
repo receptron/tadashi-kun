@@ -2,7 +2,7 @@ import { effectiveValue } from "./wordNumberingKeys.js";
 import { isMainElement, MAIN_NAMESPACES, someElement, walkXmlTree } from "./wordXmlTree.js";
 
 export const TABLE_STYLE_NUMBERING_MESSAGE =
-  "Word ファイルの表のスタイルに段落番号や箇条書きが付いていて、ただし君の使う変換の道具はそれを読まないため、表の中の段落の番号が Word と違って読まれるかもしれません。表のスタイルの番号を外すか、番号を段落に直接付けて保存し直してから使ってください";
+  "Word ファイルの表のスタイルに段落番号や箇条書きが付いていて、ただし君の使う変換の道具はそれを読まないため、表の中の段落の番号が Word と違って読まれるかもしれません。表のスタイルから番号の設定を削除し（必要なら各段落に番号を直接付けて）保存し直してから使ってください。設定を削除できない場合は、番号が見える PDF に保存し直して使ってください";
 
 // Paragraph properties a table style gives its cells, whole or by part (first row, banded rows...).
 const NUMBERING_PATHS = new Set(["style>pPr>numPr", "style>tblStylePr>pPr>numPr"]);

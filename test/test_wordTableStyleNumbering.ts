@@ -6,6 +6,7 @@ import {
   tableStylesNumbered,
   TABLE_STYLE_NUMBERING_MESSAGE,
 } from "../src/core/wordTableStyleNumbering.js";
+import { STYLE_NUMBERING_MESSAGE } from "../src/core/wordNumberingCompare.js";
 import { readDocumentText } from "../src/node/readDocument.js";
 import { readWordTree } from "../src/node/wordParts.js";
 import { inFolder, MAIN, refusesWith, wordWith } from "./wordFiles.js";
@@ -31,6 +32,8 @@ const NUMBERED_FORMS = [
   tableStyle('<w:pPr><w:numPr><w:numId w:val="0"/></w:numPr></w:pPr>'),
   // Only a style directly under the root decides whose properties follow.
   tableStyle(`<w:name><w:style w:type="paragraph"/></w:name><w:pPr>${NUMBERING}</w:pPr>`),
+  // Each style's own type decides, whichever comes first.
+  tableStyle("", "paragraph") + tableStyle(`<w:pPr>${NUMBERING}</w:pPr>`),
 ];
 const PLAIN_FORMS = [
   "",
@@ -40,6 +43,7 @@ const PLAIN_FORMS = [
   `<w:docDefaults><w:pPrDefault><w:pPr>${NUMBERING}</w:pPr></w:pPrDefault></w:docDefaults>`,
   tableStyle(`<w:x><w:pPr>${NUMBERING}</w:pPr></w:x>`),
   tableStyle(`<x:pPr xmlns:x="urn:x">${NUMBERING}</x:pPr>`),
+  tableStyle("") + tableStyle(`<w:pPr>${NUMBERING}</w:pPr>`, "paragraph"),
 ];
 
 describe("tableStylesNumbered", () => {
@@ -63,9 +67,10 @@ describe("tableStylesNumbered", () => {
 
 describe("hasTable", () => {
   it("finds a table at any depth and nothing else", async () => {
-    const story = (inside: string) =>
-      readWordTree(`<w:document xmlns:w="${MAIN}"><w:body>${inside}</w:body></w:document>`);
+    const story = (inside: string, main = MAIN) =>
+      readWordTree(`<w:document xmlns:w="${main}"><w:body>${inside}</w:body></w:document>`);
     assert.equal(hasTable(await story("<w:tbl/>")), true);
+    assert.equal(hasTable(await story("<w:tbl/>", STRICT)), true);
     assert.equal(
       hasTable(await story("<w:sdt><w:sdtContent><w:tbl/></w:sdtContent></w:sdt>")),
       true,
@@ -96,6 +101,35 @@ describe("readDocumentText on numbering from a table style", () => {
         );
         await assert.rejects(readDocumentText(file), refusesWith(TABLE_STYLE_NUMBERING_MESSAGE));
       }
+    }));
+  it("refuses a table only in a footnote or an endnote, under the default table style", () =>
+    inFolder(async (folder) => {
+      for (const kind of ["footnote", "endnote"]) {
+        const file = await wordWith(
+          folder,
+          `<w:p><w:r><w:t>出張</w:t></w:r><w:r><w:${kind}Reference w:id="1"/></w:r></w:p>`,
+          {
+            "word/styles.xml": stylesOf(
+              `<w:style w:type="table" w:default="1" w:styleId="T"><w:pPr>${NUMBERING}</w:pPr></w:style>`,
+            ),
+            "word/numbering.xml": LIST,
+            [`word/${kind}s.xml`]: `<w:${kind}s xmlns:w="${MAIN}"><w:${kind} w:id="1">${table("")}</w:${kind}></w:${kind}s>`,
+          },
+        );
+        await assert.rejects(readDocumentText(file), refusesWith(TABLE_STYLE_NUMBERING_MESSAGE));
+      }
+    }));
+  it("reports an earlier problem first", () =>
+    inFolder(async (folder) => {
+      const styledParagraph =
+        '<w:p><w:pPr><w:pStyle w:val="S"/></w:pPr><w:r><w:t>出張</w:t></w:r></w:p>';
+      const numberedParagraphStyle = `<w:style w:type="paragraph" w:styleId="S"><w:pPr>${NUMBERING}</w:pPr></w:style>`;
+      const file = await fileWith(
+        folder,
+        styledParagraph + table('<w:tblStyle w:val="T"/>'),
+        numberedParagraphStyle + (NUMBERED_FORMS[0] ?? ""),
+      );
+      await assert.rejects(readDocumentText(file), refusesWith(STYLE_NUMBERING_MESSAGE));
     }));
   it("reads a document with no table, or tables under a plain table style", () =>
     inFolder(async (folder) => {
