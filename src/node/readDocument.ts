@@ -69,8 +69,8 @@ import { hasAlternateImageDifference } from "../core/wordAlternateImages.js";
 import { scriptReachesText, styleScripts, stylesReachingText } from "../core/wordStyleScripts.js";
 import { hasMixedStyleLevels, NUMBERING_STYLE_MESSAGE } from "../core/wordNumberingStyles.js";
 import {
-  hasStyleNumberingDifference,
-  STYLE_NUMBERING_MESSAGE,
+  hasNumberingDifference,
+  NUMBERING_DIFFERENCE_MESSAGE,
 } from "../core/wordNumberingCompare.js";
 import {
   EMPTY_NUMBERING,
@@ -288,10 +288,9 @@ const partChecks = (paths: WordPartPaths): [string, (xml: string) => Promise<Par
 
 // mammoth also reads these to find the parts, link targets and file types.
 const PACKAGE_RELATIONSHIPS = "_rels/.rels";
-const metadataPaths = (paths: WordPartPaths): string[] => [
-  "[Content_Types].xml",
-  ...[paths.mainDocument, paths.footnotes, paths.endnotes, paths.comments].map(relationshipsPath),
-];
+const CONTENT_TYPES = "[Content_Types].xml";
+const metadataPaths = (paths: WordPartPaths): string[] =>
+  [paths.mainDocument, paths.footnotes, paths.endnotes, paths.comments].map(relationshipsPath);
 
 const metadataHasTwins = async (zip: JSZip, paths: string[]): Promise<boolean> =>
   paths.reduce<Promise<boolean>>(async (found, path) => {
@@ -324,16 +323,16 @@ const mergeChecks = (earlier: PartCheck, part: PartCheck): PartCheck => ({
   numbering: part.numbering ?? earlier.numbering ?? EMPTY_NUMBERING,
 });
 
-// Word numbers a paragraph from its style too, which mammoth reads only through the numbering part.
-const withStyleNumbering = (found: PartCheck): PartCheck => {
+// Word numbers a paragraph from its own numbering and its style; mammoth reads less of both.
+const withNumberingDifference = (found: PartCheck): PartCheck => {
   if (found.problem !== null) return found;
-  const differs = hasStyleNumberingDifference({
+  const differs = hasNumberingDifference({
     paragraphs: found.paragraphNumberings ?? [],
     styles: found.styleEntries ?? [],
     numbering: found.numbering ?? EMPTY_NUMBERING,
     defaultsNumbered: found.defaultsNumbered === true,
   });
-  return differs ? { ...found, problem: STYLE_NUMBERING_MESSAGE } : found;
+  return differs ? { ...found, problem: NUMBERING_DIFFERENCE_MESSAGE } : found;
 };
 
 const withTableStyleNumbering = (found: PartCheck): PartCheck => {
@@ -376,11 +375,11 @@ const packageDigests = async (zip: JSZip): Promise<string[]> =>
 const checkWordParts = async (bytes: Uint8Array): Promise<PartCheck> => {
   const zip = await JSZip.loadAsync(bytes);
   await refuseHeavyParts(zip);
-  if (await metadataHasTwins(zip, [PACKAGE_RELATIONSHIPS])) return ATTRIBUTE_TWINS;
-  const paths = await wordPartPaths(bytes);
+  if (await metadataHasTwins(zip, [PACKAGE_RELATIONSHIPS, CONTENT_TYPES])) return ATTRIBUTE_TWINS;
+  const paths = await wordPartPaths(bytes, zip);
   if (await metadataHasTwins(zip, metadataPaths(paths))) return ATTRIBUTE_TWINS;
   const checked = withTableStyleNumbering(
-    withStyleNumbering(withStyledScripts(await checkParts(zip, paths))),
+    withNumberingDifference(withStyledScripts(await checkParts(zip, paths))),
   );
   if (checked.problem !== null || (checked.unmergedMarks ?? []).length === 0) return checked;
   return { ...checked, packageDigests: await packageDigests(zip) };

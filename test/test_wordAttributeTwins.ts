@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { ATTRIBUTE_TWINS_MESSAGE } from "../src/core/wordAttributeTwins.js";
 import { readDocumentText } from "../src/node/readDocument.js";
 import { partHasAttributeTwins } from "../src/node/wordAttributeNames.js";
-import { inFolder, MAIN, refusesWith, wordWith } from "./wordFiles.js";
+import { inFolder, MAIN, MAIN_PART_TYPE, refusesWith, wordWith } from "./wordFiles.js";
 
 const BODY = "<w:p><w:r><w:t>本文</w:t></w:r></w:p>";
 const STRICT = "http://purl.oclc.org/ooxml/wordprocessingml/main";
@@ -168,7 +168,7 @@ describe("readDocumentText on twin attributes in the files that point to the par
       [`word/_rels/${story}.xml.rels`]: `<Relationships xmlns="${PACKAGE}"><Relationship Id="rId9" Type="${OFFICE}/hyperlink" ${target} TargetMode="External"/></Relationships>`,
     });
   const contentTypes = (extension: string): Record<string, string> => ({
-    "[Content_Types].xml": `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default ${extension} ContentType="application/xml"/></Types>`,
+    "[Content_Types].xml": `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default ${extension} ContentType="application/xml"/>${MAIN_PART_TYPE}</Types>`,
   });
   const files = [
     [packageRelationships, 'Target="word/document.xml"', 'p:Target="word/document.xml"'],

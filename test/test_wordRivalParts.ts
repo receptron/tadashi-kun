@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { hasRivalTargets } from "../src/core/wordPartTargets.js";
 import { readDocumentText } from "../src/node/readDocument.js";
-import { RIVAL_PARTS_MESSAGE } from "../src/node/wordParts.js";
+import { PART_TARGET_MESSAGE, RIVAL_PARTS_MESSAGE } from "../src/node/wordParts.js";
 import { inFolder, MAIN, refusesWith, wordWith } from "./wordFiles.js";
 
 const TYPES = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
@@ -94,7 +94,7 @@ describe("readDocumentText on a part of the body named by two relationships", ()
         ),
       );
     }));
-  it("refuses rivals after a missing target that differ only in case", () =>
+  it("refuses parts after a missing target that differ only in case, as names Word takes for one", () =>
     inFolder(async (folder) => {
       const file = await wordWith(folder, said("本文"), {
         "word/_rels/document.xml.rels": relations(
@@ -103,7 +103,7 @@ describe("readDocumentText on a part of the body named by two relationships", ()
         "word/First.xml": emptyPart("styles"),
         "word/first.xml": emptyPart("styles"),
       });
-      await assert.rejects(readDocumentText(file), refusesWith(RIVAL_PARTS_MESSAGE));
+      await assert.rejects(readDocumentText(file), refusesWith(PART_TARGET_MESSAGE));
     }));
   it("reads each kind named once or twice to one part, and kinds that may repeat", () =>
     inFolder(async (folder) => {
@@ -129,7 +129,7 @@ describe("readDocumentText on a part of the body named by two relationships", ()
 
 describe("readDocumentText on rival parts mammoth resolves in other ways", () => {
   const typed = (type: string, target: string | null): string =>
-    `<Relationship Id="rId${target ?? "none"}" Type="${TYPES}${type}"${target === null ? "" : ` Target="${target}"`}/>`;
+    `<Relationship Id="rId${(target ?? "none").replace(/[^A-Za-z0-9]/g, "_")}" Type="${TYPES}${type}"${target === null ? "" : ` Target="${target}"`}/>`;
   const relationsOf = (entries: string[]): string =>
     `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${entries.join("")}</Relationships>`;
   it("refuses a target left out, which names the body's folder, beside a real part", () =>
@@ -153,16 +153,16 @@ describe("readDocumentText on rival parts mammoth resolves in other ways", () =>
         ),
       );
     }));
-  it("reads relationship files with no root as no relationships", () =>
+  it("refuses relationship files with no plain root, which mammoth reads as none", () =>
     inFolder(async (folder) => {
       const compatibility = "http://schemas.openxmlformats.org/markup-compatibility/2006";
       const rootless = `<mc:AlternateContent xmlns:mc="${compatibility}"><mc:Fallback/></mc:AlternateContent>`;
-      const texts = await Promise.all(
-        ["_rels/.rels", "word/_rels/document.xml.rels"].map(async (name) =>
-          readDocumentText(await wordWith(folder, said("本文"), { [name]: rootless })),
-        ),
+      await Promise.all(
+        ["_rels/.rels", "word/_rels/document.xml.rels"].map(async (name) => {
+          const file = await wordWith(folder, said("本文"), { [name]: rootless });
+          await assert.rejects(readDocumentText(file), refusesWith(PART_TARGET_MESSAGE));
+        }),
       );
-      assert.deepEqual(texts, ["本文", "本文"]);
     }));
   it("refuses rivals named beside a body kept in another folder, one from the root", () =>
     inFolder(async (folder) => {
