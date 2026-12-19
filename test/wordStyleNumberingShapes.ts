@@ -149,7 +149,7 @@ export const DIFFERENT: Shape[] = [
   shape(
     styled("S"),
     numbered("S", LONG_LIST_ID),
-    definition(LONG_LIST_ID, level("0", "decimal", "S")) + instance(LONG_LIST_ID, LONG_LIST_ID),
+    definition("1", level("0", "decimal", "S")) + instance(LONG_LIST_ID, "1"),
   ),
   shape(
     styled("S"),
