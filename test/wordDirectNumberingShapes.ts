@@ -146,6 +146,14 @@ export const DIRECT_DIFFERENT: Shape[] = [
     "",
     decimals(level("0", "decimal") + level("1", "none")),
   ),
+  // A number naming no list beside numbering a default or base style brings.
+  shape(paragraph(numPr("7", "0")), style("D", `<w:pPr>${numPr("1")}</w:pPr>`, DEFAULT)),
+  shape(styled("S", numPr("7", "0")), numbered("B", "1") + style("S", '<w:basedOn w:val="B"/>')),
+  // A number without a level reads level "0" exactly, not the first one written.
+  shape(paragraph(numPr("1")), "", decimals(level("1", "bullet"))),
+  // A level matched as written on both sides, and a large number hidden behind a zero.
+  shape(paragraph(numPr("1", "0")), "", decimals(level("00", "bullet"))),
+  shape(paragraph(numPr("02147483648", "0")), ""),
   // A level written without its value and no number.
   shape(paragraph("<w:numPr><w:ilvl/></w:numPr>"), ""),
   // An empty numPr beside the same style written plainly is its own paragraph to check.
@@ -324,6 +332,7 @@ export const DIRECT_DIFFERENT: Shape[] = [
 ];
 
 export const DIRECT_ALIKE: Shape[] = [
+  shape(paragraph(numPr("1", "00")), "", decimals(level("00", "bullet"))),
   // The number matched as written, and the level found by its index rather than its place.
   shape(
     paragraph(numPr("01", "1")),
