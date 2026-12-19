@@ -54,6 +54,8 @@ import {
 import { hasRepeatedProperties, REPEATED_PROPERTIES_MESSAGE } from "../core/wordProperties.js";
 import { hasRepeatedNumbering, REPEATED_NUMBERING_MESSAGE } from "../core/wordNumberingKeys.js";
 import {
+  COMPATIBILITY_RULE_MESSAGE,
+  hasCompatibilityRule,
   hasSettingsAlternate,
   SETTINGS_ALTERNATE_MESSAGE,
 } from "../core/wordSettingsAlternates.js";
@@ -197,6 +199,8 @@ const storyCheck =
   async (xml: string): Promise<PartCheck> => {
     const tree = await readWordTree(xml);
     if (await partHasAttributeTwins(xml)) return ATTRIBUTE_TWINS;
+    if (hasCompatibilityRule(tree))
+      return { problem: COMPATIBILITY_RULE_MESSAGE, checkboxes: NO_CHECKBOXES };
     if (hasRepeatedProperties(tree)) return REPEATED_PROPERTIES;
     if (hasHiddenText(tree)) return { problem: HIDDEN_TEXT_MESSAGE, checkboxes: NO_CHECKBOXES };
     // mammoth's reader drops CDATA text, which Word reads.

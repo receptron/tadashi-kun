@@ -124,13 +124,17 @@ const TABLE = [
 // Word trims the name; letter case is compared loosely so a doubtful spelling counts as reserved.
 const normalName = (name: string): string => name.trim().toLowerCase();
 
+const NAMES_BY_TYPE: Record<string, string[]> = {
+  character: CHARACTER,
+  numbering: NUMBERING,
+  paragraph: PARAGRAPH,
+  table: TABLE,
+};
+
 const RESERVED = new Map<string, string>(
-  [
-    ...CHARACTER.map((name) => [name, "character"] as const),
-    ...NUMBERING.map((name) => [name, "numbering"] as const),
-    ...PARAGRAPH.map((name) => [name, "paragraph"] as const),
-    ...TABLE.map((name) => [name, "table"] as const),
-  ].map(([name, type]) => [normalName(name), type]),
+  Object.entries(NAMES_BY_TYPE).flatMap(([type, names]) =>
+    names.map((name): [string, string] => [normalName(name), type]),
+  ),
 );
 
 // The type Word keeps a style name for, or undefined for a name of the writer's own.

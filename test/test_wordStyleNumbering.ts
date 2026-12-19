@@ -6,6 +6,7 @@ import {
   STYLE_NUMBERING_MESSAGE,
 } from "../src/core/wordNumberingCompare.js";
 import { EMPTY_NUMBERING, numberingModel } from "../src/core/wordNumberingModel.js";
+import { COMPATIBILITY_RULE_MESSAGE } from "../src/core/wordSettingsAlternates.js";
 import {
   defaultsNumbered,
   paragraphNumberings,
@@ -122,6 +123,12 @@ const DIFFERENT: Shape[] = [
     shape(styled("S"), numbered("S", id), list("S").replace('w:numId="1"', `w:numId="${id}"`)),
   ),
   shape(styled("S"), numbered("S", "1"), list("S") + instance("01", "1")),
+  // A base's numbering counts even when the style gives the same level the list links.
+  shape(
+    styled("S"),
+    numbered("S", "1", "1", '<w:basedOn w:val="B"/>') + numbered("B", "1", "0"),
+    list("", "S"),
+  ),
   // Word may apply the default instead of a style it cannot tell apart, so a numbered one counts.
   shape(styled("X"), style("N", `<w:pPr>${numPr("1", "0")}</w:pPr>`, DEFAULT)),
   shape(
@@ -373,6 +380,36 @@ describe("readDocument on a paragraph numbered by its style", () => {
       });
       assert.match(await readDocumentText(file), /出張/);
       assert.equal((await mammoth.convertToHtml({ path: file })).value, "<ol><li>出張</li></ol>");
+    }));
+});
+
+const COMPATIBILITY = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+const unwrapping = (properties: string): string =>
+  `<w:p><w:pPr xmlns:mc="${COMPATIBILITY}" xmlns:x="urn:future" mc:Ignorable="x" mc:ProcessContent="x:wrap">` +
+  `${properties}</w:pPr><w:r><w:t>出張</w:t></w:r></w:p>`;
+
+describe("readDocumentText on properties Word unwraps from a compatibility wrapper", () => {
+  const cases = [
+    // Word reads the numbered style mammoth cannot see.
+    unwrapping('<x:wrap><w:pStyle w:val="S"/></x:wrap>'),
+    // Word may take numbering away where mammoth keeps it.
+    unwrapping(`<w:pStyle w:val="S"/><x:wrap>${numPr("0")}</x:wrap>`),
+  ];
+  it("refuses the story before comparing numbering", () =>
+    inFolder(async (folder) => {
+      const files = await Promise.all(
+        cases.map((body) =>
+          wordWith(folder, body, {
+            "word/styles.xml": NUMBERED_STYLE,
+            "word/numbering.xml": numberingPart(list("S")),
+          }),
+        ),
+      );
+      await Promise.all(
+        files.map((file) =>
+          assert.rejects(readDocumentText(file), refusesWith(COMPATIBILITY_RULE_MESSAGE)),
+        ),
+      );
     }));
 });
 
