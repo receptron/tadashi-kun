@@ -17,14 +17,24 @@ const VML = "urn:schemas-microsoft-com:vml";
 const OFFICE = "urn:schemas-microsoft-com:office:office";
 const SHAPES = "http://schemas.microsoft.com/office/word/2010/wordprocessingShape";
 
-const BLIP = `<a:graphic xmlns:a="${A}"><a:graphicData uri="${PIC}"><pic:pic xmlns:pic="${PIC}"><pic:blipFill><a:blip xmlns:r="${R}" r:embed="rId5"/></pic:blipFill></pic:pic></a:graphicData></a:graphic>`;
+const R_STRICT = "http://purl.oclc.org/ooxml/officeDocument/relationships";
+const GROUP = "http://schemas.microsoft.com/office/word/2010/wordprocessingGroup";
+const picture = (file = 'r:embed="rId5"'): string =>
+  `<pic:pic xmlns:pic="${PIC}"><pic:blipFill><a:blip xmlns:r="${R}" xmlns:rs="${R_STRICT}" ${file}/></pic:blipFill></pic:pic>`;
+const graphic = (...pictures: string[]): string =>
+  `<a:graphic xmlns:a="${A}"><a:graphicData uri="${PIC}">${pictures.join("")}</a:graphicData></a:graphic>`;
+const BLIP = graphic(picture());
+// A picture inside a group, which mammoth does not reach.
+const GROUPED = graphic(`<wpg:wgp xmlns:wpg="${GROUP}">${picture()}</wpg:wgp>`);
 // A drawing without a picture, such as a chart, which mammoth reads as nothing.
-const UNPICTURED = BLIP.replace(/<a:blip [^>]*\/>/, "");
+const UNPICTURED = graphic();
 const image = (properties: string, namespace = WP, frame = "inline", graphic = BLIP): string =>
   `<w:drawing><wp:${frame} xmlns:wp="${namespace}"><wp:extent cx="1" cy="1"/><wp:docPr id="1" name="p"${properties}/>${graphic}</wp:${frame}></w:drawing>`;
 const described = (text: string): string => image(` descr="${text}"`);
-const vml = (attributes: string): string =>
-  `<w:pict><v:shape xmlns:v="${VML}" xmlns:o="${OFFICE}" xmlns:r="${R}"><v:imagedata${attributes}/></v:shape></w:pict>`;
+const vml = (attributes: string, shape = "v:shape"): string =>
+  `<w:pict><${shape} xmlns:v="${VML}" xmlns:o="${OFFICE}" xmlns:r="${R}"><v:imagedata${attributes}/></${shape.split(" ")[0]}></w:pict>`;
+const twoPictures = (first: string, second: string): string =>
+  image(` descr="${first}"`) + image(` descr="${second}"`);
 const box = (inside: string): string =>
   `<w:drawing><wps:wsp xmlns:wps="${SHAPES}"><wps:txbx><w:txbxContent>${inside}</w:txbxContent></wps:txbx></wps:wsp></w:drawing>`;
 const alternate = (choice: string, fallback: string): string =>
@@ -52,6 +62,18 @@ const APART: [string, string][] = [
   [described("A"), image(' descr="B"', WP_STRICT)],
   [described("A"), image(' descr="A"', WP, "inline", UNPICTURED)],
   [described("A"), described("A") + described("A")],
+  [described("A"), image(' descr="A"', WP, "inline", graphic(picture(), picture()))],
+  [twoPictures("A", "B"), twoPictures("B", "A")],
+  [described("A"), image(' descr="A"', WP, "inline", graphic(picture("")))],
+  [described("A"), image(' descr="A"', WP, "inline", graphic(picture('r:embed=""')))],
+  [described("A"), image(' descr="A"', WP, "inline", GROUPED)],
+  [image(""), image("", WP, "inline", GROUPED)],
+  [image(""), vml(' r:id="rId5" o:title="A"')],
+  [image(""), vml(' r:id="rId5"', 'v:shape alt="A"')],
+  [image(""), vml(' r:id="rId5"', "v:oval")],
+  [image(""), vml(' r:id=""')],
+  [box(""), vml(' o:title="B"')],
+  [image(""), `<x:held xmlns:x="urn:example">${image("")}</x:held>`],
 ];
 
 const ALIKE: [string, string][] = [
@@ -59,10 +81,15 @@ const ALIKE: [string, string][] = [
   [image(""), image("")],
   [image(' descr="A"'), image(' descr="A"', WP_STRICT, "anchor")],
   [image(' descr="" title="A"'), image(' title="A"')],
-  [image(""), vml(' r:id="rId5" o:title="A"')],
+  [image(""), vml(' r:id="rId5"')],
+  [image(""), vml(' r:id="rId5" o:title=" "', 'v:shape alt=""')],
+  [image(""), vml(' r:id="rId5"', "v:rect")],
+  [described("A"), image(' descr="A"', WP, "inline", graphic(picture('r:link="rId6"')))],
+  [described("A"), image(' descr="A"', WP, "inline", graphic(picture('rs:embed="rId5"')))],
+  [twoPictures("A", "B"), twoPictures("A", "B")],
   [box(inPicture("A")), box(inPicture("B"))],
-  [box(""), vml(' o:title="B"')],
   [box(""), box("")],
+  [`<w:object>${described("A")}</w:object>`, described("A")],
 ];
 
 describe("hasAlternateImageDifference", () => {

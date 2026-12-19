@@ -1,7 +1,15 @@
-import { MAIN_NAMESPACES, MARKUP_COMPATIBILITY, type XmlName, xmlName } from "./wordXmlTree.js";
+import { READS_ALL, VML, VML_READS_ALL } from "./wordReadPlaces.js";
+import {
+  attributeValues,
+  MAIN_NAMESPACES,
+  MARKUP_COMPATIBILITY,
+  type XmlName,
+  xmlName,
+} from "./wordXmlTree.js";
 
 // Word reads an alternate content's choice and mammoth its fallback; an image's description is
-// kept in the reading, so the two branches must describe the same images outside text boxes.
+// kept in the reading, so every branch must hold the same images, described alike, where mammoth
+// reads them. An image mammoth does not reach, or whose description it cannot read, is refused.
 
 const RELATIONSHIPS = new Set([
   "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
@@ -19,7 +27,10 @@ const PICTURE = new Set([
   "http://schemas.openxmlformats.org/drawingml/2006/picture",
   "http://purl.oclc.org/ooxml/drawingml/picture",
 ]);
-const VML = new Set(["urn:schemas-microsoft-com:vml"]);
+const VML_NAMESPACES = new Set([VML]);
+const OFFICE = new Set(["urn:schemas-microsoft-com:office:office"]);
+const COMPATIBILITY = new Set([MARKUP_COMPATIBILITY]);
+const NO_NAMESPACE = new Set([""]);
 const FRAMES = new Set(["inline", "anchor"]);
 // mammoth's path from a drawing frame to each picture it reads.
 const BLIP_PATH: [Set<string>, string][] = [
@@ -29,6 +40,7 @@ const BLIP_PATH: [Set<string>, string][] = [
   [PICTURE, "blipFill"],
   [DRAWING_MAIN, "blip"],
 ];
+const UNREAD = JSON.stringify(["unread"]);
 
 type Element = { name: XmlName; attributes: Record<string, string>; children: Element[] };
 
@@ -49,64 +61,97 @@ const asElement = (node: unknown): Element[] => {
 const is = (element: Element, namespaces: Set<string>, local: string): boolean =>
   namespaces.has(element.name.namespace) && element.name.local === local;
 
-const attribute = (element: Element, namespaces: Set<string>, local: string): string | undefined =>
-  Object.entries(element.attributes).find(([key]) => {
-    const name = xmlName(key);
-    return (
-      name.local === local &&
-      (namespaces.size === 0 ? name.namespace === "" : namespaces.has(name.namespace))
-    );
-  })?.[1];
+const isTextBox = (element: Element): boolean => is(element, MAIN_NAMESPACES, "txbxContent");
 
-const NO_NAMESPACE = new Set<string>();
+// mammoth names both forms of a namespace alike and keeps the attribute it assigned last.
+const lastValue = (element: Element, local: string, namespaces: Set<string>): string | undefined =>
+  attributeValues(element.attributes, local, namespaces).at(-1);
+
 const isBlank = (value: string | undefined): boolean => value === undefined || /^\s*$/.test(value);
 
-const frameDescriptions = (frame: Element): string[] => {
-  const properties = frame.children.find((child) => is(child, DRAWING, "docPr"));
-  const descr = properties === undefined ? undefined : attribute(properties, NO_NAMESPACE, "descr");
-  const title = properties === undefined ? undefined : attribute(properties, NO_NAMESPACE, "title");
-  const description = (isBlank(descr) ? title : descr) ?? "";
-  const blips = BLIP_PATH.reduce<Element[]>(
+const image = (description: string): string => JSON.stringify(["image", description]);
+
+const isImage = (element: Element): boolean =>
+  is(element, DRAWING_MAIN, "blip") || is(element, VML_NAMESPACES, "imagedata");
+
+// Pictures and VML images below this element, outside text boxes, which Word may show.
+const countImages = (element: Element): number =>
+  isTextBox(element)
+    ? 0
+    : (isImage(element) ? 1 : 0) +
+      element.children.reduce((sum, child) => sum + countImages(child), 0);
+
+const pathBlips = (frame: Element): Element[] =>
+  BLIP_PATH.reduce<Element[]>(
     (found, [namespaces, local]) =>
       found.flatMap((element) => element.children.filter((child) => is(child, namespaces, local))),
     [frame],
   );
-  return blips.map(() => description);
+
+const hasImageFile = (blip: Element): boolean =>
+  !isBlank(lastValue(blip, "embed", RELATIONSHIPS)) ||
+  !isBlank(lastValue(blip, "link", RELATIONSHIPS));
+
+const frameDescription = (frame: Element): string => {
+  const properties = frame.children.find((child) => is(child, DRAWING, "docPr"));
+  if (properties === undefined) return "";
+  const descr = lastValue(properties, "descr", NO_NAMESPACE);
+  return (isBlank(descr) ? lastValue(properties, "title", NO_NAMESPACE) : descr) ?? "";
 };
 
-// mammoth reads a VML image's title under a namespace it does not know, so it never has one.
-const imageData = (element: Element): string[] =>
-  attribute(element, RELATIONSHIPS, "id") === undefined ? [] : [""];
+const frameTokens = (frame: Element): string[] => {
+  const read = pathBlips(frame).filter(hasImageFile);
+  const tokens = read.map(() => image(frameDescription(frame)));
+  return countImages(frame) > read.length ? [...tokens, UNREAD] : tokens;
+};
 
-const isCompatibility = (element: Element, local: string): boolean =>
-  element.name.namespace === MARKUP_COMPATIBILITY && element.name.local === local;
+// mammoth looks a VML image's title up under a name it never gives it, so it reads none.
+const imageDataTokens = (element: Element): string[] =>
+  isBlank(lastValue(element, "id", RELATIONSHIPS)) || !isBlank(lastValue(element, "title", OFFICE))
+    ? [UNREAD]
+    : [image("")];
 
-// The images mammoth reads under this element, outside text boxes, each by its description.
+const readsChildren = (element: Element): boolean =>
+  (MAIN_NAMESPACES.has(element.name.namespace) && READS_ALL.has(element.name.local)) ||
+  (VML_NAMESPACES.has(element.name.namespace) && VML_READS_ALL.has(element.name.local));
+
+// A VML shape's own description, which mammoth does not read either.
+const hasShapeDescription = (element: Element): boolean =>
+  VML_NAMESPACES.has(element.name.namespace) && !isBlank(lastValue(element, "alt", NO_NAMESPACE));
+
+const firstFallback = (alternate: Element): Element[] =>
+  alternate.children.filter((child) => is(child, COMPATIBILITY, "Fallback")).slice(0, 1);
+
+// The images mammoth reads under this element, in order, outside text boxes.
 const descriptions = (element: Element): string[] => {
-  if (MAIN_NAMESPACES.has(element.name.namespace) && element.name.local === "txbxContent")
-    return [];
+  if (isTextBox(element)) return [];
   if (FRAMES.has(element.name.local) && DRAWING.has(element.name.namespace))
-    return frameDescriptions(element);
-  if (is(element, VML, "imagedata")) return imageData(element);
-  const inside = isCompatibility(element, "AlternateContent")
-    ? element.children.filter((child) => isCompatibility(child, "Fallback")).slice(0, 1)
-    : element.children;
-  return inside.flatMap(descriptions);
+    return frameTokens(element);
+  if (is(element, VML_NAMESPACES, "imagedata")) return imageDataTokens(element);
+  if (is(element, COMPATIBILITY, "AlternateContent"))
+    return firstFallback(element).flatMap((fallback) => fallback.children.flatMap(descriptions));
+  if (hasShapeDescription(element) && countImages(element) > 0) return [UNREAD];
+  if (readsChildren(element)) return element.children.flatMap(descriptions);
+  return countImages(element) > 0 ? [UNREAD] : [];
 };
-
-const NO_BRANCH = [JSON.stringify([])];
 
 // Each choice and each fallback by the images it holds; a missing kind of branch holds none.
-const branchDescriptions = (alternate: Element): string[] =>
+const branchDescriptions = (alternate: Element): string[][] =>
   ["Choice", "Fallback"].flatMap((local) => {
     const found = alternate.children
-      .filter((child) => isCompatibility(child, local))
-      .map((branch) => JSON.stringify(branch.children.flatMap(descriptions)));
-    return found.length === 0 ? NO_BRANCH : found;
+      .filter((child) => is(child, COMPATIBILITY, local))
+      .map((branch) => branch.children.flatMap(descriptions));
+    return found.length === 0 ? [[]] : found;
   });
 
+const branchesDiffer = (alternate: Element): boolean => {
+  const branches = branchDescriptions(alternate);
+  const listed = new Set(branches.map((tokens) => JSON.stringify(tokens)));
+  return listed.size > 1 || branches.some((tokens) => tokens.includes(UNREAD));
+};
+
 const differs = (element: Element): boolean =>
-  (isCompatibility(element, "AlternateContent") && new Set(branchDescriptions(element)).size > 1) ||
+  (is(element, COMPATIBILITY, "AlternateContent") && branchesDiffer(element)) ||
   element.children.some(differs);
 
 export const hasAlternateImageDifference = (tree: unknown): boolean =>
