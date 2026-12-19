@@ -52,6 +52,13 @@ const SVG_PICTURE = image(
   ),
 );
 const LINKED_PICTURE = `<w:drawing><wp:inline xmlns:wp="${WP}"><wp:docPr id="1" name="p" descr="A"><a:hlinkClick xmlns:a="${A}" xmlns:r="${R}" r:id="rId7"/></wp:docPr>${BLIP}</wp:inline></w:drawing>`;
+// A picture written wholly in the strict namespaces.
+const STRICT_PICTURE = described("A")
+  .replace(WP, WP_STRICT)
+  .replace(A, "http://purl.oclc.org/ooxml/drawingml/main")
+  .replace(PIC, "http://purl.oclc.org/ooxml/drawingml/picture")
+  .replace(PIC, "http://purl.oclc.org/ooxml/drawingml/picture")
+  .replace(`xmlns:r="${R}"`, `xmlns:r="${R_STRICT}"`);
 const PAIRED = image(' descr="A"', WP, "inline", graphic(picture(), picture()));
 const twoPictures = (first: string, second: string): string =>
   image(` descr="${first}"`) + image(` descr="${second}"`);
@@ -156,6 +163,13 @@ const APART: [string, string][] = [
     image(""),
   ],
   [image(' title="A"'), image(' descr="" title="B"')],
+  // A fileless picture Word may show, from the choice side.
+  [image(' descr="A"', WP, "inline", graphic(picture(""))), described("A")],
+  [image(' descr="A"', WP, "inline", graphic(picture('r:embed=""'))), described("A")],
+  [
+    image(' descr="A"', WP, "inline", graphic(picture('r:embed="rId5" rs:embed=""'))),
+    described("A"),
+  ],
   // Word shows no hidden frame or shape, and mammoth reads them all.
   [image(' hidden="1" descr="A"', WP, "anchor"), described("A")],
   [image(' hidden="true" descr="A"'), described("A")],
@@ -213,6 +227,8 @@ const ALIKE: [string, string][] = [
   [vmlShape("", '<v:fill color="red"/><v:stroke weight="1pt"/>'), vmlShape("", "")],
   [SVG_PICTURE, described("A")],
   [LINKED_PICTURE, described("A")],
+  [LINKED_PICTURE.replaceAll("hlinkClick", "hlinkHover"), described("A")],
+  [STRICT_PICTURE, described("A")],
   inBoxes(VML_LAST),
   [image(' hidden="0" descr="A"'), described("A")],
   [image(' hidden="false" descr="A"'), described("A")],
