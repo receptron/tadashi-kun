@@ -369,6 +369,8 @@ export const DIFFERENT: Shape[] = [
 
 export const ALIKE: Shape[] = [
   shape(paragraph(""), ""),
+  // A paragraph's own complete numbering is read alike whatever another link says.
+  shape(paragraph(numPr("1", "0")), "", list("", "A B")),
   shape(styled("S"), numbered("S", "1"), list("S")),
   shape(styled("S"), numbered("S", "1", "0"), list("S")),
   shape(styled("S"), numbered("S", "1", "1"), list("", "S")),
