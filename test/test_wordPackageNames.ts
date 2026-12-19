@@ -18,6 +18,14 @@ describe("storedEntryCount", () => {
     assert.equal(storedEntryCount(await zipOf(["a.xml"], "note")), 1);
     assert.equal(storedEntryCount(await zipOf([])), 0);
   });
+  it("leaves a count kept in the ZIP64 record unread", () => {
+    const record = new Uint8Array(22);
+    record.set([0x50, 0x4b, 0x05, 0x06], 0);
+    record.set([0xff, 0xff], 10);
+    assert.equal(storedEntryCount(record), undefined);
+    record.set([0x02, 0x00], 10);
+    assert.equal(storedEntryCount(record), 2);
+  });
   it("finds nothing in bytes with no end record", () => {
     assert.equal(storedEntryCount(new Uint8Array()), undefined);
     assert.equal(storedEntryCount(new Uint8Array(40)), undefined);
