@@ -148,6 +148,14 @@ const APART: [string, string][] = [
   both(`<x:held xmlns:x="urn:example">${image("")}</x:held>`),
   inBoxes(VML_FIRST),
   inBoxes(besideHidden(inRevision("ins"))),
+  // A VML image Word may show with no file, and title-only pictures titled apart.
+  [vml(' r:id=""'), image("")],
+  [vml(""), image("")],
+  [
+    vml(' r:id="rId5" rs:id=""').replace(`xmlns:r="${R}"`, `xmlns:r="${R}" xmlns:rs="${R_STRICT}"`),
+    image(""),
+  ],
+  [image(' title="A"'), image(' descr="" title="B"')],
   // Word shows no hidden frame or shape, and mammoth reads them all.
   [image(' hidden="1" descr="A"', WP, "anchor"), described("A")],
   [image(' hidden="true" descr="A"'), described("A")],
