@@ -1,4 +1,5 @@
 import { SHAPE_DETAIL_WARNINGS } from "./wordShapes.js";
+import { TABLE_EXCEPTION_WARNING } from "./wordTableExceptions.js";
 
 export type ConversionMessage = { type: string; message: string };
 
@@ -11,6 +12,7 @@ const droppedName = (message: string): string | null => {
   if (DROPPED_SYMBOL.test(message)) return "w:sym";
   // The parts are checked for a shape detail that holds anything before mammoth converts them.
   if (SHAPE_DETAIL_WARNINGS.has(message)) return null;
+  if (message === TABLE_EXCEPTION_WARNING) return null;
   return DROPPED_ELEMENT.exec(message)?.[1] ?? null;
 };
 
@@ -56,7 +58,7 @@ export const NOTE_REFERENCE_MESSAGE =
   "Word ファイルの中に、同じ脚注や文末脚注を二度以上参照している箇所か、どの注を指すか読み取れない参照があり、注を正しく読めません。注の参照を入れ直してから使ってください";
 
 export const DELETED_MARK_MESSAGE =
-  "Word ファイルの中に、段落の区切りを変更履歴で削除したのに、すぐ後に普通の段落が続かない箇所があり、Word と同じに読めるか確かめられません。変更履歴を承諾してから使ってください";
+  "Word ファイルの中に、段落の区切りを変更履歴で削除した段落があり、その後ろに普通の段落が続かないため、Word と同じ段落のつながりで読めるか確かめられません。元のファイルをコピーして、コピーで変更履歴を承諾し、Word 形式のまま保存し直してから使ってください";
 export const MOVED_MARK_MESSAGE =
   "Word ファイルの中に、段落の区切りを変更履歴で移動した箇所があり、Word と同じ段落の並びで読めるか確かめられません。元のファイルをコピーして、コピーで変更履歴を承諾し、Word 形式のまま保存し直してから使ってください";
 export const SHIFTED_ROW_MESSAGE =
