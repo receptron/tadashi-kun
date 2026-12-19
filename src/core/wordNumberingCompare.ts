@@ -31,9 +31,16 @@ const MAX_LEVEL = 8;
 // Word drops what these styles define, and ignores an id longer than this.
 const IGNORED_STYLES = new Set(["NoList", "DefaultParagraphFont", "TableNormal"]);
 const MAX_STYLE_ID_LENGTH = 253;
+// Word keeps a style name this long without a comma (a comma starts aliases), and a list id this long.
+const MAX_STYLE_NAME_LENGTH = 253;
+const ALIAS_SEPARATOR = ",";
+const MAX_NUMBER_ID_LENGTH = 32;
 
 const isDigits = (value: string | undefined): value is string =>
   value !== undefined && DIGITS.test(value);
+
+const isNumberId = (value: string | undefined): value is string =>
+  isDigits(value) && value.length <= MAX_NUMBER_ID_LENGTH;
 
 const grouped = <T>(items: T[], keyOf: (item: T) => string | undefined): Map<string, T[]> => {
   const found = new Map<string, T[]>();
@@ -74,11 +81,31 @@ const isPlainId = (id: string | undefined): boolean => id !== undefined && PLAIN
 
 // Word may give a style without a usable id, or a later copy of one, any id it likes, and may read an
 // unknown type as a paragraph; only a part free of all three settles which style a reference reaches.
+const isPlainName = (name: string | undefined): boolean =>
+  name === undefined || (name.length <= MAX_STYLE_NAME_LENGTH && !name.includes(ALIAS_SEPARATOR));
+
+// Word breaks a loop of bases somewhere of its choosing; peel off styles nothing else is based on.
+const basesLoop = (styles: StyleEntry[]): boolean => {
+  const ids = new Set(styles.map((style) => style.id));
+  const pending = new Map(
+    styles.map((style) => [style.id, style.basedOn.filter((b) => ids.has(b))]),
+  );
+  const peel = (): boolean => {
+    const bases = new Set([...pending.values()].flat());
+    const loose = [...pending.keys()].filter((id) => !bases.has(id ?? ""));
+    loose.forEach((id) => pending.delete(id));
+    return loose.length > 0;
+  };
+  while (pending.size > 0 && peel());
+  return pending.size > 0;
+};
+
 const unambiguousStyles = (styles: StyleEntry[]): boolean => {
   const ids = styles.map((style) => style.id);
   const usable = ids.every((id) => isPlainId(id) && (id ?? "").length <= MAX_STYLE_ID_LENGTH);
   const typed = styles.every((style) => style.type === undefined || STYLE_TYPES.has(style.type));
-  return usable && typed && new Set(ids).size === ids.length;
+  const named = styles.every((style) => isPlainName(style.name));
+  return usable && typed && named && new Set(ids).size === ids.length && !basesLoop(styles);
 };
 
 // Default numbering and links to a paragraph's own style are refused per paragraph whatever the part.
@@ -142,7 +169,7 @@ const plainDefinition = (facts: NumberingFacts, numId: string): AbstractNumberin
   const instance = instances.length === 1 ? instances[0] : undefined;
   if (instance?.id !== numId || instance.overrides.length > 0) return undefined;
   const { abstractId } = instance;
-  if (!isDigits(abstractId)) return undefined;
+  if (!isNumberId(abstractId)) return undefined;
   const abstracts = numberedAs(facts.numbering.abstracts, abstractId);
   const abstract = abstracts.length === 1 ? abstracts[0] : undefined;
   return abstract?.id === abstractId && abstract.styleLink === undefined ? abstract : undefined;
@@ -160,7 +187,7 @@ const plainLevels = (abstract: AbstractNumbering): boolean => {
 const sameLevel = (facts: NumberingFacts, style: StyleEntry, links: Link[]): boolean => {
   const numId = style.numbering?.numId;
   const ilvl = style.numbering?.ilvl ?? TOP_LEVEL;
-  if (!isDigits(numId)) return false;
+  if (!isNumberId(numId)) return false;
   // Removing numbering is plain only alone; a level beside it is the unpredictable case again.
   if (Number(numId) === NO_NUMBERING)
     return style.numbering?.ilvl === undefined && links.length === 0;
