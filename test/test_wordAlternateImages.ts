@@ -18,8 +18,10 @@ const OFFICE = "urn:schemas-microsoft-com:office:office";
 const SHAPES = "http://schemas.microsoft.com/office/word/2010/wordprocessingShape";
 
 const BLIP = `<a:graphic xmlns:a="${A}"><a:graphicData uri="${PIC}"><pic:pic xmlns:pic="${PIC}"><pic:blipFill><a:blip xmlns:r="${R}" r:embed="rId5"/></pic:blipFill></pic:pic></a:graphicData></a:graphic>`;
-const image = (properties: string, namespace = WP, frame = "inline"): string =>
-  `<w:drawing><wp:${frame} xmlns:wp="${namespace}"><wp:extent cx="1" cy="1"/><wp:docPr id="1" name="p"${properties}/>${BLIP}</wp:${frame}></w:drawing>`;
+// A drawing without a picture, such as a chart, which mammoth reads as nothing.
+const UNPICTURED = BLIP.replace(/<a:blip [^>]*\/>/, "");
+const image = (properties: string, namespace = WP, frame = "inline", graphic = BLIP): string =>
+  `<w:drawing><wp:${frame} xmlns:wp="${namespace}"><wp:extent cx="1" cy="1"/><wp:docPr id="1" name="p"${properties}/>${graphic}</wp:${frame}></w:drawing>`;
 const described = (text: string): string => image(` descr="${text}"`);
 const vml = (attributes: string): string =>
   `<w:pict><v:shape xmlns:v="${VML}" xmlns:o="${OFFICE}" xmlns:r="${R}"><v:imagedata${attributes}/></v:shape></w:pict>`;
@@ -49,6 +51,8 @@ describe("hasAlternateImageDifference", () => {
       [described("A"), vml(' r:id="rId5" o:title="B"')],
       [described("A"), vml(' r:id="rId5"')],
       [described("A"), image(' descr="B"', WP_STRICT)],
+      [described("A"), image(' descr="A"', WP, "inline", UNPICTURED)],
+      [described("A"), described("A") + described("A")],
     ]);
     assert.deepEqual(
       found,
