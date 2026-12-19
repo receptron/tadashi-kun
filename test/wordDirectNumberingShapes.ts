@@ -137,6 +137,17 @@ export const DIRECT_DIFFERENT: Shape[] = [
       instance("1", "1") +
       instance("2", "2"),
   ),
+  // A number two lists share once read as numbers, also for zero.
+  shape(paragraph(numPr("1", "0")), "", list() + instance("01", "1")),
+  shape(paragraph(numPr("0", "0")), "", list() + instance("00", "1")),
+  // Two levels of one list are checked apart.
+  shape(
+    paragraph(numPr("1", "0")) + paragraph(numPr("1", "1")),
+    "",
+    decimals(level("0", "decimal") + level("1", "none")),
+  ),
+  // A level written without its value and no number.
+  shape(paragraph("<w:numPr><w:ilvl/></w:numPr>"), ""),
   // An empty numPr beside the same style written plainly is its own paragraph to check.
   shape(styled("S") + styled("S", "<w:numPr/>"), numbered("S", "1"), list("S")),
   // A paragraph's number past 32 characters though small, or written with a sign or spaces.
@@ -313,6 +324,12 @@ export const DIRECT_DIFFERENT: Shape[] = [
 ];
 
 export const DIRECT_ALIKE: Shape[] = [
+  // The number matched as written, and the level found by its index rather than its place.
+  shape(
+    paragraph(numPr("01", "1")),
+    "",
+    definition("1", level("1", "bullet") + level("0", "none")) + instance("01", "1"),
+  ),
   // A complete pair is read without any style lookup, so a "__proto__" link does not matter.
   shape(styled("S", numPr("1", "0")), style("S", ""), list("", "__proto__")),
   shape(paragraph(numPr("1", "1")), ""),
