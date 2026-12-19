@@ -51,6 +51,21 @@ const UNCLEAR: [string, PartLink[], string[]][] = [
     [...NAMES, "word/styles.xml"],
   ],
   ["no link, the usual place in another case", [], [...NAMES, "word/Styles.xml"]],
+  // A plain link to an existing part does not excuse another link beside it, in either order.
+  ...[link("./t.xml", "word/./t.xml"), link("T.xml", "word/T.xml")].flatMap(
+    (other): [string, PartLink[], string[]][] => [
+      [
+        "a plain link before " + String(other.target),
+        [link("s.xml", "word/s.xml"), other],
+        [...NAMES, "word/t.xml"],
+      ],
+      [
+        "a plain link after " + String(other.target),
+        [other, link("s.xml", "word/s.xml")],
+        [...NAMES, "word/t.xml"],
+      ],
+    ],
+  ),
 ];
 const CLEAR: [string, PartLink[], string[]][] = [
   ["a plain name", [link("s.xml", "word/s.xml")], NAMES],

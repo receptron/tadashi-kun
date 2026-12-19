@@ -17,10 +17,17 @@ const RELATIONSHIPS_FORM = {
 };
 // A type is compared exactly as written; one a reader might trim is not certain.
 const SPACE = /\s/;
+// Each link needs its own identifier, written as a plain XML name.
+const PLAIN_ID = /^[A-Za-z_][A-Za-z0-9._-]*$/;
+
+const plainIds = (ids: (string | undefined)[]): boolean =>
+  ids.every((id) => PLAIN_ID.test(id ?? "")) && new Set(ids).size === ids.length;
 
 // The links of a relationship part written plainly, or undefined when anything is not.
 export const plainRelationships = (tree: unknown): WrittenLink[] | undefined => {
   const entries = plainPackageList(tree, RELATIONSHIPS_FORM);
+  if (entries !== undefined && !plainIds(entries.map(({ attributes }) => attributes.get("Id"))))
+    return undefined;
   const links = entries?.map(({ attributes }) => ({
     type: attributes.get("Type"),
     mode: attributes.get("TargetMode"),

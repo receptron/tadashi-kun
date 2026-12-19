@@ -14,7 +14,10 @@ type Mapping = { key: string; type: string | undefined };
 // Every mapping in the content-type list: overrides by part name, defaults by extension.
 export type ContentTypes = { overrides: Mapping[]; defaults: Mapping[] };
 
-const folded = (value: string | undefined): string => (value ?? "").toLowerCase();
+// Package names compare case-insensitively in ASCII only, so a letter outside it never matches.
+const UPPER_ASCII = /[A-Z]/g;
+const folded = (value: string | undefined): string =>
+  (value ?? "").replace(UPPER_ASCII, (letter) => letter.toLowerCase());
 
 export const plainContentTypes = (tree: unknown): ContentTypes | undefined => {
   const entries = plainPackageList(tree, CONTENT_TYPES_FORM);

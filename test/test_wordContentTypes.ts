@@ -31,6 +31,11 @@ describe("plainContentTypes", () => {
         { key: "xml", type: "application/xml" },
       ],
     });
+    const upper = await readTypes(types(`<Default Extension="RELS" ContentType="${RELS_TYPE}"/>`));
+    assert.equal(upper === undefined ? undefined : contentTypeOf(upper, "_rels/.rels"), RELS_TYPE);
+    // U+212A KELVIN SIGN folds to k outside ASCII; package names fold in ASCII only.
+    const kelvin = await readTypes(types(override("word/\u212a.xml")));
+    assert.equal(kelvin === undefined ? "" : contentTypeOf(kelvin, "word/k.xml"), undefined);
     assert.deepEqual(await readTypes(types('<Default Extension="xml"/>')), {
       overrides: [],
       defaults: [{ key: "xml", type: undefined }],

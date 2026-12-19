@@ -12,6 +12,7 @@ type RawEntry = {
   localExtra?: number[];
   localSignature?: number;
   centralSignature?: number;
+  diskStart?: number;
   localExtraLength?: number;
   comment?: string;
 };
@@ -55,7 +56,8 @@ const centralHeader = (entry: RawEntry, offset: number): number[] => {
     ...uint16(name.length),
     ...uint16(extra.length),
     ...uint16(comment.length),
-    ...Array<number>(8).fill(0),
+    ...uint16(entry.diskStart ?? 0),
+    ...Array<number>(6).fill(0),
     ...uint32(offset),
     ...name,
     ...extra,
@@ -148,6 +150,7 @@ describe("zipNames on the directory's layout", () => {
       rawZip(entries, { disk: 1 }),
       rawZip(entries, { directoryDisk: 1 }),
       rawZip([{ central: "a.xml" }, { central: "b.xml", centralSignature: 0x02014b51 }]),
+      rawZip([{ central: "a.xml" }, { central: "b.xml", diskStart: 1 }]),
       rawZip(entries, { sizeDelta: -1 }),
       rawZip(entries, { sizeDelta: 0xffffffff - 2 * 51 }),
       rawZip(entries, { prefix: [0] }),
@@ -158,7 +161,7 @@ describe("zipNames on the directory's layout", () => {
     assert.deepEqual(
       forms.map(zipNames).map((names) => names?.map((name) => name.unicodeCopy)),
       // An extra field cut short counts as a Unicode copy, so the name is refused.
-      [...Array<undefined>(9).fill(undefined), [true], [true]],
+      [...Array<undefined>(10).fill(undefined), [true], [true]],
     );
   });
 });
@@ -239,6 +242,11 @@ describe("plainRelationships", () => {
       { type: "t", mode: "Internal", target: "s.xml" },
     ]);
     assert.deepEqual(await readLinks(relations("")), []);
+    assert.equal(
+      (await readLinks(relations(`${LINK}<Relationship Id="r2" Type="u" Target="t.xml"/>`)))
+        ?.length,
+      2,
+    );
     assert.deepEqual(await readLinks(relations('<Relationship Id="r"/>')), [
       { type: undefined, mode: undefined, target: undefined },
     ]);
@@ -255,6 +263,10 @@ describe("plainRelationships", () => {
       relations('<Relationship xmlns:x="urn:x" Id="r" x:Target="s.xml"/>'),
       relations('<Relationship Id="r">text</Relationship>'),
       relations('<Relationship Id="r" Type="t " Target="s.xml"/>'),
+      relations('<Relationship Type="t" Target="s.xml"/>'),
+      relations('<Relationship Id="" Type="t" Target="s.xml"/>'),
+      relations('<Relationship Id="1r" Type="t" Target="s.xml"/>'),
+      relations(`${LINK}<Relationship Id="r1" Type="u" Target="t.xml"/>`),
       relations("text"),
       `<Relationships xmlns="urn:other">${LINK}</Relationships>`,
       `<Other xmlns="${PACKAGE}"/>`,

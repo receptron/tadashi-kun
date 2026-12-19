@@ -83,6 +83,8 @@ const centralNameAt = (
 ): [ZipName, number] | undefined => {
   if (at + CENTRAL_FIXED_BYTES > directory.end || readUint32(bytes, at) !== CENTRAL_HEADER)
     return undefined;
+  // Every file must start on the one disk, or its local offset means something else.
+  if (readUint16(bytes, at + 34) !== 0) return undefined;
   const central = headerName(bytes, at, 28, CENTRAL_FIXED_BYTES);
   const next = central.end + readUint16(bytes, at + 32);
   const local = localName(bytes, readUint32(bytes, at + 42), { start: 0, end: directory.start });
