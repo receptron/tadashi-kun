@@ -1,15 +1,23 @@
-import { MARKUP_COMPATIBILITY, walkXmlTree } from "./wordXmlTree.js";
+import { MARKUP_COMPATIBILITY, walkXmlTree, xmlName } from "./wordXmlTree.js";
 
 export const SETTINGS_ALTERNATE_MESSAGE =
   "Word ファイルの書式や番号の付け方の設定の中に、互換のための書き分け（代替の内容）があり、ただし君は Word と同じように読めません。Word で開いて保存し直してから使ってください";
+
+// Word drops what mc:Ignorable names; any other rule, such as ProcessContent, unwraps content only it reads.
+const hasCompatibilityRule = (attributes: Record<string, string>): boolean =>
+  Object.keys(attributes).some((key) => {
+    const attribute = xmlName(key);
+    return attribute.namespace === MARKUP_COMPATIBILITY && attribute.local !== "Ignorable";
+  });
 
 // Word reads a choice and mammoth a fallback, and the story checks that compare the two do not run
 // on styles or numbering; Word files seen so far have no alternate content there.
 export const hasSettingsAlternate = (part: unknown): boolean => {
   const found = { any: false };
   walkXmlTree(part, {
-    onOpen: (name) => {
-      if (name.namespace === MARKUP_COMPATIBILITY) found.any = true;
+    onOpen: (name, attributes) => {
+      if (name.namespace === MARKUP_COMPATIBILITY || hasCompatibilityRule(attributes))
+        found.any = true;
     },
     onClose: () => undefined,
     onText: () => undefined,

@@ -1,4 +1,5 @@
 import type { AbstractNumbering, NumberingLevel, NumberingModel } from "./wordNumberingModel.js";
+import { reservedStyleType } from "./wordReservedStyleNames.js";
 import type { ParagraphNumbering, StyleEntry } from "./wordStyleNumbering.js";
 
 export const STYLE_NUMBERING_MESSAGE =
@@ -60,18 +61,38 @@ const linksByStyle = (numbering: NumberingModel): Map<string, Link[]> =>
     (link) => link.level.style,
   );
 
+const PARAGRAPH = "paragraph";
+
 // A style that names no type is a paragraph style.
 const isParagraphStyle = (style: StyleEntry): boolean =>
-  style.type === undefined || style.type === "paragraph";
+  style.type === undefined || style.type === PARAGRAPH;
+
+// Word may give a style the type its name is reserved for, or keep the written one under a new name.
+const mayBeParagraph = (style: StyleEntry): boolean =>
+  isParagraphStyle(style) || reservedStyleType(style.name) === PARAGRAPH;
+
+const surelyParagraph = (style: StyleEntry): boolean => {
+  const reserved = reservedStyleType(style.name);
+  return isParagraphStyle(style) && (reserved === undefined || reserved === PARAGRAPH);
+};
 
 const paragraphStyles = (context: Context, id: string): StyleEntry[] =>
   context.stylesById.get(id) ?? [];
 
-// The styles Word could apply: each copy of the one named, otherwise each default paragraph style.
+// The one paragraph style Word surely applies under this id, if there is one.
+const certainStyle = (context: Context, id: string): StyleEntry | undefined => {
+  if (IGNORED_STYLES.has(id) || id.length > MAX_STYLE_ID_LENGTH) return undefined;
+  const all = context.anyStylesById.get(id) ?? [];
+  const [style] = all;
+  return all.length === 1 && style !== undefined && surelyParagraph(style) ? style : undefined;
+};
+
+// The styles Word could apply: the one named when it is certain, otherwise its copies and the defaults.
 const appliedStyles = (context: Context, named: string | undefined): StyleEntry[] => {
-  const found = named === undefined ? [] : paragraphStyles(context, named);
-  if (found.length > 0) return found;
-  return context.facts.styles.filter((style) => isParagraphStyle(style) && style.isDefault);
+  const certain = named === undefined ? undefined : certainStyle(context, named);
+  if (certain !== undefined) return [certain];
+  const defaults = context.facts.styles.filter((style) => mayBeParagraph(style) && style.isDefault);
+  return [...(named === undefined ? [] : paragraphStyles(context, named)), ...defaults];
 };
 
 // Every copy of every style the applied ones are based on, however the chain is written.
@@ -136,11 +157,8 @@ const plainStyleNumbering = (
   const named = paragraph.style;
   if (facts.defaultsNumbered || named === undefined) return false;
   if (paragraph.numId !== undefined || paragraph.ilvl !== undefined) return false;
-  if (IGNORED_STYLES.has(named) || named.length > MAX_STYLE_ID_LENGTH) return false;
-  const [style] = paragraphStyles(context, named);
-  // An id given to a style of another type too may not reach the paragraph style in Word.
-  if (context.anyStylesById.get(named)?.length !== 1 || style === undefined) return false;
-  if (numbered.length !== 1) return false;
+  const style = certainStyle(context, named);
+  if (style === undefined || numbered.length !== 1) return false;
   return sameLevel(facts, style, context.linksByStyle.get(named) ?? []);
 };
 
@@ -161,7 +179,7 @@ export const hasStyleNumberingDifference = (facts: NumberingFacts): boolean => {
   const context: Context = {
     facts,
     linksByStyle: linksByStyle(facts.numbering),
-    stylesById: grouped(facts.styles.filter(isParagraphStyle), (style) => style.id),
+    stylesById: grouped(facts.styles.filter(mayBeParagraph), (style) => style.id),
     anyStylesById: grouped(facts.styles, (style) => style.id),
   };
   return facts.paragraphs.some((paragraph) => !paragraphReadsAlike(context, paragraph));

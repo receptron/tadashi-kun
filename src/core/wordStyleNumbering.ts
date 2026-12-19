@@ -7,6 +7,7 @@ export type ParagraphNumbering = NumberingRef & { style: string | undefined };
 export type StyleEntry = {
   id: string | undefined;
   type: string | undefined;
+  name: string | undefined;
   isDefault: boolean;
   basedOn: (string | undefined)[];
   numbering: NumberingRef | undefined;
@@ -80,6 +81,7 @@ export const paragraphNumberings = (story: unknown): ParagraphNumbering[] => {
 const openStyle = (attributes: Record<string, string>): StyleEntry => ({
   id: effectiveValue(attributes, "styleId"),
   type: effectiveValue(attributes, "type"),
+  name: undefined,
   isDefault: !OFF.has((effectiveValue(attributes, "default") ?? "0").toLowerCase()),
   basedOn: [],
   numbering: undefined,
@@ -92,6 +94,7 @@ const onStyleOpen = (scan: Scan<StyleEntry>, key: string, attributes: Record<str
   if (style === undefined) return;
   const value = effectiveValue(attributes, "val");
   if (at === "style" && key === "basedOn") style.basedOn.push(value);
+  if (at === "style" && key === "name") style.name ??= value;
   if (at === "style>pPr" && key === "numPr")
     style.numbering ??= { numId: undefined, ilvl: undefined };
   if (at === "style>pPr>numPr" && style.numbering !== undefined)

@@ -27,6 +27,20 @@ describe("hasSettingsAlternate", () => {
     assert.equal(hasSettingsAlternate(asRoot), true);
   });
 
+  it("finds a compatibility rule other than Ignorable on any element", async () => {
+    const rooted = async (rules: string): Promise<boolean> =>
+      hasSettingsAlternate(
+        await readWordTree(
+          `<w:styles xmlns:w="${MAIN}" xmlns:mc="${MC}" xmlns:x="urn:future" ${rules}>` +
+            '<x:wrap><w:style w:styleId="S"/></x:wrap></w:styles>',
+        ),
+      );
+    assert.equal(await rooted('mc:Ignorable="x" mc:ProcessContent="x:wrap"'), true);
+    assert.equal(await rooted('mc:Ignorable="x" mc:MustUnderstand="x"'), true);
+    assert.equal(await rooted('mc:Ignorable="x"'), false);
+    assert.equal(await inPart('<w:style mc:PreserveElements="x:a"/>'), true);
+  });
+
   it("leaves styles without it alone, whatever prefix the part uses", async () => {
     assert.equal(await inPart('<w:style w:styleId="X"><w:name w:val="X"/></w:style>'), false);
     const prefixed = await readWordTree(`<mc:styles xmlns:mc="${MAIN}"><mc:style/></mc:styles>`);

@@ -25,6 +25,8 @@ const style = (id: string, inside: string, attributes = ' w:type="paragraph"'): 
   `<w:style${attributes} w:styleId="${id}"><w:name w:val="${id}"/>${inside}</w:style>`;
 const numbered = (id: string, numId?: string, ilvl?: string, base = ""): string =>
   style(id, `${base}<w:pPr>${numPr(numId, ilvl)}</w:pPr>`);
+const titled = (id: string, name: string, inside: string, type = "paragraph"): string =>
+  `<w:style w:type="${type}" w:styleId="${id}"><w:name w:val="${name}"/>${inside}</w:style>`;
 const basedOn = (id: string, base: string): string => style(id, `<w:basedOn w:val="${base}"/>`);
 const paragraph = (properties: string): string =>
   `<w:p><w:pPr>${properties}</w:pPr><w:r><w:t>出張</w:t></w:r></w:p>`;
@@ -120,6 +122,34 @@ const DIFFERENT: Shape[] = [
     shape(styled("S"), numbered("S", id), list("S").replace('w:numId="1"', `w:numId="${id}"`)),
   ),
   shape(styled("S"), numbered("S", "1"), list("S") + instance("01", "1")),
+  // Word may apply the default instead of a style it cannot tell apart, so a numbered one counts.
+  shape(styled("X"), style("N", `<w:pPr>${numPr("1", "0")}</w:pPr>`, DEFAULT)),
+  shape(
+    styled("S"),
+    style("S", "", ' w:type="character"') +
+      style("S", "") +
+      style("N", `<w:pPr>${numPr("1", "0")}</w:pPr>`, DEFAULT),
+  ),
+  shape(
+    styled(LONG_ID),
+    style(LONG_ID, "") + style("N", `<w:pPr>${numPr("1", "0")}</w:pPr>`, DEFAULT),
+  ),
+  shape(
+    styled("S"),
+    style("S", "") + style("S", "") + style("N", `<w:pPr>${numPr("1", "0")}</w:pPr>`, DEFAULT),
+  ),
+  // A name Word keeps for another type may change the style's type.
+  shape(styled("S"), titled("S", "Book Title", `<w:pPr>${numPr("1")}</w:pPr>`), list("S")),
+  shape(styled("S"), titled("S", " book title ", `<w:pPr>${numPr("1")}</w:pPr>`), list("S")),
+  shape(styled("S"), titled("S", "Book Title", "", "character"), list("S")),
+  shape(
+    styled("S"),
+    titled("S", "heading 1", `<w:pPr>${numPr("1")}</w:pPr>`, "character"),
+    list("S"),
+  ),
+  shape(styled("S"), titled("S", "heading 1", `<w:pPr>${numPr("1")}</w:pPr>`, "character")),
+  shape(styled("S"), titled("S", "Light Grid Accent 3", `<w:pPr>${numPr("1")}</w:pPr>`), list("S")),
+  shape(styled("S"), titled("S", "Outline List 2", `<w:pPr>${numPr("1")}</w:pPr>`), list("S")),
   shape(styled("S"), numbered("S", "1"), list("S") + definition("01", level("0", "decimal"))),
   shape(
     styled("S"),
@@ -220,6 +250,13 @@ const ALIKE: Shape[] = [
     list("S"),
   ),
   shape(paragraph(""), style("P", "", DEFAULT) + style("Q", "", DEFAULT)),
+  shape(styled("S"), titled("S", "heading 1", `<w:pPr>${numPr("1")}</w:pPr>`), list("S")),
+  shape(styled("S"), titled("S", "Heading 2 custom", `<w:pPr>${numPr("1")}</w:pPr>`), list("S")),
+  shape(styled("X"), style("N", "", DEFAULT)),
+  shape(
+    styled("S"),
+    style("S", "", ' w:type="character"') + style("S", "") + style("N", "", DEFAULT),
+  ),
   shape(
     styled("S"),
     numbered("S", "1"),
@@ -345,7 +382,7 @@ const PARAGRAPHS =
 const STYLES =
   style(
     "A",
-    `<w:basedOn w:val="B"/><w:rPr>${numPr("1", "0")}</w:rPr>`,
+    `<w:name w:val="second"/><w:basedOn w:val="B"/><w:rPr>${numPr("1", "0")}</w:rPr>`,
     ' w:type="paragraph" w:default="0"',
   ) +
   style("B", '<w:pPr><x:numPr><x:numId x:val="1"/></x:numPr></w:pPr>', ' w:default="true"') +
@@ -376,8 +413,15 @@ describe("the parts read for numbering", () => {
       `<w:styles xmlns:w="${MAIN}" xmlns:x="${FOREIGN}">${STYLES}</w:styles>`,
     );
     assert.deepEqual(styleEntries(tree), [
-      { id: "A", type: "paragraph", isDefault: false, basedOn: ["B"], numbering: undefined },
-      { id: "B", type: undefined, isDefault: true, basedOn: [], numbering: undefined },
+      {
+        id: "A",
+        type: "paragraph",
+        name: "A",
+        isDefault: false,
+        basedOn: ["B"],
+        numbering: undefined,
+      },
+      { id: "B", type: undefined, name: "B", isDefault: true, basedOn: [], numbering: undefined },
     ]);
   });
 
