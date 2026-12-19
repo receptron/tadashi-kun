@@ -7,8 +7,8 @@ import type {
 import { reservedStyleType } from "./wordReservedStyleNames.js";
 import { MISSING_VALUE, type ParagraphNumbering, type StyleEntry } from "./wordStyleNumbering.js";
 
-export const STYLE_NUMBERING_MESSAGE =
-  "Word ファイルの中に、スタイルに付けた番号（見出しの自動番号など）を、ただし君が Word と同じ種類と段の番号として読めるか確かめられない段落か、どのスタイルを指すか確かめられない番号の付け方の設定があります。番号の付け方の設定とスタイルの定義が同じ段を指していないと、番号が抜けたり、違う段の番号に見えたりするためです。PDF かテキストで保存し直してください";
+export const NUMBERING_DIFFERENCE_MESSAGE =
+  "Word ファイルの中に、段落の番号（箇条書き・段落番号や、見出しの自動番号など）を、ただし君が Word と同じ種類と段の番号として読めるか確かめられない段落か、どのスタイルを指すか確かめられない番号の付け方の設定があります。番号の付け方の設定が普通でない形だと、番号が抜けたり、違う種類や段の番号に見えたりするためです。PDF かテキストで保存し直してください";
 
 export type NumberingFacts = {
   paragraphs: ParagraphNumbering[];
@@ -272,23 +272,37 @@ const plainStyleNumbering = (
   return sameLevel(context, style, context.linksByStyle.get(named) ?? []);
 };
 
-const hasValue = (value: string | undefined): boolean =>
-  value !== undefined && value !== MISSING_VALUE;
+// Both read a number that is not a list as no numbering, Word by its value and mammoth by its text,
+// so a zero or a number no list carries is plain; any other must name a plain level of its list.
+const plainDirectNumbering = (context: Context, numId: string, ilvl: string): boolean => {
+  if (!isNumberId(numId)) return false;
+  if (numberedAs(context.instancesByNumber, numId).length === 0) return true;
+  if (Number(numId) === NO_NUMBERING) return false;
+  const abstract = plainDefinition(context, numId);
+  if (abstract === undefined || !plainLevels(abstract)) return false;
+  const level = abstract.levels.find((candidate) => candidate.index === ilvl);
+  return level !== undefined && level.format !== NO_FORMAT;
+};
 
-// A paragraph's own complete numbering is what both read; style numbering must take the plain form.
+// A paragraph's own numbering must take the plain form, and so must numbering from its style.
 const paragraphReadsAlike = (context: Context, paragraph: ParagraphNumbering): boolean => {
-  if (hasValue(paragraph.numId) && hasValue(paragraph.ilvl)) return true;
+  const { numId, ilvl } = paragraph;
+  if (numId === MISSING_VALUE || ilvl === MISSING_VALUE) return false;
+  if (numId !== undefined && ilvl !== undefined) return plainDirectNumbering(context, numId, ilvl);
   if (context.stylesUnclear || context.linksUnclear) return false;
-  const { facts } = context;
   const links =
     paragraph.style === undefined ? [] : (context.linksByStyle.get(paragraph.style) ?? []);
   const numbered = context.anyNumberedStyle ? reachedNumbered(context, paragraph.style) : [];
-  if (numbered.length === 0 && !facts.defaultsNumbered) return links.length === 0;
-  return plainStyleNumbering(context, paragraph, numbered);
+  if (numbered.length > 0 || context.facts.defaultsNumbered)
+    return plainStyleNumbering(context, paragraph, numbered);
+  // Without a level of its own, a paragraph takes the first level in both.
+  return (
+    links.length === 0 && (numId === undefined || plainDirectNumbering(context, numId, TOP_LEVEL))
+  );
 };
 
-// Whether a paragraph's numbering from styles could read differently in Word and in mammoth.
-export const hasStyleNumberingDifference = (facts: NumberingFacts): boolean => {
+// Whether a paragraph's numbering, its own or from styles, could read differently in Word and in mammoth.
+export const hasNumberingDifference = (facts: NumberingFacts): boolean => {
   const context: Context = {
     facts,
     linksByStyle: linksByStyle(facts.numbering),

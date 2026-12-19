@@ -371,6 +371,69 @@ export const DIFFERENT: Shape[] = [
   ),
 ];
 
+// A paragraph's own numbering in a form one of the two reads differently or not at all.
+const NUMBERED_DEFAULT = style("N", `<w:pPr>${numPr("1", "0")}</w:pPr>`, DEFAULT);
+const linkedList =
+  definition("1", '<w:numStyleLink w:val="L"/>') +
+  instance("1", "1") +
+  definition("2", level("0", "decimal")) +
+  instance("2", "2");
+const listStyle = (numId: string): string =>
+  style("L", `<w:pPr>${numPr(numId)}</w:pPr>`, ' w:type="numbering"');
+export const DIRECT_DIFFERENT: Shape[] = [
+  shape(
+    paragraph(numPr("1", "0")),
+    "",
+    overridden(
+      '<w:lvlOverride w:ilvl="0"><w:lvl w:ilvl="0"><w:numFmt w:val="bullet"/></w:lvl></w:lvlOverride>',
+    ),
+  ),
+  shape(
+    paragraph(numPr("1")),
+    "",
+    overridden('<w:lvlOverride w:ilvl="0"><w:lvl w:ilvl="0"/></w:lvlOverride>'),
+  ),
+  shape(paragraph(numPr("1", "0")), "", decimals(level("0", "none"))),
+  shape(paragraph(numPr("1")), "", decimals(level("0", "none"))),
+  shape(paragraph(numPr("1", "0")), listStyle("2") + listStyle("1"), linkedList),
+  shape(paragraph(numPr("01", "0")), ""),
+  shape(paragraph(numPr("1", "01")), ""),
+  shape(paragraph(numPr("1", "5")), ""),
+  shape(paragraph(numPr("x", "0")), ""),
+  shape(
+    paragraph(numPr("1", "0")),
+    "",
+    decimals(level("0", "decimal")).replace(
+      'w:abstractNumId w:val="1"',
+      'w:abstractNumId w:val="01"',
+    ),
+  ),
+  shape(
+    paragraph(numPr("0", "0")),
+    "",
+    definition("1", level("0", "decimal")) + instance("0", "1"),
+  ),
+  shape(paragraph('<w:numPr><w:ilvl w:val="0"/><w:numId/></w:numPr>'), ""),
+  shape(paragraph('<w:numPr><w:ilvl/><w:numId w:val="1"/></w:numPr>'), ""),
+  // A paragraph naming a style Word may not apply as written can take the numbered default.
+  shape(styled("C"), style("C", "", ' w:type="character"') + NUMBERED_DEFAULT),
+  shape(styled("C"), titled("C", "Book Title", "") + NUMBERED_DEFAULT),
+  shape(styled("NoList"), style("NoList", "") + NUMBERED_DEFAULT),
+];
+
+export const DIRECT_ALIKE: Shape[] = [
+  shape(paragraph(numPr("1", "1")), ""),
+  shape(paragraph(numPr("0", "0")), ""),
+  shape(paragraph(numPr("00")), ""),
+  shape(paragraph(numPr("7", "0")), ""),
+  shape(
+    paragraph(numPr("1", "0")),
+    "",
+    overridden('<w:lvlOverride w:ilvl="0"><w:startOverride w:val="3"/></w:lvlOverride>'),
+  ),
+  shape(styled("C"), style("C", "", ' w:type="character"') + style("N", "", DEFAULT)),
+];
+
 export const ALIKE: Shape[] = [
   shape(paragraph(""), ""),
   shape(paragraph(""), characterDefault("Custom")),

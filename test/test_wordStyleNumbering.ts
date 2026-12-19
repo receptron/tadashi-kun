@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import mammoth from "mammoth";
 import {
-  hasStyleNumberingDifference,
-  STYLE_NUMBERING_MESSAGE,
+  hasNumberingDifference,
+  NUMBERING_DIFFERENCE_MESSAGE,
 } from "../src/core/wordNumberingCompare.js";
 import { EMPTY_NUMBERING, numberingModel } from "../src/core/wordNumberingModel.js";
 import {
@@ -31,6 +31,8 @@ import {
   DEFAULTS_NUMBERED,
   DIFFERENT,
   ALIKE,
+  DIRECT_DIFFERENT,
+  DIRECT_ALIKE,
 } from "./wordStyleNumberingShapes.js";
 
 const STRICT = "http://purl.oclc.org/ooxml/wordprocessingml/main";
@@ -46,7 +48,7 @@ const differsIn = (main: string) => async (shape: Shape) => {
   const numberingTree = await readWordTree(
     `<w:numbering xmlns:w="${main}">${numbering}</w:numbering>`,
   );
-  return hasStyleNumberingDifference({
+  return hasNumberingDifference({
     paragraphs: paragraphNumberings(story),
     styles: styleEntries(styleTree),
     numbering: numberingModel(numberingTree),
@@ -55,7 +57,7 @@ const differsIn = (main: string) => async (shape: Shape) => {
 };
 const differs = differsIn(MAIN);
 
-describe("hasStyleNumberingDifference", () => {
+describe("hasNumberingDifference", () => {
   it("finds a paragraph Word numbers differently from mammoth", async () => {
     const found = await Promise.all(DIFFERENT.map(differs));
     assert.deepEqual(
@@ -72,17 +74,34 @@ describe("hasStyleNumberingDifference", () => {
     );
   });
 
+  it("finds a paragraph's own numbering Word reads differently from mammoth", async () => {
+    const found = await Promise.all(DIRECT_DIFFERENT.map(differs));
+    assert.deepEqual(
+      found,
+      DIRECT_DIFFERENT.map(() => true),
+    );
+  });
+
+  it("leaves a paragraph's own numbering both read alike", async () => {
+    const found = await Promise.all(DIRECT_ALIKE.map(differs));
+    assert.deepEqual(
+      found,
+      DIRECT_ALIKE.map(() => false),
+    );
+  });
+
   it("reads the strict namespace the same way", async () => {
     const strict = differsIn(STRICT);
-    assert.deepEqual(await Promise.all([...DIFFERENT, ...ALIKE].map(strict)), [
-      ...DIFFERENT.map(() => true),
-      ...ALIKE.map(() => false),
+    const shapes = [...DIFFERENT, ...DIRECT_DIFFERENT, ...ALIKE, ...DIRECT_ALIKE];
+    assert.deepEqual(await Promise.all(shapes.map(strict)), [
+      ...[...DIFFERENT, ...DIRECT_DIFFERENT].map(() => true),
+      ...[...ALIKE, ...DIRECT_ALIKE].map(() => false),
     ]);
   });
 
   it("reads nothing from an absent numbering part", () => {
     assert.equal(
-      hasStyleNumberingDifference({
+      hasNumberingDifference({
         paragraphs: [],
         styles: [],
         numbering: EMPTY_NUMBERING,
@@ -122,7 +141,7 @@ describe("readDocument on a paragraph numbered by its style", () => {
         }),
       );
       assert.deepEqual(
-        read.map((message) => message.includes(STYLE_NUMBERING_MESSAGE)),
+        read.map((message) => message.includes(NUMBERING_DIFFERENCE_MESSAGE)),
         [true, true, false],
       );
     }));
@@ -143,7 +162,7 @@ describe("readDocument on a paragraph numbered by its style", () => {
       );
       await Promise.all(
         files.map((file) =>
-          assert.rejects(readDocumentText(file), refusesWith(STYLE_NUMBERING_MESSAGE)),
+          assert.rejects(readDocumentText(file), refusesWith(NUMBERING_DIFFERENCE_MESSAGE)),
         ),
       );
     }));
@@ -154,7 +173,7 @@ describe("readDocument on a paragraph numbered by its style", () => {
         "word/styles.xml": NUMBERED_STYLE,
         "word/numbering.xml": numberingPart(list()),
       });
-      await assert.rejects(readDocumentText(file), refusesWith(STYLE_NUMBERING_MESSAGE));
+      await assert.rejects(readDocumentText(file), refusesWith(NUMBERING_DIFFERENCE_MESSAGE));
       assert.equal((await mammoth.convertToHtml({ path: file })).value, "<p>出張</p>");
     }));
 
@@ -173,6 +192,41 @@ const COMPATIBILITY = "http://schemas.openxmlformats.org/markup-compatibility/20
 const unwrapping = (properties: string): string =>
   `<w:p><w:pPr xmlns:mc="${COMPATIBILITY}" xmlns:x="urn:future" mc:Ignorable="x" mc:ProcessContent="x:wrap">` +
   `${properties}</w:pPr><w:r><w:t>出張</w:t></w:r></w:p>`;
+
+// Word shows the override's bullet, or no number at all; mammoth reads the definition's decimal.
+const DIRECT_OVERRIDES = [
+  '<w:lvlOverride w:ilvl="0"><w:lvl w:ilvl="0"><w:numFmt w:val="bullet"/></w:lvl></w:lvlOverride>',
+  '<w:lvlOverride w:ilvl="0"><w:lvl w:ilvl="0"><w:numFmt w:val="none"/></w:lvl></w:lvlOverride>',
+];
+const directList = (override: string): string =>
+  definition("1", '<w:lvl w:ilvl="0"><w:numFmt w:val="decimal"/></w:lvl>') +
+  `<w:num w:numId="1"><w:abstractNumId w:val="1"/>${override}</w:num>`;
+
+describe("readDocument on a paragraph's own numbering", () => {
+  it("refuses a level Word takes from an override mammoth does not read", () =>
+    inFolder(async (folder) => {
+      for (const override of DIRECT_OVERRIDES) {
+        const file = await wordWith(folder, paragraph(numPr("1", "0")), {
+          "word/numbering.xml": numberingPart(directList(override)),
+        });
+        await assert.rejects(readDocumentText(file), refusesWith(NUMBERING_DIFFERENCE_MESSAGE));
+        assert.equal((await mammoth.convertToHtml({ path: file })).value, "<ol><li>出張</li></ol>");
+      }
+    }));
+
+  it("reads a plain list, and one whose override only restarts it", () =>
+    inFolder(async (folder) => {
+      for (const override of [
+        "",
+        '<w:lvlOverride w:ilvl="0"><w:startOverride w:val="3"/></w:lvlOverride>',
+      ]) {
+        const file = await wordWith(folder, paragraph(numPr("1", "0")), {
+          "word/numbering.xml": numberingPart(directList(override)),
+        });
+        assert.match(await readDocumentText(file), /出張/);
+      }
+    }));
+});
 
 describe("readDocumentText on properties Word unwraps from a compatibility wrapper", () => {
   const cases = [

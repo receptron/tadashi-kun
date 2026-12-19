@@ -64,8 +64,8 @@ import { hasAlternateImageDifference } from "../core/wordAlternateImages.js";
 import { scriptReachesText, styleScripts, stylesReachingText } from "../core/wordStyleScripts.js";
 import { hasMixedStyleLevels, NUMBERING_STYLE_MESSAGE } from "../core/wordNumberingStyles.js";
 import {
-  hasStyleNumberingDifference,
-  STYLE_NUMBERING_MESSAGE,
+  hasNumberingDifference,
+  NUMBERING_DIFFERENCE_MESSAGE,
 } from "../core/wordNumberingCompare.js";
 import {
   EMPTY_NUMBERING,
@@ -310,16 +310,16 @@ const mergeChecks = (earlier: PartCheck, part: PartCheck): PartCheck => ({
   numbering: part.numbering ?? earlier.numbering ?? EMPTY_NUMBERING,
 });
 
-// Word numbers a paragraph from its style too, which mammoth reads only through the numbering part.
-const withStyleNumbering = (found: PartCheck): PartCheck => {
+// Word numbers a paragraph from its own numbering and its style; mammoth reads less of both.
+const withNumberingDifference = (found: PartCheck): PartCheck => {
   if (found.problem !== null) return found;
-  const differs = hasStyleNumberingDifference({
+  const differs = hasNumberingDifference({
     paragraphs: found.paragraphNumberings ?? [],
     styles: found.styleEntries ?? [],
     numbering: found.numbering ?? EMPTY_NUMBERING,
     defaultsNumbered: found.defaultsNumbered === true,
   });
-  return differs ? { ...found, problem: STYLE_NUMBERING_MESSAGE } : found;
+  return differs ? { ...found, problem: NUMBERING_DIFFERENCE_MESSAGE } : found;
 };
 
 // mammoth reads a script only from a run's own formatting, so a styled one would read as plain.
@@ -358,7 +358,7 @@ const checkWordParts = async (bytes: Uint8Array): Promise<PartCheck> => {
   if (await metadataHasTwins(zip, [PACKAGE_RELATIONSHIPS])) return ATTRIBUTE_TWINS;
   const paths = await wordPartPaths(bytes);
   if (await metadataHasTwins(zip, metadataPaths(paths))) return ATTRIBUTE_TWINS;
-  const checked = withStyleNumbering(withStyledScripts(await checkParts(zip, paths)));
+  const checked = withNumberingDifference(withStyledScripts(await checkParts(zip, paths)));
   if (checked.problem !== null || (checked.unmergedMarks ?? []).length === 0) return checked;
   return { ...checked, packageDigests: await packageDigests(zip) };
 };
