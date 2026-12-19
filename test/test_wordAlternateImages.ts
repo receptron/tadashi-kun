@@ -33,6 +33,9 @@ const image = (properties: string, namespace = WP, frame = "inline", graphic = B
 const described = (text: string): string => image(` descr="${text}"`);
 const vml = (attributes: string, shape = "v:shape"): string =>
   `<w:pict><${shape} xmlns:v="${VML}" xmlns:o="${OFFICE}" xmlns:r="${R}"><v:imagedata${attributes}/></${shape.split(" ")[0]}></w:pict>`;
+const vmlBox = (inside: string): string =>
+  `<w:pict><v:rect xmlns:v="${VML}"><v:textbox><w:txbxContent>${inside}</w:txbxContent></v:textbox></v:rect></w:pict>`;
+const PAIRED = image(' descr="A"', WP, "inline", graphic(picture(), picture()));
 const twoPictures = (first: string, second: string): string =>
   image(` descr="${first}"`) + image(` descr="${second}"`);
 const box = (inside: string): string =>
@@ -74,6 +77,20 @@ const APART: [string, string][] = [
   [image(""), vml(' r:id=""')],
   [box(""), vml(' o:title="B"')],
   [image(""), `<x:held xmlns:x="urn:example">${image("")}</x:held>`],
+  [image("", WP, "inline", GROUPED), image("", WP, "inline", GROUPED)],
+  [
+    described("A"),
+    image(
+      ' descr="A"',
+      WP,
+      "inline",
+      graphic(picture(), `<wpg:wgp xmlns:wpg="${GROUP}">${picture()}</wpg:wgp>`),
+    ),
+  ],
+  [
+    described("A"),
+    image(' descr="A"', WP, "inline", graphic(picture('r:embed="rId5" rs:embed=""'))),
+  ],
 ];
 
 const ALIKE: [string, string][] = [
@@ -89,6 +106,12 @@ const ALIKE: [string, string][] = [
   [twoPictures("A", "B"), twoPictures("A", "B")],
   [box(inPicture("A")), box(inPicture("B"))],
   [box(""), box("")],
+  [vmlBox(inPicture("A")), vmlBox(inPicture("B"))],
+  [PAIRED, PAIRED],
+  [
+    described("A"),
+    image(' descr="A"', WP, "inline", graphic(picture('r:embed="" rs:embed="rId5"'))),
+  ],
   [`<w:object>${described("A")}</w:object>`, described("A")],
 ];
 
