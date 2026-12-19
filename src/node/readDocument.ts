@@ -279,10 +279,8 @@ const partChecks = (paths: WordPartPaths): [string, (xml: string) => Promise<Par
 // mammoth also reads these to find the parts, link targets and file types.
 const PACKAGE_RELATIONSHIPS = "_rels/.rels";
 const CONTENT_TYPES = "[Content_Types].xml";
-const metadataPaths = (paths: WordPartPaths): string[] => [
-  CONTENT_TYPES,
-  ...[paths.mainDocument, paths.footnotes, paths.endnotes, paths.comments].map(relationshipsPath),
-];
+const metadataPaths = (paths: WordPartPaths): string[] =>
+  [paths.mainDocument, paths.footnotes, paths.endnotes, paths.comments].map(relationshipsPath);
 
 const metadataHasTwins = async (zip: JSZip, paths: string[]): Promise<boolean> =>
   paths.reduce<Promise<boolean>>(async (found, path) => {

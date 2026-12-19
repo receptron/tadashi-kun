@@ -152,41 +152,60 @@ describe("readDocument on the content type of each part it reads", () => {
     }));
 });
 
+const story = (kind: string, inside = ""): string =>
+  `<w:${kind} xmlns:w="${MAIN}">${inside}</w:${kind}>`;
+const roles: [string, string][] = [
+  ["_rels/.rels", RELS_TYPE],
+  ["word/_rels/document.xml.rels", RELS_TYPE],
+  ["word/document.xml", `${WORD}document.main+xml`],
+  ["word/styles.xml", STYLES_TYPE],
+  ["word/numbering.xml", `${WORD}numbering+xml`],
+  ["word/footnotes.xml", `${WORD}footnotes+xml`],
+  ["word/endnotes.xml", `${WORD}endnotes+xml`],
+  ["word/comments.xml", `${WORD}comments+xml`],
+  ...["footnotes", "endnotes", "comments"].map((kind): [string, string] => [
+    `word/_rels/${kind}.xml.rels`,
+    RELS_TYPE,
+  ]),
+];
+const parts = {
+  "word/styles.xml": STYLES,
+  "word/numbering.xml": story("numbering"),
+  "word/footnotes.xml": story("footnotes"),
+  "word/endnotes.xml": story("endnotes"),
+  "word/comments.xml": story("comments"),
+  ...Object.fromEntries(
+    ["footnotes", "endnotes", "comments"].map((kind) => [
+      `word/_rels/${kind}.xml.rels`,
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>',
+    ]),
+  ),
+};
+const listing = (skipped: string, main = `${WORD}document.main+xml`): string =>
+  types(
+    '<Default Extension="xml" ContentType="application/xml"/>' +
+      roles
+        .filter(([part]) => part !== skipped)
+        .map(([part, type]) => typedAs(part, part === "word/document.xml" ? main : type))
+        .join(""),
+  );
+const mainTypes = [
+  `${WORD}document.main+xml`,
+  `${WORD}template.main+xml`,
+  "application/vnd.ms-word.document.macroEnabled.main+xml",
+  "application/vnd.ms-word.template.macroEnabledTemplate.main+xml",
+];
+
 describe("readDocument on the type of each part's role", () => {
   it("needs the type of its role on each part and relationship file mammoth reads", () =>
     inFolder(async (folder) => {
-      const story = (kind: string, inside = ""): string =>
-        `<w:${kind} xmlns:w="${MAIN}">${inside}</w:${kind}>`;
-      const roles: [string, string][] = [
-        ["_rels/.rels", RELS_TYPE],
-        ["word/_rels/document.xml.rels", RELS_TYPE],
-        ["word/document.xml", `${WORD}document.main+xml`],
-        ["word/styles.xml", STYLES_TYPE],
-        ["word/numbering.xml", `${WORD}numbering+xml`],
-        ["word/footnotes.xml", `${WORD}footnotes+xml`],
-        ["word/endnotes.xml", `${WORD}endnotes+xml`],
-        ["word/comments.xml", `${WORD}comments+xml`],
-      ];
-      const parts = {
-        "word/styles.xml": STYLES,
-        "word/numbering.xml": story("numbering"),
-        "word/footnotes.xml": story("footnotes"),
-        "word/endnotes.xml": story("endnotes"),
-        "word/comments.xml": story("comments"),
-      };
-      const listing = (skipped: string): string =>
-        types(
-          '<Default Extension="xml" ContentType="application/xml"/>' +
-            roles
-              .filter(([part]) => part !== skipped)
-              .map(([part, type]) => typedAs(part, type))
-              .join(""),
-        );
-      const whole = await wordWith(folder, HEADING, {
-        ...parts,
-        "[Content_Types].xml": listing(""),
-      });
-      assert.equal((await readDocument(whole)).text, "X");
+      for (const main of mainTypes) {
+        const whole = await wordWith(folder, HEADING, {
+          ...parts,
+          "[Content_Types].xml": listing("", main),
+        });
+        assert.equal((await readDocument(whole)).text, "X", main);
+      }
       for (const [skipped] of roles) {
         const file = await wordWith(folder, HEADING, {
           ...parts,

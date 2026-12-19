@@ -12,7 +12,7 @@ import {
 } from "../src/core/wordPartTargets.js";
 import { readDocument } from "../src/node/readDocument.js";
 import { PART_TARGET_MESSAGE } from "../src/node/wordParts.js";
-import { inFolder, MAIN, refusesWith, wordWith } from "./wordFiles.js";
+import { inFolder, MAIN, MAIN_PART_TYPE, refusesWith, wordWith } from "./wordFiles.js";
 
 const link = (
   target: string | undefined,
@@ -122,6 +122,8 @@ describe("readDocument on where the styles part is named", () => {
       const file = await wordWith(folder, HEADING, {
         "word/_rels/document.xml.rels": relationships(TRANSITIONAL_TYPES, "x.xml"),
         "word/styles.xml": STYLES,
+        // Typed as styles, so only the part nothing links is left to refuse it.
+        "[Content_Types].xml": `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${MAIN_PART_TYPE}<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>`,
       });
       assert.equal((await mammoth.convertToHtml({ path: file })).value, "<h1>X</h1>");
       await assert.rejects(readDocument(file), refusesWith(PART_TARGET_MESSAGE));
