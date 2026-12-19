@@ -11,9 +11,6 @@ const END_RECORD_BYTES = 22;
 const MAX_COMMENT_BYTES = 0xffff;
 const COUNT_OFFSET = 10;
 const DIRECTORY_OFFSET = 16;
-// Past these the real values sit in the ZIP64 record, which this does not read.
-const ZIP64_COUNT = 0xffff;
-const ZIP64_OFFSET = 0xffffffff;
 const UNICODE_PATH_FIELD = 0x7075;
 const CENTRAL_FIXED_BYTES = 46;
 const LOCAL_FIXED_BYTES = 30;
@@ -51,7 +48,7 @@ const localName = (
   bytes: Uint8Array,
   at: number,
 ): { name: string; unicodeCopy: boolean } | undefined => {
-  if (at === ZIP64_OFFSET || readUint32(bytes, at) !== LOCAL_HEADER) return undefined;
+  if (readUint32(bytes, at) !== LOCAL_HEADER) return undefined;
   const nameLength = readUint16(bytes, at + 26);
   const extraLength = readUint16(bytes, at + 28);
   const nameAt = at + LOCAL_FIXED_BYTES;
@@ -78,13 +75,12 @@ const centralNameAt = (bytes: Uint8Array, at: number): [ZipName, number] | undef
 };
 
 // Every name the ZIP stores, from the last end record as a ZIP reader finds it; undefined when the
-// directory cannot be walked plainly.
+// directory cannot be walked plainly, as when ZIP64 keeps the real count or offset elsewhere.
 export const zipNames = (bytes: Uint8Array): ZipName[] | undefined => {
   const end = endRecordAt(bytes);
   if (end === undefined) return undefined;
   const count = readUint16(bytes, end + COUNT_OFFSET);
   const start = readUint32(bytes, end + DIRECTORY_OFFSET);
-  if (count === ZIP64_COUNT || start === ZIP64_OFFSET) return undefined;
   const names: ZipName[] = [];
   const cursor = { at: start };
   while (names.length < count) {

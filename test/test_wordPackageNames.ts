@@ -5,7 +5,13 @@ import { packageNamesPlain, type ZipName, zipNames } from "../src/core/wordPacka
 import { plainRelationships } from "../src/core/wordRelationships.js";
 import { readWordTree } from "../src/node/wordParts.js";
 
-type RawEntry = { central: string; local?: string; centralExtra?: number[]; localExtra?: number[] };
+type RawEntry = {
+  central: string;
+  local?: string;
+  centralExtra?: number[];
+  localExtra?: number[];
+  localSignature?: number;
+};
 
 const UNICODE_PATH = [0x75, 0x70, 0x01, 0x00, 0x01];
 const uint16 = (value: number): number[] => [value & 0xff, (value >> 8) & 0xff];
@@ -20,7 +26,7 @@ const rawZip = (entries: RawEntry[], count = entries.length): Uint8Array => {
     const offset = locals.length;
     const localName = ascii(entry.local ?? entry.central);
     const localExtra = entry.localExtra ?? [];
-    locals.push(...uint32(0x04034b50), ...Array<number>(22).fill(0));
+    locals.push(...uint32(entry.localSignature ?? 0x04034b50), ...Array<number>(22).fill(0));
     locals.push(
       ...uint16(localName.length),
       ...uint16(localExtra.length),
@@ -70,12 +76,14 @@ describe("zipNames", () => {
         { central: "s.xml", local: "t.xml" },
         { central: "u.xml", centralExtra: UNICODE_PATH },
         { central: "v.xml", localExtra: UNICODE_PATH },
+        { central: "w.xml", localSignature: 0x04034b51 },
       ]),
     );
     assert.deepEqual(names, [
       named("s.xml", { local: "t.xml" }),
       named("u.xml", { unicodeCopy: true }),
       named("v.xml", { unicodeCopy: true }),
+      named("w.xml", { local: undefined, unicodeCopy: true }),
     ]);
   });
   it("walks nothing it cannot read plainly", () => {
