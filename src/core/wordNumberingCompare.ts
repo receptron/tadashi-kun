@@ -117,7 +117,7 @@ const plainLevels = (abstract: AbstractNumbering): boolean => {
 const sameLevel = (facts: NumberingFacts, style: StyleEntry, links: Link[]): boolean => {
   const numId = style.numbering?.numId;
   const ilvl = style.numbering?.ilvl ?? TOP_LEVEL;
-  if (!isDigits(numId) || !isDigits(ilvl)) return false;
+  if (!isDigits(numId)) return false;
   if (Number(numId) === NO_NUMBERING) return links.length === 0;
   const [link] = links;
   if (links.length !== 1 || link === undefined) return false;
