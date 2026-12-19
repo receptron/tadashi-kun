@@ -2,9 +2,18 @@ import { DocumentProblem } from "../core/documentProblem.js";
 import { _findPartPaths } from "mammoth/lib/docx/docx-reader.js";
 import { readString } from "mammoth/lib/xml/reader.js";
 import { joinPath, openArrayBuffer, splitPath } from "mammoth/lib/zipfile.js";
-import { readXmlFromZipFile } from "mammoth/lib/docx/office-xml-reader.js";
-import { readRelationships } from "mammoth/lib/docx/relationships-reader.js";
-import { hasRivalTargets } from "../core/wordPartTargets.js";
+import {
+  foundOnlyFolded,
+  hasRivalTargets,
+  type NameIndex,
+  nameIndex,
+  partChoiceUnclear,
+  type PartLink,
+  TRANSITIONAL_TYPES,
+} from "../core/wordPartTargets.js";
+import { packageNamesPlain, zipNames } from "../core/wordPackageNames.js";
+import { plainRelationships } from "../core/wordRelationships.js";
+import { contentTypeOf, plainContentTypes } from "../core/wordContentTypes.js";
 import type JSZip from "jszip";
 import { z } from "zod";
 import { hasMoreNodesThan, looksLikeXml, MAX_PART_NODES } from "../core/xmlNodes.js";
@@ -24,18 +33,16 @@ export type WordPartPaths = z.infer<typeof partPathsSchema>;
 export const RIVAL_PARTS_MESSAGE =
   "Word ファイルの中に、本文やスタイルなどの部品の置き場所が二つ書かれていて、どちらを読めばよいか確かめられません。Word で開いて、Word 形式のまま保存し直してから使ってください";
 
-const RELATIONSHIPS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
+export const PART_TARGET_MESSAGE =
+  "Word ファイルの中で、本文やスタイルなどの部品の名前や置き場所が普通でない書き方（「./」や「../」を含む、大文字と小文字が違う、厳格な形式、外の場所を指す、名前が重なる、分けて入っているなど）か、置き場所や種類の書かれていない部品があり、Word と同じ部品を読めるか確かめられません。Word で開いて、「Word 文書（*.docx）」の形式で保存し直してから使ってください";
 const DOCUMENT_PARTS = ["comments", "endnotes", "footnotes", "numbering", "styles"];
 
 type DocxFile = { exists: (path: string) => unknown };
-type TargetFinder = { findTargetsByType: (type: string) => unknown };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
 const isDocxFile = (value: unknown): value is DocxFile =>
   isRecord(value) && typeof value.exists === "function";
-const isTargetFinder = (value: unknown): value is TargetFinder =>
-  isRecord(value) && typeof value.findTargetsByType === "function";
 
 const PACKAGE_RELATIONS: [string, string] = ["_rels/.rels", ""];
 // Where mammoth looks for the relationships of a part it reads with a body.
@@ -49,43 +56,103 @@ const partRelations = (part: string): [string, string] => [
   splitPath(part).dirname,
 ];
 
-// Resolved as mammoth's findPartPath resolves them, so the paths compared are the ones it opens.
-const targetsOf = async (
-  docx: DocxFile,
-  [relations, base]: [string, string],
-  types: string[],
-): Promise<string[][]> => {
-  const element = await readXmlFromZipFile(docx, relations);
-  // mammoth reads a missing or rootless relationship file as no relationships.
-  if (element === null || element === undefined) return [];
-  const relationships = readRelationships(element);
-  if (!isTargetFinder(relationships)) throw new DocumentProblem(RIVAL_PARTS_MESSAGE);
-  return types.map((type) =>
-    z
-      .array(z.string().optional())
-      .parse(relationships.findTargetsByType(`${RELATIONSHIPS}${type}`))
-      // An absent target joins as nothing, leaving the folder, as in mammoth.
-      .map((target) => joinPath(base, target ?? "").replace(/^\//, "")),
-  );
+const unclear = (): never => {
+  throw new DocumentProblem(PART_TARGET_MESSAGE);
 };
 
-const refuseRivalParts = async (docx: DocxFile, mainDocument: string): Promise<void> => {
-  const exists = (path: string): boolean => docx.exists(path) === true;
+// Every relationship as written, its target joined to the folder as mammoth's findPartPath joins
+// it; an absent target joins as nothing, leaving the folder, as in mammoth. A missing file has none.
+const linksOf = async (
+  zip: JSZip,
+  names: NameIndex,
+  [relations, base]: [string, string],
+): Promise<PartLink[]> => {
+  if (foundOnlyFolded(names, relations)) return unclear();
+  const entry = zip.file(relations);
+  if (entry === null) return [];
+  const written = plainRelationships(await readWordTree(await readWordPart(entry)));
+  if (written === undefined) return unclear();
+  return written.map((link) => ({
+    ...link,
+    joined: joinPath(base, link.target ?? "").replace(/^\//, ""),
+  }));
+};
+
+const targetsOf = (links: PartLink[], kind: string): string[] =>
+  links.filter((link) => link.type === `${TRANSITIONAL_TYPES}${kind}`).map((link) => link.joined);
+
+const choices = (links: PartLink[], kinds: string[], folder: string, names: NameIndex) =>
+  kinds.map((kind) => ({ kind, links, fallback: `${folder}${kind}.xml`, names }));
+
+const refuseUnclearParts = async (
+  zip: JSZip,
+  bytes: Uint8Array,
+  mainDocument: string,
+): Promise<void> => {
+  const keys = Object.keys(zip.files);
+  if (!packageNamesPlain(keys, zipNames(bytes))) unclear();
+  const names = nameIndex(keys);
+  const exists = (path: string): boolean => names.exact.has(path);
+  const packageLinks = await linksOf(zip, names, PACKAGE_RELATIONS);
+  const documentLinks = await linksOf(zip, names, partRelations(mainDocument));
   const groups = [
-    ...(await targetsOf(docx, PACKAGE_RELATIONS, ["officeDocument"])),
-    ...(await targetsOf(docx, partRelations(mainDocument), DOCUMENT_PARTS)),
+    targetsOf(packageLinks, "officeDocument"),
+    ...DOCUMENT_PARTS.map((kind) => targetsOf(documentLinks, kind)),
   ];
   if (groups.some((targets) => hasRivalTargets(targets, exists)))
     throw new DocumentProblem(RIVAL_PARTS_MESSAGE);
+  const all = [
+    { kind: "officeDocument", links: packageLinks, fallback: "word/document.xml", names },
+    ...choices(documentLinks, DOCUMENT_PARTS, "word/", names),
+  ];
+  if (all.some(partChoiceUnclear)) unclear();
+};
+
+// Word opens a part only through its content type, and mammoth reads any entry by name, so every
+// part mammoth reads, and every relationship file it follows, must have the one type its role takes.
+const CONTENT_TYPES = "[Content_Types].xml";
+const WORD_TYPES = "application/vnd.openxmlformats-officedocument.wordprocessingml.";
+const RELATIONSHIPS_TYPE = "application/vnd.openxmlformats-package.relationships+xml";
+const MAIN_TYPES = new Set([
+  `${WORD_TYPES}document.main+xml`,
+  `${WORD_TYPES}template.main+xml`,
+  "application/vnd.ms-word.document.macroEnabled.main+xml",
+  "application/vnd.ms-word.template.macroEnabledTemplate.main+xml",
+]);
+const typeOfRole = (kind: string): Set<string> => new Set([`${WORD_TYPES}${kind}+xml`]);
+
+const typedParts = (paths: WordPartPaths): [string, Set<string>][] => {
+  const stories = [paths.mainDocument, paths.footnotes, paths.endnotes, paths.comments];
+  const relationships = new Set([RELATIONSHIPS_TYPE]);
+  return [
+    [PACKAGE_RELATIONS[0], relationships],
+    ...stories.map((story): [string, Set<string>] => [relationshipsPath(story), relationships]),
+    [paths.mainDocument, MAIN_TYPES],
+    [paths.footnotes, typeOfRole("footnotes")],
+    [paths.endnotes, typeOfRole("endnotes")],
+    [paths.comments, typeOfRole("comments")],
+    [paths.styles, typeOfRole("styles")],
+    [paths.numbering, typeOfRole("numbering")],
+  ];
+};
+
+const refuseUnmappedParts = async (zip: JSZip, paths: WordPartPaths): Promise<void> => {
+  const entry = zip.file(CONTENT_TYPES);
+  if (entry === null) return unclear();
+  const types = plainContentTypes(await readWordTree(await readWordPart(entry)));
+  if (types === undefined) return unclear();
+  const read = typedParts(paths).filter(([path]) => zip.file(path) !== null);
+  if (!read.every(([path, allowed]) => allowed.has(contentTypeOf(types, path) ?? ""))) unclear();
 };
 
 // The body, notes, comments and styles can live anywhere the relationships point; asking
 // mammoth where it will read them keeps every check on the parts it actually converts.
-export const wordPartPaths = async (bytes: Uint8Array): Promise<WordPartPaths> => {
+export const wordPartPaths = async (bytes: Uint8Array, zip: JSZip): Promise<WordPartPaths> => {
   const docx = await openArrayBuffer(bytes);
   const paths = partPathsSchema.parse(await _findPartPaths(docx));
   if (!isDocxFile(docx)) throw new DocumentProblem(RIVAL_PARTS_MESSAGE);
-  await refuseRivalParts(docx, paths.mainDocument);
+  await refuseUnclearParts(zip, bytes, paths.mainDocument);
+  await refuseUnmappedParts(zip, paths);
   return paths;
 };
 

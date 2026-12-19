@@ -491,6 +491,10 @@ describe("readDocumentText on content controls and notes Word and mammoth read a
       };
       const withComment = await wordWith(folder, twice, {
         ...parts,
+        "word/_rels/document.xml.rels": NOTES_RELATIONSHIPS.replace(
+          "</Relationships>",
+          '<Relationship Id="rId10" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="comments.xml"/></Relationships>',
+        ),
         "word/comments.xml": comments,
       });
       await assert.rejects(readDocumentText(withComment), refusesWith(CHECKBOX_VALUE_MESSAGE));
