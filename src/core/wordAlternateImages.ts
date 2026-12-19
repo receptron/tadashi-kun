@@ -96,17 +96,19 @@ const descriptions = (element: Element): string[] => {
   return inside.flatMap(descriptions);
 };
 
-const branchDescriptions = (alternate: Element, local: string): string =>
-  JSON.stringify(
-    alternate.children
+const NO_BRANCH = [JSON.stringify([])];
+
+// Each choice and each fallback by the images it holds; a missing kind of branch holds none.
+const branchDescriptions = (alternate: Element): string[] =>
+  ["Choice", "Fallback"].flatMap((local) => {
+    const found = alternate.children
       .filter((child) => isCompatibility(child, local))
-      .slice(0, 1)
-      .flatMap((branch) => branch.children.flatMap(descriptions)),
-  );
+      .map((branch) => JSON.stringify(branch.children.flatMap(descriptions)));
+    return found.length === 0 ? NO_BRANCH : found;
+  });
 
 const differs = (element: Element): boolean =>
-  (isCompatibility(element, "AlternateContent") &&
-    branchDescriptions(element, "Choice") !== branchDescriptions(element, "Fallback")) ||
+  (isCompatibility(element, "AlternateContent") && new Set(branchDescriptions(element)).size > 1) ||
   element.children.some(differs);
 
 export const hasAlternateImageDifference = (tree: unknown): boolean =>

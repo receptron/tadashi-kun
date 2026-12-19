@@ -39,21 +39,34 @@ const differences = async (pairs: [string, string][]): Promise<boolean[]> =>
   );
 const inPicture = (text: string): string => `<w:p><w:r>${described(text)}</w:r></w:p>`;
 
+const APART: [string, string][] = [
+  [described("A"), described("B")],
+  [described("A"), image("")],
+  [described("A"), ""],
+  ["", described("A")],
+  [image(' descr=" " title="A"'), image(' descr=" " title="B"')],
+  [described("A"), image(' descr="A"', WP, "anchor") + described("A")],
+  [described("A"), vml(' r:id="rId5" o:title="B"')],
+  [described("A"), vml(' r:id="rId5"')],
+  [described("A"), image(' descr="B"', WP_STRICT)],
+  [described("A"), image(' descr="A"', WP, "inline", UNPICTURED)],
+  [described("A"), described("A") + described("A")],
+];
+
+const ALIKE: [string, string][] = [
+  [described("A"), described("A")],
+  [image(""), image("")],
+  [image(' descr="A"'), image(' descr="A"', WP_STRICT, "anchor")],
+  [image(' descr="" title="A"'), image(' title="A"')],
+  [described("A"), vml(' r:id="rId5" o:title="A"')],
+  [box(inPicture("A")), box(inPicture("B"))],
+  [box(""), vml(' o:title="B"')],
+  [box(""), box("")],
+];
+
 describe("hasAlternateImageDifference", () => {
   it("finds branches whose images mammoth would describe apart from Word", async () => {
-    const found = await differences([
-      [described("A"), described("B")],
-      [described("A"), image("")],
-      [described("A"), ""],
-      ["", described("A")],
-      [image(' descr=" " title="A"'), image(' descr=" " title="B"')],
-      [described("A"), image(' descr="A"', WP, "anchor") + described("A")],
-      [described("A"), vml(' r:id="rId5" o:title="B"')],
-      [described("A"), vml(' r:id="rId5"')],
-      [described("A"), image(' descr="B"', WP_STRICT)],
-      [described("A"), image(' descr="A"', WP, "inline", UNPICTURED)],
-      [described("A"), described("A") + described("A")],
-    ]);
+    const found = await differences(APART);
     assert.deepEqual(
       found,
       found.map(() => true),
@@ -61,22 +74,15 @@ describe("hasAlternateImageDifference", () => {
   });
 
   it("passes branches describing the same images, or none mammoth reads", async () => {
-    const found = await differences([
-      [described("A"), described("A")],
-      [image(""), image("")],
-      [image(' descr="A"'), image(' descr="A"', WP_STRICT, "anchor")],
-      [image(' descr="" title="A"'), image(' title="A"')],
-      [described("A"), vml(' r:id="rId5" o:title="A"')],
-      [box(inPicture("A")), box(inPicture("B"))],
-      [box(""), vml(' o:title="B"')],
-      [box(""), box("")],
-    ]);
+    const found = await differences(ALIKE);
     assert.deepEqual(
       found,
       found.map(() => false),
     );
   });
+});
 
+describe("hasAlternateImageDifference on branches and nesting", () => {
   it("compares an alternate inside a branch by its fallback, and on its own", async () => {
     const inner = (choice: string, fallback: string): string => alternate(choice, fallback);
     const found = await differences([
@@ -86,6 +92,35 @@ describe("hasAlternateImageDifference", () => {
       [described("A"), inner(described("A"), described("B"))],
     ]);
     assert.deepEqual(found, [false, true, true, true]);
+  });
+
+  it("compares every choice and fallback, and counts a missing one as holding none", async () => {
+    const branches = (...parts: [string, string][]): string =>
+      `<mc:AlternateContent xmlns:mc="${MARKUP}">${parts.map(([kind, inside]) => `<mc:${kind}>${inside}</mc:${kind}>`).join("")}</mc:AlternateContent>`;
+    const xmls = [
+      branches(
+        ["Choice", described("A")],
+        ["Choice", described("B")],
+        ["Fallback", described("A")],
+      ),
+      branches(
+        ["Choice", described("A")],
+        ["Fallback", described("A")],
+        ["Fallback", described("B")],
+      ),
+      branches(["Choice", described("A")]),
+      branches(["Fallback", described("A")]),
+      branches(
+        ["Choice", described("A")],
+        ["Choice", described("A")],
+        ["Fallback", described("A")],
+      ),
+      branches(["Choice", box("")]),
+    ].map(part);
+    const found = await Promise.all(
+      xmls.map(async (xml) => hasAlternateImageDifference(await readWordTree(xml))),
+    );
+    assert.deepEqual(found, [true, true, true, true, false, false]);
   });
 
   it("finds a difference in any alternate, and none in a part without one", async () => {
