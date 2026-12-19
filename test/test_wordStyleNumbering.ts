@@ -135,6 +135,22 @@ const DIFFERENT: Shape[] = [
   ),
   shape(styled("S"), numbered("S", "1") + DEFAULTS_NUMBERED, list("S")),
   shape(paragraph(""), DEFAULTS_NUMBERED),
+  shape(styled("S"), basedOn("S", "B") + numbered("B", "1", "0")),
+  shape(
+    styled("S"),
+    numbered("S", "1", undefined, '<w:basedOn w:val="B"/>') + numbered("B", "1", "1"),
+    list("S"),
+  ),
+  shape(
+    styled("S"),
+    numbered("S", "1", "1"),
+    decimals(level("0", "decimal") + level("1", "decimal", "S") + level("01", "bullet")),
+  ),
+  shape(
+    styled("S"),
+    numbered("S", "1", "0"),
+    list("S") + definition("2", '<w:lvl><w:numFmt w:val="decimal"/><w:pStyle w:val="S"/></w:lvl>'),
+  ),
 ];
 
 const ALIKE: Shape[] = [
@@ -160,6 +176,27 @@ const ALIKE: Shape[] = [
     styled("S"),
     numbered("S", "1"),
     overridden('<w:lvlOverride w:ilvl="0"><w:startOverride w:val="3"/></w:lvlOverride>'),
+  ),
+  shape(
+    styled("S"),
+    numbered("S", "1", "0", '<w:basedOn w:val="B"/>') + numbered("B", "2", "1"),
+    list("S"),
+  ),
+  shape(
+    styled("S"),
+    numbered("S", "01", "01"),
+    decimals(level("01", "decimal", "S")).replace('w:numId="1"', 'w:numId="01"'),
+  ),
+  // mammoth drops a level without an index where another says "0", so it links nothing.
+  shape(
+    styled("S"),
+    numbered("S", "1", "0"),
+    list("S") +
+      definition(
+        "2",
+        level("0", "decimal", "T") +
+          '<w:lvl><w:numFmt w:val="bullet"/><w:pStyle w:val="S"/></w:lvl>',
+      ),
   ),
 ];
 
@@ -197,7 +234,45 @@ const NUMBERED_STYLE = `<w:styles xmlns:w="${MAIN}">${numbered("S", "1")}</w:sty
 const numberingPart = (inside: string): string =>
   `<w:numbering xmlns:w="${MAIN}">${inside}</w:numbering>`;
 
+const notes = (kind: string, inside: string): string =>
+  `<w:${kind}s xmlns:w="${MAIN}"><w:${kind} w:id="1">${inside}</w:${kind}></w:${kind}s>`;
+const STYLE_PARTS = {
+  "word/styles.xml": NUMBERED_STYLE,
+  "word/numbering.xml": numberingPart(list()),
+};
+const outcome = (read: Promise<unknown>): Promise<string> =>
+  read.then(
+    () => "read",
+    (error: unknown) => (error instanceof Error ? error.message : "?"),
+  );
+
 describe("readDocument on a paragraph numbered by its style", () => {
+  it("looks at paragraphs in footnotes and endnotes, not comments", () =>
+    inFolder(async (folder) => {
+      const read = await Promise.all(
+        ["footnote", "endnote", "comment"].map(async (kind) => {
+          const file = await wordWith(folder, paragraph(""), {
+            ...STYLE_PARTS,
+            [`word/${kind}s.xml`]: notes(kind, styled("S")),
+          });
+          return outcome(readDocumentText(file));
+        }),
+      );
+      assert.deepEqual(
+        read.map((message) => message.includes(STYLE_NUMBERING_MESSAGE)),
+        [true, true, false],
+      );
+    }));
+
+  it("refuses numbering in the document's paragraph defaults", () =>
+    inFolder(async (folder) => {
+      const file = await wordWith(folder, paragraph(""), {
+        "word/styles.xml": `<w:styles xmlns:w="${MAIN}">${DEFAULTS_NUMBERED}</w:styles>`,
+        "word/numbering.xml": numberingPart(list()),
+      });
+      await assert.rejects(readDocumentText(file), refusesWith(STYLE_NUMBERING_MESSAGE));
+    }));
+
   it("refuses where mammoth would drop the number Word shows", () =>
     inFolder(async (folder) => {
       const file = await wordWith(folder, styled("S"), {

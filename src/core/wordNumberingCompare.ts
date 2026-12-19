@@ -14,14 +14,9 @@ export type NumberingFacts = {
 type Link = { abstract: AbstractNumbering; level: NumberingLevel };
 type Context = { facts: NumberingFacts; linksByStyle: Map<string, Link[]> };
 
-// Word reads ids and levels as numbers and mammoth as text; only this spelling reads the same.
-const CANONICAL = /^(?:0|[1-9]\d*)$/;
 const NO_NUMBERING = "0";
 const TOP_LEVEL = "0";
 const NO_FORMAT = "none";
-
-const isCanonical = (value: string | undefined): value is string =>
-  value !== undefined && CANONICAL.test(value);
 
 // mammoth's levels in a definition: the indexed ones, and the last unindexed one unless one says "0".
 const mammothLevels = (abstract: AbstractNumbering): NumberingLevel[] => {
@@ -73,13 +68,13 @@ const reachableStyles = (facts: NumberingFacts, applied: StyleEntry[]): StyleEnt
 const numberedAs = <T extends { id: string | undefined }>(items: T[], id: string): T[] =>
   items.filter((item) => item.id !== undefined && Number(item.id) === Number(id));
 
-// Word's definition for the number, written so that Word and mammoth find the same one.
+// Word reads ids and levels as numbers and mammoth as text, so one must match exactly and alone.
 const plainDefinition = (facts: NumberingFacts, numId: string): AbstractNumbering | undefined => {
   const instances = numberedAs(facts.numbering.instances, numId);
   const instance = instances.length === 1 ? instances[0] : undefined;
   if (instance?.id !== numId || instance.overrides.length > 0) return undefined;
   const { abstractId } = instance;
-  if (!isCanonical(abstractId)) return undefined;
+  if (abstractId === undefined) return undefined;
   const abstracts = numberedAs(facts.numbering.abstracts, abstractId);
   const abstract = abstracts.length === 1 ? abstracts[0] : undefined;
   return abstract?.id === abstractId && abstract.styleLink === undefined ? abstract : undefined;
@@ -88,14 +83,14 @@ const plainDefinition = (facts: NumberingFacts, numId: string): AbstractNumberin
 const plainLevels = (abstract: AbstractNumbering): boolean => {
   const indexes = abstract.levels.map((level) => level.index);
   const numbers = new Set(indexes.map(Number));
-  return indexes.every(isCanonical) && numbers.size === indexes.length;
+  return indexes.every((index) => index !== undefined) && numbers.size === indexes.length;
 };
 
 // The style's own number and level, and the one level mammoth links to it, agree in Word's terms.
 const sameLevel = (facts: NumberingFacts, style: StyleEntry, links: Link[]): boolean => {
   const numId = style.numbering?.numId;
   const ilvl = style.numbering?.ilvl ?? TOP_LEVEL;
-  if (!isCanonical(numId) || !isCanonical(ilvl)) return false;
+  if (numId === undefined) return false;
   if (numId === NO_NUMBERING) return links.length === 0;
   const [link] = links;
   if (links.length !== 1 || link === undefined) return false;
@@ -117,7 +112,8 @@ const plainStyleNumbering = (
   const copies = paragraphStyles(facts, named);
   const [style] = copies;
   if (copies.length !== 1 || style === undefined) return false;
-  if (numbered.length !== 1 || numbered[0] !== style) return false;
+  // A base's numbering can only supply the level the style leaves out.
+  if (numbered.length > 1 && style.numbering?.ilvl === undefined) return false;
   return sameLevel(facts, style, context.linksByStyle.get(named) ?? []);
 };
 
