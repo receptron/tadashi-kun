@@ -11,7 +11,7 @@ issue の案 1（安全側）。Word が表のスタイルの番号をどう表�
 ## 直し方
 
 - `src/core/wordTableStyleNumbering.ts` に純粋関数を二つ置く。
-  - `tableStylesNumbered`: スタイルの部品の中に、表のスタイルの `style>pPr>numPr` か、どの種類のスタイルでも `style>tblStylePr>pPr>numPr` があるか。番号 0 や空の `numPr` も数える（安全側）。
+  - `tableStylesNumbered`: スタイルの部品の中に、表のスタイルの `style>pPr>numPr` か、どの種類のスタイルでも `style>tblStylePr>pPr>numPr` があるか。番号 0 や空の `numPr` も数える（安全側）。Word が表のために取っておく名前（「Table Grid」など）のスタイルは、`w:type` が何であっても表のスタイルとして数える。Word はその名前の種類を表に直すことがあるため。
   - `hasTable`: 本文・脚注・文末脚注に表（`w:tbl`）があるか。コメントは mammoth が読まないので数えない。
 - `src/node/readDocument.ts` で、両方が当てはまるとき新しい文言 `TABLE_STYLE_NUMBERING_MESSAGE` で止める。どの表がどのスタイルを使うかまでは見ない（既定の表のスタイルや、スタイルの継承を追わずに済むため）。
 
