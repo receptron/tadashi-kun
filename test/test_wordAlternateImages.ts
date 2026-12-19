@@ -325,6 +325,15 @@ const IMAGES = {
 const body = (choice: string, fallback: string): string =>
   `<w:p><w:r><w:t>本文</w:t></w:r><w:r>${alternate(choice, fallback)}</w:r></w:p>`;
 
+const READ_ALIKE: [string, string][] = [
+  [described("A"), described("A")],
+  inBoxes(inPicture("A")),
+  inBoxes(control(described("A"))),
+  inBoxes(
+    VML_FIRST.replace(/<w:r>(.*?)<\/w:r>/, '<w:del w:id="1" w:author="a"><w:r>$1</w:r></w:del>'),
+  ),
+];
+
 describe("readDocument on images in alternate content", () => {
   it("refuses a file whose two branches describe an image apart", async () => {
     await inFolder(async (folder) => {
@@ -356,18 +365,7 @@ describe("readDocument on images in alternate content", () => {
 
   it("reads a file whose two branches describe it alike, in text boxes too", async () => {
     await inFolder(async (folder) => {
-      const pairs = [
-        [described("A"), described("A")],
-        inBoxes(inPicture("A")),
-        inBoxes(control(described("A"))),
-        inBoxes(
-          VML_FIRST.replace(
-            /<w:r>(.*?)<\/w:r>/,
-            '<w:del w:id="1" w:author="a"><w:r>$1</w:r></w:del>',
-          ),
-        ),
-      ];
-      for (const [choice, fallback] of pairs) {
+      for (const [choice, fallback] of READ_ALIKE) {
         const path = await wordWith(folder, body(choice ?? "", fallback ?? ""), IMAGES);
         const reading = await readDocument(path);
         assert.equal(reading.text, "本文");
