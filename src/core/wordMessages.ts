@@ -1,4 +1,5 @@
 import { SHAPE_DETAIL_WARNINGS } from "./wordShapes.js";
+import { TABLE_EXCEPTION_WARNING } from "./wordTableExceptions.js";
 
 export type ConversionMessage = { type: string; message: string };
 
@@ -11,6 +12,7 @@ const droppedName = (message: string): string | null => {
   if (DROPPED_SYMBOL.test(message)) return "w:sym";
   // The parts are checked for a shape detail that holds anything before mammoth converts them.
   if (SHAPE_DETAIL_WARNINGS.has(message)) return null;
+  if (message === TABLE_EXCEPTION_WARNING) return null;
   return DROPPED_ELEMENT.exec(message)?.[1] ?? null;
 };
 

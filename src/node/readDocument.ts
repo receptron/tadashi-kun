@@ -1,4 +1,6 @@
 import { sentences } from "../core/sentences.js";
+import { ATTRIBUTE_TWINS_MESSAGE } from "../core/wordAttributeTwins.js";
+import { partHasAttributeTwins } from "./wordAttributeNames.js";
 import { readFile, stat } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import JSZip from "jszip";
@@ -49,15 +51,19 @@ import {
   type StoryRole,
 } from "../core/wordReadPlaces.js";
 import { hasRepeatedProperties, REPEATED_PROPERTIES_MESSAGE } from "../core/wordProperties.js";
+import { hasRepeatedNumbering, REPEATED_NUMBERING_MESSAGE } from "../core/wordNumberingKeys.js";
 import {
   hasSettingsAlternate,
   SETTINGS_ALTERNATE_MESSAGE,
 } from "../core/wordSettingsAlternates.js";
 import { hasUnreadShapeText, SHAPE_TEXT_MESSAGE } from "../core/wordShapes.js";
-import { hasStyledScript, STYLED_SCRIPT_MESSAGE } from "../core/wordStyles.js";
+import { scriptReachesText, styleScripts, stylesReachingText } from "../core/wordStyleScripts.js";
+import { STYLED_SCRIPT_MESSAGE } from "../core/wordStyles.js";
+import { hasUnreadTableException, TABLE_EXCEPTION_MESSAGE } from "../core/wordTableExceptions.js";
 import {
   readWordPart,
   readWordPartBytes,
+  relationshipsPath,
   readWordTree,
   refuseHeavyParts,
   type WordPartPaths,
@@ -141,13 +147,23 @@ type PartCheck = {
   notes?: NoteEntry[];
   unmergedMarks?: string[];
   packageDigests?: string[];
+  // Character styles with a script, and the character styles runs with text are given.
+  scriptedStyles?: string[];
+  textStyles?: string[];
 };
 
 export const CDATA_MESSAGE =
   "Word ファイルの中に、変換の道具が読み飛ばす書き方（CDATA）の文字があって読めません。Word で開いて保存し直してから使ってください";
 
+const ATTRIBUTE_TWINS: PartCheck = { problem: ATTRIBUTE_TWINS_MESSAGE, checkboxes: NO_CHECKBOXES };
+
 const REPEATED_PROPERTIES: PartCheck = {
   problem: REPEATED_PROPERTIES_MESSAGE,
+  checkboxes: NO_CHECKBOXES,
+};
+
+const TABLE_EXCEPTION_DROPPED: PartCheck = {
+  problem: TABLE_EXCEPTION_MESSAGE,
   checkboxes: NO_CHECKBOXES,
 };
 
@@ -156,11 +172,13 @@ const storyCheck =
   (role: StoryRole) =>
   async (xml: string): Promise<PartCheck> => {
     const tree = await readWordTree(xml);
+    if (await partHasAttributeTwins(xml)) return ATTRIBUTE_TWINS;
     if (hasRepeatedProperties(tree)) return REPEATED_PROPERTIES;
     if (hasHiddenText(tree)) return { problem: HIDDEN_TEXT_MESSAGE, checkboxes: NO_CHECKBOXES };
     // mammoth's reader drops CDATA text, which Word reads.
     if (hasCdataSection(xml)) return { problem: CDATA_MESSAGE, checkboxes: NO_CHECKBOXES };
     if (hasUnreadShapeText(tree)) return { problem: SHAPE_TEXT_MESSAGE, checkboxes: NO_CHECKBOXES };
+    if (hasUnreadTableException(tree)) return TABLE_EXCEPTION_DROPPED;
     const { problem, tally, unmergedMarks } = scanCheckboxes(tree);
     const story = readStory(tree, role);
     return {
@@ -171,6 +189,7 @@ const storyCheck =
       dropsText: story.dropsText,
       references: story.references,
       notes: story.notes,
+      textStyles: stylesReachingText(tree),
     };
   };
 
@@ -189,25 +208,23 @@ const SETTINGS_ALTERNATE: PartCheck = {
 
 const stylesCheck = async (xml: string): Promise<PartCheck> => {
   const tree = await readWordTree(xml);
+  if (await partHasAttributeTwins(xml)) return ATTRIBUTE_TWINS;
   if (hasSettingsAlternate(tree)) return SETTINGS_ALTERNATE;
   if (hasRepeatedProperties(tree)) return REPEATED_PROPERTIES;
   if (hasHiddenText(tree)) return { problem: HIDDEN_STYLE_MESSAGE, checkboxes: NO_CHECKBOXES };
-  const problem = hasStyledScript(tree) ? STYLED_SCRIPT_MESSAGE : null;
-  return {
-    problem,
-    checkboxes: NO_CHECKBOXES,
-  };
+  const scripts = styleScripts(tree);
+  const problem = scripts.everywhere ? STYLED_SCRIPT_MESSAGE : null;
+  return { problem, checkboxes: NO_CHECKBOXES, scriptedStyles: scripts.characterStyles };
 };
 
 // mammoth reads list numbering from this part and no text.
 const numberingCheck = async (xml: string): Promise<PartCheck> => {
   const tree = await readWordTree(xml);
+  if (await partHasAttributeTwins(xml)) return ATTRIBUTE_TWINS;
   if (hasSettingsAlternate(tree)) return SETTINGS_ALTERNATE;
   if (hasRepeatedProperties(tree)) return REPEATED_PROPERTIES;
-  return {
-    problem: null,
-    checkboxes: NO_CHECKBOXES,
-  };
+  const problem = hasRepeatedNumbering(tree) ? REPEATED_NUMBERING_MESSAGE : null;
+  return { problem, checkboxes: NO_CHECKBOXES };
 };
 
 // Comments first, so a box there is named as such before a count elsewhere could balance it.
@@ -220,23 +237,47 @@ const partChecks = (paths: WordPartPaths): [string, (xml: string) => Promise<Par
   [paths.numbering, numberingCheck],
 ];
 
+// mammoth also reads these to find the parts, link targets and file types.
+const PACKAGE_RELATIONSHIPS = "_rels/.rels";
+const metadataPaths = (paths: WordPartPaths): string[] => [
+  "[Content_Types].xml",
+  ...[paths.mainDocument, paths.footnotes, paths.endnotes, paths.comments].map(relationshipsPath),
+];
+
+const metadataHasTwins = async (zip: JSZip, paths: string[]): Promise<boolean> =>
+  paths.reduce<Promise<boolean>>(async (found, path) => {
+    const entry = zip.file(path);
+    return (
+      (await found) || (entry !== null && (await partHasAttributeTwins(await readWordPart(entry))))
+    );
+  }, Promise.resolve(false));
+
+const mergeChecks = (earlier: PartCheck, part: PartCheck): PartCheck => ({
+  problem: part.problem,
+  checkboxes: addTally(earlier.checkboxes, part.checkboxes),
+  mergesRows: earlier.mergesRows === true || part.mergesRows === true,
+  dropsText: earlier.dropsText === true || part.dropsText === true,
+  references: [...(earlier.references ?? []), ...(part.references ?? [])],
+  notes: [...(earlier.notes ?? []), ...(part.notes ?? [])],
+  scriptedStyles: [...(earlier.scriptedStyles ?? []), ...(part.scriptedStyles ?? [])],
+  textStyles: [...(earlier.textStyles ?? []), ...(part.textStyles ?? [])],
+  unmergedMarks: [...(earlier.unmergedMarks ?? []), ...(part.unmergedMarks ?? [])],
+});
+
+// mammoth reads a script only from a run's own formatting, so a styled one would read as plain.
+const withStyledScripts = (found: PartCheck): PartCheck => {
+  const reached = scriptReachesText(found.scriptedStyles ?? [], found.textStyles ?? []);
+  return found.problem === null && reached ? { ...found, problem: STYLED_SCRIPT_MESSAGE } : found;
+};
+
 // One part at a time, so only one part's text is held while it is checked.
 const checkParts = async (zip: JSZip, paths: WordPartPaths): Promise<PartCheck> =>
   partChecks(paths).reduce<Promise<PartCheck>>(
-    async (found, [path, check]) => {
-      const earlier = await found;
+    async (previous, [path, check]) => {
+      const earlier = await previous;
       const entry = zip.file(path);
       if (earlier.problem !== null || entry === null) return earlier;
-      const part = await check(await readWordPart(entry));
-      return {
-        problem: part.problem,
-        checkboxes: addTally(earlier.checkboxes, part.checkboxes),
-        mergesRows: earlier.mergesRows === true || part.mergesRows === true,
-        dropsText: earlier.dropsText === true || part.dropsText === true,
-        references: [...(earlier.references ?? []), ...(part.references ?? [])],
-        notes: [...(earlier.notes ?? []), ...(part.notes ?? [])],
-        unmergedMarks: [...(earlier.unmergedMarks ?? []), ...(part.unmergedMarks ?? [])],
-      };
+      return mergeChecks(earlier, await check(await readWordPart(entry)));
     },
     Promise.resolve({ problem: null, checkboxes: NO_CHECKBOXES }),
   );
@@ -256,7 +297,10 @@ const packageDigests = async (zip: JSZip): Promise<string[]> =>
 const checkWordParts = async (bytes: Uint8Array): Promise<PartCheck> => {
   const zip = await JSZip.loadAsync(bytes);
   await refuseHeavyParts(zip);
-  const checked = await checkParts(zip, await wordPartPaths(bytes));
+  if (await metadataHasTwins(zip, [PACKAGE_RELATIONSHIPS])) return ATTRIBUTE_TWINS;
+  const paths = await wordPartPaths(bytes);
+  if (await metadataHasTwins(zip, metadataPaths(paths))) return ATTRIBUTE_TWINS;
+  const checked = withStyledScripts(await checkParts(zip, paths));
   if (checked.problem !== null || (checked.unmergedMarks ?? []).length === 0) return checked;
   return { ...checked, packageDigests: await packageDigests(zip) };
 };

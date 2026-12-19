@@ -1,7 +1,10 @@
 import { DocumentProblem } from "../core/documentProblem.js";
 import { _findPartPaths } from "mammoth/lib/docx/docx-reader.js";
 import { readString } from "mammoth/lib/xml/reader.js";
-import { openArrayBuffer } from "mammoth/lib/zipfile.js";
+import { joinPath, openArrayBuffer, splitPath } from "mammoth/lib/zipfile.js";
+import { readXmlFromZipFile } from "mammoth/lib/docx/office-xml-reader.js";
+import { readRelationships } from "mammoth/lib/docx/relationships-reader.js";
+import { hasRivalTargets } from "../core/wordPartTargets.js";
 import type JSZip from "jszip";
 import { z } from "zod";
 import { hasMoreNodesThan, looksLikeXml, MAX_PART_NODES } from "../core/xmlNodes.js";
@@ -18,10 +21,73 @@ const partPathsSchema = z.object({
 
 export type WordPartPaths = z.infer<typeof partPathsSchema>;
 
+export const RIVAL_PARTS_MESSAGE =
+  "Word ファイルの中に、本文やスタイルなどの部品の置き場所が二つ書かれていて、どちらを読めばよいか確かめられません。Word で開いて、Word 形式のまま保存し直してから使ってください";
+
+const RELATIONSHIPS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
+const DOCUMENT_PARTS = ["comments", "endnotes", "footnotes", "numbering", "styles"];
+
+type DocxFile = { exists: (path: string) => unknown };
+type TargetFinder = { findTargetsByType: (type: string) => unknown };
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+const isDocxFile = (value: unknown): value is DocxFile =>
+  isRecord(value) && typeof value.exists === "function";
+const isTargetFinder = (value: unknown): value is TargetFinder =>
+  isRecord(value) && typeof value.findTargetsByType === "function";
+
+const PACKAGE_RELATIONS: [string, string] = ["_rels/.rels", ""];
+// Where mammoth looks for the relationships of a part it reads with a body.
+export const relationshipsPath = (path: string): string => {
+  const { dirname, basename } = splitPath(path);
+  return joinPath(dirname, "_rels", `${basename}.rels`);
+};
+
+const partRelations = (part: string): [string, string] => [
+  relationshipsPath(part),
+  splitPath(part).dirname,
+];
+
+// Resolved as mammoth's findPartPath resolves them, so the paths compared are the ones it opens.
+const targetsOf = async (
+  docx: DocxFile,
+  [relations, base]: [string, string],
+  types: string[],
+): Promise<string[][]> => {
+  const element = await readXmlFromZipFile(docx, relations);
+  // mammoth reads a missing or rootless relationship file as no relationships.
+  if (element === null || element === undefined) return [];
+  const relationships = readRelationships(element);
+  if (!isTargetFinder(relationships)) throw new DocumentProblem(RIVAL_PARTS_MESSAGE);
+  return types.map((type) =>
+    z
+      .array(z.string().optional())
+      .parse(relationships.findTargetsByType(`${RELATIONSHIPS}${type}`))
+      // An absent target joins as nothing, leaving the folder, as in mammoth.
+      .map((target) => joinPath(base, target ?? "").replace(/^\//, "")),
+  );
+};
+
+const refuseRivalParts = async (docx: DocxFile, mainDocument: string): Promise<void> => {
+  const exists = (path: string): boolean => docx.exists(path) === true;
+  const groups = [
+    ...(await targetsOf(docx, PACKAGE_RELATIONS, ["officeDocument"])),
+    ...(await targetsOf(docx, partRelations(mainDocument), DOCUMENT_PARTS)),
+  ];
+  if (groups.some((targets) => hasRivalTargets(targets, exists)))
+    throw new DocumentProblem(RIVAL_PARTS_MESSAGE);
+};
+
 // The body, notes, comments and styles can live anywhere the relationships point; asking
 // mammoth where it will read them keeps every check on the parts it actually converts.
-export const wordPartPaths = async (bytes: Uint8Array): Promise<WordPartPaths> =>
-  partPathsSchema.parse(await _findPartPaths(await openArrayBuffer(bytes)));
+export const wordPartPaths = async (bytes: Uint8Array): Promise<WordPartPaths> => {
+  const docx = await openArrayBuffer(bytes);
+  const paths = partPathsSchema.parse(await _findPartPaths(docx));
+  if (!isDocxFile(docx)) throw new DocumentProblem(RIVAL_PARTS_MESSAGE);
+  await refuseRivalParts(docx, paths.mainDocument);
+  return paths;
+};
 
 // The unpacked size of every part, media included, is checked before conversion.
 export const MAX_PART_MEBIBYTES = 64;
