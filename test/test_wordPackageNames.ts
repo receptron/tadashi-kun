@@ -1,52 +1,126 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import JSZip from "jszip";
-import { packageNamesPlain, storedEntryCount } from "../src/core/wordPackageNames.js";
+import { packageNamesPlain, type ZipName, zipNames } from "../src/core/wordPackageNames.js";
 import { plainRelationships } from "../src/core/wordRelationships.js";
 import { readWordTree } from "../src/node/wordParts.js";
 
-const zipOf = async (names: string[], comment = ""): Promise<Uint8Array> => {
-  const zip = new JSZip();
-  names.forEach((name) => zip.file(name, "x"));
-  return zip.generateAsync({ type: "uint8array", comment });
+type RawEntry = { central: string; local?: string; centralExtra?: number[]; localExtra?: number[] };
+
+const UNICODE_PATH = [0x75, 0x70, 0x01, 0x00, 0x01];
+const uint16 = (value: number): number[] => [value & 0xff, (value >> 8) & 0xff];
+const uint32 = (value: number): number[] => [...uint16(value & 0xffff), ...uint16(value >>> 16)];
+const ascii = (text: string): number[] => Array.from(text, (char) => char.charCodeAt(0));
+
+// A stored ZIP with empty entries, its names and extra fields written as given.
+const rawZip = (entries: RawEntry[], count = entries.length): Uint8Array => {
+  const locals: number[] = [];
+  const centrals: number[] = [];
+  entries.forEach((entry) => {
+    const offset = locals.length;
+    const localName = ascii(entry.local ?? entry.central);
+    const localExtra = entry.localExtra ?? [];
+    locals.push(...uint32(0x04034b50), ...Array<number>(22).fill(0));
+    locals.push(
+      ...uint16(localName.length),
+      ...uint16(localExtra.length),
+      ...localName,
+      ...localExtra,
+    );
+    const centralName = ascii(entry.central);
+    const centralExtra = entry.centralExtra ?? [];
+    centrals.push(...uint32(0x02014b50), ...Array<number>(24).fill(0));
+    centrals.push(...uint16(centralName.length), ...uint16(centralExtra.length), 0, 0);
+    centrals.push(...Array<number>(8).fill(0), ...uint32(offset), ...centralName, ...centralExtra);
+  });
+  const end = [
+    ...uint32(0x06054b50),
+    0,
+    0,
+    0,
+    0,
+    ...uint16(count),
+    ...uint16(count),
+    ...uint32(centrals.length),
+    ...uint32(locals.length),
+    0,
+    0,
+  ];
+  return new Uint8Array([...locals, ...centrals, ...end]);
 };
 
-describe("storedEntryCount", () => {
-  it("reads the count a ZIP reader reads, whatever comment follows", async () => {
-    // JSZip stores the folder "b/" as an entry of its own.
-    assert.equal(storedEntryCount(await zipOf(["a.xml", "b/c.xml"])), 3);
-    assert.equal(storedEntryCount(await zipOf(["a.xml"], "note")), 1);
-    assert.equal(storedEntryCount(await zipOf([])), 0);
+const named = (central: string, more: Partial<ZipName> = {}): ZipName => ({
+  central,
+  local: central,
+  unicodeCopy: false,
+  ...more,
+});
+
+describe("zipNames", () => {
+  it("reads each name from the directory and from the entry, as JSZip writes them", async () => {
+    const zip = new JSZip();
+    zip.file("a.xml", "x");
+    zip.file("b/c.xml", "x");
+    const bytes = await zip.generateAsync({ type: "uint8array", comment: "note" });
+    assert.deepEqual(zipNames(bytes), [named("a.xml"), named("b/"), named("b/c.xml")]);
   });
-  it("leaves a count kept in the ZIP64 record unread", () => {
-    const record = new Uint8Array(22);
-    record.set([0x50, 0x4b, 0x05, 0x06], 0);
-    record.set([0xff, 0xff], 10);
-    assert.equal(storedEntryCount(record), undefined);
-    record.set([0x02, 0x00], 10);
-    assert.equal(storedEntryCount(record), 2);
+  it("keeps a name that differs before the data, and a Unicode copy in either place", () => {
+    const names = zipNames(
+      rawZip([
+        { central: "s.xml", local: "t.xml" },
+        { central: "u.xml", centralExtra: UNICODE_PATH },
+        { central: "v.xml", localExtra: UNICODE_PATH },
+      ]),
+    );
+    assert.deepEqual(names, [
+      named("s.xml", { local: "t.xml" }),
+      named("u.xml", { unicodeCopy: true }),
+      named("v.xml", { unicodeCopy: true }),
+    ]);
   });
-  it("finds nothing in bytes with no end record", () => {
-    assert.equal(storedEntryCount(new Uint8Array()), undefined);
-    assert.equal(storedEntryCount(new Uint8Array(40)), undefined);
+  it("walks nothing it cannot read plainly", () => {
+    const zip64 = rawZip([{ central: "a.xml" }], 0xffff);
+    const short = rawZip([{ central: "a.xml" }], 2);
+    const cases = [
+      zipNames(new Uint8Array()),
+      zipNames(new Uint8Array(40)),
+      zipNames(zip64),
+      zipNames(short),
+    ];
+    assert.deepEqual(
+      cases,
+      cases.map(() => undefined),
+    );
+    assert.deepEqual(zipNames(rawZip([])), []);
   });
 });
 
-const entry = (name: string, originalName: string | undefined = name) => ({ name, originalName });
-
 describe("packageNamesPlain", () => {
-  it("passes names kept as stored, once, whole and in one case", () => {
-    const entries = [entry("word/document.xml"), entry("word/"), entry("a.xml", undefined)];
-    assert.equal(packageNamesPlain(entries, 3), true);
+  it("passes names read back exactly as stored, plain, once, whole and in one case", () => {
+    assert.equal(
+      packageNamesPlain(
+        ["word/", "word/document.xml", "[Content_Types].xml"],
+        [named("[Content_Types].xml"), named("word/"), named("word/document.xml")],
+      ),
+      true,
+    );
+    assert.equal(packageNamesPlain([], []), true);
   });
-  it("refuses a rewritten name, a piece, a case twin, or a count that differs", () => {
+  it("refuses any name stored, copied or read back otherwise", () => {
     const cases = [
-      packageNamesPlain([entry("word/s.xml", "word/./s.xml")], 1),
-      packageNamesPlain([entry("word/s.xml/[0].piece")], 1),
-      packageNamesPlain([entry("word/s.xml/[1].LAST.PIECE")], 1),
-      packageNamesPlain([entry("word/s.xml"), entry("word/S.xml")], 2),
-      packageNamesPlain([entry("word/s.xml")], 2),
-      packageNamesPlain([entry("word/s.xml")], undefined),
+      packageNamesPlain(["s.xml"], undefined),
+      packageNamesPlain(["s.xml"], [named("s.xml", { local: "t.xml" })]),
+      packageNamesPlain(["s.xml"], [named("s.xml", { local: undefined })]),
+      packageNamesPlain(["s.xml"], [named("s.xml", { unicodeCopy: true })]),
+      packageNamesPlain(["word/s.xml"], [named("word/./s.xml")]),
+      packageNamesPlain(["word/s.xml"], [named("word/s.xml"), named("word/s.xml")]),
+      packageNamesPlain(["word/s.xml", "word/t.xml"], [named("word/s.xml")]),
+      packageNamesPlain(["word/s.xml", "word/s.xml"], [named("word/s.xml"), named("word/t.xml")]),
+      packageNamesPlain(["a b.xml"], [named("a b.xml")]),
+      packageNamesPlain(["\u00e9.xml"], [named("\u00e9.xml")]),
+      packageNamesPlain(["s.xml/[0].piece"], [named("s.xml/[0].piece")]),
+      packageNamesPlain(["s.xml/[1].LAST.PIECE"], [named("s.xml/[1].LAST.PIECE")]),
+      packageNamesPlain(["s.xml", "S.xml"], [named("s.xml"), named("S.xml")]),
     ];
     assert.deepEqual(
       cases,

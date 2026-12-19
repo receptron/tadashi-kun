@@ -11,7 +11,7 @@ import {
   type PartLink,
   TRANSITIONAL_TYPES,
 } from "../core/wordPartTargets.js";
-import { packageNamesPlain, storedEntryCount } from "../core/wordPackageNames.js";
+import { packageNamesPlain, zipNames } from "../core/wordPackageNames.js";
 import { plainRelationships } from "../core/wordRelationships.js";
 import type JSZip from "jszip";
 import { z } from "zod";
@@ -83,20 +83,14 @@ const targetsOf = (links: PartLink[], kind: string): string[] =>
 const choices = (links: PartLink[], kinds: string[], folder: string, names: NameIndex) =>
   kinds.map((kind) => ({ kind, links, fallback: `${folder}${kind}.xml`, names }));
 
-const packageEntries = (zip: JSZip) =>
-  Object.values(zip.files).map((entry) => ({
-    name: entry.name,
-    originalName: entry.unsafeOriginalName,
-  }));
-
 const refuseUnclearParts = async (
   zip: JSZip,
   bytes: Uint8Array,
   mainDocument: string,
 ): Promise<void> => {
-  const entries = packageEntries(zip);
-  if (!packageNamesPlain(entries, storedEntryCount(bytes))) unclear();
-  const names = nameIndex(entries.map((entry) => entry.name));
+  const keys = Object.keys(zip.files);
+  if (!packageNamesPlain(keys, zipNames(bytes))) unclear();
+  const names = nameIndex(keys);
   const exists = (path: string): boolean => names.exact.has(path);
   const packageLinks = await linksOf(zip, names, PACKAGE_RELATIONS);
   const documentLinks = await linksOf(zip, names, partRelations(mainDocument));

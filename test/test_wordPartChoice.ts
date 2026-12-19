@@ -91,11 +91,13 @@ const styledAt = (folder: string, type: string, target: string): Promise<string>
     "word/s.xml": STYLES,
   });
 
+// Written out apart from the reader's constant, so a typo there cannot move both.
+const STRICT_RELATIONSHIPS = "http://purl.oclc.org/ooxml/officeDocument/relationships/";
 const UNFOLLOWED: [string, string][] = [
   [TRANSITIONAL_TYPES, "./s.xml"],
   [TRANSITIONAL_TYPES, "../word/s.xml"],
   [TRANSITIONAL_TYPES, "S.xml"],
-  [STRICT_TYPES, "s.xml"],
+  [STRICT_RELATIONSHIPS, "s.xml"],
 ];
 
 describe("readDocument on where the styles part is named", () => {
@@ -166,6 +168,12 @@ describe("readDocument on how a link and the relationship file are written", () 
         "_rels/.rels": linked("officeDocument", "word/./document.xml"),
       });
       await assert.rejects(readDocument(body), refusesWith(PART_TARGET_MESSAGE));
+      // No link to the body: mammoth reads its usual place, which Word does not open.
+      const unlinked = await wordWith(folder, HEADING, {
+        "_rels/.rels": `${OPEN_RELATIONSHIPS}/>`,
+      });
+      assert.equal(await htmlOf(unlinked), "<p>X</p>");
+      await assert.rejects(readDocument(unlinked), refusesWith(PART_TARGET_MESSAGE));
       for (const [kind, root] of Object.entries(ROOTS)) {
         const file = await wordWith(folder, HEADING, {
           [DOCUMENT_RELATIONSHIPS]: linked(kind, "./x.xml"),
@@ -202,13 +210,23 @@ describe("readDocument on part names as the ZIP stores them", () => {
         zip.file("word/./s.xml", STYLES);
       });
       assert.equal(await htmlOf(rewritten), "<h1>X</h1>");
-      const twice = await rezipped(await plain(), (zip) => zip.file("word/./s.xml", STYLES));
+      // The name read last is unchanged, so only the stored names show the second copy.
+      const twice = await rezipped(await plain(), (zip) => {
+        zip.remove("word/s.xml");
+        zip.file("word/./s.xml", STYLES);
+        zip.file("word/s.xml", STYLES);
+      });
+      const apart = await plain();
+      const bytes = await readFile(apart);
+      const local = bytes.indexOf("word/s.xml");
+      bytes.write("word/t.xml", local);
+      await writeFile(apart, bytes);
       const pieces = await rezipped(await plain(), (zip) => {
         zip.remove("word/s.xml");
         zip.file("word/s.xml/[0].piece", STYLES.slice(0, 20));
         zip.file("word/s.xml/[1].last.piece", STYLES.slice(20));
       });
-      for (const file of [rewritten, twice, pieces])
+      for (const file of [rewritten, twice, apart, pieces])
         await assert.rejects(readDocument(file), refusesWith(PART_TARGET_MESSAGE));
       assert.equal((await readDocument(await plain())).text, "X");
     }));
