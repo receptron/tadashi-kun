@@ -250,19 +250,20 @@ const plainLevels = (abstract: AbstractNumbering): boolean => {
 
 // A level links plainly when it names one usable style id or none; mammoth keeps the first value
 // as written, while Word may cut, trim or skip it, so where it points is unknown.
-// mammoth looks a style up in a plain object: a name every object has answers there unless a level
-// links that name, and a link named "__proto__" swaps the object's prototype for the level instead.
-const PROTOTYPE_KEY = "__proto__";
-const answersUnlinked = (context: Context, id: string | undefined): boolean =>
-  id !== undefined && Reflect.has(Object.prototype, id) && !context.linksByStyle.has(id);
-
 const plainLink = (level: NumberingLevel): boolean =>
   level.styleLinkCount === 0 || (level.styleLinkCount === 1 && isUsableId(level.style));
 
-// Only a paragraph naming a style makes mammoth look one up.
-const lookupMisleads = (context: Context, style: string | undefined): boolean =>
-  style !== undefined &&
-  (answersUnlinked(context, style) || context.linksByStyle.has(PROTOTYPE_KEY));
+// mammoth looks a style up in a plain object: a style no level links still finds a name every object
+// has, and, once a level links "__proto__", that level's own fields; the key itself finds the level.
+const PROTOTYPE_KEY = "__proto__";
+const LEVEL_FIELDS = new Set(["isOrdered", "level", "paragraphStyleId"]);
+const lookupMisleads = (context: Context, style: string | undefined): boolean => {
+  if (style === undefined) return false;
+  if (style === PROTOTYPE_KEY) return true;
+  if (context.linksByStyle.has(style)) return false;
+  const swapped = context.linksByStyle.has(PROTOTYPE_KEY) && LEVEL_FIELDS.has(style);
+  return swapped || Reflect.has(Object.prototype, style);
+};
 const plainLinks = (numbering: NumberingModel): boolean =>
   [
     ...numbering.abstracts.flatMap((abstract) => abstract.levels),

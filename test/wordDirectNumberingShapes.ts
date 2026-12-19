@@ -91,6 +91,10 @@ const PLAIN_FORMATS = [
 ];
 
 export const DIRECT_DIFFERENT: Shape[] = [
+  // Eleven digits sort before the largest integer but are past it.
+  shape(paragraph(numPr("10000000000", "0")), ""),
+  // Writing only the level still makes mammoth look the style up.
+  shape(styled("toString", numPr(undefined, "0")), style("toString", "")),
   // Past the largest 32-bit integer, whether the list is matched, dangling, styled or a definition.
   shape(
     paragraph(numPr("2147483648", "0")),
@@ -326,4 +330,8 @@ export const DIRECT_ALIKE: Shape[] = [
     definition("1", '<w:lvl w:ilvl="0"><w:pStyle w:val="S"/></w:lvl>') + instance("1", "1"),
   ),
   shape(paragraph(numPr("7", "0")), numbered("N", "1")),
+  // A level linked "__proto__" answers only for its own field names, never for another style.
+  shape(styled("S", numPr("1")), style("S", ""), list("", "__proto__")),
+  shape(styled("S"), style("S", ""), list("", "__proto__")),
+  shape(styled("S"), numbered("S", "1"), list("S", "__proto__")),
 ];
