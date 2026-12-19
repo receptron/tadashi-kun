@@ -61,6 +61,21 @@ import { hasUnreadShapeText, SHAPE_TEXT_MESSAGE } from "../core/wordShapes.js";
 import { hasAlternateImageDifference } from "../core/wordAlternateImages.js";
 import { scriptReachesText, styleScripts, stylesReachingText } from "../core/wordStyleScripts.js";
 import { hasMixedStyleLevels, NUMBERING_STYLE_MESSAGE } from "../core/wordNumberingStyles.js";
+import {
+  hasStyleNumberingDifference,
+  STYLE_NUMBERING_MESSAGE,
+} from "../core/wordNumberingCompare.js";
+import {
+  EMPTY_NUMBERING,
+  type NumberingModel,
+  numberingModel,
+} from "../core/wordNumberingModel.js";
+import {
+  paragraphNumberings,
+  type ParagraphNumbering,
+  type StyleEntry,
+  styleEntries,
+} from "../core/wordStyleNumbering.js";
 import { STYLED_SCRIPT_MESSAGE } from "../core/wordStyles.js";
 import { hasUnreadTableException, TABLE_EXCEPTION_MESSAGE } from "../core/wordTableExceptions.js";
 import {
@@ -153,6 +168,10 @@ type PartCheck = {
   // Character styles with a script, and the character styles runs with text are given.
   scriptedStyles?: string[];
   textStyles?: string[];
+  // What decides each paragraph's numbering: the paragraphs, the styles and the numbering part.
+  paragraphNumberings?: ParagraphNumbering[];
+  styleEntries?: StyleEntry[];
+  numbering?: NumberingModel;
 };
 
 export const CDATA_MESSAGE =
@@ -195,6 +214,7 @@ const storyCheck =
       references: story.references,
       notes: story.notes,
       textStyles: stylesReachingText(tree),
+      paragraphNumberings: role === "comments" ? [] : paragraphNumberings(tree),
     };
   };
 
@@ -219,7 +239,12 @@ const stylesCheck = async (xml: string): Promise<PartCheck> => {
   if (hasHiddenText(tree)) return { problem: HIDDEN_STYLE_MESSAGE, checkboxes: NO_CHECKBOXES };
   const scripts = styleScripts(tree);
   const problem = scripts.everywhere ? STYLED_SCRIPT_MESSAGE : null;
-  return { problem, checkboxes: NO_CHECKBOXES, scriptedStyles: scripts.characterStyles };
+  return {
+    problem,
+    checkboxes: NO_CHECKBOXES,
+    scriptedStyles: scripts.characterStyles,
+    styleEntries: styleEntries(tree),
+  };
 };
 
 // mammoth reads list numbering from this part and no text.
@@ -231,7 +256,7 @@ const numberingCheck = async (xml: string): Promise<PartCheck> => {
   if (hasRepeatedNumbering(tree))
     return { problem: REPEATED_NUMBERING_MESSAGE, checkboxes: NO_CHECKBOXES };
   const problem = hasMixedStyleLevels(tree) ? NUMBERING_STYLE_MESSAGE : null;
-  return { problem, checkboxes: NO_CHECKBOXES };
+  return { problem, checkboxes: NO_CHECKBOXES, numbering: numberingModel(tree) };
 };
 
 // Comments first, so a box there is named as such before a count elsewhere could balance it.
@@ -269,7 +294,23 @@ const mergeChecks = (earlier: PartCheck, part: PartCheck): PartCheck => ({
   scriptedStyles: [...(earlier.scriptedStyles ?? []), ...(part.scriptedStyles ?? [])],
   textStyles: [...(earlier.textStyles ?? []), ...(part.textStyles ?? [])],
   unmergedMarks: [...(earlier.unmergedMarks ?? []), ...(part.unmergedMarks ?? [])],
+  paragraphNumberings: [
+    ...(earlier.paragraphNumberings ?? []),
+    ...(part.paragraphNumberings ?? []),
+  ],
+  styleEntries: [...(earlier.styleEntries ?? []), ...(part.styleEntries ?? [])],
+  numbering: part.numbering ?? earlier.numbering ?? EMPTY_NUMBERING,
 });
+
+// Word numbers a paragraph from its style too, which mammoth reads only through the numbering part.
+const withStyleNumbering = (found: PartCheck): PartCheck => {
+  const differs = hasStyleNumberingDifference({
+    paragraphs: found.paragraphNumberings ?? [],
+    styles: found.styleEntries ?? [],
+    numbering: found.numbering ?? EMPTY_NUMBERING,
+  });
+  return found.problem === null && differs ? { ...found, problem: STYLE_NUMBERING_MESSAGE } : found;
+};
 
 // mammoth reads a script only from a run's own formatting, so a styled one would read as plain.
 const withStyledScripts = (found: PartCheck): PartCheck => {
@@ -307,7 +348,7 @@ const checkWordParts = async (bytes: Uint8Array): Promise<PartCheck> => {
   if (await metadataHasTwins(zip, [PACKAGE_RELATIONSHIPS])) return ATTRIBUTE_TWINS;
   const paths = await wordPartPaths(bytes);
   if (await metadataHasTwins(zip, metadataPaths(paths))) return ATTRIBUTE_TWINS;
-  const checked = withStyledScripts(await checkParts(zip, paths));
+  const checked = withStyleNumbering(withStyledScripts(await checkParts(zip, paths)));
   if (checked.problem !== null || (checked.unmergedMarks ?? []).length === 0) return checked;
   return { ...checked, packageDigests: await packageDigests(zip) };
 };

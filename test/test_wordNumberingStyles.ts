@@ -167,8 +167,15 @@ const intact = (id: string, format: string): string =>
   definition(id, linked(0, format)) +
   `<w:num w:numId="${id}"><w:abstractNumId w:val="${id}"/></w:num>`;
 const STYLED = '<w:p><w:pPr><w:pStyle w:val="S"/></w:pPr><w:r><w:t>出張</w:t></w:r></w:p>';
+// Word numbers a paragraph from its style's own numbering, which the link points back to.
+const NUMBERED_STYLE =
+  `<w:styles xmlns:w="${MAIN}"><w:style w:type="paragraph" w:styleId="S"><w:name w:val="S"/>` +
+  '<w:pPr><w:numPr><w:numId w:val="01"/></w:numPr></w:pPr></w:style></w:styles>';
 const wordFile = (folder: string, definitions: string): Promise<string> =>
-  wordWith(folder, STYLED, { "word/numbering.xml": numbering(definitions) });
+  wordWith(folder, STYLED, {
+    "word/numbering.xml": numbering(definitions),
+    "word/styles.xml": NUMBERED_STYLE,
+  });
 
 describe("readDocument on a style linked from two numberings", () => {
   it("refuses where the order of the definitions decides the list mammoth reads", () =>
