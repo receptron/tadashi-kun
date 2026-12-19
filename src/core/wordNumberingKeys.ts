@@ -16,8 +16,10 @@ const DEFINITION_DEPTH = 2;
 const LEVEL_DEPTH = 3;
 
 // mammoth reads both main namespaces as one attribute name, and the later attribute wins.
-const effectiveValue = (attributes: Record<string, string>, local: string): string | undefined =>
-  attributeValues(attributes, local, MAIN_NAMESPACES).at(-1);
+export const effectiveValue = (
+  attributes: Record<string, string>,
+  local: string,
+): string | undefined => attributeValues(attributes, local, MAIN_NAMESPACES).at(-1);
 
 // mammoth files each definition under this id as an object key, so a missing id is "undefined".
 const definitionKey = (kind: string, attributes: Record<string, string>, local: string): string =>
