@@ -285,14 +285,16 @@ describe("the parts read for numbering", () => {
         {
           id: "1",
           styleLink: "L",
-          levels: [{ index: "0", ordered: false, format: "bullet", style: "S" }],
+          levels: [{ index: "0", ordered: false, format: "bullet", style: "S", styleLinkCount: 2 }],
         },
       ],
       instances: [
         {
           id: "1",
           abstractId: "1",
-          overrides: [{ index: "2", ordered: true, format: undefined, style: undefined }],
+          overrides: [
+            { index: "2", ordered: true, format: undefined, style: undefined, styleLinkCount: 0 },
+          ],
         },
       ],
     });

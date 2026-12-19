@@ -7,6 +7,7 @@ export type NumberingLevel = {
   ordered: boolean;
   format: string | undefined;
   style: string | undefined;
+  styleLinkCount: number;
 };
 export type AbstractNumbering = {
   id: string | undefined;
@@ -113,6 +114,7 @@ const onClose = (scan: Scan): void => {
       ordered: level.formats[0] !== BULLET,
       format: level.formats[0],
       style: level.styles[0],
+      styleLinkCount: level.styles.length,
     });
     scan.level = undefined;
   }

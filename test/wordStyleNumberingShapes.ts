@@ -58,6 +58,27 @@ const chain = (length: number): string =>
 export const DIFFERENT: Shape[] = [
   // A second level linked under a name past Word's limit may be cut to the numbered style.
   shape(styled(LONGEST_ID), numbered(LONGEST_ID, "1"), list(LONGEST_ID, `${LONGEST_ID}X`)),
+  // mammoth skips a level link not written as one usable id; where Word points it is unknown.
+  shape(styled("S"), numbered("S", "1"), list("S", "A B")),
+  ...[
+    '<w:pStyle w:val=""/>',
+    "<w:pStyle/>",
+    '<w:pStyle val="S"/>',
+    '<w:pStyle w:val="T"/><w:pStyle w:val="S"/>',
+  ].map((link) =>
+    shape(styled("S"), numbered("S", "1"), list("S", "T").replace('<w:pStyle w:val="T"/>', link)),
+  ),
+  // mammoth keeps a level without an index as "0" when no other is written "0" exactly.
+  shape(
+    styled("S"),
+    numbered("S", "1"),
+    list("S") +
+      definition(
+        "2",
+        level("00", "decimal", "T") +
+          '<w:lvl><w:numFmt w:val="bullet"/><w:pStyle w:val="S"/></w:lvl>',
+      ),
+  ),
   // The second paragraph's base was worked out for the first and must still count.
   shape(
     styled("B") + styled("S"),
