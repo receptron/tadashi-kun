@@ -81,6 +81,11 @@ describe("partHasAttributeTwins", () => {
     const apart = '<r constructor:id="1" id="2"/>';
     assert.deepEqual(await Promise.all([merged, apart].map(partHasAttributeTwins)), [true, false]);
   });
+
+  it("pairs each element with its own reading when text sits between elements", async () => {
+    const mixed = `<w:p xmlns:w="${MAIN}">a<w:r w:val="1"/>b<w:r w:val="2" w:other="3"/></w:p>`;
+    assert.equal(await partHasAttributeTwins(mixed), false);
+  });
 });
 
 describe("readDocumentText on a Word part with twin attributes", () => {
