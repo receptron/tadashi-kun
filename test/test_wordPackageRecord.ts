@@ -3,7 +3,8 @@ import { describe, it } from "node:test";
 import JSZip from "jszip";
 import { shortDigest } from "../src/core/sourceChange.js";
 import { readDocument } from "../src/node/readDocument.js";
-import { inFolder, wordWith } from "./wordFiles.js";
+import { PART_TARGET_MESSAGE } from "../src/node/wordParts.js";
+import { inFolder, refusesWith, wordWith } from "./wordFiles.js";
 
 const MARK = '<w:pPr><w:rPr><w:del w:id="1" w:author="a"/></w:rPr></w:pPr>';
 const deleted = (inside = ""): string => `<w:p>${MARK}${inside}</w:p>`;
@@ -48,11 +49,6 @@ const pairs = [
     "word/media/a.bin": "A",
     [`word/media/${name}.bin`]: "B",
   })),
-  // One name holding a line break must not read as two files.
-  [
-    { ...LINK, "x/a": "A", "x/b": "Z" },
-    { ...LINK, [`x/a:${shortDigest("A")}\nx/b`]: "Z" },
-  ],
 ];
 
 describe("readDocument layout records every file in the package of such a file", () => {
@@ -69,6 +65,16 @@ describe("readDocument layout records every file in the package of such a file",
           }),
         ),
       );
+    }));
+
+  // A name holding a line break could read as two files in the record; it is refused before that.
+  it("refuses a file name holding a line break", () =>
+    inFolder(async (folder) => {
+      const file = await wordWith(folder, linked(deleted()), {
+        ...LINK,
+        [`x/a:${shortDigest("A")}\nx/b`]: "Z",
+      });
+      await assert.rejects(readDocument(file), refusesWith(PART_TARGET_MESSAGE));
     }));
 
   it("does not depend on the order of the files in the package, and lists them by name", () =>
