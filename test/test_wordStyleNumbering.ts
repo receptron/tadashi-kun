@@ -86,9 +86,9 @@ const chain = (length: number): string =>
 
 const DIFFERENT: Shape[] = [
   shape(styled("S"), numbered("S", "1")),
-  shape(styled("S"), numbered("S", "1", "0"), list("S")),
   shape(styled("S"), numbered("S", "1", "1"), list("S")),
-  shape(styled("S"), numbered("S", "1", "1"), list("", "S")),
+  shape(styled("S"), numbered("S", "1", "01"), list("", "S")),
+  shape(styled("S"), numbered("S", "1", "-1"), list("S")),
   shape(styled("S"), numbered("S", "1"), list("", "S")),
   shape(paragraph(""), style("N", `<w:pPr>${numPr("1", "0")}</w:pPr>`, DEFAULT)),
   shape(styled("X"), style("N", `<w:pPr>${numPr("1", "0")}</w:pPr>`, DEFAULT), list("X")),
@@ -172,6 +172,20 @@ const DIFFERENT: Shape[] = [
   ),
   shape(styled("S"), numbered("S", "1") + DEFAULTS_NUMBERED, list("S")),
   shape(paragraph(""), DEFAULTS_NUMBERED),
+  // The walk must still reach the first copy's base after the second copy loops back.
+  shape(
+    styled("S"),
+    style("S", '<w:basedOn w:val="N"/>') +
+      style("S", '<w:basedOn w:val="B"/>') +
+      basedOn("B", "S") +
+      numbered("N", "1", "0"),
+  ),
+  shape(
+    styled("S"),
+    numbered("S", "1"),
+    definition("1.0", level("0", "decimal", "S")) +
+      '<w:num w:numId="1"><w:abstractNumId w:val="1.0"/></w:num>',
+  ),
   shape(
     styled("S"),
     numbered("S", "1"),
@@ -182,6 +196,8 @@ const DIFFERENT: Shape[] = [
 const ALIKE: Shape[] = [
   shape(paragraph(""), ""),
   shape(styled("S"), numbered("S", "1"), list("S")),
+  shape(styled("S"), numbered("S", "1", "0"), list("S")),
+  shape(styled("S"), numbered("S", "1", "1"), list("", "S")),
   shape(styled("S"), numbered("S", "0")),
   shape(styled("S"), numbered("S", "00")),
   shape(paragraph(numPr("1", "1")), ""),

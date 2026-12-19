@@ -113,16 +113,17 @@ const plainLevels = (abstract: AbstractNumbering): boolean => {
   return loadable && numbers.size === indexes.length;
 };
 
-// Word acts unpredictably on a level written in a paragraph style, so only the top level is plain.
+// Word writes a heading's level in the style and links the same level back; any other pairing is open.
 const sameLevel = (facts: NumberingFacts, style: StyleEntry, links: Link[]): boolean => {
   const numId = style.numbering?.numId;
-  if (!isDigits(numId) || style.numbering?.ilvl !== undefined) return false;
+  const ilvl = style.numbering?.ilvl ?? TOP_LEVEL;
+  if (!isDigits(numId) || !isDigits(ilvl)) return false;
   if (Number(numId) === NO_NUMBERING) return links.length === 0;
   const [link] = links;
   if (links.length !== 1 || link === undefined) return false;
   const abstract = plainDefinition(facts, numId);
   if (abstract !== link.abstract || !plainLevels(abstract)) return false;
-  return link.level.index === TOP_LEVEL && link.level.format !== NO_FORMAT;
+  return link.level.index === ilvl && link.level.format !== NO_FORMAT;
 };
 
 // Word numbers it from the named style alone, written the one way both read alike.
