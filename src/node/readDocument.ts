@@ -1,3 +1,8 @@
+import {
+  hasTable,
+  TABLE_STYLE_NUMBERING_MESSAGE,
+  tableStylesNumbered,
+} from "../core/wordTableStyleNumbering.js";
 import { sentences } from "../core/sentences.js";
 import { ATTRIBUTE_TWINS_MESSAGE } from "../core/wordAttributeTwins.js";
 import { partHasAttributeTwins } from "./wordAttributeNames.js";
@@ -176,6 +181,9 @@ type PartCheck = {
   styleEntries?: StyleEntry[];
   defaultsNumbered?: boolean;
   numbering?: NumberingModel;
+  // A table style that brings numbering, which mammoth does not read, and whether any story has a table.
+  tableStylesNumbered?: boolean;
+  hasTable?: boolean;
 };
 
 export const CDATA_MESSAGE =
@@ -221,6 +229,7 @@ const storyCheck =
       notes: story.notes,
       textStyles: stylesReachingText(tree),
       paragraphNumberings: role === "comments" ? [] : paragraphNumberings(tree),
+      hasTable: role !== "comments" && hasTable(tree),
     };
   };
 
@@ -251,6 +260,7 @@ const stylesCheck = async (xml: string): Promise<PartCheck> => {
     scriptedStyles: scripts.characterStyles,
     styleEntries: styleEntries(tree),
     defaultsNumbered: defaultsNumbered(tree),
+    tableStylesNumbered: tableStylesNumbered(tree),
   };
 };
 
@@ -291,6 +301,8 @@ const metadataHasTwins = async (zip: JSZip, paths: string[]): Promise<boolean> =
     );
   }, Promise.resolve(false));
 
+const either = (first?: boolean, second?: boolean): boolean => first === true || second === true;
+
 const mergeChecks = (earlier: PartCheck, part: PartCheck): PartCheck => ({
   problem: part.problem,
   checkboxes: addTally(earlier.checkboxes, part.checkboxes),
@@ -307,6 +319,8 @@ const mergeChecks = (earlier: PartCheck, part: PartCheck): PartCheck => ({
   ],
   styleEntries: [...(earlier.styleEntries ?? []), ...(part.styleEntries ?? [])],
   defaultsNumbered: earlier.defaultsNumbered === true || part.defaultsNumbered === true,
+  tableStylesNumbered: either(earlier.tableStylesNumbered, part.tableStylesNumbered),
+  hasTable: either(earlier.hasTable, part.hasTable),
   numbering: part.numbering ?? earlier.numbering ?? EMPTY_NUMBERING,
 });
 
@@ -320,6 +334,13 @@ const withStyleNumbering = (found: PartCheck): PartCheck => {
     defaultsNumbered: found.defaultsNumbered === true,
   });
   return differs ? { ...found, problem: STYLE_NUMBERING_MESSAGE } : found;
+};
+
+const withTableStyleNumbering = (found: PartCheck): PartCheck => {
+  const differs = found.tableStylesNumbered === true && found.hasTable === true;
+  return found.problem === null && differs
+    ? { ...found, problem: TABLE_STYLE_NUMBERING_MESSAGE }
+    : found;
 };
 
 // mammoth reads a script only from a run's own formatting, so a styled one would read as plain.
@@ -358,7 +379,9 @@ const checkWordParts = async (bytes: Uint8Array): Promise<PartCheck> => {
   if (await metadataHasTwins(zip, [PACKAGE_RELATIONSHIPS])) return ATTRIBUTE_TWINS;
   const paths = await wordPartPaths(bytes);
   if (await metadataHasTwins(zip, metadataPaths(paths))) return ATTRIBUTE_TWINS;
-  const checked = withStyleNumbering(withStyledScripts(await checkParts(zip, paths)));
+  const checked = withTableStyleNumbering(
+    withStyleNumbering(withStyledScripts(await checkParts(zip, paths))),
+  );
   if (checked.problem !== null || (checked.unmergedMarks ?? []).length === 0) return checked;
   return { ...checked, packageDigests: await packageDigests(zip) };
 };

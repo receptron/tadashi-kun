@@ -1,0 +1,104 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import mammoth from "mammoth";
+import {
+  hasTable,
+  tableStylesNumbered,
+  TABLE_STYLE_NUMBERING_MESSAGE,
+} from "../src/core/wordTableStyleNumbering.js";
+import { readDocumentText } from "../src/node/readDocument.js";
+import { readWordTree } from "../src/node/wordParts.js";
+import { inFolder, MAIN, refusesWith, wordWith } from "./wordFiles.js";
+
+const STRICT = "http://purl.oclc.org/ooxml/wordprocessingml/main";
+const NUMBERING = '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>';
+const tableStyle = (inside: string, type = "table"): string =>
+  `<w:style w:type="${type}" w:styleId="T">${inside}</w:style>`;
+const stylesOf = (inside: string, main = MAIN): string =>
+  `<w:styles xmlns:w="${main}">${inside}</w:styles>`;
+const numberedIn = async (inside: string, main = MAIN): Promise<boolean> =>
+  tableStylesNumbered(await readWordTree(stylesOf(inside, main)));
+
+const NUMBERED_FORMS = [
+  tableStyle(`<w:pPr>${NUMBERING}</w:pPr>`),
+  tableStyle(`<w:tblStylePr w:type="wholeTable"><w:pPr>${NUMBERING}</w:pPr></w:tblStylePr>`),
+  tableStyle(`<w:tblStylePr w:type="firstRow"><w:pPr>${NUMBERING}</w:pPr></w:tblStylePr>`),
+  // A part's numbering counts whatever type the style names.
+  tableStyle(
+    '<w:tblStylePr w:type="band1Horz"><w:pPr><w:numPr/></w:pPr></w:tblStylePr>',
+    "paragraph",
+  ),
+  tableStyle('<w:pPr><w:numPr><w:numId w:val="0"/></w:numPr></w:pPr>'),
+];
+const PLAIN_FORMS = [
+  "",
+  tableStyle('<w:pPr><w:jc w:val="center"/></w:pPr>'),
+  tableStyle(`<w:pPr>${NUMBERING}</w:pPr>`, "paragraph"),
+  tableStyle(`<w:rPr>${NUMBERING}</w:rPr>`),
+  `<w:docDefaults><w:pPrDefault><w:pPr>${NUMBERING}</w:pPr></w:pPrDefault></w:docDefaults>`,
+  tableStyle(`<w:x><w:pPr>${NUMBERING}</w:pPr></w:x>`),
+];
+
+describe("tableStylesNumbered", () => {
+  it("finds numbering a table style gives its cells, whole or by part, in either namespace", async () => {
+    const found = await Promise.all(
+      [MAIN, STRICT].flatMap((main) => NUMBERED_FORMS.map((form) => numberedIn(form, main))),
+    );
+    assert.deepEqual(
+      found,
+      found.map(() => true),
+    );
+  });
+  it("leaves numbering that is not a table style's paragraph properties alone", async () => {
+    const found = await Promise.all(PLAIN_FORMS.map((form) => numberedIn(form)));
+    assert.deepEqual(
+      found,
+      found.map(() => false),
+    );
+  });
+});
+
+describe("hasTable", () => {
+  it("finds a table at any depth and nothing else", async () => {
+    const story = (inside: string) =>
+      readWordTree(`<w:document xmlns:w="${MAIN}"><w:body>${inside}</w:body></w:document>`);
+    assert.equal(hasTable(await story("<w:tbl/>")), true);
+    assert.equal(
+      hasTable(await story("<w:sdt><w:sdtContent><w:tbl/></w:sdtContent></w:sdt>")),
+      true,
+    );
+    assert.equal(hasTable(await story("<w:p><w:r><w:t>tbl</w:t></w:r></w:p>")), false);
+    assert.equal(hasTable(await story('<x:tbl xmlns:x="urn:x"/>')), false);
+  });
+});
+
+const LIST = `<w:numbering xmlns:w="${MAIN}"><w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:numFmt w:val="decimal"/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num></w:numbering>`;
+const CELL = "<w:tc><w:p><w:r><w:t>出張</w:t></w:r></w:p></w:tc>";
+const table = (style: string): string =>
+  `<w:tbl><w:tblPr>${style}</w:tblPr><w:tr>${CELL}</w:tr></w:tbl>`;
+const fileWith = (folder: string, body: string, style: string): Promise<string> =>
+  wordWith(folder, body, {
+    "word/styles.xml": stylesOf(style),
+    "word/numbering.xml": LIST,
+  });
+
+describe("readDocumentText on numbering from a table style", () => {
+  it("refuses a table under a numbered table style, which mammoth reads unnumbered", () =>
+    inFolder(async (folder) => {
+      for (const form of NUMBERED_FORMS.slice(0, 2)) {
+        const file = await fileWith(folder, table('<w:tblStyle w:val="T"/>'), form);
+        assert.equal(
+          (await mammoth.convertToHtml({ path: file })).value,
+          "<table><tr><td><p>出張</p></td></tr></table>",
+        );
+        await assert.rejects(readDocumentText(file), refusesWith(TABLE_STYLE_NUMBERING_MESSAGE));
+      }
+    }));
+  it("reads a document with no table, or tables under a plain table style", () =>
+    inFolder(async (folder) => {
+      const noTable = await fileWith(folder, CELL.slice(6, -7), NUMBERED_FORMS[0] ?? "");
+      assert.equal(await readDocumentText(noTable), "出張");
+      const plain = await fileWith(folder, table('<w:tblStyle w:val="T"/>'), PLAIN_FORMS[1] ?? "");
+      assert.equal(await readDocumentText(plain), "出張");
+    }));
+});
