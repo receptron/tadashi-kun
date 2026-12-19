@@ -78,23 +78,49 @@ const linkedTwice =
 const overridden = (inside: string): string =>
   definition("1", level("0", "decimal", "S")) + instance("1", "1", inside);
 
+const twin = (id: string, inside: string): string =>
+  style(id, inside, ' w:type="character"') + numbered(id, "1");
+const LONG_ID = "A".repeat(254);
+const chain = (length: number): string =>
+  Array.from({ length }, (_, at) => basedOn(at === 0 ? "S" : `B${at}`, `B${at + 1}`)).join("");
+
 const DIFFERENT: Shape[] = [
   shape(styled("S"), numbered("S", "1")),
+  shape(styled("S"), numbered("S", "1", "0"), list("S")),
   shape(styled("S"), numbered("S", "1", "1"), list("S")),
+  shape(styled("S"), numbered("S", "1", "1"), list("", "S")),
   shape(styled("S"), numbered("S", "1"), list("", "S")),
   shape(paragraph(""), style("N", `<w:pPr>${numPr("1", "0")}</w:pPr>`, DEFAULT)),
   shape(styled("X"), style("N", `<w:pPr>${numPr("1", "0")}</w:pPr>`, DEFAULT), list("X")),
+  shape(
+    paragraph(""),
+    style("P", "", DEFAULT) + style("N", `<w:pPr>${numPr("1")}</w:pPr>`, DEFAULT),
+  ),
   shape(styled("S"), basedOn("S", "B") + numbered("B", "1", "0"), list("S")),
+  shape(styled("S"), basedOn("S", "B") + numbered("B", "1")),
   shape(styled("S"), numbered("S", undefined, "1", '<w:basedOn w:val="B"/>') + numbered("B", "1")),
+  shape(
+    styled("S"),
+    numbered("S", "1", undefined, '<w:basedOn w:val="B"/>') + numbered("B", "1"),
+    list("S"),
+  ),
   shape(styled("S", numPr(undefined, "1")), numbered("S", "1"), list("S")),
+  shape(styled("S", numPr("2")), numbered("S", "1"), list("S")),
   shape(styled("S", numPr("1")), "", list("S")),
   shape(styled("S"), style("S", ""), list("S")),
-  shape(styled("S"), numbered("S", "1", "0") + style("S", ""), list("S")),
+  shape(styled("S"), numbered("S", "1") + style("S", ""), list("S")),
+  shape(styled("S"), twin("S", ""), list("S")),
+  ...["NoList", "DefaultParagraphFont", "TableNormal", LONG_ID].map((id) =>
+    shape(styled(id), numbered(id, "1"), list(id)),
+  ),
   shape(styled("S"), numbered("S", "0"), list("S")),
   shape(styled("S"), numbered("S", "00"), list("S").replace('w:numId="1"', 'w:numId="00"')),
   shape(styled("S"), numbered("S", "01"), list("S")),
-  shape(styled("S"), numbered("S", "1", "00"), list("S")),
+  ...["1e2", "-1", ""].map((id) =>
+    shape(styled("S"), numbered("S", id), list("S").replace('w:numId="1"', `w:numId="${id}"`)),
+  ),
   shape(styled("S"), numbered("S", "1"), list("S") + instance("01", "1")),
+  shape(styled("S"), numbered("S", "1"), list("S") + definition("01", level("0", "decimal"))),
   shape(
     styled("S"),
     numbered("S", "1"),
@@ -103,7 +129,7 @@ const DIFFERENT: Shape[] = [
   shape(
     styled("S"),
     numbered("S", "1"),
-    list("S").replace('w:abstractNumId w:val="1"', 'w:abstractNumId w:val="01"'),
+    list("S").replace('w:abstractNumId w:val="1"/>', 'w:abstractNumId w:val="01"/>'),
   ),
   shape(styled("S"), numbered("S", "1"), linkedTwice),
   shape(
@@ -122,6 +148,16 @@ const DIFFERENT: Shape[] = [
   shape(
     styled("S"),
     numbered("S", "1"),
+    decimals(level("0", "decimal", "S") + level("1", "decimal") + level("01", "bullet")),
+  ),
+  shape(
+    styled("S"),
+    numbered("S", "1"),
+    decimals(level("0", "decimal", "S") + level("9", "decimal")),
+  ),
+  shape(
+    styled("S"),
+    numbered("S", "1"),
     decimals(level("0", "decimal", "S") + '<w:lvl><w:numFmt w:val="bullet"/></w:lvl>'),
   ),
   shape(
@@ -136,29 +172,16 @@ const DIFFERENT: Shape[] = [
   ),
   shape(styled("S"), numbered("S", "1") + DEFAULTS_NUMBERED, list("S")),
   shape(paragraph(""), DEFAULTS_NUMBERED),
-  shape(styled("S"), basedOn("S", "B") + numbered("B", "1", "0")),
   shape(
     styled("S"),
-    numbered("S", "1", undefined, '<w:basedOn w:val="B"/>') + numbered("B", "1", "1"),
-    list("S"),
-  ),
-  shape(
-    styled("S"),
-    numbered("S", "1", "1"),
-    decimals(level("0", "decimal") + level("1", "decimal", "S") + level("01", "bullet")),
-  ),
-  shape(
-    styled("S"),
-    numbered("S", "1", "0"),
+    numbered("S", "1"),
     list("S") + definition("2", '<w:lvl><w:numFmt w:val="decimal"/><w:pStyle w:val="S"/></w:lvl>'),
   ),
 ];
 
 const ALIKE: Shape[] = [
   shape(paragraph(""), ""),
-  shape(styled("S"), numbered("S", "1", "0"), list("S")),
   shape(styled("S"), numbered("S", "1"), list("S")),
-  shape(styled("S"), numbered("S", "1", "1"), list("", "S")),
   shape(styled("S"), numbered("S", "0")),
   shape(styled("S"), numbered("S", "00")),
   shape(paragraph(numPr("1", "1")), ""),
@@ -168,12 +191,19 @@ const ALIKE: Shape[] = [
   shape(styled("A", numPr("1", "0")), basedOn("A", "B") + basedOn("B", "A")),
   shape(styled("A"), basedOn("A", "B") + basedOn("B", "A")),
   shape(styled("S"), basedOn("S", "X")),
+  shape(styled("S"), chain(4000)),
   shape(styled("S"), style("S", "") + style("S", "")),
   shape(styled("S"), style("S", `<w:pPr>${numPr("1", "0")}</w:pPr>`, ' w:type="character"')),
   shape(styled("S"), style("S", `<w:rPr>${numPr("1", "0")}</w:rPr>`)),
   shape(styled("S"), style("S", '<w:pPr><x:numPr><x:numId x:val="1"/></x:numPr></w:pPr>')),
-  shape(styled("S"), style("S", `<w:pPr>${numPr("1", "0")}</w:pPr>`, ""), list("S")),
+  shape(styled("S"), style("S", `<w:pPr>${numPr("1")}</w:pPr>`, ""), list("S")),
   shape(styled("S"), basedOn("S", "B") + style("B", ""), list("T")),
+  shape(
+    styled("S"),
+    numbered("S", "1", undefined, '<w:basedOn w:val="B"/>') + style("B", ""),
+    list("S"),
+  ),
+  shape(paragraph(""), style("P", "", DEFAULT) + style("Q", "", DEFAULT)),
   shape(
     styled("S"),
     numbered("S", "1"),
@@ -181,18 +211,13 @@ const ALIKE: Shape[] = [
   ),
   shape(
     styled("S"),
-    numbered("S", "1", "0", '<w:basedOn w:val="B"/>') + numbered("B", "2", "1"),
-    list("S"),
-  ),
-  shape(
-    styled("S"),
-    numbered("S", "01", "01"),
-    decimals(level("01", "decimal", "S")).replace('w:numId="1"', 'w:numId="01"'),
+    numbered("S", "01"),
+    decimals(level("0", "decimal", "S")).replace('w:numId="1"', 'w:numId="01"'),
   ),
   // mammoth drops a level without an index where another says "0", so it links nothing.
   shape(
     styled("S"),
-    numbered("S", "1", "0"),
+    numbered("S", "1"),
     list("S") +
       definition(
         "2",
