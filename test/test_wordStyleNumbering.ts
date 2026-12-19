@@ -145,6 +145,26 @@ const DIFFERENT: Shape[] = [
     numbered("S", "1"),
     decimals(level("0", "decimal", "S") + level("-1", "decimal")),
   ),
+  shape(
+    styled("S", '<w:numPr><w:ilvl/><w:numId w:val="1"/></w:numPr>'),
+    numbered("S", "1"),
+    list("S"),
+  ),
+  // A level beside a removal is not the plain removal.
+  shape(styled("S"), style("S", '<w:pPr><w:numPr><w:ilvl/><w:numId w:val="0"/></w:numPr></w:pPr>')),
+  shape(
+    styled("S"),
+    style("S", '<w:pPr><w:numPr><w:ilvl val="0"/><w:numId w:val="0"/></w:numPr></w:pPr>'),
+  ),
+  shape(styled("S"), numbered("S", "00", "1")),
+  // Bases are followed past the first.
+  shape(styled("S"), chain(2) + numbered("B2", "1")),
+  shape(
+    paragraph(""),
+    basedOn("N", "B1").replace(' w:type="paragraph"', DEFAULT) +
+      basedOn("B1", "B2") +
+      numbered("B2", "1"),
+  ),
   // A base's numbering counts even when the style gives the same level the list links.
   shape(
     styled("S"),

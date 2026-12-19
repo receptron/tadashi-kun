@@ -139,7 +139,9 @@ const sameLevel = (facts: NumberingFacts, style: StyleEntry, links: Link[]): boo
   const numId = style.numbering?.numId;
   const ilvl = style.numbering?.ilvl ?? TOP_LEVEL;
   if (!isDigits(numId)) return false;
-  if (Number(numId) === NO_NUMBERING) return links.length === 0;
+  // Removing numbering is plain only alone; a level beside it is the unpredictable case again.
+  if (Number(numId) === NO_NUMBERING)
+    return style.numbering?.ilvl === undefined && links.length === 0;
   const [link] = links;
   if (links.length !== 1 || link === undefined) return false;
   const abstract = plainDefinition(facts, numId);
