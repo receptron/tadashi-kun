@@ -254,12 +254,11 @@ const plainLink = (level: NumberingLevel): boolean =>
   level.styleLinkCount === 0 || (level.styleLinkCount === 1 && isUsableId(level.style));
 
 // mammoth looks a style up in a plain object: a style no level links still finds a name every object
-// has, and, once a level links "__proto__", that level's own fields; the key itself finds the level.
+// has, and, once a level links "__proto__", that level's own fields.
 const PROTOTYPE_KEY = "__proto__";
 const LEVEL_FIELDS = new Set(["isOrdered", "level", "paragraphStyleId"]);
 const lookupMisleads = (context: Context, style: string | undefined): boolean => {
   if (style === undefined) return false;
-  if (style === PROTOTYPE_KEY) return true;
   if (context.linksByStyle.has(style)) return false;
   const swapped = context.linksByStyle.has(PROTOTYPE_KEY) && LEVEL_FIELDS.has(style);
   return swapped || Reflect.has(Object.prototype, style);

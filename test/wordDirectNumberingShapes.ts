@@ -334,4 +334,6 @@ export const DIRECT_ALIKE: Shape[] = [
   shape(styled("S", numPr("1")), style("S", ""), list("", "__proto__")),
   shape(styled("S"), style("S", ""), list("", "__proto__")),
   shape(styled("S"), numbered("S", "1"), list("S", "__proto__")),
+  // Without that link, a level's field name is an ordinary style name.
+  shape(styled("level", numPr("1")), style("level", ""), list()),
 ];
