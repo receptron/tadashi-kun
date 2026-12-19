@@ -6,7 +6,7 @@ import JSZip from "jszip";
 import { contentTypeOf, plainContentTypes } from "../src/core/wordContentTypes.js";
 import { readDocument } from "../src/node/readDocument.js";
 import { PART_TARGET_MESSAGE, readWordTree } from "../src/node/wordParts.js";
-import { inFolder, MAIN, refusesWith, wordWith } from "./wordFiles.js";
+import { inFolder, MAIN, MAIN_PART_TYPE, refusesWith, wordWith } from "./wordFiles.js";
 
 const TYPES = "http://schemas.openxmlformats.org/package/2006/content-types";
 const types = (inside: string): string => `<Types xmlns="${TYPES}">${inside}</Types>`;
@@ -19,7 +19,7 @@ const RELS_TYPE = "application/vnd.openxmlformats-package.relationships+xml";
 const typedAs = (part: string, type: string): string =>
   `<Override PartName="/${part}" ContentType="${type}"/>`;
 const override = (part: string): string => typedAs(part, STYLES_TYPE);
-const MAIN_PART = typedAs("word/document.xml", `${WORD}document.main+xml`);
+
 const readTypes = async (xml: string) => plainContentTypes(await readWordTree(xml));
 
 describe("plainContentTypes", () => {
@@ -105,15 +105,15 @@ describe("readDocument on the content type of each part it reads", () => {
           "word/s.unknown": STYLES,
           "[Content_Types].xml": contentTypes,
         });
-      const untyped = await at(types(DEFAULTS + MAIN_PART));
+      const untyped = await at(types(DEFAULTS + MAIN_PART_TYPE));
       assert.equal(await htmlOf(untyped), "<h1>X</h1>");
       await assert.rejects(readDocument(untyped), refusesWith(PART_TARGET_MESSAGE));
       const typed = await readDocument(
-        await at(types(DEFAULTS + MAIN_PART + override("word/s.unknown"))),
+        await at(types(DEFAULTS + MAIN_PART_TYPE + override("word/s.unknown"))),
       );
       assert.equal(typed.text, "X");
       const twice = await at(
-        types(DEFAULTS + MAIN_PART + override("word/s.unknown") + override("WORD/S.UNKNOWN")),
+        types(DEFAULTS + MAIN_PART_TYPE + override("word/s.unknown") + override("WORD/S.UNKNOWN")),
       );
       await assert.rejects(readDocument(twice), refusesWith(PART_TARGET_MESSAGE));
       const wrongTypes = [
@@ -124,7 +124,7 @@ describe("readDocument on the content type of each part it reads", () => {
         '<Default Extension="unknown" ContentType="image/png"/>',
       ];
       for (const wrong of wrongTypes) {
-        const file = await at(types(DEFAULTS + MAIN_PART + wrong));
+        const file = await at(types(DEFAULTS + MAIN_PART_TYPE + wrong));
         assert.equal(await htmlOf(file), "<h1>X</h1>");
         await assert.rejects(readDocument(file), refusesWith(PART_TARGET_MESSAGE));
       }

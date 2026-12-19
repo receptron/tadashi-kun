@@ -48,6 +48,8 @@ const linkAddedParts = async (
 
 const WORD_TYPES = "application/vnd.openxmlformats-officedocument.wordprocessingml.";
 const CONTENT_TYPES = "[Content_Types].xml";
+// The content type Word needs on the body, for tests that write the content-type list themselves.
+export const MAIN_PART_TYPE = `<Override PartName="/word/document.xml" ContentType="${WORD_TYPES}document.main+xml"/>`;
 const ROLE_TYPES = new Map([
   ["officeDocument", `${WORD_TYPES}document.main+xml`],
   ...LINKED_PARTS.map((kind): [string, string] => [kind, `${WORD_TYPES}${kind}+xml`]),
@@ -81,7 +83,8 @@ const typeLinkedParts = async (
 ): Promise<void> => {
   if (CONTENT_TYPES in extraParts) return;
   const types = (await zip.file(CONTENT_TYPES)?.async("string")) ?? "";
-  const overrides = (await linkedTypes(zip)).filter((override) => !types.includes(override));
+  const linked = new Set(await linkedTypes(zip));
+  const overrides = [...linked].filter((override) => !types.includes(override));
   zip.file(CONTENT_TYPES, types.replace("</Types>", `${overrides.join("")}</Types>`));
 };
 

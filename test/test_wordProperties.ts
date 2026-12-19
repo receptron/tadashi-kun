@@ -376,6 +376,8 @@ describe("readDocumentText when a repeat meets another refusal", () => {
     }));
 });
 
+const LISTS_TYPE =
+  '<Override PartName="/word/lists.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>';
 const NUMBERING_RELATIONSHIP =
   '<Relationship Id="rIdLists" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="lists.xml"/>';
 
@@ -388,6 +390,8 @@ const withNumberingAt = async (file: string, numbering: string): Promise<void> =
     relationships.replace("</Relationships>", `${NUMBERING_RELATIONSHIP}</Relationships>`),
   );
   zip.file("word/lists.xml", numbering);
+  const types = (await zip.file("[Content_Types].xml")?.async("string")) ?? "";
+  zip.file("[Content_Types].xml", types.replace("</Types>", `${LISTS_TYPE}</Types>`));
   await writeFile(file, await zip.generateAsync({ type: "uint8array" }));
 };
 
