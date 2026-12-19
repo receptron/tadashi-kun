@@ -31,9 +31,8 @@ import {
   DEFAULTS_NUMBERED,
   DIFFERENT,
   ALIKE,
-  DIRECT_DIFFERENT,
-  DIRECT_ALIKE,
 } from "./wordStyleNumberingShapes.js";
+import { DIRECT_ALIKE, DIRECT_DIFFERENT } from "./wordDirectNumberingShapes.js";
 
 const STRICT = "http://purl.oclc.org/ooxml/wordprocessingml/main";
 

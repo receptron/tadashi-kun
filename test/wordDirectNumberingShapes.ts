@@ -1,0 +1,258 @@
+import {
+  numPr,
+  style,
+  numbered,
+  titled,
+  paragraph,
+  styled,
+  level,
+  definition,
+  instance,
+  list,
+  shape,
+  DEFAULT,
+  DEFAULTS_NUMBERED,
+  decimals,
+  overridden,
+  type Shape,
+} from "./wordStyleNumberingShapes.js";
+
+// A paragraph's own numbering in a form one of the two reads differently or not at all.
+const NUMBERED_DEFAULT = style("N", `<w:pPr>${numPr("1", "0")}</w:pPr>`, DEFAULT);
+const linkedList =
+  definition("1", '<w:numStyleLink w:val="L"/>') +
+  instance("1", "1") +
+  definition("2", level("0", "decimal")) +
+  instance("2", "2");
+const listStyle = (numId: string): string =>
+  style("L", `<w:pPr>${numPr(numId)}</w:pPr>`, ' w:type="numbering"');
+const PLAIN_FORMATS = [
+  "decimal",
+  "upperRoman",
+  "lowerRoman",
+  "upperLetter",
+  "lowerLetter",
+  "ordinal",
+  "cardinalText",
+  "ordinalText",
+  "hex",
+  "chicago",
+  "ideographDigital",
+  "japaneseCounting",
+  "aiueo",
+  "iroha",
+  "decimalFullWidth",
+  "decimalHalfWidth",
+  "japaneseLegal",
+  "japaneseDigitalTenThousand",
+  "decimalEnclosedCircle",
+  "decimalFullWidth2",
+  "aiueoFullWidth",
+  "irohaFullWidth",
+  "decimalZero",
+  "bullet",
+  "ganada",
+  "chosung",
+  "decimalEnclosedFullstop",
+  "decimalEnclosedParen",
+  "decimalEnclosedCircleChinese",
+  "ideographEnclosedCircle",
+  "ideographTraditional",
+  "ideographZodiac",
+  "ideographZodiacTraditional",
+  "taiwaneseCounting",
+  "ideographLegalTraditional",
+  "taiwaneseCountingThousand",
+  "taiwaneseDigital",
+  "chineseCounting",
+  "chineseLegalSimplified",
+  "chineseCountingThousand",
+  "koreanDigital",
+  "koreanCounting",
+  "koreanLegal",
+  "koreanDigital2",
+  "vietnameseCounting",
+  "russianLower",
+  "russianUpper",
+  "numberInDash",
+  "hebrew1",
+  "hebrew2",
+  "arabicAlpha",
+  "arabicAbjad",
+  "hindiVowels",
+  "hindiConsonants",
+  "hindiNumbers",
+  "hindiCounting",
+  "thaiLetters",
+  "thaiNumbers",
+  "thaiCounting",
+  "bahtText",
+  "dollarText",
+];
+
+export const DIRECT_DIFFERENT: Shape[] = [
+  shape(
+    paragraph(numPr("1", "0")),
+    "",
+    overridden(
+      '<w:lvlOverride w:ilvl="0"><w:lvl w:ilvl="0"><w:numFmt w:val="bullet"/></w:lvl></w:lvlOverride>',
+    ),
+  ),
+  shape(
+    paragraph(numPr("1")),
+    "",
+    overridden('<w:lvlOverride w:ilvl="0"><w:lvl w:ilvl="0"/></w:lvlOverride>'),
+  ),
+  shape(paragraph(numPr("1", "0")), "", decimals(level("0", "none"))),
+  shape(paragraph(numPr("1")), "", decimals(level("0", "none"))),
+  shape(paragraph(numPr("1", "0")), listStyle("2") + listStyle("1"), linkedList),
+  shape(paragraph(numPr("01", "0")), ""),
+  shape(paragraph(numPr("1", "01")), ""),
+  shape(paragraph(numPr("1", "5")), ""),
+  // Word reads both levels as the first, and mammoth the one written "0".
+  shape(paragraph(numPr("1", "0")), "", decimals(level("0", "decimal") + level("00", "bullet"))),
+  shape(paragraph(numPr("1", "0")), "", decimals(level("0", "decimal") + level("9", "decimal"))),
+  shape(paragraph(numPr("x", "0")), ""),
+  shape(
+    paragraph(numPr("1", "0")),
+    "",
+    decimals(level("0", "decimal")).replace(
+      'w:abstractNumId w:val="1"',
+      'w:abstractNumId w:val="01"',
+    ),
+  ),
+  shape(
+    paragraph(numPr("0", "0")),
+    "",
+    definition("1", level("0", "decimal")) + instance("0", "1"),
+  ),
+  shape(paragraph('<w:numPr><w:ilvl w:val="0"/><w:numId/></w:numPr>'), ""),
+  shape(paragraph('<w:numPr><w:ilvl/><w:numId w:val="1"/></w:numPr>'), ""),
+  // A value left out sends mammoth to the style, where Word reads the paragraph's own number.
+  ...["<w:ilvl/>", '<w:ilvl val="0"/>', '<w:ilvl w:val=""/>'].flatMap((level) =>
+    ["0", "7"].map((numId) =>
+      shape(
+        styled("S", `<w:numPr>${level}<w:numId w:val="${numId}"/></w:numPr>`),
+        numbered("S", "1", "1"),
+        list("", "S"),
+      ),
+    ),
+  ),
+  // A number naming no list, where Word may fall back to the style's numbering.
+  shape(styled("S", numPr("7", "0")), numbered("S", "1", "1"), list("", "S")),
+  shape(styled("S", numPr("7", "0")), "", list("", "S")),
+  shape(styled("S", numPr("7", "0")), numbered("S", "1")),
+  shape(paragraph(numPr("7", "0")), DEFAULTS_NUMBERED),
+  // An empty numbering of its own, which Word may read as removing the style's.
+  shape(styled("S", "<w:numPr/>"), numbered("S", "1", "1"), list("", "S")),
+  // A format Word does not define, a format without its value, and no number on the level read.
+  ...['<w:numFmt w:val="bogus"/>', "<w:numFmt/>", '<w:numFmt w:val="custom"/>'].map((format) =>
+    shape(paragraph(numPr("1", "0")), "", decimals(`<w:lvl w:ilvl="0">${format}</w:lvl>`)),
+  ),
+  shape(
+    styled("S"),
+    numbered("S", "1"),
+    decimals('<w:lvl w:ilvl="0"><w:numFmt w:val="bogus"/><w:pStyle w:val="S"/></w:lvl>'),
+  ),
+  shape(paragraph(numPr("1", "0")), "", decimals(level("0", "none") + level("1", "decimal"))),
+  shape(paragraph(numPr("1", "1")), "", decimals(level("0", "decimal") + level("1", "none"))),
+  shape(paragraph(numPr("1")), "", decimals(level("0", "none") + level("1", "decimal"))),
+  shape(paragraph(numPr(`1${"0".repeat(32)}`, "0")), ""),
+  // A number naming no list where the style part or a level link is unclear.
+  shape(paragraph(numPr("7", "0")), style("X", "") + style("X", "") + numbered("N", "1")),
+  shape(paragraph(numPr("7", "0")), "", list("A B")),
+  // A list spelled with a sign or spaces is the same list to Word, as is its definition.
+  shape(
+    paragraph(numPr("9007199254740993", "0")),
+    "",
+    decimals(level("0", "decimal")).replace('w:numId="1"', 'w:numId="+9007199254740993"'),
+  ),
+  shape(
+    paragraph(numPr("1", "0")),
+    "",
+    definition("9007199254740993", level("0", "decimal")) +
+      definition("+9007199254740993", level("0", "bullet")) +
+      '<w:num w:numId="1"><w:abstractNumId w:val="9007199254740993"/></w:num>',
+  ),
+  shape(paragraph(numPr("1", "0")), "", list().replace('w:numId="1"', 'w:numId=" 1 "')),
+  // A style named as every object is named, or a link named "__proto__", answers mammoth's lookup.
+  ...["toString", "constructor", "valueOf", "__proto__"].map((id) =>
+    shape(styled(id, numPr("1")), style(id, ""), list()),
+  ),
+  ...["level", "isOrdered", "paragraphStyleId"].map((id) =>
+    shape(styled(id, numPr("1")), style(id, ""), list("__proto__")),
+  ),
+  // A long list spelled with spaces at both ends, on the instance or on the definition.
+  shape(
+    paragraph(numPr("9007199254740993", "0")),
+    "",
+    decimals(level("0", "decimal")).replace('w:numId="1"', 'w:numId=" 9007199254740993 "'),
+  ),
+  shape(
+    paragraph(numPr("1", "0")),
+    "",
+    definition("9007199254740993", level("0", "decimal")) +
+      definition(" 9007199254740993 ", level("0", "bullet")) +
+      '<w:num w:numId="1"><w:abstractNumId w:val="9007199254740993"/></w:num>',
+  ),
+  // Zero with no level: mammoth first takes the level linked to the style.
+  shape(styled("S", numPr("0")), numbered("S", "1"), list("S")),
+  // A paragraph naming a style Word may not apply as written can take the numbered default.
+  shape(styled("C"), style("C", "", ' w:type="character"') + NUMBERED_DEFAULT),
+  shape(styled("C"), titled("C", "Book Title", "") + NUMBERED_DEFAULT),
+  shape(styled("NoList"), style("NoList", "") + NUMBERED_DEFAULT),
+];
+
+export const DIRECT_ALIKE: Shape[] = [
+  shape(paragraph(numPr("1", "1")), ""),
+  shape(paragraph(numPr("0", "0")), ""),
+  shape(paragraph(numPr("00")), ""),
+  shape(paragraph(numPr("7", "0")), ""),
+  shape(
+    paragraph(numPr("1", "0")),
+    "",
+    overridden('<w:lvlOverride w:ilvl="0"><w:startOverride w:val="3"/></w:lvlOverride>'),
+  ),
+  shape(styled("C"), style("C", "", ' w:type="character"') + style("N", "", DEFAULT)),
+  shape(paragraph(numPr("1")), "", decimals(level("0", "decimal"))),
+  shape(paragraph(numPr("1", "1")), "", decimals(level("0", "none") + level("1", "decimal"))),
+  shape(paragraph(numPr("1", "0")), "", decimals('<w:lvl w:ilvl="0"/>')),
+  shape(paragraph(numPr("1", "0")), "", decimals(level("0", "japaneseCounting"))),
+  shape(paragraph("<w:numPr/>"), ""),
+  ...["bahtText", "dollarText"].flatMap((format) => [
+    shape(paragraph(numPr("1", "0")), "", decimals(level("0", format))),
+    shape(styled("S"), numbered("S", "1"), decimals(level("0", format, "S"))),
+  ]),
+  shape(styled("S", numPr("0", "0")), numbered("S", "1"), list("S")),
+  shape(styled("toString", numPr("1", "0")), style("toString", ""), list()),
+  // A name every object has is the level's own entry once a level links it.
+  ...["toString", "constructor", "valueOf"].flatMap((id) => [
+    shape(paragraph(numPr("1")), numbered(id, "1", "1"), list("", id)),
+    shape(styled(id), numbered(id, "1", "1"), list("", id)),
+  ]),
+  shape(styled("S", numPr("00", "0")), numbered("S", "1"), list("S")),
+  shape(paragraph(numPr("7")), ""),
+  // Every format Word defines but "none" and "custom", written out apart from the reader's list.
+  ...PLAIN_FORMATS.map((format) =>
+    shape(paragraph(numPr("1", "0")), "", decimals(level("0", format))),
+  ),
+  // A level of no list is read by neither, whatever it says.
+  shape(paragraph(numPr("7", "bogus")), ""),
+  shape(paragraph(numPr("0", "256")), ""),
+  shape(styled("S", numPr("7", "0")), style("S", "")),
+  // Two long numbers a float would merge, each its own list.
+  shape(
+    paragraph(numPr("9007199254740993", "0")),
+    "",
+    list() + '<w:num w:numId="9007199254740992"><w:abstractNumId w:val="1"/></w:num>',
+  ),
+  shape(
+    paragraph(numPr("9007199254740993", "0")),
+    "",
+    definition("9007199254740993", level("0", "decimal")) +
+      definition("9007199254740992", level("0", "bullet")) +
+      '<w:num w:numId="9007199254740993"><w:abstractNumId w:val="9007199254740993"/></w:num>' +
+      '<w:num w:numId="9007199254740992"><w:abstractNumId w:val="9007199254740992"/></w:num>',
+  ),
+  shape(paragraph(numPr(`${"0".repeat(31)}7`, "0")), ""),
+];
