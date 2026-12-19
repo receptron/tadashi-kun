@@ -116,11 +116,13 @@ describe("hasAlternateImageDifference on branches and nesting", () => {
         ["Fallback", described("A")],
       ),
       branches(["Choice", box("")]),
+      // mammoth reads only the first fallback of an alternate inside a branch.
+      `<mc:AlternateContent xmlns:mc="${MARKUP}"><mc:Choice>${described("A")}</mc:Choice><mc:Fallback>${branches(["Choice", described("A")], ["Fallback", described("A")], ["Fallback", described("A")])}</mc:Fallback></mc:AlternateContent>`,
     ].map(part);
     const found = await Promise.all(
       xmls.map(async (xml) => hasAlternateImageDifference(await readWordTree(xml))),
     );
-    assert.deepEqual(found, [true, true, true, true, false, false]);
+    assert.deepEqual(found, [true, true, true, true, false, false, false]);
   });
 
   it("finds a difference in any alternate, and none in a part without one", async () => {
