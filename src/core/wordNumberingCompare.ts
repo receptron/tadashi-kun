@@ -12,9 +12,14 @@ export type NumberingFacts = {
 };
 
 type Link = { abstract: AbstractNumbering; level: NumberingLevel };
-type Context = { facts: NumberingFacts; linksByStyle: Map<string, Link[]> };
+type Context = {
+  facts: NumberingFacts;
+  linksByStyle: Map<string, Link[]>;
+  stylesById: Map<string, StyleEntry[]>;
+};
 
-const NO_NUMBERING = "0";
+// Any spelling of zero removes the numbering.
+const NO_NUMBERING = 0;
 const TOP_LEVEL = "0";
 const NO_FORMAT = "none";
 
@@ -41,24 +46,32 @@ const linksByStyle = (numbering: NumberingModel): Map<string, Link[]> => {
 const isParagraphStyle = (style: StyleEntry): boolean =>
   style.type === undefined || style.type === "paragraph";
 
-const paragraphStyles = (facts: NumberingFacts, id: string): StyleEntry[] =>
-  facts.styles.filter((style) => isParagraphStyle(style) && style.id === id);
+const stylesById = (styles: StyleEntry[]): Map<string, StyleEntry[]> => {
+  const found = new Map<string, StyleEntry[]>();
+  styles.filter(isParagraphStyle).forEach((style) => {
+    if (style.id !== undefined) found.set(style.id, [...(found.get(style.id) ?? []), style]);
+  });
+  return found;
+};
+
+const paragraphStyles = (context: Context, id: string): StyleEntry[] =>
+  context.stylesById.get(id) ?? [];
 
 // The styles Word could apply: each copy of the one named, otherwise each default paragraph style.
-const appliedStyles = (facts: NumberingFacts, named: string | undefined): StyleEntry[] => {
-  const found = named === undefined ? [] : paragraphStyles(facts, named);
+const appliedStyles = (context: Context, named: string | undefined): StyleEntry[] => {
+  const found = named === undefined ? [] : paragraphStyles(context, named);
   if (found.length > 0) return found;
-  return facts.styles.filter((style) => isParagraphStyle(style) && style.isDefault);
+  return context.facts.styles.filter((style) => isParagraphStyle(style) && style.isDefault);
 };
 
 // Every copy of every style the applied ones are based on, however the chain is written.
-const reachableStyles = (facts: NumberingFacts, applied: StyleEntry[]): StyleEntry[] => {
+const reachableStyles = (context: Context, applied: StyleEntry[]): StyleEntry[] => {
   const seen = new Set<StyleEntry>();
   const visit = (style: StyleEntry): void => {
     if (seen.has(style)) return;
     seen.add(style);
     style.basedOn.forEach((base) =>
-      (base === undefined ? [] : paragraphStyles(facts, base)).forEach(visit),
+      (base === undefined ? [] : paragraphStyles(context, base)).forEach(visit),
     );
   };
   applied.forEach(visit);
@@ -91,7 +104,7 @@ const sameLevel = (facts: NumberingFacts, style: StyleEntry, links: Link[]): boo
   const numId = style.numbering?.numId;
   const ilvl = style.numbering?.ilvl ?? TOP_LEVEL;
   if (numId === undefined) return false;
-  if (numId === NO_NUMBERING) return links.length === 0;
+  if (Number(numId) === NO_NUMBERING) return links.length === 0;
   const [link] = links;
   if (links.length !== 1 || link === undefined) return false;
   const abstract = plainDefinition(facts, numId);
@@ -109,7 +122,7 @@ const plainStyleNumbering = (
   const named = paragraph.style;
   if (facts.defaultsNumbered || named === undefined) return false;
   if (paragraph.numId !== undefined || paragraph.ilvl !== undefined) return false;
-  const copies = paragraphStyles(facts, named);
+  const copies = paragraphStyles(context, named);
   const [style] = copies;
   if (copies.length !== 1 || style === undefined) return false;
   // A base's numbering can only supply the level the style leaves out.
@@ -123,7 +136,7 @@ const paragraphReadsAlike = (context: Context, paragraph: ParagraphNumbering): b
   const { facts } = context;
   const links =
     paragraph.style === undefined ? [] : (context.linksByStyle.get(paragraph.style) ?? []);
-  const reached = reachableStyles(facts, appliedStyles(facts, paragraph.style));
+  const reached = reachableStyles(context, appliedStyles(context, paragraph.style));
   const numbered = reached.filter((style) => style.numbering !== undefined);
   if (numbered.length === 0 && !facts.defaultsNumbered) return links.length === 0;
   return plainStyleNumbering(context, paragraph, numbered);
@@ -131,6 +144,10 @@ const paragraphReadsAlike = (context: Context, paragraph: ParagraphNumbering): b
 
 // Whether a paragraph's numbering from styles could read differently in Word and in mammoth.
 export const hasStyleNumberingDifference = (facts: NumberingFacts): boolean => {
-  const context: Context = { facts, linksByStyle: linksByStyle(facts.numbering) };
+  const context: Context = {
+    facts,
+    linksByStyle: linksByStyle(facts.numbering),
+    stylesById: stylesById(facts.styles),
+  };
   return facts.paragraphs.some((paragraph) => !paragraphReadsAlike(context, paragraph));
 };
