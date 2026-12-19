@@ -182,6 +182,11 @@ const ALIKE: [string, string][] = [
   inBoxes(VML_LAST),
   [image(' hidden="0" descr="A"'), described("A")],
   [image(' hidden="false" descr="A"'), described("A")],
+  [image(' hidden="False" descr="A"'), described("A")],
+  [
+    `<x:held xmlns:x="urn:example"><w:del w:id="1" w:author="a"><w:r>${described("A")}</w:r></w:del></x:held>`,
+    "",
+  ],
   [image(' hidden="1"', WP, "inline", UNPICTURED), ""],
   [vmlShape(' style="visibility:visible"', '<v:imagedata r:id="rId5"/>'), image("")],
   // A deleted or moved-away run shows no picture in either reading.

@@ -212,7 +212,6 @@ const frameWordTokens = (frame: Element): Token[] => {
   const readable = new Set(pathBlips(frame).filter(hasImageFile));
   const description = frameDescription(frame);
   const walk = (element: Element): Token[] => {
-    if (isDropped(element)) return [];
     if (readable.has(element)) return [description, ...element.children.flatMap(walk)];
     if (is(element, MAIN_NAMESPACES, "txbxContent")) return element.children.flatMap(wordTokens);
     const link = DRAWING_MAIN.has(element.name.namespace) && PICTURE_LINKS.has(element.name.local);
@@ -243,7 +242,6 @@ const controlWordTokens = (control: Element): Token[] => {
 
 // The pictures Word may show under this element, or UNREAD where it is not known how.
 const wordTokens = (element: Element): Token[] => {
-  if (isDropped(element)) return [];
   if (isHiddenShape(element) || (isFrame(element) && isHiddenFrame(element)))
     return holdsPicture(element) ? [UNREAD] : [];
   if (isFrame(element)) return frameWordTokens(element);
