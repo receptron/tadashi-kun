@@ -99,6 +99,16 @@ const DIFFERENT: Shape[] = [
     definition("1", '<w:numStyleLink w:val="L"/>') + instance("1", "1"),
   ),
   shape(styled("S"), numbered("S", "1", "0") + style("S", "")),
+  shape(
+    styled("S"),
+    numbered("S", "1", "1"),
+    definition("1", level("0", "decimal", "S") + level("1", "decimal")) + instance("1", "1"),
+  ),
+  shape(
+    paragraph(numPr("1", "0")),
+    style("L", `<w:pPr>${numPr("1")}</w:pPr>`, ' w:type="numbering"'),
+    definition("1", '<w:numStyleLink w:val="L"/>') + instance("1", "1"),
+  ),
 ];
 
 const ALIKE: Shape[] = [
@@ -118,6 +128,33 @@ const ALIKE: Shape[] = [
     list() + definition("2", '<w:numStyleLink w:val="L"/>') + instance("2", "2"),
   ),
   shape(styled("S"), basedOn("S", "B") + numbered("B", "1", "0"), list("S")),
+  shape(paragraph(numPr("1")), ""),
+  shape(styled("S"), basedOn("S", "X")),
+  shape(styled("S"), numbered("S", "0"), list() + instance("0", "1")),
+  // mammoth drops a level without an index where one says "0", and Word does not read it either.
+  shape(
+    styled("S", numPr("2")),
+    "",
+    definition(
+      "1",
+      level("0", "decimal", "T") + '<w:lvl><w:numFmt w:val="bullet"/><w:pStyle w:val="S"/></w:lvl>',
+    ) +
+      definition("2", level("0", "decimal")) +
+      instance("2", "2"),
+  ),
+  shape(
+    styled("S"),
+    numbered("S", "2", "0"),
+    definition("1", '<w:lvl><w:numFmt w:val="decimal"/><w:pStyle w:val="S"/></w:lvl>') +
+      definition("2", level("0", "decimal")) +
+      instance("2", "2"),
+  ),
+  shape(
+    styled("S"),
+    numbered("S", "1", "01"),
+    definition("1", level("1", "decimal", "S")) +
+      instance("1", "1", `<w:lvlOverride w:ilvl="1">${level("1", "decimal")}</w:lvlOverride>`),
+  ),
 ];
 
 describe("hasStyleNumberingDifference", () => {
@@ -169,4 +206,71 @@ describe("readDocument on a paragraph numbered by its style", () => {
       assert.match(await readDocumentText(file), /出張/);
       assert.equal((await mammoth.convertToHtml({ path: file })).value, "<ol><li>出張</li></ol>");
     }));
+});
+
+const PARAGRAPHS =
+  paragraph(`<w:pStyle w:val="A"/><w:pStyle w:val="B"/>${numPr("2", "1")}${numPr("3", "4")}`) +
+  paragraph(`<w:pStyle w:val="A"/>${numPr("2", "1")}`) +
+  '<w:p><w:r><w:rPr><w:pStyle w:val="C"/><w:numPr><w:numId w:val="9"/></w:numPr></w:rPr></w:r></w:p>';
+
+const STYLES =
+  style(
+    "A",
+    `<w:basedOn w:val="B"/><w:rPr>${numPr("1", "0")}</w:rPr>`,
+    ' w:type="paragraph" w:default="0"',
+  ) +
+  style("B", '<w:pPr><x:numPr><x:numId x:val="1"/></x:numPr></w:pPr>', ' w:default="true"') +
+  `<w:x>${style("C", "")}</w:x>`;
+
+const NUMBERING =
+  definition(
+    "1",
+    '<w:lvl w:ilvl="0"><w:numFmt w:val="bullet"/><w:numFmt w:val="decimal"/><w:pStyle w:val="S"/><w:pStyle w:val="T"/></w:lvl>' +
+      '<x:lvl x:ilvl="1"><x:numFmt x:val="bullet"/></x:lvl><w:numStyleLink w:val="L"/><w:numStyleLink w:val="M"/>',
+  ) +
+  '<w:num w:numId="1"><w:abstractNumId w:val="1"/><w:abstractNumId w:val="2"/>' +
+  '<w:lvlOverride w:ilvl="2"><w:lvl w:ilvl="5"/></w:lvlOverride></w:num>';
+
+describe("the parts read for numbering", () => {
+  it("reads each paragraph's first style and numbering, once", async () => {
+    const story = await readWordTree(
+      `<w:document xmlns:w="${MAIN}"><w:body>${PARAGRAPHS}</w:body></w:document>`,
+    );
+    assert.deepEqual(paragraphNumberings(story), [
+      { style: "A", numId: "2", ilvl: "1" },
+      { style: undefined, numId: undefined, ilvl: undefined },
+    ]);
+  });
+
+  it("reads the styles under the root and only their paragraph numbering", async () => {
+    const tree = await readWordTree(
+      `<w:styles xmlns:w="${MAIN}" xmlns:x="${FOREIGN}">${STYLES}</w:styles>`,
+    );
+    assert.deepEqual(styleEntries(tree), [
+      { id: "A", type: "paragraph", isDefault: false, basedOn: ["B"], numbering: undefined },
+      { id: "B", type: undefined, isDefault: true, basedOn: [], numbering: undefined },
+    ]);
+  });
+
+  it("reads the first of each in a definition and an override at its own index", async () => {
+    const tree = await readWordTree(
+      `<w:numbering xmlns:w="${MAIN}" xmlns:x="${FOREIGN}">${NUMBERING}</w:numbering>`,
+    );
+    assert.deepEqual(numberingModel(tree), {
+      abstracts: [
+        {
+          id: "1",
+          styleLink: "L",
+          levels: [{ index: "0", ordered: false, formatted: true, style: "S" }],
+        },
+      ],
+      instances: [
+        {
+          id: "1",
+          abstractId: "1",
+          overrides: [{ index: "2", ordered: true, formatted: false, style: undefined }],
+        },
+      ],
+    });
+  });
 });
