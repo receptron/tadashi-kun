@@ -9,7 +9,7 @@
 ## mammoth の読み方（1.13.1、`lib/docx/body-reader.js`）
 
 - DrawingML の画像（`wp:inline`・`wp:anchor` の下の `a:graphic` → `a:graphicData` → `pic:pic` → `pic:blipFill` → `a:blip`）: その図形の最初の `wp:docPr` の `descr`、空白だけなら `title` を説明にする。
-- VML の画像（`v:imagedata`）: 関係の番号（`r:id`）があるものだけ読み、`o:title` を説明にする。
+- VML の画像（`v:imagedata`）: 関係の番号（`r:id`）があるものだけ読む。説明には `o:title` を使うつもりで書かれているが、`o` の名前空間（`urn:schemas-microsoft-com:office:office`）を mammoth の名前の表が知らないので、説明はいつも空になる（mammoth で変換して確かめた）。
 - 書き分けは古い版向けだけを読む。
 
 ## 直し方
@@ -25,5 +25,5 @@
 
 ## 確かめ
 
-- `test/test_wordAlternateImages.ts`: 説明が違う・片方にだけ説明がある・片方にだけ画像がある・`descr` が空白で `title` が違う・VML の `o:title` が違うものを止め、同じ説明・説明のない画像どうし・画像のないテキストボックス・`r:id` のない VML の画像・テキストボックスの中の画像は通す。読み取りで止まることも試す。
+- `test/test_wordAlternateImages.ts`: 説明が違う・片方にだけ説明がある・片方にだけ画像がある・`descr` が空白で `title` が違う・説明のある画像と VML の画像（`o:title` が同じでも）を止め、同じ説明・説明のない画像どうし・画像のないテキストボックス・説明のない画像と VML の画像・`r:id` のない VML の画像・テキストボックスの中の画像は通す。読み取りで止まることも試す。
 - 手元の Word ファイルで、読めるかどうかが main と変わらないことを確かめる。

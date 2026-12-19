@@ -48,6 +48,7 @@ const APART: [string, string][] = [
   [described("A"), image(' descr="A"', WP, "anchor") + described("A")],
   [described("A"), vml(' r:id="rId5" o:title="B"')],
   [described("A"), vml(' r:id="rId5"')],
+  [described("A"), vml(' r:id="rId5" o:title="A"')],
   [described("A"), image(' descr="B"', WP_STRICT)],
   [described("A"), image(' descr="A"', WP, "inline", UNPICTURED)],
   [described("A"), described("A") + described("A")],
@@ -58,7 +59,7 @@ const ALIKE: [string, string][] = [
   [image(""), image("")],
   [image(' descr="A"'), image(' descr="A"', WP_STRICT, "anchor")],
   [image(' descr="" title="A"'), image(' title="A"')],
-  [described("A"), vml(' r:id="rId5" o:title="A"')],
+  [image(""), vml(' r:id="rId5" o:title="A"')],
   [box(inPicture("A")), box(inPicture("B"))],
   [box(""), vml(' o:title="B"')],
   [box(""), box("")],
@@ -155,6 +156,25 @@ describe("readDocument on images in alternate content", () => {
       const path = await wordWith(folder, body(described("A"), described("B")), IMAGES);
       await assert.rejects(readDocument(path), (error: Error) =>
         error.message.includes(ALTERNATE_STRUCTURE_MESSAGE),
+      );
+    });
+  });
+
+  it("never finds a VML image's title in mammoth's reading, but finds a drawing's", async () => {
+    await inFolder(async (folder) => {
+      const layouts = await Promise.all(
+        [vml(' r:id="rId5" o:title="B"'), described("B")].map(async (image) => {
+          const path = await wordWith(
+            folder,
+            `<w:p><w:r><w:t>本文</w:t></w:r><w:r>${image}</w:r></w:p>`,
+            IMAGES,
+          );
+          return (await readDocument(path)).layout ?? "";
+        }),
+      );
+      assert.deepEqual(
+        layouts.map((layout) => layout.includes('alt="B"')),
+        [false, true],
       );
     });
   });

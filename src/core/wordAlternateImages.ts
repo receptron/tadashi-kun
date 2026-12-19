@@ -20,7 +20,6 @@ const PICTURE = new Set([
   "http://purl.oclc.org/ooxml/drawingml/picture",
 ]);
 const VML = new Set(["urn:schemas-microsoft-com:vml"]);
-const OFFICE = new Set(["urn:schemas-microsoft-com:office:office"]);
 const FRAMES = new Set(["inline", "anchor"]);
 // mammoth's path from a drawing frame to each picture it reads.
 const BLIP_PATH: [Set<string>, string][] = [
@@ -75,10 +74,9 @@ const frameDescriptions = (frame: Element): string[] => {
   return blips.map(() => description);
 };
 
+// mammoth reads a VML image's title under a namespace it does not know, so it never has one.
 const imageData = (element: Element): string[] =>
-  attribute(element, RELATIONSHIPS, "id") === undefined
-    ? []
-    : [attribute(element, OFFICE, "title") ?? ""];
+  attribute(element, RELATIONSHIPS, "id") === undefined ? [] : [""];
 
 const isCompatibility = (element: Element, local: string): boolean =>
   element.name.namespace === MARKUP_COMPATIBILITY && element.name.local === local;
