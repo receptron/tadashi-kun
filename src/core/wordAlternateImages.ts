@@ -187,12 +187,14 @@ const OFF = new Set(["0", "false", "off"]);
 const isOn = (value: string | undefined): boolean =>
   !isBlank(value) && !OFF.has((value ?? "").trim().toLowerCase());
 
-// Word does not show a frame marked hidden on itself or on its properties.
+const descendants = (element: Element): Element[] => [
+  element,
+  ...element.children.flatMap(descendants),
+];
+
+// Any hidden flag in a frame (on it, its properties or a picture in it) may hide what it holds.
 const isHiddenFrame = (frame: Element): boolean =>
-  isOn(lastValue(frame, "hidden", NO_NAMESPACE)) ||
-  frame.children.some(
-    (child) => is(child, DRAWING, "docPr") && isOn(lastValue(child, "hidden", NO_NAMESPACE)),
-  );
+  descendants(frame).some((element) => isOn(lastValue(element, "hidden", NO_NAMESPACE)));
 
 const isHiddenShape = (element: Element): boolean =>
   VML_NAMESPACES.has(element.name.namespace) &&
@@ -273,11 +275,6 @@ const alternateDiffers = (alternate: Element): boolean => {
   const read = mammothTokens(alternate);
   return branchWordTokens(alternate).some((shown) => !sameTokens(shown, read));
 };
-
-const descendants = (element: Element): Element[] => [
-  element,
-  ...element.children.flatMap(descendants),
-];
 
 const liveDescendants = (element: Element): Element[] =>
   isDropped(element) ? [] : [element, ...element.children.flatMap(liveDescendants)];

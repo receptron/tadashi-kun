@@ -146,6 +146,21 @@ const APART: [string, string][] = [
     vmlBox(inPicture("A")),
   ],
   [vmlShape(' style="width:1pt; visibility: hidden"', '<v:imagedata r:id="rId5"/>'), image("")],
+  [
+    image(
+      ' descr="A"',
+      WP,
+      "inline",
+      graphic(
+        picture().replace(
+          "<pic:blipFill>",
+          '<pic:nvPicPr><pic:cNvPr id="0" name="p" hidden="1"/></pic:nvPicPr><pic:blipFill>',
+        ),
+      ),
+    ),
+    described("A"),
+  ],
+  [image(' descr="A" title="T"'), image(' descr="B" title="T"')],
   [framedBox(control(described("A"))), vmlBox(control(described("B")))],
   inBoxes(control("", described("A"))),
   inBoxes(DELETED_MARK),
@@ -183,6 +198,21 @@ const ALIKE: [string, string][] = [
   [image(' hidden="0" descr="A"'), described("A")],
   [image(' hidden="false" descr="A"'), described("A")],
   [image(' hidden="False" descr="A"'), described("A")],
+  [
+    image(
+      ' descr="A"',
+      WP,
+      "inline",
+      graphic(
+        picture().replace(
+          "<pic:blipFill>",
+          '<pic:nvPicPr><pic:cNvPr id="0" name="p" hidden="0"/></pic:nvPicPr><pic:blipFill>',
+        ),
+      ),
+    ),
+    described("A"),
+  ],
+  [image(' descr="A" title="X"'), image(' descr="A" title="Y"')],
   [
     `<x:held xmlns:x="urn:example"><w:del w:id="1" w:author="a"><w:r>${described("A")}</w:r></w:del></x:held>`,
     "",
