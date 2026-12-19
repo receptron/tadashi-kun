@@ -131,7 +131,6 @@ const pointsAtFile = (element: Element): boolean =>
 const isPictureLike = (element: Element): boolean =>
   is(element, DRAWING_MAIN, "blip") ||
   is(element, VML_NAMESPACES, "imagedata") ||
-  is(element, VML_NAMESPACES, "image") ||
   pointsAtFile(element);
 
 const holdsPicture = (element: Element): boolean =>
@@ -185,9 +184,7 @@ const sameTokens = (left: Token[], right: Token[]): boolean =>
 
 function alternateDiffers(alternate: Element): boolean {
   const read = mammothTokens(alternate);
-  return branchWordTokens(alternate).some(
-    (shown) => shown.includes(UNREAD) || !sameTokens(shown, read),
-  );
+  return branchWordTokens(alternate).some((shown) => !sameTokens(shown, read));
 }
 
 const differs = (element: Element): boolean =>

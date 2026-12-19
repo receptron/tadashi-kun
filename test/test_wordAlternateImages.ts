@@ -120,7 +120,9 @@ const APART: [string, string][] = [
   both(vml(' r:id="rId5"', 'v:shape alt="A"')),
   both(vml(' r:id="rId5"', "v:oval")),
   both(vml(' r:id="rId5" alt="A"')),
-  both(vml(' r:id="rId5"><v:imagedata r:id="rId5" o:title="A"/></v:imagedata')),
+  both(
+    vmlShape("", '<v:imagedata r:id="rId5"><v:imagedata r:id="rId5" o:title="A"/></v:imagedata>'),
+  ),
   both(`<x:held xmlns:x="urn:example">${image("")}</x:held>`),
 ];
 
@@ -146,6 +148,9 @@ const ALIKE: [string, string][] = [
     image(' descr="A"', WP, "inline", graphic(picture('r:embed="" rs:embed="rId5"'))),
   ],
   [`<w:object>${described("A")}</w:object>`, described("A")],
+  both(
+    `<w:sdt><w:sdtContent><w:hyperlink r:id="rId7" xmlns:r="${R}"><w:r><w:t>x</w:t></w:r></w:hyperlink></w:sdtContent></w:sdt>`,
+  ),
 ];
 
 describe("hasAlternateImageDifference", () => {
