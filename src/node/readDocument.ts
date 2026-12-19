@@ -31,6 +31,7 @@ import { HIDDEN_STYLE_MESSAGE, HIDDEN_TEXT_MESSAGE, hasHiddenText } from "../cor
 import { hasRowMerge } from "../core/wordMerges.js";
 import { hasTouchingTables } from "../core/wordTableJoins.js";
 import {
+  ALTERNATE_STRUCTURE_MESSAGE,
   CELL_MERGING_MESSAGE,
   CHECKBOX_VALUE_MESSAGE,
   TOUCHING_TABLES_MESSAGE,
@@ -53,6 +54,7 @@ import {
   SETTINGS_ALTERNATE_MESSAGE,
 } from "../core/wordSettingsAlternates.js";
 import { hasUnreadShapeText, SHAPE_TEXT_MESSAGE } from "../core/wordShapes.js";
+import { hasAlternateImageDifference } from "../core/wordAlternateImages.js";
 import { hasStyledScript, STYLED_SCRIPT_MESSAGE } from "../core/wordStyles.js";
 import {
   readWordPart,
@@ -157,6 +159,8 @@ const storyCheck =
     // mammoth's reader drops CDATA text, which Word reads.
     if (hasCdataSection(xml)) return { problem: CDATA_MESSAGE, checkboxes: NO_CHECKBOXES };
     if (hasUnreadShapeText(tree)) return { problem: SHAPE_TEXT_MESSAGE, checkboxes: NO_CHECKBOXES };
+    if (hasAlternateImageDifference(tree))
+      return { problem: ALTERNATE_STRUCTURE_MESSAGE, checkboxes: NO_CHECKBOXES };
     const { problem, tally } = scanCheckboxes(tree);
     const story = readStory(tree, role);
     return {

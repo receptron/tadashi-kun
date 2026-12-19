@@ -1,0 +1,127 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { hasAlternateImageDifference } from "../src/core/wordAlternateImages.js";
+import { ALTERNATE_STRUCTURE_MESSAGE } from "../src/core/wordMessages.js";
+import { readDocument } from "../src/node/readDocument.js";
+import { readWordTree } from "../src/node/wordParts.js";
+import { inFolder, wordWith } from "./wordFiles.js";
+
+const MAIN = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+const MARKUP = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+const WP = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
+const WP_STRICT = "http://purl.oclc.org/ooxml/drawingml/wordprocessingDrawing";
+const A = "http://schemas.openxmlformats.org/drawingml/2006/main";
+const PIC = "http://schemas.openxmlformats.org/drawingml/2006/picture";
+const R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const VML = "urn:schemas-microsoft-com:vml";
+const OFFICE = "urn:schemas-microsoft-com:office:office";
+const SHAPES = "http://schemas.microsoft.com/office/word/2010/wordprocessingShape";
+
+const BLIP = `<a:graphic xmlns:a="${A}"><a:graphicData uri="${PIC}"><pic:pic xmlns:pic="${PIC}"><pic:blipFill><a:blip xmlns:r="${R}" r:embed="rId5"/></pic:blipFill></pic:pic></a:graphicData></a:graphic>`;
+const image = (properties: string, namespace = WP, frame = "inline"): string =>
+  `<w:drawing><wp:${frame} xmlns:wp="${namespace}"><wp:extent cx="1" cy="1"/><wp:docPr id="1" name="p"${properties}/>${BLIP}</wp:${frame}></w:drawing>`;
+const described = (text: string): string => image(` descr="${text}"`);
+const vml = (attributes: string): string =>
+  `<w:pict><v:shape xmlns:v="${VML}" xmlns:o="${OFFICE}" xmlns:r="${R}"><v:imagedata${attributes}/></v:shape></w:pict>`;
+const box = (inside: string): string =>
+  `<w:drawing><wps:wsp xmlns:wps="${SHAPES}"><wps:txbx><w:txbxContent>${inside}</w:txbxContent></wps:txbx></wps:wsp></w:drawing>`;
+const alternate = (choice: string, fallback: string): string =>
+  `<mc:AlternateContent xmlns:mc="${MARKUP}"><mc:Choice Requires="wps">${choice}</mc:Choice><mc:Fallback>${fallback}</mc:Fallback></mc:AlternateContent>`;
+const part = (inside: string): string =>
+  `<w:document xmlns:w="${MAIN}"><w:body><w:p><w:r>${inside}</w:r></w:p></w:body></w:document>`;
+const differences = async (pairs: [string, string][]): Promise<boolean[]> =>
+  Promise.all(
+    pairs.map(async ([choice, fallback]) =>
+      hasAlternateImageDifference(await readWordTree(part(alternate(choice, fallback)))),
+    ),
+  );
+const inPicture = (text: string): string => `<w:p><w:r>${described(text)}</w:r></w:p>`;
+
+describe("hasAlternateImageDifference", () => {
+  it("finds branches whose images mammoth would describe apart from Word", async () => {
+    const found = await differences([
+      [described("A"), described("B")],
+      [described("A"), image("")],
+      [described("A"), ""],
+      ["", described("A")],
+      [image(' descr=" " title="A"'), image(' descr=" " title="B"')],
+      [described("A"), image(' descr="A"', WP, "anchor") + described("A")],
+      [described("A"), vml(' r:id="rId5" o:title="B"')],
+      [described("A"), vml(' r:id="rId5"')],
+      [described("A"), image(' descr="B"', WP_STRICT)],
+    ]);
+    assert.deepEqual(
+      found,
+      found.map(() => true),
+    );
+  });
+
+  it("passes branches describing the same images, or none mammoth reads", async () => {
+    const found = await differences([
+      [described("A"), described("A")],
+      [image(""), image("")],
+      [image(' descr="A"'), image(' descr="A"', WP_STRICT, "anchor")],
+      [image(' descr="" title="A"'), image(' title="A"')],
+      [described("A"), vml(' r:id="rId5" o:title="A"')],
+      [box(inPicture("A")), box(inPicture("B"))],
+      [box(""), vml(' o:title="B"')],
+      [box(""), box("")],
+    ]);
+    assert.deepEqual(
+      found,
+      found.map(() => false),
+    );
+  });
+
+  it("compares an alternate inside a branch by its fallback, and on its own", async () => {
+    const inner = (choice: string, fallback: string): string => alternate(choice, fallback);
+    const found = await differences([
+      [described("A"), inner(described("A"), described("A"))],
+      [inner(described("A"), described("A")), described("B")],
+      [described("A"), inner(described("B"), described("A"))],
+      [described("A"), inner(described("A"), described("B"))],
+    ]);
+    assert.deepEqual(found, [false, true, true, true]);
+  });
+
+  it("finds a difference in any alternate, and none in a part without one", async () => {
+    const same = alternate(described("A"), described("A"));
+    const apart = alternate(described("A"), described("B"));
+    const xmls = [part(same + apart), part(apart + same), part(described("A"))];
+    const found = await Promise.all(
+      xmls.map(async (xml) => hasAlternateImageDifference(await readWordTree(xml))),
+    );
+    assert.deepEqual(found, [true, true, false]);
+  });
+
+  it("answers false for a tree that is not an element", () => {
+    [null, undefined, "", 1, {}, { type: "text", value: "A" }].forEach((tree) =>
+      assert.equal(hasAlternateImageDifference(tree), false),
+    );
+  });
+});
+
+describe("readDocument on images in alternate content", () => {
+  const IMAGES = {
+    "word/_rels/document.xml.rels": `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId5" Type="${R}/image" Target="media/p.png"/></Relationships>`,
+    "word/media/p.png": "png",
+  };
+  const body = (choice: string, fallback: string): string =>
+    `<w:p><w:r><w:t>本文</w:t></w:r><w:r>${alternate(choice, fallback)}</w:r></w:p>`;
+
+  it("refuses a file whose two branches describe an image apart", async () => {
+    await inFolder(async (folder) => {
+      const path = await wordWith(folder, body(described("A"), described("B")), IMAGES);
+      await assert.rejects(readDocument(path), (error: Error) =>
+        error.message.includes(ALTERNATE_STRUCTURE_MESSAGE),
+      );
+    });
+  });
+
+  it("reads a file whose two branches describe it alike", async () => {
+    await inFolder(async (folder) => {
+      const path = await wordWith(folder, body(described("A"), described("A")), IMAGES);
+      assert.equal((await readDocument(path)).text, "本文");
+    });
+  });
+});
