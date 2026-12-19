@@ -13,9 +13,9 @@ const UNICODE_PATH_FIELD = 0x7075;
 const EXTRA_HEADER_BYTES = 4;
 const CENTRAL_FIXED_BYTES = 46;
 const LOCAL_FIXED_BYTES = 30;
-// Any of these in the end record sends a reader to a ZIP64 record, which this does not read.
+// This count sends a reader to a ZIP64 record, which this does not read; a size or offset that
+// does the same cannot add up to where the end record sits.
 const MAX_16 = 0xffff;
-const MAX_32 = 0xffffffff;
 const PIECE = /\[\d+\](\.last)?\.piece$/i;
 const PLAIN_NAME = /^[\x21-\x7e]+$/;
 
@@ -86,7 +86,6 @@ const centralNameAt = (
   const central = headerName(bytes, at, 28, CENTRAL_FIXED_BYTES);
   const next = central.end + readUint16(bytes, at + 32);
   const local = localName(bytes, readUint32(bytes, at + 42), { start: 0, end: directory.start });
-  if (next > directory.end) return undefined;
   const name: ZipName = {
     central: central.name,
     local: local?.name,
@@ -107,8 +106,6 @@ const plainDirectory = (bytes: Uint8Array, end: number): [Region, number] | unde
     disks.every((disk) => disk === 0) &&
     counts[0] === counts[1] &&
     counts[1] !== MAX_16 &&
-    size !== MAX_32 &&
-    start !== MAX_32 &&
     start + size === end &&
     commentEnd === bytes.length;
   return plain ? [{ start, end }, counts[1] ?? 0] : undefined;

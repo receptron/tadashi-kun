@@ -109,7 +109,16 @@ describe("readDocument on the content type of each part it reads", () => {
       const untypedLinks = await wordWith(folder, HEADING, {
         "[Content_Types].xml": types('<Default Extension="xml" ContentType="application/xml"/>'),
       });
-      for (const file of [missing, untypedLinks])
+      const rels = "application/vnd.openxmlformats-package.relationships+xml";
+      const untypedPackageLinks = await wordWith(folder, HEADING, {
+        "[Content_Types].xml": types(
+          `<Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/_rels/document.xml.rels" ContentType="${rels}"/>`,
+        ),
+      });
+      const unusual = await wordWith(folder, HEADING, {
+        "[Content_Types].xml": types(`${DEFAULTS}<Other/>`),
+      });
+      for (const file of [missing, untypedLinks, untypedPackageLinks, unusual])
         await assert.rejects(readDocument(file), refusesWith(PART_TARGET_MESSAGE));
     }));
 });

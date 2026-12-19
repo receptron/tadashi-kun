@@ -11,6 +11,7 @@ type RawEntry = {
   centralExtra?: number[];
   localExtra?: number[];
   localSignature?: number;
+  localExtraLength?: number;
   comment?: string;
 };
 // How the end record is written; each field left out is the plain one-disk value.
@@ -18,7 +19,7 @@ type RawEnd = {
   count?: number;
   onDisk?: number;
   disk?: number;
-  size?: number;
+  sizeDelta?: number;
   prefix?: number[];
   trailing?: number[];
 };
@@ -36,7 +37,7 @@ const localHeader = (entry: RawEntry): number[] => {
     ...uint32(entry.localSignature ?? 0x04034b50),
     ...Array<number>(22).fill(0),
     ...uint16(name.length),
-    ...uint16(extra.length),
+    ...uint16(entry.localExtraLength ?? extra.length),
     ...name,
     ...extra,
   ];
@@ -75,7 +76,7 @@ const rawZip = (entries: RawEntry[], end: RawEnd = {}): Uint8Array => {
     ...uint16(end.disk ?? 0),
     ...uint16(end.onDisk ?? count),
     ...uint16(count),
-    ...uint32(end.size ?? centrals.length),
+    ...uint32(centrals.length + (end.sizeDelta ?? 0)),
     ...uint32(locals.length),
     0,
     0,
@@ -143,7 +144,8 @@ describe("zipNames on the directory's layout", () => {
       rawZip([...entries, { central: "b.xml" }], { count: 2 }),
       rawZip(entries, { onDisk: 1 }),
       rawZip(entries, { disk: 1 }),
-      rawZip(entries, { size: 0xffffffff }),
+      rawZip(entries, { sizeDelta: -1 }),
+      rawZip(entries, { sizeDelta: 0xffffffff - 2 * 51 }),
       rawZip(entries, { prefix: [0] }),
       rawZip(entries, { trailing: [0] }),
       rawZip([{ central: "a.xml", centralExtra: [0x55, 0x54, 0x09, 0x00] }]),
@@ -152,12 +154,24 @@ describe("zipNames on the directory's layout", () => {
     assert.deepEqual(
       forms.map(zipNames).map((names) => names?.map((name) => name.unicodeCopy)),
       // An extra field cut short counts as a Unicode copy, so the name is refused.
-      [undefined, undefined, undefined, undefined, undefined, undefined, [true], [true]],
+      [undefined, undefined, undefined, undefined, undefined, undefined, undefined, [true], [true]],
     );
   });
 });
 
 describe("zipNames on an unreadable directory", () => {
+  it("reads no entry header that runs into the directory", () => {
+    // The directory's first bytes read as one whole extra field this long.
+    const intoDirectory = rawZip([{ central: "a.xml", localExtraLength: 517 }]);
+    assert.deepEqual(zipNames(intoDirectory), [
+      named("a.xml", { local: undefined, unicodeCopy: true }),
+    ]);
+  });
+  it("walks no directory whose count sends a reader to a ZIP64 record", () => {
+    const entries = Array.from({ length: 0xffff }, (): RawEntry => ({ central: "a" }));
+    assert.equal(zipNames(rawZip(entries)), undefined);
+    assert.equal(zipNames(rawZip(entries.slice(1)))?.length, 0xfffe);
+  });
   it("walks nothing it cannot read plainly", () => {
     const zip64 = rawZip([{ central: "a.xml" }], { count: 0xffff });
     const short = rawZip([{ central: "a.xml" }], { count: 2 });
