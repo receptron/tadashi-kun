@@ -30,6 +30,23 @@ const MIXED = [
     linked(1, "bullet"),
   ),
   twoDefinitions(linked(0, "decimal", ""), linked(0, "bullet", "")),
+  // mammoth reads the first of each, though a second is refused before this check.
+  twoDefinitions(
+    linked(0, "decimal"),
+    level(
+      ' w:ilvl="0"',
+      '<w:numFmt w:val="bullet"/><w:numFmt w:val="decimal"/>',
+      '<w:pStyle w:val="S"/>',
+    ),
+  ),
+  twoDefinitions(
+    linked(0, "decimal"),
+    level(
+      ' w:ilvl="0"',
+      '<w:numFmt w:val="bullet"/>',
+      '<w:pStyle w:val="S"/><w:pStyle w:val="T"/>',
+    ),
+  ),
 ];
 const ALIKE = [
   twoDefinitions(linked(0, "decimal"), linked(0, "upperRoman")),
@@ -42,6 +59,12 @@ const ALIKE = [
   ),
   definition("1", linked(0, "bullet") + linked(1, "decimal", "T")),
   "",
+  // An ordinary list links no style at all.
+  definition(
+    "1",
+    level(' w:ilvl="0"', '<w:numFmt w:val="bullet"/>', "") +
+      level(' w:ilvl="1"', '<w:numFmt w:val="decimal"/>', ""),
+  ),
 ];
 const ELSEWHERE = [
   definition("1", linked(0, "decimal")) +
@@ -57,6 +80,12 @@ const ELSEWHERE = [
     level(' w:ilvl="0"', '<w:x><w:numFmt w:val="bullet"/></w:x>', '<w:pStyle w:val="S"/>'),
   ),
   `<w:x>${twoDefinitions(linked(0, "decimal"), linked(0, "bullet"))}</w:x>`,
+  definition("1", linked(0, "decimal")) + `<w:x>${linked(0, "bullet")}</w:x>`,
+  definition("1", linked(0, "decimal")) +
+    definition(
+      "2",
+      level(' w:ilvl="0"', '<w:numFmt w:val="bullet"/>', "") + '<w:x><w:pStyle w:val="S"/></w:x>',
+    ),
 ];
 
 describe("hasMixedStyleLevels", () => {
