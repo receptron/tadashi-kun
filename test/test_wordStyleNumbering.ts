@@ -157,6 +157,21 @@ const DIFFERENT: Shape[] = [
     style("S", '<w:pPr><w:numPr><w:ilvl val="0"/><w:numId w:val="0"/></w:numPr></w:pPr>'),
   ),
   shape(styled("S"), numbered("S", "00", "1")),
+  // Word may give an id of its choosing to a style without one, to a later copy, or read an unknown
+  // type as a paragraph, so any of these with style numbering in the document stops it.
+  shape(
+    styled("S"),
+    `<w:style w:type="paragraph"><w:name w:val="S"/><w:pPr>${numPr("1")}</w:pPr></w:style>`,
+  ),
+  shape(styled("S"), style("X", "") + titled("X", "S", `<w:pPr>${numPr("1")}</w:pPr>`)),
+  shape(
+    styled("A"),
+    basedOn("A", "S") +
+      `<w:style w:type="paragraph"><w:name w:val="S"/><w:pPr>${numPr("1")}</w:pPr></w:style>`,
+  ),
+  shape(styled("S"), numbered("S", "1").replace('w:type="paragraph"', 'w:type=""')),
+  shape(styled("S"), numbered("S", "1").replace('w:type="paragraph"', 'w:type="list"')),
+  shape(paragraph(""), style(LONG_ID, "") + numbered("N", "1"), list("N")),
   // Every copy of a base and every base a style names are followed.
   shape(styled("S"), basedOn("S", "B") + style("B", "") + numbered("B", "1")),
   shape(
@@ -271,6 +286,11 @@ const DIFFERENT: Shape[] = [
   shape(
     styled("S"),
     numbered("S", "1"),
+    decimals("<w:numStyleLink/>" + level("0", "decimal", "S")),
+  ),
+  shape(
+    styled("S"),
+    numbered("S", "1"),
     overridden(`<w:lvlOverride w:ilvl="0">${level("0", "bullet")}</w:lvlOverride>`),
   ),
   shape(styled("S"), numbered("S", "1") + DEFAULTS_NUMBERED, list("S")),
@@ -323,6 +343,12 @@ const ALIKE: Shape[] = [
     list("S"),
   ),
   shape(paragraph(""), style("P", "", DEFAULT) + style("Q", "", DEFAULT)),
+  // An unclear styles part matters only where styles bring numbering.
+  shape(
+    styled("S"),
+    '<w:style w:type="paragraph"><w:name w:val="S"/></w:style>' + style("X", "") + style("X", ""),
+  ),
+  shape(paragraph(numPr("1", "0")), style("X", "") + style("X", "") + numbered("N", "1")),
   shape(styled("S"), titled("S", "heading 1", `<w:pPr>${numPr("1")}</w:pPr>`), list("S")),
   shape(styled("S"), titled("S", "Heading 2 custom", `<w:pPr>${numPr("1")}</w:pPr>`), list("S")),
   shape(styled("X"), style("N", "", DEFAULT)),

@@ -18,6 +18,8 @@ type Context = {
   linksByStyle: Map<string, Link[]>;
   stylesById: Map<string, StyleEntry[]>;
   anyStylesById: Map<string, StyleEntry[]>;
+  stylesUnambiguous: boolean;
+  usesStyleNumbering: boolean;
 };
 
 // Any spelling of zero removes the numbering.
@@ -62,6 +64,23 @@ const linksByStyle = (numbering: NumberingModel): Map<string, Link[]> =>
   );
 
 const PARAGRAPH = "paragraph";
+const STYLE_TYPES = new Set([PARAGRAPH, "character", "table", "numbering"]);
+
+// Word may give a style without a usable id, or a later copy of one, any id it likes, and may read an
+// unknown type as a paragraph; only a part free of all three settles which style a reference reaches.
+const unambiguousStyles = (styles: StyleEntry[]): boolean => {
+  const ids = styles.map((style) => style.id);
+  const usable = ids.every(
+    (id) => id !== undefined && id !== "" && id.length <= MAX_STYLE_ID_LENGTH,
+  );
+  const typed = styles.every((style) => style.type === undefined || STYLE_TYPES.has(style.type));
+  return usable && typed && new Set(ids).size === ids.length;
+};
+
+const anyStyleNumbering = (facts: NumberingFacts, links: Map<string, Link[]>): boolean =>
+  facts.defaultsNumbered ||
+  links.size > 0 ||
+  facts.styles.some((style) => style.numbering !== undefined);
 
 // A style that names no type is a paragraph style.
 const isParagraphStyle = (style: StyleEntry): boolean =>
@@ -170,6 +189,7 @@ const hasValue = (value: string | undefined): boolean =>
 // A paragraph's own complete numbering is what both read; style numbering must take the plain form.
 const paragraphReadsAlike = (context: Context, paragraph: ParagraphNumbering): boolean => {
   if (hasValue(paragraph.numId) && hasValue(paragraph.ilvl)) return true;
+  if (context.usesStyleNumbering && !context.stylesUnambiguous) return false;
   const { facts } = context;
   const links =
     paragraph.style === undefined ? [] : (context.linksByStyle.get(paragraph.style) ?? []);
@@ -181,9 +201,12 @@ const paragraphReadsAlike = (context: Context, paragraph: ParagraphNumbering): b
 
 // Whether a paragraph's numbering from styles could read differently in Word and in mammoth.
 export const hasStyleNumberingDifference = (facts: NumberingFacts): boolean => {
+  const links = linksByStyle(facts.numbering);
   const context: Context = {
     facts,
-    linksByStyle: linksByStyle(facts.numbering),
+    linksByStyle: links,
+    stylesUnambiguous: unambiguousStyles(facts.styles),
+    usesStyleNumbering: anyStyleNumbering(facts, links),
     stylesById: grouped(facts.styles.filter(mayBeParagraph), (style) => style.id),
     anyStylesById: grouped(facts.styles, (style) => style.id),
   };
