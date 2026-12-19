@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import mammoth from "mammoth";
+import { readFile, writeFile } from "node:fs/promises";
+import JSZip from "jszip";
 import {
+  nameIndex,
   partChoiceUnclear,
   type PartLink,
   STRICT_TYPES,
@@ -27,7 +30,7 @@ const choice = (links: PartLink[], names = NAMES) => ({
   kind: "styles",
   links,
   fallback: "word/styles.xml",
-  names,
+  names: nameIndex(names),
 });
 
 const UNCLEAR: [string, PartLink[], string[]][] = [
@@ -36,7 +39,6 @@ const UNCLEAR: [string, PartLink[], string[]][] = [
   ["an escape", [link("s%2Exml", "word/s%2Exml")], NAMES],
   ["a space", [link("s .xml", "word/s .xml")], [...NAMES, "word/s .xml"]],
   ["another case", [link("S.xml", "word/S.xml")], NAMES],
-  ["two names apart by case", [link("s.xml", "word/s.xml")], [...NAMES, "word/S.xml"]],
   ["a strict type", [link("s.xml", "word/s.xml", { type: `${STRICT_TYPES}styles` })], NAMES],
   ["an outside target", [link("s.xml", "word/s.xml", { mode: "External" })], NAMES],
   ["no target", [link(undefined, "word")], NAMES],
@@ -121,5 +123,93 @@ describe("readDocument on where the styles part is named", () => {
       });
       assert.equal((await mammoth.convertToHtml({ path: file })).value, "<h1>X</h1>");
       await assert.rejects(readDocument(file), refusesWith(PART_TARGET_MESSAGE));
+    }));
+});
+
+const DOCUMENT_RELATIONSHIPS = "word/_rels/document.xml.rels";
+const rezipped = async (file: string, edit: (zip: JSZip) => void): Promise<string> => {
+  const zip = await JSZip.loadAsync(await readFile(file));
+  edit(zip);
+  await writeFile(file, await zip.generateAsync({ type: "uint8array" }));
+  return file;
+};
+const htmlOf = async (file: string): Promise<string> =>
+  (await mammoth.convertToHtml({ path: file })).value;
+const OPEN_RELATIONSHIPS =
+  '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"';
+const linked = (kind: string, target: string, mode = ""): string =>
+  `${OPEN_RELATIONSHIPS}><Relationship Id="rId9" Type="${TRANSITIONAL_TYPES}${kind}" Target="${target}"${mode}/></Relationships>`;
+const ROOTS: Record<string, string> = {
+  numbering: "numbering",
+  comments: "comments",
+  footnotes: "footnotes",
+  endnotes: "endnotes",
+};
+
+describe("readDocument on how a link and the relationship file are written", () => {
+  it("refuses a link outside the package and reads one said to be inside", () =>
+    inFolder(async (folder) => {
+      const at = (mode: string) =>
+        wordWith(folder, HEADING, {
+          [DOCUMENT_RELATIONSHIPS]: linked("styles", "s.xml", mode),
+          "word/s.xml": STYLES,
+        });
+      await assert.rejects(
+        readDocument(await at(' TargetMode="External"')),
+        refusesWith(PART_TARGET_MESSAGE),
+      );
+      assert.equal((await readDocument(await at(' TargetMode="Internal"'))).text, "X");
+    }));
+  it("refuses an unusual target for the body and for every other kind", () =>
+    inFolder(async (folder) => {
+      const body = await wordWith(folder, HEADING, {
+        "_rels/.rels": linked("officeDocument", "word/./document.xml"),
+      });
+      await assert.rejects(readDocument(body), refusesWith(PART_TARGET_MESSAGE));
+      for (const [kind, root] of Object.entries(ROOTS)) {
+        const file = await wordWith(folder, HEADING, {
+          [DOCUMENT_RELATIONSHIPS]: linked(kind, "./x.xml"),
+          "word/x.xml": `<w:${root} xmlns:w="${MAIN}"/>`,
+        });
+        await assert.rejects(readDocument(file), refusesWith(PART_TARGET_MESSAGE), kind);
+      }
+    }));
+  it("refuses a relationship file named in another case, or wrapped in compatibility markup", () =>
+    inFolder(async (folder) => {
+      const renamed = await rezipped(await styledAt(folder, TRANSITIONAL_TYPES, "s.xml"), (zip) => {
+        const written = zip.file(DOCUMENT_RELATIONSHIPS);
+        zip.remove(DOCUMENT_RELATIONSHIPS);
+        if (written !== null) zip.file("word/_rels/Document.xml.rels", written.async("string"));
+      });
+      const compatibility = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+      const wrapped = await wordWith(folder, HEADING, {
+        [DOCUMENT_RELATIONSHIPS]: `${OPEN_RELATIONSHIPS} xmlns:mc="${compatibility}" xmlns:e="urn:example:e" mc:Ignorable="e" mc:ProcessContent="e:wrap"><e:wrap><Relationship Id="rId9" Type="${TRANSITIONAL_TYPES}styles" Target="s.xml"/></e:wrap></Relationships>`,
+        "word/s.xml": STYLES,
+      });
+      for (const file of [renamed, wrapped]) {
+        assert.equal(await htmlOf(file), "<p>X</p>");
+        await assert.rejects(readDocument(file), refusesWith(PART_TARGET_MESSAGE));
+      }
+    }));
+});
+
+describe("readDocument on part names as the ZIP stores them", () => {
+  it("refuses part names a ZIP reader rewrites, stores twice or splits into pieces", () =>
+    inFolder(async (folder) => {
+      const plain = () => styledAt(folder, TRANSITIONAL_TYPES, "s.xml");
+      const rewritten = await rezipped(await plain(), (zip) => {
+        zip.remove("word/s.xml");
+        zip.file("word/./s.xml", STYLES);
+      });
+      assert.equal(await htmlOf(rewritten), "<h1>X</h1>");
+      const twice = await rezipped(await plain(), (zip) => zip.file("word/./s.xml", STYLES));
+      const pieces = await rezipped(await plain(), (zip) => {
+        zip.remove("word/s.xml");
+        zip.file("word/s.xml/[0].piece", STYLES.slice(0, 20));
+        zip.file("word/s.xml/[1].last.piece", STYLES.slice(20));
+      });
+      for (const file of [rewritten, twice, pieces])
+        await assert.rejects(readDocument(file), refusesWith(PART_TARGET_MESSAGE));
+      assert.equal((await readDocument(await plain())).text, "X");
     }));
 });

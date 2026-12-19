@@ -94,7 +94,7 @@ describe("readDocumentText on a part of the body named by two relationships", ()
         ),
       );
     }));
-  it("refuses rivals after a missing target that differ only in case", () =>
+  it("refuses parts after a missing target that differ only in case, as names Word takes for one", () =>
     inFolder(async (folder) => {
       const file = await wordWith(folder, said("本文"), {
         "word/_rels/document.xml.rels": relations(
@@ -103,7 +103,7 @@ describe("readDocumentText on a part of the body named by two relationships", ()
         "word/First.xml": emptyPart("styles"),
         "word/first.xml": emptyPart("styles"),
       });
-      await assert.rejects(readDocumentText(file), refusesWith(RIVAL_PARTS_MESSAGE));
+      await assert.rejects(readDocumentText(file), refusesWith(PART_TARGET_MESSAGE));
     }));
   it("reads each kind named once or twice to one part, and kinds that may repeat", () =>
     inFolder(async (folder) => {
@@ -153,17 +153,16 @@ describe("readDocumentText on rival parts mammoth resolves in other ways", () =>
         ),
       );
     }));
-  it("reads relationship files with no root as no relationships", () =>
+  it("refuses relationship files with no plain root, which mammoth reads as none", () =>
     inFolder(async (folder) => {
       const compatibility = "http://schemas.openxmlformats.org/markup-compatibility/2006";
       const rootless = `<mc:AlternateContent xmlns:mc="${compatibility}"><mc:Fallback/></mc:AlternateContent>`;
-      const body = await wordWith(folder, said("本文"), {
-        "word/_rels/document.xml.rels": rootless,
-      });
-      assert.equal(await readDocumentText(body), "本文");
-      // With no link to the body, Word opens nothing where mammoth reads its usual place.
-      const unlinked = await wordWith(folder, said("本文"), { "_rels/.rels": rootless });
-      await assert.rejects(readDocumentText(unlinked), refusesWith(PART_TARGET_MESSAGE));
+      await Promise.all(
+        ["_rels/.rels", "word/_rels/document.xml.rels"].map(async (name) => {
+          const file = await wordWith(folder, said("本文"), { [name]: rootless });
+          await assert.rejects(readDocumentText(file), refusesWith(PART_TARGET_MESSAGE));
+        }),
+      );
     }));
   it("refuses rivals named beside a body kept in another folder, one from the root", () =>
     inFolder(async (folder) => {
