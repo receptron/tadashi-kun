@@ -249,7 +249,7 @@ const packageDigests = async (zip: JSZip): Promise<string[]> =>
     .reduce<Promise<string[]>>(async (found, entry) => {
       const earlier = await found;
       const bytes = await readWordPartBytes(entry);
-      earlier.push(`${entry.name}:${shortDigest(bytes.toString("latin1"))}`);
+      earlier.push(JSON.stringify([entry.name, shortDigest(bytes.toString("latin1"))]));
       return earlier;
     }, Promise.resolve([]));
 

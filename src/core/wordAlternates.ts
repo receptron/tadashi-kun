@@ -45,7 +45,7 @@ const isCopyIdentifier = (key: string): boolean =>
   key === `{${WORD_2010}}textId` ||
   /^(\{[^}]*\})?rsid/.test(key);
 
-export const openToken = (name: XmlName, attributes: Record<string, string>): string => {
+const openToken = (name: XmlName, attributes: Record<string, string>): string => {
   const kept = Object.entries(attributes)
     .filter(([key]) => !isCopyIdentifier(key))
     .sort(([a], [b]) => (a < b ? -1 : 1));

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import JSZip from "jszip";
+import { shortDigest } from "../src/core/sourceChange.js";
 import { readDocument } from "../src/node/readDocument.js";
 import { inFolder, wordWith } from "./wordFiles.js";
 
@@ -44,6 +45,11 @@ describe("readDocument layout records every file in the package of such a file",
       "word/media/a.bin": "A",
       [`word/media/${name}.bin`]: "B",
     })),
+    // One name holding a line break must not read as two files.
+    [
+      { ...LINK, "x/a": "A", "x/b": "Z" },
+      { ...LINK, [`x/a:${shortDigest("A")}\nx/b`]: "Z" },
+    ],
   ];
 
   it("changes with them only when such a paragraph is left", () =>
@@ -72,9 +78,9 @@ describe("readDocument layout records every file in the package of such a file",
       );
       assert.equal(readings[0]?.layout, readings[1]?.layout);
       const lines = (readings[0]?.layout ?? "").split("\n");
-      const media = lines.filter((line) => line.startsWith("word/media/"));
+      const media = lines.filter((line) => line.startsWith('["word/media/'));
       assert.deepEqual(
-        media.map((line) => line.split(":")[0]),
+        media.map((line) => line.split('"')[1]),
         ["word/media/a.bin", "word/media/b.bin"],
       );
     }));
