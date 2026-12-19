@@ -18,7 +18,7 @@ const HEX_RADIX = 16;
 // cyrb53, a 53-bit string hash: it notices edits; it is not meant to resist deliberate collisions.
 type Lanes = { h1: number; h2: number };
 
-// Walked one code point at a time, so a whole Word part is never copied into an array or string.
+// Walked one code point at a time, so no array of a whole Word part's code points is built.
 const mix = (lanes: Lanes, text: string): void => {
   for (const char of text) {
     const code = char.codePointAt(0) ?? 0;

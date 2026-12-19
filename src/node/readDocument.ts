@@ -249,7 +249,8 @@ const packageDigests = async (zip: JSZip): Promise<string[]> =>
     .reduce<Promise<string[]>>(async (found, entry) => {
       const earlier = await found;
       const bytes = await readWordPartBytes(entry);
-      return [...earlier, `${entry.name}:${shortDigest(bytes.toString("latin1"))}`];
+      earlier.push(`${entry.name}:${shortDigest(bytes.toString("latin1"))}`);
+      return earlier;
     }, Promise.resolve([]));
 
 const checkWordParts = async (bytes: Uint8Array): Promise<PartCheck> => {
@@ -314,8 +315,8 @@ const wordHtml = (bytes: Uint8Array, forLayout: boolean) =>
   );
 
 // mammoth drops a deleted-mark paragraph no plain paragraph follows, where Word may still show an
-// empty line. Where and as what it shows depends on every part mammoth reads, and the parsed tree
-// drops or folds some of their text, so each such part's whole text joins the layout.
+// empty line. Where and as what it shows can depend on any file in the package, so the name and a
+// digest of the bytes of each one join the layout.
 const withUnmergedMarks = (layout: string, marks: string[], digests: string[]): string =>
   marks.length === 0
     ? layout
