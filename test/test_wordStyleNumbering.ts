@@ -56,15 +56,18 @@ const shape = (body: string, styles: string, numbering = list()): Shape => ({
   numbering,
 });
 
-const differs = async ({ body, styles, numbering }: Shape): Promise<boolean> => {
+const STRICT = "http://purl.oclc.org/ooxml/wordprocessingml/main";
+
+const differsIn = (main: string) => async (shape: Shape) => {
+  const { body, styles, numbering } = shape;
   const story = await readWordTree(
-    `<w:document xmlns:w="${MAIN}"><w:body>${body}</w:body></w:document>`,
+    `<w:document xmlns:w="${main}"><w:body>${body}</w:body></w:document>`,
   );
   const styleTree = await readWordTree(
-    `<w:styles xmlns:w="${MAIN}" xmlns:x="${FOREIGN}">${styles}</w:styles>`,
+    `<w:styles xmlns:w="${main}" xmlns:x="${FOREIGN}">${styles}</w:styles>`,
   );
   const numberingTree = await readWordTree(
-    `<w:numbering xmlns:w="${MAIN}">${numbering}</w:numbering>`,
+    `<w:numbering xmlns:w="${main}">${numbering}</w:numbering>`,
   );
   return hasStyleNumberingDifference({
     paragraphs: paragraphNumberings(story),
@@ -73,6 +76,7 @@ const differs = async ({ body, styles, numbering }: Shape): Promise<boolean> => 
     defaultsNumbered: defaultsNumbered(styleTree),
   });
 };
+const differs = differsIn(MAIN);
 
 const DEFAULT = ' w:type="paragraph" w:default="1"';
 const DEFAULTS_NUMBERED = `<w:docDefaults><w:pPrDefault><w:pPr>${numPr("1", "0")}</w:pPr></w:pPrDefault></w:docDefaults>`;
@@ -412,6 +416,14 @@ describe("hasStyleNumberingDifference", () => {
       found,
       ALIKE.map(() => false),
     );
+  });
+
+  it("reads the strict namespace the same way", async () => {
+    const strict = differsIn(STRICT);
+    assert.deepEqual(await Promise.all([...DIFFERENT, ...ALIKE].map(strict)), [
+      ...DIFFERENT.map(() => true),
+      ...ALIKE.map(() => false),
+    ]);
   });
 
   it("reads nothing from an absent numbering part", () => {

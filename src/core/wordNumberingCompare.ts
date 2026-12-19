@@ -3,7 +3,7 @@ import { reservedStyleType } from "./wordReservedStyleNames.js";
 import { MISSING_VALUE, type ParagraphNumbering, type StyleEntry } from "./wordStyleNumbering.js";
 
 export const STYLE_NUMBERING_MESSAGE =
-  "Word ファイルの中に、スタイルに付けた番号（見出しの自動番号など）を、ただし君が Word と同じ番号として読めるか確かめられない段落があります。番号の付け方の設定とスタイルの定義が同じ段を指していないと、番号が抜けたり、違う段の番号に見えたりするためです。PDF かテキストで保存し直してください";
+  "Word ファイルの中に、スタイルに付けた番号（見出しの自動番号など）を、ただし君が Word と同じ種類と段の番号として読めるか確かめられない段落があります。番号の付け方の設定とスタイルの定義が同じ段を指していないと、番号が抜けたり、違う段の番号に見えたりするためです。PDF かテキストで保存し直してください";
 
 export type NumberingFacts = {
   paragraphs: ParagraphNumbering[];
