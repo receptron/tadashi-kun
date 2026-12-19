@@ -137,6 +137,15 @@ const APART: [string, string][] = [
   ),
   both(`<x:held xmlns:x="urn:example">${image("")}</x:held>`),
   inBoxes(VML_FIRST),
+  // Word shows no hidden frame or shape, and mammoth reads them all.
+  [image(' hidden="1" descr="A"', WP, "anchor"), described("A")],
+  [image(' hidden="true" descr="A"'), described("A")],
+  [image(' descr="A"').replace("<wp:inline ", '<wp:inline hidden="on" '), described("A")],
+  [
+    framedBox(inPicture("A")).replace('name="b"/>', 'name="b" hidden="true"/>'),
+    vmlBox(inPicture("A")),
+  ],
+  [vmlShape(' style="width:1pt; visibility: hidden"', '<v:imagedata r:id="rId5"/>'), image("")],
   [framedBox(control(described("A"))), vmlBox(control(described("B")))],
   inBoxes(control("", described("A"))),
   inBoxes(DELETED_MARK),
@@ -171,6 +180,10 @@ const ALIKE: [string, string][] = [
   [SVG_PICTURE, described("A")],
   [LINKED_PICTURE, described("A")],
   inBoxes(VML_LAST),
+  [image(' hidden="0" descr="A"'), described("A")],
+  [image(' hidden="false" descr="A"'), described("A")],
+  [image(' hidden="1"', WP, "inline", UNPICTURED), ""],
+  [vmlShape(' style="visibility:visible"', '<v:imagedata r:id="rId5"/>'), image("")],
   // A deleted or moved-away run shows no picture in either reading.
   ...["del", "moveFrom"].map((revision) =>
     inBoxes(
@@ -294,6 +307,12 @@ describe("hasAlternateImageDifference on shape templates", () => {
       [template('><v:stroke weight="1pt"/></v:shapetype>'), "", filled, false],
       [template(' alt="A"/>'), image(""), typed.replace("#Photo", "#Other"), false],
       [
+        template(' alt="A"/>'),
+        "",
+        `<w:del w:id="1" w:author="a"><w:r>${typed}</w:r></w:del>`,
+        false,
+      ],
+      [
         template('><v:fill r:id="rId5"/></v:shapetype>').replace(' id="Photo"', ""),
         "",
         vmlShape("", ""),
@@ -333,6 +352,56 @@ const READ_ALIKE: [string, string][] = [
     VML_FIRST.replace(/<w:r>(.*?)<\/w:r>/, '<w:del w:id="1" w:author="a"><w:r>$1</w:r></w:del>'),
   ),
 ];
+
+const APART_ALTERNATE = alternate(described("A"), vml(' r:id="rId5"'));
+const DELETED_ROW = (properties: string): string =>
+  `<w:tbl><w:tr><w:trPr>${properties}</w:trPr><w:tc><w:p><w:r>${APART_ALTERNATE}</w:r></w:p></w:tc></w:tr></w:tbl>`;
+// Alternates inside content mammoth drops, and the live forms of the same content.
+const DROPPED: [string, boolean][] = [
+  [`<w:p><w:del w:id="1" w:author="a"><w:r>${APART_ALTERNATE}</w:r></w:del></w:p>`, false],
+  [
+    `<w:p><w:moveFrom w:id="1" w:author="a"><w:r>${APART_ALTERNATE}</w:r></w:moveFrom></w:p>`,
+    false,
+  ],
+  [DELETED_ROW('<w:del w:id="1" w:author="a"/>'), false],
+  [`<w:p><w:ins w:id="1" w:author="a"><w:r>${APART_ALTERNATE}</w:r></w:ins></w:p>`, true],
+  [DELETED_ROW("<w:cantSplit/>"), true],
+];
+
+describe("hasAlternateImageDifference on dropped content", () => {
+  it("skips alternates in deletions, moved-away runs and deleted rows", async () => {
+    const found = await Promise.all(
+      DROPPED.map(async ([inside]) =>
+        hasAlternateImageDifference(
+          await readWordTree(
+            `<w:document xmlns:w="${MAIN}"><w:body>${inside}</w:body></w:document>`,
+          ),
+        ),
+      ),
+    );
+    assert.deepEqual(
+      found,
+      DROPPED.map(([, expected]) => expected),
+    );
+  });
+
+  it("reads a file whose differing alternate sits only in dropped content", async () => {
+    await inFolder(async (folder) => {
+      for (const [inside, refused] of DROPPED) {
+        const path = await wordWith(
+          folder,
+          `<w:p><w:r><w:t>本文</w:t></w:r></w:p>${inside}`,
+          IMAGES,
+        );
+        if (refused)
+          await assert.rejects(readDocument(path), (error: Error) =>
+            error.message.includes(ALTERNATE_STRUCTURE_MESSAGE),
+          );
+        else assert.match((await readDocument(path)).text, /本文/);
+      }
+    });
+  });
+});
 
 describe("readDocument on images in alternate content", () => {
   it("refuses a file whose two branches describe an image apart", async () => {

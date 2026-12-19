@@ -85,13 +85,19 @@ const lastValue = (element: Element, local: string, namespaces: Set<string>): st
 
 const isBlank = (value: string | undefined): boolean => value === undefined || /^\s*$/.test(value);
 
-const isDroppedRevision = (element: Element): boolean =>
-  MAIN_NAMESPACES.has(element.name.namespace) && DROPPED_REVISIONS.has(element.name.local);
+const firstChild = (element: Element, local: string): Element[] =>
+  element.children.filter((child) => is(child, MAIN_NAMESPACES, local)).slice(0, 1);
+
+// Content mammoth drops and Word's final view does not show: revisions and deleted table rows.
+const isDropped = (element: Element): boolean =>
+  (MAIN_NAMESPACES.has(element.name.namespace) && DROPPED_REVISIONS.has(element.name.local)) ||
+  (is(element, MAIN_NAMESPACES, "tr") &&
+    firstChild(element, "trPr").some((properties) => firstChild(properties, "del").length > 0));
 
 const readsChildren = (element: Element): boolean =>
   (MAIN_NAMESPACES.has(element.name.namespace) &&
     READS_ALL.has(element.name.local) &&
-    !isDroppedRevision(element)) ||
+    !isDropped(element)) ||
   (VML_NAMESPACES.has(element.name.namespace) && VML_READS_ALL.has(element.name.local));
 
 const pathBlips = (frame: Element): Element[] =>
@@ -175,7 +181,24 @@ const isPictureLike = (element: Element): boolean =>
   pointsAtFile(element);
 
 const holdsPicture = (element: Element): boolean =>
-  isPictureLike(element) || element.children.some(holdsPicture);
+  !isDropped(element) && (isPictureLike(element) || element.children.some(holdsPicture));
+
+const OFF = new Set(["0", "false", "off"]);
+const isOn = (value: string | undefined): boolean =>
+  !isBlank(value) && !OFF.has((value ?? "").trim().toLowerCase());
+
+// Word does not show a frame marked hidden on itself or on its properties.
+const isHiddenFrame = (frame: Element): boolean =>
+  isOn(lastValue(frame, "hidden", NO_NAMESPACE)) ||
+  frame.children.some(
+    (child) => is(child, DRAWING, "docPr") && isOn(lastValue(child, "hidden", NO_NAMESPACE)),
+  );
+
+const isHiddenShape = (element: Element): boolean =>
+  VML_NAMESPACES.has(element.name.namespace) &&
+  /(?:^|;)\s*visibility\s*:\s*hidden\s*(?:;|$)/i.test(
+    lastValue(element, "style", NO_NAMESPACE) ?? "",
+  );
 
 // A VML image Word shows without a description, the one form mammoth reads alike.
 const plainImageData = (element: Element): boolean =>
@@ -189,6 +212,7 @@ const frameWordTokens = (frame: Element): Token[] => {
   const readable = new Set(pathBlips(frame).filter(hasImageFile));
   const description = frameDescription(frame);
   const walk = (element: Element): Token[] => {
+    if (isDropped(element)) return [];
     if (readable.has(element)) return [description, ...element.children.flatMap(walk)];
     if (is(element, MAIN_NAMESPACES, "txbxContent")) return element.children.flatMap(wordTokens);
     const link = DRAWING_MAIN.has(element.name.namespace) && PICTURE_LINKS.has(element.name.local);
@@ -219,8 +243,10 @@ const controlWordTokens = (control: Element): Token[] => {
 
 // The pictures Word may show under this element, or UNREAD where it is not known how.
 const wordTokens = (element: Element): Token[] => {
+  if (isDropped(element)) return [];
+  if (isHiddenShape(element) || (isFrame(element) && isHiddenFrame(element)))
+    return holdsPicture(element) ? [UNREAD] : [];
   if (isFrame(element)) return frameWordTokens(element);
-  if (isDroppedRevision(element)) return [];
   if (is(element, MAIN_NAMESPACES, "sdt")) return controlWordTokens(element);
   if (is(element, MAIN_NAMESPACES, "p") && hasDeletedMark(element) && holdsPicture(element))
     return [UNREAD];
@@ -255,6 +281,9 @@ const descendants = (element: Element): Element[] => [
   ...element.children.flatMap(descendants),
 ];
 
+const liveDescendants = (element: Element): Element[] =>
+  isDropped(element) ? [] : [element, ...element.children.flatMap(liveDescendants)];
+
 // VML shape templates, by id, that give a shape using them a picture or a description.
 type Templates = { pictured: Set<string>; described: Set<string> };
 
@@ -283,13 +312,14 @@ const inheritsPicture = (shape: Element, templates: Templates): boolean => {
 
 const alternateUsesTemplate = (alternate: Element, templates: Templates): boolean =>
   branches(alternate).some((branch) =>
-    descendants(branch).some((shape) => inheritsPicture(shape, templates)),
+    liveDescendants(branch).some((shape) => inheritsPicture(shape, templates)),
   );
 
 const differs = (element: Element, templates: Templates): boolean =>
-  (is(element, COMPATIBILITY, "AlternateContent") &&
+  !isDropped(element) &&
+  ((is(element, COMPATIBILITY, "AlternateContent") &&
     (alternateDiffers(element) || alternateUsesTemplate(element, templates))) ||
-  element.children.some((child) => differs(child, templates));
+    element.children.some((child) => differs(child, templates)));
 
 export const hasAlternateImageDifference = (tree: unknown): boolean =>
   asElement(tree).some((root) => differs(root, shapeTemplates(root)));
