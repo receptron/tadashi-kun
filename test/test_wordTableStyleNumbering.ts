@@ -38,6 +38,8 @@ const NUMBERED_FORMS = [
   tableStyle(`<w:name w:val="Table Grid"/><w:pPr>${NUMBERING}</w:pPr>`, "paragraph"),
   tableStyle(`<w:pPr>${NUMBERING}</w:pPr><w:name w:val=" table grid "/>`, "character"),
   `<w:style w:styleId="T"><w:name w:val="Table Grid"/><w:pPr>${NUMBERING}</w:pPr></w:style>`,
+  // The declared table type counts on its own, under a name Word keeps for another type.
+  tableStyle(`<w:name w:val="heading 1"/><w:pPr>${NUMBERING}</w:pPr>`),
   // A numbered style counts though a plain one follows it.
   tableStyle(`<w:name w:val="Base"/><w:pPr>${NUMBERING}</w:pPr>`) +
     '<w:style w:type="table" w:styleId="U"><w:basedOn w:val="T"/></w:style>',
@@ -56,6 +58,7 @@ const PLAIN_FORMS = [
   tableStyle("") + tableStyle(`<w:pPr>${NUMBERING}</w:pPr>`, "paragraph"),
   tableStyle(`<w:name w:val="My Grid"/><w:pPr>${NUMBERING}</w:pPr>`, "paragraph"),
   tableStyle('<w:name w:val="Table Grid"/>', "paragraph"),
+  tableStyle(`<w:name w:val="heading 1"/><w:pPr>${NUMBERING}</w:pPr>`, "paragraph"),
   tableStyle('<w:name w:val="Table Grid"/>') +
     tableStyle(`<w:pPr>${NUMBERING}</w:pPr>`, "paragraph"),
 ];
