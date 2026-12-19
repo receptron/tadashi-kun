@@ -253,6 +253,8 @@ const ALIKE: Shape[] = [
   shape(styled("S"), titled("S", "heading 1", `<w:pPr>${numPr("1")}</w:pPr>`), list("S")),
   shape(styled("S"), titled("S", "Heading 2 custom", `<w:pPr>${numPr("1")}</w:pPr>`), list("S")),
   shape(styled("X"), style("N", "", DEFAULT)),
+  // A paragraph that names a style Word surely has does not take the default style.
+  shape(styled("S"), style("S", "") + style("N", `<w:pPr>${numPr("1", "0")}</w:pPr>`, DEFAULT)),
   shape(
     styled("S"),
     style("S", "", ' w:type="character"') + style("S", "") + style("N", "", DEFAULT),

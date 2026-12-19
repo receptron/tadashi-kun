@@ -1,7 +1,7 @@
 import { MARKUP_COMPATIBILITY, walkXmlTree, xmlName } from "./wordXmlTree.js";
 
 export const SETTINGS_ALTERNATE_MESSAGE =
-  "Word ファイルの書式や番号の付け方の設定の中に、互換のための書き分け（代替の内容）があり、ただし君は Word と同じように読めません。Word で開いて保存し直してから使ってください";
+  "Word ファイルの書式や番号の付け方の設定の中に、互換のための書き分け（代替の内容や、Word だけが中まで読む囲み）があり、ただし君は Word と同じように読めません。Word で開いて保存し直してから使ってください";
 
 // Word drops what mc:Ignorable names; any other rule, such as ProcessContent, unwraps content only it reads.
 const hasCompatibilityRule = (attributes: Record<string, string>): boolean =>
