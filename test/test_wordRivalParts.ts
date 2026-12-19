@@ -129,7 +129,7 @@ describe("readDocumentText on a part of the body named by two relationships", ()
 
 describe("readDocumentText on rival parts mammoth resolves in other ways", () => {
   const typed = (type: string, target: string | null): string =>
-    `<Relationship Id="rId${target ?? "none"}" Type="${TYPES}${type}"${target === null ? "" : ` Target="${target}"`}/>`;
+    `<Relationship Id="rId${(target ?? "none").replace(/[^A-Za-z0-9]/g, "_")}" Type="${TYPES}${type}"${target === null ? "" : ` Target="${target}"`}/>`;
   const relationsOf = (entries: string[]): string =>
     `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${entries.join("")}</Relationships>`;
   it("refuses a target left out, which names the body's folder, beside a real part", () =>
