@@ -38,10 +38,16 @@ const NUMBERED_FORMS = [
   tableStyle(`<w:name w:val="Table Grid"/><w:pPr>${NUMBERING}</w:pPr>`, "paragraph"),
   tableStyle(`<w:pPr>${NUMBERING}</w:pPr><w:name w:val=" table grid "/>`, "character"),
   `<w:style w:styleId="T"><w:name w:val="Table Grid"/><w:pPr>${NUMBERING}</w:pPr></w:style>`,
+  // A numbered style counts though a plain one follows it.
+  tableStyle(`<w:name w:val="Base"/><w:pPr>${NUMBERING}</w:pPr>`) +
+    '<w:style w:type="table" w:styleId="U"><w:basedOn w:val="T"/></w:style>',
 ];
 const PLAIN_FORMS = [
   "",
   tableStyle('<w:pPr><w:jc w:val="center"/></w:pPr>'),
+  tableStyle(
+    '<w:tblStylePr w:type="firstRow"><w:pPr><w:jc w:val="center"/></w:pPr></w:tblStylePr>',
+  ),
   tableStyle(`<w:pPr>${NUMBERING}</w:pPr>`, "paragraph"),
   tableStyle(`<w:rPr>${NUMBERING}</w:rPr>`),
   `<w:docDefaults><w:pPrDefault><w:pPr>${NUMBERING}</w:pPr></w:pPrDefault></w:docDefaults>`,
