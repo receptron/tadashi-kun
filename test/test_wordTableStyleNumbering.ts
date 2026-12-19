@@ -34,6 +34,10 @@ const NUMBERED_FORMS = [
   tableStyle(`<w:name><w:style w:type="paragraph"/></w:name><w:pPr>${NUMBERING}</w:pPr>`),
   // Each style's own type decides, whichever comes first.
   tableStyle("", "paragraph") + tableStyle(`<w:pPr>${NUMBERING}</w:pPr>`),
+  // Word may take a style under a name it keeps for tables as a table style, whatever the type.
+  tableStyle(`<w:name w:val="Table Grid"/><w:pPr>${NUMBERING}</w:pPr>`, "paragraph"),
+  tableStyle(`<w:pPr>${NUMBERING}</w:pPr><w:name w:val=" table grid "/>`, "character"),
+  `<w:style w:styleId="T"><w:name w:val="Table Grid"/><w:pPr>${NUMBERING}</w:pPr></w:style>`,
 ];
 const PLAIN_FORMS = [
   "",
@@ -44,6 +48,10 @@ const PLAIN_FORMS = [
   tableStyle(`<w:x><w:pPr>${NUMBERING}</w:pPr></w:x>`),
   tableStyle(`<x:pPr xmlns:x="urn:x">${NUMBERING}</x:pPr>`),
   tableStyle("") + tableStyle(`<w:pPr>${NUMBERING}</w:pPr>`, "paragraph"),
+  tableStyle(`<w:name w:val="My Grid"/><w:pPr>${NUMBERING}</w:pPr>`, "paragraph"),
+  tableStyle('<w:name w:val="Table Grid"/>', "paragraph"),
+  tableStyle('<w:name w:val="Table Grid"/>') +
+    tableStyle(`<w:pPr>${NUMBERING}</w:pPr>`, "paragraph"),
 ];
 
 describe("tableStylesNumbered", () => {
@@ -118,6 +126,16 @@ describe("readDocumentText on numbering from a table style", () => {
         );
         await assert.rejects(readDocumentText(file), refusesWith(TABLE_STYLE_NUMBERING_MESSAGE));
       }
+    }));
+});
+
+describe("readDocumentText on a numbered table style nothing names", () => {
+  it("refuses whatever the table names and however its paragraphs are numbered", () =>
+    inFolder(async (folder) => {
+      const plainU = '<w:style w:type="table" w:styleId="U"/>';
+      const numberedCell = `<w:tbl><w:tblPr><w:tblStyle w:val="U"/></w:tblPr><w:tr><w:tc><w:p><w:pPr>${NUMBERING}</w:pPr><w:r><w:t>出張</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`;
+      const file = await fileWith(folder, numberedCell, plainU + (NUMBERED_FORMS[0] ?? ""));
+      await assert.rejects(readDocumentText(file), refusesWith(TABLE_STYLE_NUMBERING_MESSAGE));
     }));
   it("reports an earlier problem first", () =>
     inFolder(async (folder) => {
