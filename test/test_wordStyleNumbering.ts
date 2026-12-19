@@ -330,6 +330,12 @@ const ALIKE: Shape[] = [
   shape(styled("S"), numbered("S", "1"), list("S")),
   shape(styled("S"), numbered("S", "1", "0"), list("S")),
   shape(styled("S"), numbered("S", "1", "1"), list("", "S")),
+  // The longest id Word keeps and the deepest level both still pass.
+  shape(
+    styled(LONG_ID.slice(1)),
+    numbered(LONG_ID.slice(1), "1", "8"),
+    decimals(level("0", "decimal") + level("8", "decimal", LONG_ID.slice(1))),
+  ),
   shape(styled("S"), numbered("S", "0")),
   shape(styled("S"), numbered("S", "00")),
   shape(paragraph(numPr("1", "1")), ""),
