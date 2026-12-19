@@ -6,7 +6,7 @@ import {
   tableStylesNumbered,
   TABLE_STYLE_NUMBERING_MESSAGE,
 } from "../src/core/wordTableStyleNumbering.js";
-import { STYLE_NUMBERING_MESSAGE } from "../src/core/wordNumberingCompare.js";
+import { NUMBERING_DIFFERENCE_MESSAGE } from "../src/core/wordNumberingCompare.js";
 import { readDocumentText } from "../src/node/readDocument.js";
 import { readWordTree } from "../src/node/wordParts.js";
 import { inFolder, MAIN, refusesWith, wordWith } from "./wordFiles.js";
@@ -156,7 +156,7 @@ describe("readDocumentText on a numbered table style nothing names", () => {
         styledParagraph + table('<w:tblStyle w:val="T"/>'),
         numberedParagraphStyle + (NUMBERED_FORMS[0] ?? ""),
       );
-      await assert.rejects(readDocumentText(file), refusesWith(STYLE_NUMBERING_MESSAGE));
+      await assert.rejects(readDocumentText(file), refusesWith(NUMBERING_DIFFERENCE_MESSAGE));
     }));
   it("reads a document with no table, or tables under a plain table style", () =>
     inFolder(async (folder) => {
