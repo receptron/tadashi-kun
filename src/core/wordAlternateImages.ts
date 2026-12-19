@@ -34,6 +34,8 @@ const NO_NAMESPACE = new Set([""]);
 const FRAMES = new Set(["inline", "anchor"]);
 // Links on a picture, which name a target rather than a picture.
 const PICTURE_LINKS = new Set(["hlinkClick", "hlinkHover"]);
+// The SVG copy Word saves inside a picture, shown in place of that same picture.
+const SVG_COPY = new Set(["http://schemas.microsoft.com/office/drawing/2016/SVG/main"]);
 // Attributes that point at a file outside the part, as a picture's source does.
 const FILE_POINTERS: [string, Set<string>][] = [
   ["src", NO_NAMESPACE],
@@ -54,6 +56,8 @@ const UNREAD = Symbol("unread");
 // A picture by its description; one string is shared by every picture of a frame.
 type Token = string | typeof UNREAD;
 type Element = { name: XmlName; attributes: Record<string, string>; children: Element[] };
+// mammoth moves what a w:pict holds to after the paragraph that holds it.
+type Reading = { inline: Token[]; deferred: Token[] };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
@@ -106,19 +110,51 @@ const frameDescription = (frame: Element): string => {
 const firstFallback = (alternate: Element): Element[] =>
   alternate.children.filter((child) => is(child, COMPATIBILITY, "Fallback")).slice(0, 1);
 
-// The pictures mammoth reads under this element, as its body reader does.
-const mammothTokens = (element: Element): Token[] => {
-  if (isFrame(element)) {
-    const description = frameDescription(element);
-    return pathBlips(element)
+const firstContent = (control: Element): Element[] =>
+  control.children.filter((child) => is(child, MAIN_NAMESPACES, "sdtContent")).slice(0, 1);
+
+const inline = (tokens: Token[]): Reading => ({ inline: tokens, deferred: [] });
+
+const joined = (readings: Reading[]): Reading => ({
+  inline: readings.flatMap((reading) => reading.inline),
+  deferred: readings.flatMap((reading) => reading.deferred),
+});
+
+const frameReading = (frame: Element): Reading => {
+  const description = frameDescription(frame);
+  return inline(
+    pathBlips(frame)
       .filter(hasImageFile)
-      .map(() => description);
-  }
+      .map(() => description),
+  );
+};
+
+const childrenReading = (element: Element): Reading => {
+  const read = joined(element.children.map(mammothReading));
+  if (is(element, MAIN_NAMESPACES, "pict"))
+    return { inline: [], deferred: [...read.deferred, ...read.inline] };
+  if (is(element, MAIN_NAMESPACES, "p")) return inline([...read.inline, ...read.deferred]);
+  return read;
+};
+
+// The pictures mammoth reads under this element, as its body reader does.
+function mammothReading(element: Element): Reading {
+  if (isFrame(element)) return frameReading(element);
   if (is(element, VML_NAMESPACES, "imagedata"))
-    return isBlank(lastValue(element, "id", RELATIONSHIPS)) ? [] : [""];
-  if (is(element, COMPATIBILITY, "AlternateContent"))
-    return firstFallback(element).flatMap((fallback) => fallback.children.flatMap(mammothTokens));
-  return readsChildren(element) ? element.children.flatMap(mammothTokens) : [];
+    return inline(isBlank(lastValue(element, "id", RELATIONSHIPS)) ? [] : [""]);
+  const only = is(element, COMPATIBILITY, "AlternateContent")
+    ? firstFallback(element)
+    : is(element, MAIN_NAMESPACES, "sdt")
+      ? firstContent(element)
+      : undefined;
+  if (only !== undefined)
+    return joined(only.flatMap((child) => child.children.map(mammothReading)));
+  return readsChildren(element) ? childrenReading(element) : inline([]);
+}
+
+const mammothTokens = (alternate: Element): Token[] => {
+  const read = mammothReading(alternate);
+  return [...read.inline, ...read.deferred];
 };
 
 const pointsAtFile = (element: Element): boolean =>
@@ -148,19 +184,40 @@ const frameWordTokens = (frame: Element): Token[] => {
   const readable = new Set(pathBlips(frame).filter(hasImageFile));
   const description = frameDescription(frame);
   const walk = (element: Element): Token[] => {
-    if (readable.has(element)) return [description];
+    if (readable.has(element)) return [description, ...element.children.flatMap(walk)];
     if (is(element, MAIN_NAMESPACES, "txbxContent")) return element.children.flatMap(wordTokens);
-    if (DRAWING_MAIN.has(element.name.namespace) && PICTURE_LINKS.has(element.name.local))
-      return [];
+    const link = DRAWING_MAIN.has(element.name.namespace) && PICTURE_LINKS.has(element.name.local);
+    if (link || is(element, SVG_COPY, "svgBlip")) return element.children.flatMap(walk);
     if (isPictureLike(element)) return [UNREAD];
     return element.children.flatMap(walk);
   };
   return frame.children.flatMap(walk);
 };
 
+// A paragraph whose mark is deleted, which mammoth joins to the next one, as its reader tests it.
+const hasDeletedMark = (paragraph: Element): boolean =>
+  paragraph.children
+    .filter((child) => is(child, MAIN_NAMESPACES, "pPr"))
+    .slice(0, 1)
+    .flatMap((properties) =>
+      properties.children.filter((child) => is(child, MAIN_NAMESPACES, "rPr")).slice(0, 1),
+    )
+    .some((marks) => marks.children.some((child) => is(child, MAIN_NAMESPACES, "del")));
+
+const controlWordTokens = (control: Element): Token[] => {
+  const content = firstContent(control);
+  const rest = control.children.filter((child) => !content.includes(child));
+  return rest.some(holdsPicture)
+    ? [UNREAD]
+    : content.flatMap((child) => child.children.flatMap(wordTokens));
+};
+
 // The pictures Word may show under this element, or UNREAD where it is not known how.
 const wordTokens = (element: Element): Token[] => {
   if (isFrame(element)) return frameWordTokens(element);
+  if (is(element, MAIN_NAMESPACES, "sdt")) return controlWordTokens(element);
+  if (is(element, MAIN_NAMESPACES, "p") && hasDeletedMark(element) && holdsPicture(element))
+    return [UNREAD];
   if (is(element, VML_NAMESPACES, "imagedata")) return plainImageData(element) ? [""] : [UNREAD];
   // A nested alternate is compared on its own as well, so one of its branches stands for all.
   if (is(element, COMPATIBILITY, "AlternateContent")) return branchWordTokens(element)[0] ?? [];
@@ -187,9 +244,46 @@ const alternateDiffers = (alternate: Element): boolean => {
   return branchWordTokens(alternate).some((shown) => !sameTokens(shown, read));
 };
 
-const differs = (element: Element): boolean =>
-  (is(element, COMPATIBILITY, "AlternateContent") && alternateDiffers(element)) ||
-  element.children.some(differs);
+const descendants = (element: Element): Element[] => [
+  element,
+  ...element.children.flatMap(descendants),
+];
+
+// VML shape templates, by id, that give a shape using them a picture or a description.
+type Templates = { pictured: Set<string>; described: Set<string> };
+
+const templateIds = (templates: Element[], test: (template: Element) => boolean): Set<string> =>
+  new Set(templates.filter(test).map((template) => lastValue(template, "id", NO_NAMESPACE) ?? ""));
+
+const shapeTemplates = (root: Element): Templates => {
+  const templates = descendants(root).filter((element) => is(element, VML_NAMESPACES, "shapetype"));
+  return {
+    pictured: templateIds(templates, (template) => template.children.some(holdsPicture)),
+    described: templateIds(
+      templates,
+      (template) => !isBlank(lastValue(template, "alt", NO_NAMESPACE)),
+    ),
+  };
+};
+
+const inheritsPicture = (shape: Element, templates: Templates): boolean => {
+  if (!VML_NAMESPACES.has(shape.name.namespace)) return false;
+  const id = (lastValue(shape, "type", NO_NAMESPACE) ?? "").replace(/^#/, "");
+  if (id === "") return false;
+  return (
+    templates.pictured.has(id) || (templates.described.has(id) && shape.children.some(holdsPicture))
+  );
+};
+
+const alternateUsesTemplate = (alternate: Element, templates: Templates): boolean =>
+  branches(alternate).some((branch) =>
+    descendants(branch).some((shape) => inheritsPicture(shape, templates)),
+  );
+
+const differs = (element: Element, templates: Templates): boolean =>
+  (is(element, COMPATIBILITY, "AlternateContent") &&
+    (alternateDiffers(element) || alternateUsesTemplate(element, templates))) ||
+  element.children.some((child) => differs(child, templates));
 
 export const hasAlternateImageDifference = (tree: unknown): boolean =>
-  asElement(tree).some(differs);
+  asElement(tree).some((root) => differs(root, shapeTemplates(root)));

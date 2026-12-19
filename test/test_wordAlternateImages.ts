@@ -40,13 +40,15 @@ const framedBox = (inside: string): string =>
 const vmlShape = (attributes: string, inside: string): string =>
   `<w:pict><v:rect xmlns:v="${VML}" xmlns:o="${OFFICE}" xmlns:r="${R}"${attributes}>${inside}</v:rect></w:pict>`;
 const both = (form: string): [string, string] => [form, form];
+const SVG_COPY =
+  '<asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId6"/>';
 // A picture with its SVG copy, and one with a link, both as Word saves them.
 const SVG_PICTURE = image(
   ' descr="A"',
   WP,
   "inline",
   graphic(
-    `<pic:pic xmlns:pic="${PIC}"><pic:blipFill><a:blip xmlns:r="${R}" r:embed="rId5"><a:extLst><a:ext><x:svg xmlns:x="urn:example" r:embed="rId6"/></a:ext></a:extLst></a:blip></pic:blipFill></pic:pic>`,
+    `<pic:pic xmlns:pic="${PIC}"><pic:blipFill><a:blip xmlns:r="${R}" r:embed="rId5"><a:extLst><a:ext>${SVG_COPY}</a:ext></a:extLst></a:blip></pic:blipFill></pic:pic>`,
   ),
 );
 const LINKED_PICTURE = `<w:drawing><wp:inline xmlns:wp="${WP}"><wp:docPr id="1" name="p" descr="A"><a:hlinkClick xmlns:a="${A}" xmlns:r="${R}" r:id="rId7"/></wp:docPr>${BLIP}</wp:inline></w:drawing>`;
@@ -67,6 +69,14 @@ const differences = async (pairs: [string, string][]): Promise<boolean[]> =>
   );
 const inPicture = (text: string): string => `<w:p><w:r>${described(text)}</w:r></w:p>`;
 const UNFILED = inPicture("A").replace('r:embed="rId5"', "");
+const inBoxes = (inside: string): [string, string] => [framedBox(inside), vmlBox(inside)];
+// mammoth moves a w:pict's picture after its paragraph; Word shows it in place.
+const VML_FIRST = `<w:p><w:r>${vml(' r:id="rId5"')}</w:r><w:r>${described("A")}</w:r></w:p>`;
+const VML_LAST = `<w:p><w:r>${described("A")}</w:r><w:r>${vml(' r:id="rId5"')}</w:r></w:p>`;
+const control = (...contents: string[]): string =>
+  `<w:p><w:sdt><w:sdtPr><w:picture/></w:sdtPr>${contents.map((inside) => `<w:sdtContent><w:r>${inside}</w:r></w:sdtContent>`).join("")}</w:sdt></w:p>`;
+const DELETED_MARK = `<w:p><w:pPr><w:rPr><w:del w:id="1" w:author="a"/></w:rPr></w:pPr><w:r>${vml(' r:id="rId5"')}</w:r></w:p><w:p><w:r>${described("A")}</w:r></w:p>`;
+const IMAGE_DATA_B = `<v:imagedata xmlns:v="${VML}" xmlns:o="${OFFICE}" xmlns:r="${R}" r:id="rId5" o:title="B"/>`;
 
 const APART: [string, string][] = [
   [described("A"), described("B")],
@@ -126,6 +136,22 @@ const APART: [string, string][] = [
     vmlShape("", '<v:imagedata r:id="rId5"><v:imagedata r:id="rId5" o:title="A"/></v:imagedata>'),
   ),
   both(`<x:held xmlns:x="urn:example">${image("")}</x:held>`),
+  inBoxes(VML_FIRST),
+  [framedBox(control(described("A"))), vmlBox(control(described("B")))],
+  both(framedBox(control("", described("A")))),
+  both(framedBox(DELETED_MARK)),
+  [
+    LINKED_PICTURE.replace('r:id="rId7"/>', `r:id="rId7">${IMAGE_DATA_B}</a:hlinkClick>`),
+    described("A"),
+  ],
+  [SVG_PICTURE.replace(SVG_COPY, IMAGE_DATA_B), described("A")],
+  [
+    SVG_PICTURE.replace(
+      SVG_COPY,
+      `<asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main">${IMAGE_DATA_B}</asvg:svgBlip>`,
+    ),
+    described("A"),
+  ],
 ];
 
 const ALIKE: [string, string][] = [
@@ -144,6 +170,9 @@ const ALIKE: [string, string][] = [
   [vmlShape("", '<v:fill color="red"/><v:stroke weight="1pt"/>'), vmlShape("", "")],
   [SVG_PICTURE, described("A")],
   [LINKED_PICTURE, described("A")],
+  inBoxes(VML_LAST),
+  inBoxes(control(described("A"))),
+  inBoxes(DELETED_MARK.replace('<w:pPr><w:rPr><w:del w:id="1" w:author="a"/></w:rPr></w:pPr>', "")),
   [PAIRED, PAIRED],
   [
     described("A"),
@@ -233,14 +262,43 @@ describe("hasAlternateImageDifference on branches and nesting", () => {
   });
 });
 
-describe("readDocument on images in alternate content", () => {
-  const IMAGES = {
-    "word/_rels/document.xml.rels": `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId5" Type="${R}/image" Target="media/p.png"/></Relationships>`,
-    "word/media/p.png": "png",
-  };
-  const body = (choice: string, fallback: string): string =>
-    `<w:p><w:r><w:t>本文</w:t></w:r><w:r>${alternate(choice, fallback)}</w:r></w:p>`;
+describe("hasAlternateImageDifference on shape templates", () => {
+  const template = (inside: string): string =>
+    `<w:p><w:r><w:pict><v:shapetype xmlns:v="${VML}" xmlns:r="${R}" id="Photo"${inside}</w:pict></w:r></w:p>`;
+  const document = (templates: string, choice: string, fallback: string): string =>
+    `<w:document xmlns:w="${MAIN}"><w:body>${templates}<w:p><w:r>${alternate(choice, fallback)}</w:r></w:p></w:body></w:document>`;
+  const typed = vml(' r:id="rId5"', 'v:shape type="#Photo"');
+  const filled = vmlShape(' type="Photo" alt="A"', "");
 
+  it("finds a shape taking a picture or a description from its template", async () => {
+    const cases: [string, string, string, boolean][] = [
+      [template(' alt="A"/>'), image(""), typed, true],
+      [template("/>"), image(""), typed, false],
+      [template(' alt="A"/>'), "", vmlShape(' type="#Photo"', ""), false],
+      [template('><v:fill type="frame" r:id="rId5"/></v:shapetype>'), "", filled, true],
+      [template('><v:stroke weight="1pt"/></v:shapetype>'), "", filled, false],
+      [template(' alt="A"/>'), image(""), typed.replace("#Photo", "#Other"), false],
+    ];
+    const found = await Promise.all(
+      cases.map(async ([templates, choice, fallback]) =>
+        hasAlternateImageDifference(await readWordTree(document(templates, choice, fallback))),
+      ),
+    );
+    assert.deepEqual(
+      found,
+      cases.map(([, , , expected]) => expected),
+    );
+  });
+});
+
+const IMAGES = {
+  "word/_rels/document.xml.rels": `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId5" Type="${R}/image" Target="media/p.png"/></Relationships>`,
+  "word/media/p.png": "png",
+};
+const body = (choice: string, fallback: string): string =>
+  `<w:p><w:r><w:t>本文</w:t></w:r><w:r>${alternate(choice, fallback)}</w:r></w:p>`;
+
+describe("readDocument on images in alternate content", () => {
   it("refuses a file whose two branches describe an image apart", async () => {
     await inFolder(async (folder) => {
       const path = await wordWith(folder, body(described("A"), described("B")), IMAGES);
@@ -273,21 +331,29 @@ describe("readDocument on images in alternate content", () => {
     await inFolder(async (folder) => {
       const pairs = [
         [described("A"), described("A")],
-        [framedBox(inPicture("A")), vmlBox(inPicture("A"))],
+        inBoxes(inPicture("A")),
+        inBoxes(control(described("A"))),
       ];
       for (const [choice, fallback] of pairs) {
         const path = await wordWith(folder, body(choice ?? "", fallback ?? ""), IMAGES);
-        assert.equal((await readDocument(path)).text, "本文");
+        const reading = await readDocument(path);
+        assert.equal(reading.text, "本文");
+        assert.match(reading.layout ?? "", /alt="A"/);
       }
     });
   });
 
-  it("refuses a text box whose fallback picture names no file", async () => {
+  it("refuses a text box whose fallback picture names no file, or moves a picture", async () => {
     await inFolder(async (folder) => {
-      const path = await wordWith(folder, body(framedBox(inPicture("A")), vmlBox(UNFILED)), IMAGES);
-      await assert.rejects(readDocument(path), (error: Error) =>
-        error.message.includes(ALTERNATE_STRUCTURE_MESSAGE),
-      );
+      for (const [choice, fallback] of [
+        [framedBox(inPicture("A")), vmlBox(UNFILED)],
+        inBoxes(VML_FIRST),
+      ]) {
+        const path = await wordWith(folder, body(choice ?? "", fallback ?? ""), IMAGES);
+        await assert.rejects(readDocument(path), (error: Error) =>
+          error.message.includes(ALTERNATE_STRUCTURE_MESSAGE),
+        );
+      }
     });
   });
 });
