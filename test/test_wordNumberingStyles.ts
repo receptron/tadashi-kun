@@ -80,6 +80,11 @@ const ALIKE = [
   definition("1", linked(0, "decimal") + UNINDEXED_BULLET),
   definition("1", UNINDEXED_BULLET + level(' w:ilvl="0"', "", "")) +
     definition("2", linked(0, "decimal")),
+  // mammoth keeps the last level without an index, though a second one is refused before this.
+  definition(
+    "1",
+    level("", '<w:numFmt w:val="decimal"/>', '<w:pStyle w:val="S"/>') + UNINDEXED_BULLET,
+  ) + definition("2", linked(0, "bullet")),
 ];
 const ELSEWHERE = [
   definition("1", linked(0, "decimal")) +
