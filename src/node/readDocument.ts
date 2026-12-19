@@ -1,4 +1,6 @@
 import { sentences } from "../core/sentences.js";
+import { ATTRIBUTE_TWINS_MESSAGE } from "../core/wordAttributeTwins.js";
+import { partHasAttributeTwins } from "./wordAttributeNames.js";
 import { readFile, stat } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import JSZip from "jszip";
@@ -59,6 +61,7 @@ import { STYLED_SCRIPT_MESSAGE } from "../core/wordStyles.js";
 import { hasUnreadTableException, TABLE_EXCEPTION_MESSAGE } from "../core/wordTableExceptions.js";
 import {
   readWordPart,
+  relationshipsPath,
   readWordTree,
   refuseHeavyParts,
   type WordPartPaths,
@@ -148,6 +151,8 @@ type PartCheck = {
 export const CDATA_MESSAGE =
   "Word ファイルの中に、変換の道具が読み飛ばす書き方（CDATA）の文字があって読めません。Word で開いて保存し直してから使ってください";
 
+const ATTRIBUTE_TWINS: PartCheck = { problem: ATTRIBUTE_TWINS_MESSAGE, checkboxes: NO_CHECKBOXES };
+
 const REPEATED_PROPERTIES: PartCheck = {
   problem: REPEATED_PROPERTIES_MESSAGE,
   checkboxes: NO_CHECKBOXES,
@@ -163,6 +168,7 @@ const storyCheck =
   (role: StoryRole) =>
   async (xml: string): Promise<PartCheck> => {
     const tree = await readWordTree(xml);
+    if (await partHasAttributeTwins(xml)) return ATTRIBUTE_TWINS;
     if (hasRepeatedProperties(tree)) return REPEATED_PROPERTIES;
     if (hasHiddenText(tree)) return { problem: HIDDEN_TEXT_MESSAGE, checkboxes: NO_CHECKBOXES };
     // mammoth's reader drops CDATA text, which Word reads.
@@ -197,6 +203,7 @@ const SETTINGS_ALTERNATE: PartCheck = {
 
 const stylesCheck = async (xml: string): Promise<PartCheck> => {
   const tree = await readWordTree(xml);
+  if (await partHasAttributeTwins(xml)) return ATTRIBUTE_TWINS;
   if (hasSettingsAlternate(tree)) return SETTINGS_ALTERNATE;
   if (hasRepeatedProperties(tree)) return REPEATED_PROPERTIES;
   if (hasHiddenText(tree)) return { problem: HIDDEN_STYLE_MESSAGE, checkboxes: NO_CHECKBOXES };
@@ -208,6 +215,7 @@ const stylesCheck = async (xml: string): Promise<PartCheck> => {
 // mammoth reads list numbering from this part and no text.
 const numberingCheck = async (xml: string): Promise<PartCheck> => {
   const tree = await readWordTree(xml);
+  if (await partHasAttributeTwins(xml)) return ATTRIBUTE_TWINS;
   if (hasSettingsAlternate(tree)) return SETTINGS_ALTERNATE;
   if (hasRepeatedProperties(tree)) return REPEATED_PROPERTIES;
   const problem = hasRepeatedNumbering(tree) ? REPEATED_NUMBERING_MESSAGE : null;
@@ -223,6 +231,21 @@ const partChecks = (paths: WordPartPaths): [string, (xml: string) => Promise<Par
   [paths.styles, stylesCheck],
   [paths.numbering, numberingCheck],
 ];
+
+// mammoth also reads these to find the parts, link targets and file types.
+const PACKAGE_RELATIONSHIPS = "_rels/.rels";
+const metadataPaths = (paths: WordPartPaths): string[] => [
+  "[Content_Types].xml",
+  ...[paths.mainDocument, paths.footnotes, paths.endnotes, paths.comments].map(relationshipsPath),
+];
+
+const metadataHasTwins = async (zip: JSZip, paths: string[]): Promise<boolean> =>
+  paths.reduce<Promise<boolean>>(async (found, path) => {
+    const entry = zip.file(path);
+    return (
+      (await found) || (entry !== null && (await partHasAttributeTwins(await readWordPart(entry))))
+    );
+  }, Promise.resolve(false));
 
 const mergeChecks = (earlier: PartCheck, part: PartCheck): PartCheck => ({
   problem: part.problem,
@@ -245,7 +268,10 @@ const withStyledScripts = (found: PartCheck): PartCheck => {
 const checkWordParts = async (bytes: Uint8Array): Promise<PartCheck> => {
   const zip = await JSZip.loadAsync(bytes);
   await refuseHeavyParts(zip);
-  const checks = partChecks(await wordPartPaths(bytes));
+  if (await metadataHasTwins(zip, [PACKAGE_RELATIONSHIPS])) return ATTRIBUTE_TWINS;
+  const paths = await wordPartPaths(bytes);
+  if (await metadataHasTwins(zip, metadataPaths(paths))) return ATTRIBUTE_TWINS;
+  const checks = partChecks(paths);
   const found = await checks.reduce<Promise<PartCheck>>(
     async (previous, [path, check]) => {
       const earlier = await previous;

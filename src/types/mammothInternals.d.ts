@@ -20,3 +20,7 @@ declare module "mammoth/lib/docx/docx-reader.js" {
 declare module "mammoth/lib/xml/reader.js" {
   export function readString(xml: string, namespaceMap: Record<string, string>): Promise<unknown>;
 }
+
+declare module "mammoth/lib/xml/xmldom.js" {
+  export function parseFromString(xml: string): unknown;
+}

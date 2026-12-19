@@ -38,10 +38,16 @@ const isTargetFinder = (value: unknown): value is TargetFinder =>
   isRecord(value) && typeof value.findTargetsByType === "function";
 
 const PACKAGE_RELATIONS: [string, string] = ["_rels/.rels", ""];
-const partRelations = (part: string): [string, string] => {
-  const { dirname, basename } = splitPath(part);
-  return [joinPath(dirname, "_rels", `${basename}.rels`), dirname];
+// Where mammoth looks for the relationships of a part it reads with a body.
+export const relationshipsPath = (path: string): string => {
+  const { dirname, basename } = splitPath(path);
+  return joinPath(dirname, "_rels", `${basename}.rels`);
 };
+
+const partRelations = (part: string): [string, string] => [
+  relationshipsPath(part),
+  splitPath(part).dirname,
+];
 
 // Resolved as mammoth's findPartPath resolves them, so the paths compared are the ones it opens.
 const targetsOf = async (
