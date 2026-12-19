@@ -115,6 +115,8 @@ const APART: [string, string][] = [
   [vmlShape("", '<v:fill type="frame" r:id="rId5"/>'), vmlShape("", "")],
   [vmlShape("", '<v:image src="media/p.png" alt="A"/>'), vmlShape("", "")],
   [vmlShape("", '<v:stroke o:relid="rId5"/>'), vmlShape("", "")],
+  [vmlShape("", '<v:fill type="frame" o:href="p.png"/>'), vmlShape("", "")],
+  ['<w:pict><x:picture xmlns:x="urn:example" href="p.png"/></w:pict>', ""],
   both(image("", WP, "inline", graphic(picture("")))),
   both(image("", WP, "inline", graphic(picture('r:embed="rId5" rs:embed=""')))),
   both(vml(' r:id="rId5"', 'v:shape alt="A"')),

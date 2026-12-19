@@ -162,8 +162,8 @@ const frameWordTokens = (frame: Element): Token[] => {
 const wordTokens = (element: Element): Token[] => {
   if (isFrame(element)) return frameWordTokens(element);
   if (is(element, VML_NAMESPACES, "imagedata")) return plainImageData(element) ? [""] : [UNREAD];
-  if (is(element, COMPATIBILITY, "AlternateContent"))
-    return alternateDiffers(element) ? [UNREAD] : (branchWordTokens(element)[0] ?? []);
+  // A nested alternate is compared on its own as well, so one of its branches stands for all.
+  if (is(element, COMPATIBILITY, "AlternateContent")) return branchWordTokens(element)[0] ?? [];
   const describedShape =
     VML_NAMESPACES.has(element.name.namespace) && !isBlank(lastValue(element, "alt", NO_NAMESPACE));
   if (describedShape && element.children.some(holdsPicture)) return [UNREAD];
@@ -182,10 +182,10 @@ const branchWordTokens = (alternate: Element): Token[][] =>
 const sameTokens = (left: Token[], right: Token[]): boolean =>
   left.length === right.length && left.every((token, index) => token === right[index]);
 
-function alternateDiffers(alternate: Element): boolean {
+const alternateDiffers = (alternate: Element): boolean => {
   const read = mammothTokens(alternate);
   return branchWordTokens(alternate).some((shown) => !sameTokens(shown, read));
-}
+};
 
 const differs = (element: Element): boolean =>
   (is(element, COMPATIBILITY, "AlternateContent") && alternateDiffers(element)) ||
