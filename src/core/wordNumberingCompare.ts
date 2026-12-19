@@ -239,8 +239,14 @@ const plainLevels = (abstract: AbstractNumbering): boolean => {
 
 // A level links plainly when it names one usable style id or none; mammoth keeps the first value
 // as written, while Word may cut, trim or skip it, so where it points is unknown.
+// mammoth looks a style up in a plain object, where the names every object has answer too, and a
+// link named "__proto__" makes the level itself answer for its own fields.
+const inheritedName = (id: string | undefined): boolean =>
+  id !== undefined && Reflect.has(Object.prototype, id);
+
 const plainLink = (level: NumberingLevel): boolean =>
-  level.styleLinkCount === 0 || (level.styleLinkCount === 1 && isUsableId(level.style));
+  level.styleLinkCount === 0 ||
+  (level.styleLinkCount === 1 && isUsableId(level.style) && !inheritedName(level.style));
 const plainLinks = (numbering: NumberingModel): boolean =>
   [
     ...numbering.abstracts.flatMap((abstract) => abstract.levels),
@@ -316,7 +322,7 @@ const paragraphReadsAlike = (context: Context, paragraph: ParagraphNumbering): b
   const { numId, ilvl } = paragraph;
   if (numId === MISSING_VALUE || ilvl === MISSING_VALUE) return false;
   if (numId !== undefined && ilvl !== undefined) return directReadsAlike(context, paragraph, ilvl);
-  if (context.stylesUnclear || context.linksUnclear) return false;
+  if (inheritedName(paragraph.style) || context.stylesUnclear || context.linksUnclear) return false;
   const { links, numbered } = fromStyles(context, paragraph);
   if (numbered.length > 0 || context.facts.defaultsNumbered)
     return plainStyleNumbering(context, paragraph, numbered);

@@ -465,6 +465,28 @@ export const DIRECT_DIFFERENT: Shape[] = [
       '<w:num w:numId="1"><w:abstractNumId w:val="9007199254740993"/></w:num>',
   ),
   shape(paragraph(numPr("1", "0")), "", list().replace('w:numId="1"', 'w:numId=" 1 "')),
+  // A style named as every object is named, or a link named "__proto__", answers mammoth's lookup.
+  ...["toString", "constructor", "valueOf", "__proto__"].map((id) =>
+    shape(styled(id, numPr("1")), style(id, ""), list()),
+  ),
+  ...["level", "isOrdered", "paragraphStyleId"].map((id) =>
+    shape(styled(id, numPr("1")), style(id, ""), list("__proto__")),
+  ),
+  // A long list spelled with spaces at both ends, on the instance or on the definition.
+  shape(
+    paragraph(numPr("9007199254740993", "0")),
+    "",
+    decimals(level("0", "decimal")).replace('w:numId="1"', 'w:numId=" 9007199254740993 "'),
+  ),
+  shape(
+    paragraph(numPr("1", "0")),
+    "",
+    definition("9007199254740993", level("0", "decimal")) +
+      definition(" 9007199254740993 ", level("0", "bullet")) +
+      '<w:num w:numId="1"><w:abstractNumId w:val="9007199254740993"/></w:num>',
+  ),
+  // Zero with no level: mammoth first takes the level linked to the style.
+  shape(styled("S", numPr("0")), numbered("S", "1"), list("S")),
   // A paragraph naming a style Word may not apply as written can take the numbered default.
   shape(styled("C"), style("C", "", ' w:type="character"') + NUMBERED_DEFAULT),
   shape(styled("C"), titled("C", "Book Title", "") + NUMBERED_DEFAULT),
@@ -492,6 +514,7 @@ export const DIRECT_ALIKE: Shape[] = [
     shape(styled("S"), numbered("S", "1"), decimals(level("0", format, "S"))),
   ]),
   shape(styled("S", numPr("0", "0")), numbered("S", "1"), list("S")),
+  shape(styled("toString", numPr("1", "0")), style("toString", ""), list()),
   // A level of no list is read by neither, whatever it says.
   shape(paragraph(numPr("7", "bogus")), ""),
   shape(paragraph(numPr("0", "256")), ""),
