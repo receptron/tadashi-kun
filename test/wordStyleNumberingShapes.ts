@@ -68,6 +68,17 @@ export const DIFFERENT: Shape[] = [
   ].map((link) =>
     shape(styled("S"), numbered("S", "1"), list("S", "T").replace('<w:pStyle w:val="T"/>', link)),
   ),
+  // The same holds for a level in an override, even on a list no paragraph uses.
+  shape(
+    styled("S"),
+    numbered("S", "1"),
+    list("S") +
+      instance(
+        "2",
+        "1",
+        '<w:lvlOverride w:ilvl="1"><w:lvl w:ilvl="1"><w:pStyle w:val="A B"/></w:lvl></w:lvlOverride>',
+      ),
+  ),
   // mammoth keeps a level without an index as "0" when no other is written "0" exactly.
   shape(
     styled("S"),
