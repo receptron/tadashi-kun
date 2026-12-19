@@ -6,7 +6,11 @@ import {
   STYLE_NUMBERING_MESSAGE,
 } from "../src/core/wordNumberingCompare.js";
 import { EMPTY_NUMBERING, numberingModel } from "../src/core/wordNumberingModel.js";
-import { paragraphNumberings, styleEntries } from "../src/core/wordStyleNumbering.js";
+import {
+  defaultsNumbered,
+  paragraphNumberings,
+  styleEntries,
+} from "../src/core/wordStyleNumbering.js";
 import { readDocumentText } from "../src/node/readDocument.js";
 import { readWordTree } from "../src/node/wordParts.js";
 import { inFolder, MAIN, refusesWith, wordWith } from "./wordFiles.js";
@@ -60,100 +64,102 @@ const differs = async ({ body, styles, numbering }: Shape): Promise<boolean> => 
     paragraphs: paragraphNumberings(story),
     styles: styleEntries(styleTree),
     numbering: numberingModel(numberingTree),
+    defaultsNumbered: defaultsNumbered(styleTree),
   });
 };
+
+const DEFAULT = ' w:type="paragraph" w:default="1"';
+const DEFAULTS_NUMBERED = `<w:docDefaults><w:pPrDefault><w:pPr>${numPr("1", "0")}</w:pPr></w:pPrDefault></w:docDefaults>`;
+const decimals = (inside: string): string => definition("1", inside) + instance("1", "1");
+const linkedTwice =
+  definition("1", level("0", "decimal", "S")) +
+  definition("2", level("0", "decimal", "S")) +
+  instance("1", "1");
+const overridden = (inside: string): string =>
+  definition("1", level("0", "decimal", "S")) + instance("1", "1", inside);
 
 const DIFFERENT: Shape[] = [
   shape(styled("S"), numbered("S", "1")),
   shape(styled("S"), numbered("S", "1", "1"), list("S")),
   shape(styled("S"), numbered("S", "1"), list("", "S")),
-  shape(
-    paragraph(""),
-    style("N", `<w:pPr>${numPr("1", "0")}</w:pPr>`, ' w:type="paragraph" w:default="1"'),
-  ),
-  shape(styled("S"), basedOn("S", "B") + numbered("B", "1", "0")),
+  shape(paragraph(""), style("N", `<w:pPr>${numPr("1", "0")}</w:pPr>`, DEFAULT)),
+  shape(styled("X"), style("N", `<w:pPr>${numPr("1", "0")}</w:pPr>`, DEFAULT), list("X")),
+  shape(styled("S"), basedOn("S", "B") + numbered("B", "1", "0"), list("S")),
+  shape(styled("S"), numbered("S", undefined, "1", '<w:basedOn w:val="B"/>') + numbered("B", "1")),
   shape(styled("S", numPr(undefined, "1")), numbered("S", "1"), list("S")),
-  shape(styled("S"), style("S", `<w:pPr>${numPr("1", "0")}</w:pPr>`, "")),
-  shape(styled("A"), basedOn("A", "B") + basedOn("B", "A")),
-  shape(styled("S"), style("S", '<w:basedOn w:val="B"/><w:basedOn w:val="C"/>')),
+  shape(styled("S", numPr("1")), "", list("S")),
+  shape(styled("S"), style("S", ""), list("S")),
+  shape(styled("S"), numbered("S", "1", "0") + style("S", ""), list("S")),
+  shape(styled("S"), numbered("S", "0"), list("S")),
+  shape(styled("S"), numbered("S", "01"), list("S")),
+  shape(styled("S"), numbered("S", "1", "00"), list("S")),
+  shape(styled("S"), numbered("S", "1"), list("S") + instance("01", "1")),
   shape(
-    paragraph(numPr("1", "0")),
-    "",
-    definition("1", level("0", "decimal")) +
-      instance("1", "1", `<w:lvlOverride w:ilvl="0">${level("0", "bullet")}</w:lvlOverride>`),
-  ),
-  shape(
-    paragraph(numPr("1", "0")),
-    "",
-    definition("1", level("0", "decimal")) +
-      instance("1", "1", '<w:lvlOverride w:ilvl="0"><w:lvl w:ilvl="0"/></w:lvlOverride>'),
+    styled("S"),
+    numbered("S", "1"),
+    definition("1", level("0", "decimal", "S")) + '<w:num w:numId="1"/>',
   ),
   shape(
     styled("S"),
     numbered("S", "1"),
-    definition("1", '<w:lvl><w:numFmt w:val="decimal"/></w:lvl>') + instance("1", "1"),
+    list("S").replace('w:abstractNumId w:val="1"', 'w:abstractNumId w:val="01"'),
+  ),
+  shape(styled("S"), numbered("S", "1"), linkedTwice),
+  shape(
+    styled("S"),
+    numbered("S", "1"),
+    definition("1", level("0", "decimal")) +
+      definition("2", level("0", "decimal", "S")) +
+      instance("1", "1"),
+  ),
+  shape(styled("S"), numbered("S", "1"), decimals(level("0", "none", "S"))),
+  shape(
+    styled("S"),
+    numbered("S", "1"),
+    decimals(level("0", "decimal", "S") + level("00", "bullet")),
   ),
   shape(
     styled("S"),
     numbered("S", "1"),
-    definition("1", '<w:numStyleLink w:val="L"/>') + instance("1", "1"),
+    decimals(level("0", "decimal", "S") + '<w:lvl><w:numFmt w:val="bullet"/></w:lvl>'),
   ),
-  shape(styled("S"), numbered("S", "1", "0") + style("S", "")),
   shape(
     styled("S"),
-    numbered("S", "1", "1"),
-    definition("1", level("0", "decimal", "S") + level("1", "decimal")) + instance("1", "1"),
+    numbered("S", "1"),
+    decimals('<w:numStyleLink w:val="L"/>' + level("0", "decimal", "S")),
   ),
   shape(
-    paragraph(numPr("1", "0")),
-    style("L", `<w:pPr>${numPr("1")}</w:pPr>`, ' w:type="numbering"'),
-    definition("1", '<w:numStyleLink w:val="L"/>') + instance("1", "1"),
+    styled("S"),
+    numbered("S", "1"),
+    overridden(`<w:lvlOverride w:ilvl="0">${level("0", "bullet")}</w:lvlOverride>`),
   ),
+  shape(styled("S"), numbered("S", "1") + DEFAULTS_NUMBERED, list("S")),
+  shape(paragraph(""), DEFAULTS_NUMBERED),
 ];
 
 const ALIKE: Shape[] = [
   shape(paragraph(""), ""),
   shape(styled("S"), numbered("S", "1", "0"), list("S")),
   shape(styled("S"), numbered("S", "1"), list("S")),
+  shape(styled("S"), numbered("S", "1", "1"), list("", "S")),
   shape(styled("S"), numbered("S", "0")),
   shape(paragraph(numPr("1", "1")), ""),
+  shape(paragraph(numPr("1")), ""),
+  shape(paragraph(numPr(undefined, "1")), ""),
+  shape(styled("S", numPr("1", "0")), numbered("S", "1"), list("", "S")),
+  shape(styled("A", numPr("1", "0")), basedOn("A", "B") + basedOn("B", "A")),
+  shape(styled("A"), basedOn("A", "B") + basedOn("B", "A")),
+  shape(styled("S"), basedOn("S", "X")),
   shape(styled("S"), style("S", "") + style("S", "")),
   shape(styled("S"), style("S", `<w:pPr>${numPr("1", "0")}</w:pPr>`, ' w:type="character"')),
   shape(styled("S"), style("S", `<w:rPr>${numPr("1", "0")}</w:rPr>`)),
   shape(styled("S"), style("S", '<w:pPr><x:numPr><x:numId x:val="1"/></x:numPr></w:pPr>')),
-  shape(styled("A", numPr("1", "0")), basedOn("A", "B") + basedOn("B", "A")),
-  shape(
-    paragraph(numPr("2", "0")),
-    style("L", `<w:pPr>${numPr("1")}</w:pPr>`, ' w:type="numbering"'),
-    list() + definition("2", '<w:numStyleLink w:val="L"/>') + instance("2", "2"),
-  ),
-  shape(styled("S"), basedOn("S", "B") + numbered("B", "1", "0"), list("S")),
-  shape(paragraph(numPr("1")), ""),
-  shape(styled("S"), basedOn("S", "X")),
-  shape(styled("S"), numbered("S", "0"), list() + instance("0", "1")),
-  // mammoth drops a level without an index where one says "0", and Word does not read it either.
-  shape(
-    styled("S", numPr("2")),
-    "",
-    definition(
-      "1",
-      level("0", "decimal", "T") + '<w:lvl><w:numFmt w:val="bullet"/><w:pStyle w:val="S"/></w:lvl>',
-    ) +
-      definition("2", level("0", "decimal")) +
-      instance("2", "2"),
-  ),
+  shape(styled("S"), style("S", `<w:pPr>${numPr("1", "0")}</w:pPr>`, ""), list("S")),
+  shape(styled("S"), basedOn("S", "B") + style("B", ""), list("T")),
   shape(
     styled("S"),
-    numbered("S", "2", "0"),
-    definition("1", '<w:lvl><w:numFmt w:val="decimal"/><w:pStyle w:val="S"/></w:lvl>') +
-      definition("2", level("0", "decimal")) +
-      instance("2", "2"),
-  ),
-  shape(
-    styled("S"),
-    numbered("S", "1", "01"),
-    definition("1", level("1", "decimal", "S")) +
-      instance("1", "1", `<w:lvlOverride w:ilvl="1">${level("1", "decimal")}</w:lvlOverride>`),
+    numbered("S", "1"),
+    overridden('<w:lvlOverride w:ilvl="0"><w:startOverride w:val="3"/></w:lvlOverride>'),
   ),
 ];
 
@@ -176,7 +182,12 @@ describe("hasStyleNumberingDifference", () => {
 
   it("reads nothing from an absent numbering part", () => {
     assert.equal(
-      hasStyleNumberingDifference({ paragraphs: [], styles: [], numbering: EMPTY_NUMBERING }),
+      hasStyleNumberingDifference({
+        paragraphs: [],
+        styles: [],
+        numbering: EMPTY_NUMBERING,
+        defaultsNumbered: false,
+      }),
       false,
     );
   });
@@ -261,14 +272,14 @@ describe("the parts read for numbering", () => {
         {
           id: "1",
           styleLink: "L",
-          levels: [{ index: "0", ordered: false, formatted: true, style: "S" }],
+          levels: [{ index: "0", ordered: false, format: "bullet", style: "S" }],
         },
       ],
       instances: [
         {
           id: "1",
           abstractId: "1",
-          overrides: [{ index: "2", ordered: true, formatted: false, style: undefined }],
+          overrides: [{ index: "2", ordered: true, format: undefined, style: undefined }],
         },
       ],
     });

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import mammoth from "mammoth";
 import { hasMixedStyleLevels, NUMBERING_STYLE_MESSAGE } from "../src/core/wordNumberingStyles.js";
+import { STYLE_NUMBERING_MESSAGE } from "../src/core/wordNumberingCompare.js";
 import { readDocumentText } from "../src/node/readDocument.js";
 import { readWordTree } from "../src/node/wordParts.js";
 import { inFolder, MAIN, refusesWith, wordWith } from "./wordFiles.js";
@@ -195,9 +196,10 @@ describe("readDocument on a style linked from two numberings", () => {
       );
     }));
 
-  it("reads one where either link gives the same list", () =>
+  // A style linked twice is still refused, by the check on what the style itself numbers.
+  it("leaves one where either link gives the same list to the style check", () =>
     inFolder(async (folder) => {
       const file = await wordFile(folder, intact("01", "decimal") + intact("02", "lowerLetter"));
-      assert.match(await readDocumentText(file), /出張/);
+      await assert.rejects(readDocumentText(file), refusesWith(STYLE_NUMBERING_MESSAGE));
     }));
 });

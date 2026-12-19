@@ -5,7 +5,7 @@ import { MAIN_NAMESPACES, walkXmlTree, type XmlName } from "./wordXmlTree.js";
 export type NumberingLevel = {
   index: string | undefined;
   ordered: boolean;
-  formatted: boolean;
+  format: string | undefined;
   style: string | undefined;
 };
 export type AbstractNumbering = {
@@ -111,7 +111,7 @@ const onClose = (scan: Scan): void => {
     level.into.push({
       index: level.index,
       ordered: level.formats[0] !== BULLET,
-      formatted: level.formats[0] !== undefined,
+      format: level.formats[0],
       style: level.styles[0],
     });
     scan.level = undefined;

@@ -71,6 +71,7 @@ import {
   numberingModel,
 } from "../core/wordNumberingModel.js";
 import {
+  defaultsNumbered,
   paragraphNumberings,
   type ParagraphNumbering,
   type StyleEntry,
@@ -171,6 +172,7 @@ type PartCheck = {
   // What decides each paragraph's numbering: the paragraphs, the styles and the numbering part.
   paragraphNumberings?: ParagraphNumbering[];
   styleEntries?: StyleEntry[];
+  defaultsNumbered?: boolean;
   numbering?: NumberingModel;
 };
 
@@ -244,6 +246,7 @@ const stylesCheck = async (xml: string): Promise<PartCheck> => {
     checkboxes: NO_CHECKBOXES,
     scriptedStyles: scripts.characterStyles,
     styleEntries: styleEntries(tree),
+    defaultsNumbered: defaultsNumbered(tree),
   };
 };
 
@@ -299,17 +302,20 @@ const mergeChecks = (earlier: PartCheck, part: PartCheck): PartCheck => ({
     ...(part.paragraphNumberings ?? []),
   ],
   styleEntries: [...(earlier.styleEntries ?? []), ...(part.styleEntries ?? [])],
+  defaultsNumbered: earlier.defaultsNumbered === true || part.defaultsNumbered === true,
   numbering: part.numbering ?? earlier.numbering ?? EMPTY_NUMBERING,
 });
 
 // Word numbers a paragraph from its style too, which mammoth reads only through the numbering part.
 const withStyleNumbering = (found: PartCheck): PartCheck => {
+  if (found.problem !== null) return found;
   const differs = hasStyleNumberingDifference({
     paragraphs: found.paragraphNumberings ?? [],
     styles: found.styleEntries ?? [],
     numbering: found.numbering ?? EMPTY_NUMBERING,
+    defaultsNumbered: found.defaultsNumbered === true,
   });
-  return found.problem === null && differs ? { ...found, problem: STYLE_NUMBERING_MESSAGE } : found;
+  return differs ? { ...found, problem: STYLE_NUMBERING_MESSAGE } : found;
 };
 
 // mammoth reads a script only from a run's own formatting, so a styled one would read as plain.

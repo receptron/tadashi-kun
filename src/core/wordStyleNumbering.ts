@@ -108,3 +108,20 @@ export const styleEntries = (styles: unknown): StyleEntry[] => {
     () => undefined,
   );
 };
+
+const DEFAULT_PROPERTIES = "docDefaults>pPrDefault>pPr";
+
+// Word applies numbering in the document's paragraph defaults to every paragraph.
+export const defaultsNumbered = (styles: unknown): boolean => {
+  const scan: Scan<true> = { path: [], open: [], found: [] };
+  const found = walkKeys(
+    styles,
+    scan,
+    (key) => {
+      if (scan.path.slice(1).join(">") === DEFAULT_PROPERTIES && key === "numPr")
+        scan.found.push(true);
+    },
+    () => undefined,
+  );
+  return found.length > 0;
+};

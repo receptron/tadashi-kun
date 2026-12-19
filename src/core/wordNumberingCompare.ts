@@ -1,73 +1,45 @@
 import type { AbstractNumbering, NumberingLevel, NumberingModel } from "./wordNumberingModel.js";
-import type { NumberingRef, ParagraphNumbering, StyleEntry } from "./wordStyleNumbering.js";
+import type { ParagraphNumbering, StyleEntry } from "./wordStyleNumbering.js";
 
 export const STYLE_NUMBERING_MESSAGE =
-  "Word ファイルの中に、スタイルに付けた番号（見出しの番号など）を、ただし君が Word と同じ番号として読めない段落があります。番号を付ける設定の書き方によって、ただし君には番号の付かない段落や、違う段の番号に見えるためです。PDF かテキストで保存し直してください";
-
-// A list as mammoth reports it, no list, or a case where Word's choice is not known.
-type Kind = string | null;
-const UNKNOWN = "?";
-const TOP_LEVEL = "0";
-const NO_NUMBERING = "0";
-const MAX_LINKS = 32;
+  "Word ファイルの中に、スタイルに付けた番号（見出しの自動番号など）を、ただし君が Word と同じ番号として読めるか確かめられない段落があります。番号の付け方の設定とスタイルの定義が同じ段を指していないと、番号が抜けたり、違う段の番号に見えたりするためです。PDF かテキストで保存し直してください";
 
 export type NumberingFacts = {
   paragraphs: ParagraphNumbering[];
   styles: StyleEntry[];
   numbering: NumberingModel;
+  defaultsNumbered: boolean;
 };
 
-// mammoth compares a level loosely with a number, so "01" and "1" are one level.
-const kindOf = (level: NumberingLevel, index: string | undefined): string =>
-  `${level.ordered}:${Number(index ?? TOP_LEVEL)}`;
+type Link = { abstract: AbstractNumbering; level: NumberingLevel };
+type Context = { facts: NumberingFacts; linksByStyle: Map<string, Link[]> };
 
-const lastOf = <T>(items: readonly T[], test: (item: T) => boolean): T | undefined =>
-  items.filter(test).at(-1);
+// Word reads ids and levels as numbers and mammoth as text; only this spelling reads the same.
+const CANONICAL = /^(?:0|[1-9]\d*)$/;
+const NO_NUMBERING = "0";
+const TOP_LEVEL = "0";
+const NO_FORMAT = "none";
 
-const lastWith = <T extends { id: string | undefined }>(items: T[], id: string): T | undefined =>
-  lastOf(items, (item) => item.id === id);
+const isCanonical = (value: string | undefined): value is string =>
+  value !== undefined && CANONICAL.test(value);
 
-// mammoth's own lookup: levels by their written index, plus the last unindexed one as "0".
-const mammothLevel = (abstract: AbstractNumbering, ilvl: string): NumberingLevel | undefined => {
-  const indexed = lastOf(abstract.levels, (level) => level.index === ilvl);
-  if (indexed !== undefined || ilvl !== TOP_LEVEL) return indexed;
-  return lastOf(abstract.levels, (level) => level.index === undefined);
+// mammoth's levels in a definition: the indexed ones, and the last unindexed one unless one says "0".
+const mammothLevels = (abstract: AbstractNumbering): NumberingLevel[] => {
+  const indexed = abstract.levels.filter((level) => level.index !== undefined);
+  const unindexed = abstract.levels.filter((level) => level.index === undefined).at(-1);
+  if (unindexed === undefined || indexed.some((level) => level.index === TOP_LEVEL)) return indexed;
+  return [...indexed, unindexed];
 };
 
-const numberingStyleNumId = (facts: NumberingFacts, id: string): string | undefined =>
-  lastOf(facts.styles, (style) => style.type === "numbering" && style.id === id)?.numbering?.numId;
-
-const mammothFind = (facts: NumberingFacts, numId: string, ilvl: string, hops = 0): Kind => {
-  const instance = lastWith(facts.numbering.instances, numId);
-  const abstract =
-    instance?.abstractId === undefined
-      ? undefined
-      : lastWith(facts.numbering.abstracts, instance.abstractId);
-  if (abstract === undefined || hops > MAX_LINKS) return null;
-  if (abstract.styleLink === undefined) {
-    const level = mammothLevel(abstract, ilvl);
-    return level === undefined ? null : kindOf(level, level.index);
-  }
-  const linked = numberingStyleNumId(facts, abstract.styleLink);
-  return linked === undefined ? null : mammothFind(facts, linked, ilvl, hops + 1);
-};
-
-// The levels mammoth files under a style: each definition's levels as it reads them.
-const mammothLinked = (facts: NumberingFacts, style: string): Kind => {
-  const read = facts.numbering.abstracts.flatMap((abstract) =>
-    abstract.levels.filter((level) => mammothLevel(abstract, level.index ?? TOP_LEVEL) === level),
+const linksByStyle = (numbering: NumberingModel): Map<string, Link[]> => {
+  const links = new Map<string, Link[]>();
+  numbering.abstracts.forEach((abstract) =>
+    mammothLevels(abstract).forEach((level) => {
+      if (level.style === undefined) return;
+      links.set(level.style, [...(links.get(level.style) ?? []), { abstract, level }]);
+    }),
   );
-  const linked = lastOf(read, (level) => level.style === style);
-  return linked === undefined ? null : kindOf(linked, linked.index);
-};
-
-// body-reader.js readNumberingProperties, in its order.
-const mammothKind = (facts: NumberingFacts, paragraph: ParagraphNumbering): Kind => {
-  const { numId, ilvl, style } = paragraph;
-  if (numId !== undefined && ilvl !== undefined) return mammothFind(facts, numId, ilvl);
-  const linked = style === undefined ? null : mammothLinked(facts, style);
-  if (linked !== null) return linked;
-  return numId === undefined ? null : mammothFind(facts, numId, TOP_LEVEL);
+  return links;
 };
 
 // A style that names no type is a paragraph style.
@@ -84,103 +56,85 @@ const appliedStyles = (facts: NumberingFacts, named: string | undefined): StyleE
   return facts.styles.filter((style) => isParagraphStyle(style) && style.isDefault);
 };
 
-type Inherited = { ref: NumberingRef; source: string | undefined } | undefined;
-
-// Every numbering a style could give through its bases; unknown on a loop or two bases.
-const inheritedNumberings = (
-  facts: NumberingFacts,
-  style: StyleEntry,
-  seen: Set<string>,
-): Inherited[] | typeof UNKNOWN => {
-  if (style.numbering !== undefined) return [{ ref: style.numbering, source: style.id }];
-  if (style.basedOn.length > 1 || seen.size > MAX_LINKS) return UNKNOWN;
-  const base = style.basedOn[0];
-  if (base === undefined) return [undefined];
-  if (seen.has(base)) return UNKNOWN;
-  const bases = paragraphStyles(facts, base);
-  if (bases.length === 0) return [undefined];
-  const found = bases.map((next) => inheritedNumberings(facts, next, new Set([...seen, base])));
-  return found.some((each) => each === UNKNOWN)
-    ? UNKNOWN
-    : found.flatMap((each) => (each === UNKNOWN ? [] : each));
+// Every copy of every style the applied ones are based on, however the chain is written.
+const reachableStyles = (facts: NumberingFacts, applied: StyleEntry[]): StyleEntry[] => {
+  const seen = new Set<StyleEntry>();
+  const visit = (style: StyleEntry): void => {
+    if (seen.has(style)) return;
+    seen.add(style);
+    style.basedOn.forEach((base) =>
+      (base === undefined ? [] : paragraphStyles(facts, base)).forEach(visit),
+    );
+  };
+  applied.forEach(visit);
+  return [...seen];
 };
 
-// Word reads the definition a list style points to; an index Word cannot place is unknown.
-const wordAbstract = (
-  facts: NumberingFacts,
-  numId: string,
-  hops: number,
-): AbstractNumbering | typeof UNKNOWN | undefined => {
-  const instance = lastWith(facts.numbering.instances, numId);
-  const abstract =
-    instance?.abstractId === undefined
-      ? undefined
-      : lastWith(facts.numbering.abstracts, instance.abstractId);
-  if (abstract === undefined || abstract.styleLink === undefined) return abstract;
-  const linked = numberingStyleNumId(facts, abstract.styleLink);
-  if (linked === undefined || hops > MAX_LINKS) return UNKNOWN;
-  return wordAbstract(facts, linked, hops + 1);
+const numberedAs = <T extends { id: string | undefined }>(items: T[], id: string): T[] =>
+  items.filter((item) => item.id !== undefined && Number(item.id) === Number(id));
+
+// Word's definition for the number, written so that Word and mammoth find the same one.
+const plainDefinition = (facts: NumberingFacts, numId: string): AbstractNumbering | undefined => {
+  const instances = numberedAs(facts.numbering.instances, numId);
+  const instance = instances.length === 1 ? instances[0] : undefined;
+  if (instance?.id !== numId || instance.overrides.length > 0) return undefined;
+  const { abstractId } = instance;
+  if (!isCanonical(abstractId)) return undefined;
+  const abstracts = numberedAs(facts.numbering.abstracts, abstractId);
+  const abstract = abstracts.length === 1 ? abstracts[0] : undefined;
+  return abstract?.id === abstractId && abstract.styleLink === undefined ? abstract : undefined;
 };
 
-const wordLevel = (facts: NumberingFacts, numId: string, ilvl: string): Kind => {
-  const overrides = lastWith(facts.numbering.instances, numId)?.overrides ?? [];
-  const override = lastOf(overrides, (level) => Number(level.index) === Number(ilvl));
-  // An override level without a format takes it from a level Word may or may not read.
-  if (override !== undefined) return override.formatted ? kindOf(override, ilvl) : UNKNOWN;
-  const abstract = wordAbstract(facts, numId, 0);
-  if (abstract === UNKNOWN) return UNKNOWN;
-  if (abstract === undefined) return null;
-  if (abstract.levels.some((level) => level.index === undefined)) return UNKNOWN;
-  const level = lastOf(abstract.levels, (found) => Number(found.index) === Number(ilvl));
-  return level === undefined ? null : kindOf(level, level.index);
+const plainLevels = (abstract: AbstractNumbering): boolean => {
+  const indexes = abstract.levels.map((level) => level.index);
+  const numbers = new Set(indexes.map(Number));
+  return indexes.every(isCanonical) && numbers.size === indexes.length;
 };
 
-// Without an index of its own, Word may take level 0 or the level linked to the style.
-const wordIndexes = (
-  facts: NumberingFacts,
-  numId: string,
-  source: string | undefined,
-): string[] => {
-  const abstract = wordAbstract(facts, numId, 0);
-  const linked =
-    abstract === UNKNOWN || abstract === undefined || source === undefined
-      ? []
-      : abstract.levels
-          .filter((level) => level.style === source)
-          .map((level) => level.index ?? TOP_LEVEL);
-  return [TOP_LEVEL, ...linked];
+// The style's own number and level, and the one level mammoth links to it, agree in Word's terms.
+const sameLevel = (facts: NumberingFacts, style: StyleEntry, links: Link[]): boolean => {
+  const numId = style.numbering?.numId;
+  const ilvl = style.numbering?.ilvl ?? TOP_LEVEL;
+  if (!isCanonical(numId) || !isCanonical(ilvl)) return false;
+  if (numId === NO_NUMBERING) return links.length === 0;
+  const [link] = links;
+  if (links.length !== 1 || link === undefined) return false;
+  const abstract = plainDefinition(facts, numId);
+  if (abstract !== link.abstract || !plainLevels(abstract)) return false;
+  return link.level.index === ilvl && link.level.format !== NO_FORMAT;
 };
 
-const kindsFrom = (
-  facts: NumberingFacts,
+// Word numbers it from the named style alone, written the one way both read alike.
+const plainStyleNumbering = (
+  context: Context,
   paragraph: ParagraphNumbering,
-  inherited: Inherited,
-): Kind[] => {
-  const numId = paragraph.numId ?? inherited?.ref.numId;
-  if (numId === undefined || numId === NO_NUMBERING) return [null];
-  const ilvl = paragraph.ilvl ?? inherited?.ref.ilvl;
-  const indexes = ilvl === undefined ? wordIndexes(facts, numId, inherited?.source) : [ilvl];
-  return indexes.map((index) => wordLevel(facts, numId, index));
+  numbered: StyleEntry[],
+): boolean => {
+  const { facts } = context;
+  const named = paragraph.style;
+  if (facts.defaultsNumbered || named === undefined) return false;
+  if (paragraph.numId !== undefined || paragraph.ilvl !== undefined) return false;
+  const copies = paragraphStyles(facts, named);
+  const [style] = copies;
+  if (copies.length !== 1 || style === undefined) return false;
+  if (numbered.length !== 1 || numbered[0] !== style) return false;
+  return sameLevel(facts, style, context.linksByStyle.get(named) ?? []);
 };
 
-const wordKinds = (facts: NumberingFacts, paragraph: ParagraphNumbering): Kind[] => {
-  if (paragraph.numId !== undefined && paragraph.ilvl !== undefined)
-    return kindsFrom(facts, paragraph, undefined);
-  const styles = appliedStyles(facts, paragraph.style);
-  const found =
-    styles.length === 0
-      ? [[undefined]]
-      : styles.map((style) => inheritedNumberings(facts, style, new Set()));
-  return found.flatMap((each) =>
-    each === UNKNOWN
-      ? [UNKNOWN]
-      : each.flatMap((inherited) => kindsFrom(facts, paragraph, inherited)),
-  );
+// A paragraph's own complete numbering is what both read; style numbering must take the plain form.
+const paragraphReadsAlike = (context: Context, paragraph: ParagraphNumbering): boolean => {
+  if (paragraph.numId !== undefined && paragraph.ilvl !== undefined) return true;
+  const { facts } = context;
+  const links =
+    paragraph.style === undefined ? [] : (context.linksByStyle.get(paragraph.style) ?? []);
+  const reached = reachableStyles(facts, appliedStyles(facts, paragraph.style));
+  const numbered = reached.filter((style) => style.numbering !== undefined);
+  if (numbered.length === 0 && !facts.defaultsNumbered) return links.length === 0;
+  return plainStyleNumbering(context, paragraph, numbered);
 };
 
-// Whether any paragraph's numbering, as Word could show it, differs from what mammoth reads.
-export const hasStyleNumberingDifference = (facts: NumberingFacts): boolean =>
-  facts.paragraphs.some((paragraph) => {
-    const read = mammothKind(facts, paragraph);
-    return wordKinds(facts, paragraph).some((kind) => kind !== read);
-  });
+// Whether a paragraph's numbering from styles could read differently in Word and in mammoth.
+export const hasStyleNumberingDifference = (facts: NumberingFacts): boolean => {
+  const context: Context = { facts, linksByStyle: linksByStyle(facts.numbering) };
+  return facts.paragraphs.some((paragraph) => !paragraphReadsAlike(context, paragraph));
+};
