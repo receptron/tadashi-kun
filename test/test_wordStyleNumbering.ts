@@ -6,7 +6,10 @@ import {
   STYLE_NUMBERING_MESSAGE,
 } from "../src/core/wordNumberingCompare.js";
 import { EMPTY_NUMBERING, numberingModel } from "../src/core/wordNumberingModel.js";
-import { COMPATIBILITY_RULE_MESSAGE } from "../src/core/wordSettingsAlternates.js";
+import {
+  COMPATIBILITY_RULE_MESSAGE,
+  SETTINGS_ALTERNATE_MESSAGE,
+} from "../src/core/wordSettingsAlternates.js";
 import {
   defaultsNumbered,
   paragraphNumberings,
@@ -173,6 +176,12 @@ const DIFFERENT: Shape[] = [
   shape(styled("S"), numbered("S", "1").replace('w:type="paragraph"', 'w:type="list"')),
   shape(paragraph(""), style(LONG_ID, "") + numbered("N", "1"), list("N")),
   shape(styled("S"), numbered("", "1")),
+  // The shared XML reader turns a literal line separator into a space; Word keeps the character.
+  shape(styled("A\u2028B"), numbered("A&#x2028;B", "1")),
+  shape(styled("A\u0085B"), numbered("A&#x85;B", "1")),
+  shape(styled("A&#x2028;B"), numbered("A\u2028B", "1")),
+  shape(styled("S"), basedOn("S", "A\u2028B") + numbered("A&#x2028;B", "1")),
+  shape(styled("S"), numbered("S", "1"), list("S\u2028")),
   // Every copy of a base and every base a style names are followed.
   shape(styled("S"), basedOn("S", "B") + style("B", "") + numbered("B", "1")),
   shape(
@@ -515,6 +524,31 @@ describe("readDocumentText on properties Word unwraps from a compatibility wrapp
         files.map((file) =>
           assert.rejects(readDocumentText(file), refusesWith(COMPATIBILITY_RULE_MESSAGE)),
         ),
+      );
+    }));
+
+  it("refuses a wrapper in every note story and in the numbering part", () =>
+    inFolder(async (folder) => {
+      const wrapper = `xmlns:mc="${COMPATIBILITY}" xmlns:x="urn:future" mc:Ignorable="x" mc:ProcessContent="x:wrap"`;
+      const stories = ["footnote", "endnote", "comment"].map((kind) => ({
+        [`word/${kind}s.xml`]: notes(kind, unwrapping("<x:wrap/>")),
+      }));
+      const numbering = { "word/numbering.xml": `<w:numbering xmlns:w="${MAIN}" ${wrapper}/>` };
+      const files = await Promise.all(
+        [...stories, numbering].map((parts) => wordWith(folder, paragraph(""), parts)),
+      );
+      const messages = await Promise.all(files.map((file) => outcome(readDocumentText(file))));
+      assert.deepEqual(
+        messages.map((message) => [
+          message.includes(COMPATIBILITY_RULE_MESSAGE),
+          message.includes(SETTINGS_ALTERNATE_MESSAGE),
+        ]),
+        [
+          [true, false],
+          [true, false],
+          [true, false],
+          [false, true],
+        ],
       );
     }));
 });

@@ -66,15 +66,23 @@ const linksByStyle = (numbering: NumberingModel): Map<string, Link[]> =>
 const PARAGRAPH = "paragraph";
 const STYLE_TYPES = new Set([PARAGRAPH, "character", "table", "numbering"]);
 
+// The XML reader both sides share turns a literal line separator into a space where Word keeps it, so
+// a name with a space or a control character may reach a different style in Word.
+const PLAIN_NAME = /^[^\s\p{Cc}]+$/u;
+
+const isPlainName = (name: string | undefined): boolean =>
+  name !== undefined && PLAIN_NAME.test(name);
+
 // Word may give a style without a usable id, or a later copy of one, any id it likes, and may read an
 // unknown type as a paragraph; only a part free of all three settles which style a reference reaches.
-const unambiguousStyles = (styles: StyleEntry[]): boolean => {
-  const ids = styles.map((style) => style.id);
-  const usable = ids.every(
-    (id) => id !== undefined && id !== "" && id.length <= MAX_STYLE_ID_LENGTH,
+const unambiguousStyles = (facts: NumberingFacts, links: Map<string, Link[]>): boolean => {
+  const ids = facts.styles.map((style) => style.id);
+  const usable = ids.every((id) => isPlainName(id) && (id ?? "").length <= MAX_STYLE_ID_LENGTH);
+  const typed = facts.styles.every(
+    (style) => style.type === undefined || STYLE_TYPES.has(style.type),
   );
-  const typed = styles.every((style) => style.type === undefined || STYLE_TYPES.has(style.type));
-  return usable && typed && new Set(ids).size === ids.length;
+  const references = [...facts.styles.flatMap((style) => style.basedOn), ...links.keys()];
+  return usable && typed && references.every(isPlainName) && new Set(ids).size === ids.length;
 };
 
 // Default numbering and links to a paragraph's own style are refused per paragraph whatever the part.
@@ -188,7 +196,9 @@ const hasValue = (value: string | undefined): boolean =>
 // A paragraph's own complete numbering is what both read; style numbering must take the plain form.
 const paragraphReadsAlike = (context: Context, paragraph: ParagraphNumbering): boolean => {
   if (hasValue(paragraph.numId) && hasValue(paragraph.ilvl)) return true;
-  if (context.anyNumberedStyle && !context.stylesUnambiguous) return false;
+  const named = paragraph.style;
+  const unclear = !context.stylesUnambiguous || (named !== undefined && !isPlainName(named));
+  if (context.anyNumberedStyle && unclear) return false;
   const { facts } = context;
   const links =
     paragraph.style === undefined ? [] : (context.linksByStyle.get(paragraph.style) ?? []);
@@ -200,10 +210,11 @@ const paragraphReadsAlike = (context: Context, paragraph: ParagraphNumbering): b
 
 // Whether a paragraph's numbering from styles could read differently in Word and in mammoth.
 export const hasStyleNumberingDifference = (facts: NumberingFacts): boolean => {
+  const links = linksByStyle(facts.numbering);
   const context: Context = {
     facts,
-    linksByStyle: linksByStyle(facts.numbering),
-    stylesUnambiguous: unambiguousStyles(facts.styles),
+    linksByStyle: links,
+    stylesUnambiguous: unambiguousStyles(facts, links),
     anyNumberedStyle: anyNumberedStyle(facts),
     stylesById: grouped(facts.styles.filter(mayBeParagraph), (style) => style.id),
     anyStylesById: grouped(facts.styles, (style) => style.id),
