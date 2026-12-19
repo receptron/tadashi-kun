@@ -28,24 +28,26 @@ const TWIN_PAIRS: [string, string][] = [
 ];
 const element = (attributes: string, namespaces: [string, string]): string =>
   `<w:document xmlns:w="${MAIN}" xmlns:x="${namespaces[0]}" xmlns:y="${namespaces[1]}"><w:body><w:p ${attributes}/></w:body></w:document>`;
-const twinned = (attributes: string, namespaces: [string, string]): boolean =>
+const twinned = (attributes: string, namespaces: [string, string]): Promise<boolean> =>
   partHasAttributeTwins(element(attributes, namespaces));
 
 describe("partHasAttributeTwins", () => {
-  it("finds two attributes mammoth names alike, in either order, for each namespace pair", () => {
+  it("finds two attributes mammoth names alike, in either order, for each namespace pair", async () => {
     const pairs: [string, string][] = [...TWIN_PAIRS, [MAIN, MAIN], ["urn:a", "urn:a"]];
-    const found = pairs.flatMap((pair) => [
-      twinned('x:val="1" y:val="2"', pair),
-      twinned('y:val="2" x:val="1"', pair),
-      twinned('x:val="1" y:val="1"', pair),
-    ]);
+    const found = await Promise.all(
+      pairs.flatMap((pair) => [
+        twinned('x:val="1" y:val="2"', pair),
+        twinned('y:val="2" x:val="1"', pair),
+        twinned('x:val="1" y:val="1"', pair),
+      ]),
+    );
     assert.deepEqual(
       found,
       found.map(() => true),
     );
   });
 
-  it("passes names that stay apart, and namespaces mammoth keeps as written", () => {
+  it("passes names that stay apart, and namespaces mammoth keeps as written", async () => {
     const shapes: [string, [string, string]][] = [
       ['x:val="1" y:other="2"', [MAIN, STRICT]],
       ['x:val="1" val="2"', [MAIN, STRICT]],
@@ -58,20 +60,26 @@ describe("partHasAttributeTwins", () => {
       ["", [MAIN, STRICT]],
       ['w:val="1" y:val="2"', ["urn:a", "w"]],
     ];
-    const found = shapes.map(([attributes, pair]) => twinned(attributes, pair));
+    const found = await Promise.all(shapes.map(([attributes, pair]) => twinned(attributes, pair)));
     assert.deepEqual(
       found,
       shapes.map(() => false),
     );
   });
 
-  it("looks at every element, however deep, and through character references", () => {
+  it("looks at every element, however deep, and through character references", async () => {
     const deep = `<w:document xmlns:w="${MAIN}" xmlns:s="${STRICT}"><w:body><w:tbl><w:tr><w:tc><w:p><w:r><w:rPr><w:vertAlign w:val="baseline" s:val="superscript"/></w:rPr></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>`;
-    assert.equal(partHasAttributeTwins(deep), true);
+    assert.equal(await partHasAttributeTwins(deep), true);
     const referenced = `<w:document xmlns:w="${MAIN}" xmlns:x="&#x75;rn:a" xmlns:y="urn:a"><w:p x:val="1" y:val="2"/></w:document>`;
-    assert.equal(partHasAttributeTwins(referenced), true);
+    assert.equal(await partHasAttributeTwins(referenced), true);
     const undeclared = `<w:document xmlns:w="${MAIN}"><w:p p:val="1" q:val="2"/></w:document>`;
-    assert.equal(partHasAttributeTwins(undeclared), true);
+    assert.equal(await partHasAttributeTwins(undeclared), true);
+  });
+
+  it("agrees with mammoth's reader where a prefix resolves through an inherited name", async () => {
+    const merged = '<r xmlns:p="[object Object]" __proto__:id="1" p:id="2"/>';
+    const apart = '<r constructor:id="1" id="2"/>';
+    assert.deepEqual(await Promise.all([merged, apart].map(partHasAttributeTwins)), [true, false]);
   });
 });
 
@@ -149,16 +157,25 @@ describe("readDocumentText on twin attributes in the files that point to the par
   const packageRelationships = (target: string): Record<string, string> => ({
     "_rels/.rels": `<Relationships xmlns="${PACKAGE}"><Relationship Id="rId1" Type="${OFFICE}/officeDocument" ${target}/></Relationships>`,
   });
-  const storyRelationships = (target: string): Record<string, string> => ({
-    "word/_rels/document.xml.rels": `<Relationships xmlns="${PACKAGE}"><Relationship Id="rId9" Type="${OFFICE}/hyperlink" ${target} TargetMode="External"/></Relationships>`,
-  });
+  const storyRelationships =
+    (story: string) =>
+    (target: string): Record<string, string> => ({
+      [`word/_rels/${story}.xml.rels`]: `<Relationships xmlns="${PACKAGE}"><Relationship Id="rId9" Type="${OFFICE}/hyperlink" ${target} TargetMode="External"/></Relationships>`,
+    });
   const contentTypes = (extension: string): Record<string, string> => ({
-    "[Content_Types].xml": `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml" ${extension}/></Types>`,
+    "[Content_Types].xml": `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default ${extension} ContentType="application/xml"/></Types>`,
   });
   const files = [
     [packageRelationships, 'Target="word/document.xml"', 'p:Target="word/document.xml"'],
-    [storyRelationships, 'Target="https://a.example/"', 'p:Target="https://b.example/"'],
-    [contentTypes, "", 'p:Extension="bin"'],
+    ...["document", "footnotes", "endnotes", "comments"].map(
+      (story) =>
+        [
+          storyRelationships(story),
+          'Target="https://a.example/"',
+          'p:Target="https://b.example/"',
+        ] as const,
+    ),
+    [contentTypes, 'Extension="xml"', 'p:Extension="bin"'],
   ] as const;
 
   it("refuses an undeclared prefix that mammoth reads as the same name, in either order", () =>

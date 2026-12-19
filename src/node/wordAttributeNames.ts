@@ -1,6 +1,11 @@
 import { parseFromString } from "mammoth/lib/xml/xmldom.js";
-import { hasAttributeTwins } from "../core/wordAttributeTwins.js";
-import { isRecord, type XmlName } from "../core/wordXmlTree.js";
+import { readString } from "mammoth/lib/xml/reader.js";
+import {
+  type AttributeCount,
+  losesAttribute,
+  MAMMOTH_NAMESPACES,
+} from "../core/wordAttributeTwins.js";
+import { isRecord } from "../core/wordXmlTree.js";
 
 const ELEMENT_NODE = 1;
 
@@ -10,24 +15,33 @@ const indexed = (list: unknown): unknown[] =>
     ? Array.from({ length: list.length }, (_, index) => list[index])
     : [];
 
-const attributeName = (attribute: unknown): XmlName[] =>
-  isRecord(attribute) && typeof attribute.localName === "string"
-    ? [
-        {
-          namespace: typeof attribute.namespaceURI === "string" ? attribute.namespaceURI : "",
-          local: attribute.localName,
-        },
-      ]
+const parsedChildren = (node: Record<string, unknown>): unknown[] =>
+  indexed(node.childNodes).filter((child) => isRecord(child) && child.nodeType === ELEMENT_NODE);
+
+const keptChildren = (element: unknown): unknown[] =>
+  isRecord(element) && Array.isArray(element.children)
+    ? element.children.filter((child) => isRecord(child) && child.type === "element")
     : [];
 
-const elementAttributes = (node: unknown): XmlName[][] => {
-  if (!isRecord(node) || node.nodeType !== ELEMENT_NODE) return [];
-  const own = indexed(node.attributes).flatMap(attributeName);
-  return [own, ...indexed(node.childNodes).flatMap(elementAttributes)];
+const keptCount = (element: unknown): number =>
+  isRecord(element) && isRecord(element.attributes) ? Object.keys(element.attributes).length : -1;
+
+// mammoth's reader keeps elements in the parser's order, so the two trees are walked together; an
+// element it has no counterpart for counts as losing everything.
+const attributeCounts = (parsed: unknown, kept: unknown): AttributeCount[] => {
+  if (!isRecord(parsed)) return [];
+  const own = { parsed: indexed(parsed.attributes).length, kept: keptCount(kept) };
+  const children = keptChildren(kept);
+  return [
+    own,
+    ...parsedChildren(parsed).flatMap((child, index) => attributeCounts(child, children[index])),
+  ];
 };
 
-// The parser mammoth uses, read before its reader keeps one of two attributes it names alike.
-export const partHasAttributeTwins = (xml: string): boolean => {
-  const document = parseFromString(xml.replace(/^\uFEFF/, ""));
-  return isRecord(document) && hasAttributeTwins(elementAttributes(document.documentElement));
+// The parser mammoth uses, against what its reader keeps of the same text.
+export const partHasAttributeTwins = async (xml: string): Promise<boolean> => {
+  const text = xml.replace(/^\uFEFF/, "");
+  const document = parseFromString(text);
+  const kept = await readString(text, MAMMOTH_NAMESPACES);
+  return isRecord(document) && losesAttribute(attributeCounts(document.documentElement, kept));
 };

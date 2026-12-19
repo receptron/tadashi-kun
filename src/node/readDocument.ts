@@ -157,7 +157,7 @@ const storyCheck =
   (role: StoryRole) =>
   async (xml: string): Promise<PartCheck> => {
     const tree = await readWordTree(xml);
-    if (partHasAttributeTwins(xml)) return ATTRIBUTE_TWINS;
+    if (await partHasAttributeTwins(xml)) return ATTRIBUTE_TWINS;
     if (hasRepeatedProperties(tree)) return REPEATED_PROPERTIES;
     if (hasHiddenText(tree)) return { problem: HIDDEN_TEXT_MESSAGE, checkboxes: NO_CHECKBOXES };
     // mammoth's reader drops CDATA text, which Word reads.
@@ -190,7 +190,7 @@ const SETTINGS_ALTERNATE: PartCheck = {
 
 const stylesCheck = async (xml: string): Promise<PartCheck> => {
   const tree = await readWordTree(xml);
-  if (partHasAttributeTwins(xml)) return ATTRIBUTE_TWINS;
+  if (await partHasAttributeTwins(xml)) return ATTRIBUTE_TWINS;
   if (hasSettingsAlternate(tree)) return SETTINGS_ALTERNATE;
   if (hasRepeatedProperties(tree)) return REPEATED_PROPERTIES;
   if (hasHiddenText(tree)) return { problem: HIDDEN_STYLE_MESSAGE, checkboxes: NO_CHECKBOXES };
@@ -201,7 +201,7 @@ const stylesCheck = async (xml: string): Promise<PartCheck> => {
 // mammoth reads list numbering from this part and no text.
 const numberingCheck = async (xml: string): Promise<PartCheck> => {
   const tree = await readWordTree(xml);
-  if (partHasAttributeTwins(xml)) return ATTRIBUTE_TWINS;
+  if (await partHasAttributeTwins(xml)) return ATTRIBUTE_TWINS;
   if (hasSettingsAlternate(tree)) return SETTINGS_ALTERNATE;
   if (hasRepeatedProperties(tree)) return REPEATED_PROPERTIES;
   return { problem: null, checkboxes: NO_CHECKBOXES };
@@ -227,7 +227,9 @@ const metadataPaths = (paths: WordPartPaths): string[] => [
 const metadataHasTwins = async (zip: JSZip, paths: string[]): Promise<boolean> =>
   paths.reduce<Promise<boolean>>(async (found, path) => {
     const entry = zip.file(path);
-    return (await found) || (entry !== null && partHasAttributeTwins(await readWordPart(entry)));
+    return (
+      (await found) || (entry !== null && (await partHasAttributeTwins(await readWordPart(entry))))
+    );
   }, Promise.resolve(false));
 
 // One part at a time, so only one part's text is held while it is checked.
