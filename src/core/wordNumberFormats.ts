@@ -60,6 +60,9 @@ const KNOWN_FORMATS = new Set([
   "thaiLetters",
   "thaiNumbers",
   "thaiCounting",
+  // Word reads these two as decimal.
+  "bahtText",
+  "dollarText",
 ]);
 
 // A level without a format is decimal in Word and ordered in mammoth; a written one must be known.

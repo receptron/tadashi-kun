@@ -189,11 +189,13 @@ const numberedAbove = (context: Context, start: StyleEntry): StyleEntry[] => {
   return known.get(start) ?? [];
 };
 
-// Word reads an id as a number; digits are kept whole, as a float would merge long ones, and any
-// other spelling a number reads as is kept too, so an alias is always found.
+// Word reads an id as an integer, spaces and a plus sign allowed; its digits are kept whole, as a
+// float would merge long ones, and any other spelling a number reads as is kept too.
+const INTEGER = /^\s*\+?(\d+)\s*$/;
 const LEADING_ZEROS = /^0+(?=\d)/;
 const numberKey = (id: string | undefined): string | undefined => {
-  if (isDigits(id)) return id.replace(LEADING_ZEROS, "");
+  const digits = id === undefined ? undefined : INTEGER.exec(id)?.[1];
+  if (digits !== undefined) return digits.replace(LEADING_ZEROS, "");
   const value = Number(id);
   return id === undefined || Number.isNaN(value) ? undefined : String(value);
 };

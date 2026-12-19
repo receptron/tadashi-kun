@@ -448,6 +448,23 @@ export const DIRECT_DIFFERENT: Shape[] = [
   shape(paragraph(numPr("1", "1")), "", decimals(level("0", "decimal") + level("1", "none"))),
   shape(paragraph(numPr("1")), "", decimals(level("0", "none") + level("1", "decimal"))),
   shape(paragraph(numPr(`1${"0".repeat(32)}`, "0")), ""),
+  // A number naming no list where the style part or a level link is unclear.
+  shape(paragraph(numPr("7", "0")), style("X", "") + style("X", "") + numbered("N", "1")),
+  shape(paragraph(numPr("7", "0")), "", list("A B")),
+  // A list spelled with a sign or spaces is the same list to Word, as is its definition.
+  shape(
+    paragraph(numPr("9007199254740993", "0")),
+    "",
+    decimals(level("0", "decimal")).replace('w:numId="1"', 'w:numId="+9007199254740993"'),
+  ),
+  shape(
+    paragraph(numPr("1", "0")),
+    "",
+    definition("9007199254740993", level("0", "decimal")) +
+      definition("+9007199254740993", level("0", "bullet")) +
+      '<w:num w:numId="1"><w:abstractNumId w:val="9007199254740993"/></w:num>',
+  ),
+  shape(paragraph(numPr("1", "0")), "", list().replace('w:numId="1"', 'w:numId=" 1 "')),
   // A paragraph naming a style Word may not apply as written can take the numbered default.
   shape(styled("C"), style("C", "", ' w:type="character"') + NUMBERED_DEFAULT),
   shape(styled("C"), titled("C", "Book Title", "") + NUMBERED_DEFAULT),
@@ -470,6 +487,14 @@ export const DIRECT_ALIKE: Shape[] = [
   shape(paragraph(numPr("1", "0")), "", decimals('<w:lvl w:ilvl="0"/>')),
   shape(paragraph(numPr("1", "0")), "", decimals(level("0", "japaneseCounting"))),
   shape(paragraph("<w:numPr/>"), ""),
+  ...["bahtText", "dollarText"].flatMap((format) => [
+    shape(paragraph(numPr("1", "0")), "", decimals(level("0", format))),
+    shape(styled("S"), numbered("S", "1"), decimals(level("0", format, "S"))),
+  ]),
+  shape(styled("S", numPr("0", "0")), numbered("S", "1"), list("S")),
+  // A level of no list is read by neither, whatever it says.
+  shape(paragraph(numPr("7", "bogus")), ""),
+  shape(paragraph(numPr("0", "256")), ""),
   shape(styled("S", numPr("7", "0")), style("S", "")),
   // Two long numbers a float would merge, each its own list.
   shape(
