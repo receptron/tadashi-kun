@@ -37,6 +37,9 @@ const shape = (body: string, styles: string, numbering = list()): Shape => ({
 });
 
 const DEFAULT = ' w:type="paragraph" w:default="1"';
+// A numbered default character style, which Word may read as a paragraph style under a reserved name.
+const characterDefault = (name: string): string =>
+  `<w:style w:type="character" w:default="1" w:styleId="C"><w:name w:val="${name}"/><w:pPr>${numPr("1")}</w:pPr></w:style>`;
 export const DEFAULTS_NUMBERED = `<w:docDefaults><w:pPrDefault><w:pPr>${numPr("1", "0")}</w:pPr></w:pPrDefault></w:docDefaults>`;
 const decimals = (inside: string): string => definition("1", inside) + instance("1", "1");
 const linkedTwice =
@@ -58,7 +61,7 @@ const chain = (length: number): string =>
 export const DIFFERENT: Shape[] = [
   // A second level linked under a name past Word's limit may be cut to the numbered style.
   shape(styled(LONGEST_ID), numbered(LONGEST_ID, "1"), list(LONGEST_ID, `${LONGEST_ID}X`)),
-  // mammoth skips a level link not written as one usable id; where Word points it is unknown.
+  // mammoth keeps a level link as written; Word may read one that is not a usable id otherwise.
   shape(styled("S"), numbered("S", "1"), list("S", "A B")),
   ...[
     '<w:pStyle w:val=""/>',
@@ -110,6 +113,7 @@ export const DIFFERENT: Shape[] = [
     const numberedDefault = style("N", `<w:pPr>${numPr("1")}</w:pPr>`, DEFAULT);
     return shape(paragraph(""), plainFirst ? plain + numberedDefault : numberedDefault + plain);
   }),
+  shape(paragraph(""), characterDefault("heading 1")),
   // An override can link the style to a second level that mammoth never reads.
   shape(
     styled("S"),
@@ -369,6 +373,7 @@ export const DIFFERENT: Shape[] = [
 
 export const ALIKE: Shape[] = [
   shape(paragraph(""), ""),
+  shape(paragraph(""), characterDefault("Custom")),
   // A paragraph's own complete numbering is read alike whatever another link says.
   shape(paragraph(numPr("1", "0")), "", list("", "A B")),
   shape(styled("S"), numbered("S", "1"), list("S")),

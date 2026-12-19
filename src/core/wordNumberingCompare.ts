@@ -232,8 +232,8 @@ const plainLevels = (abstract: AbstractNumbering): boolean => {
   return loadable && numbers.size === indexes.length;
 };
 
-// A level links plainly when it names one usable style id or none; mammoth skips any other
-// link, while Word may cut, trim or read it, so where it points is unknown.
+// A level links plainly when it names one usable style id or none; mammoth keeps the first value
+// as written, while Word may cut, trim or skip it, so where it points is unknown.
 const plainLink = (level: NumberingLevel): boolean =>
   level.styleLinkCount === 0 || (level.styleLinkCount === 1 && isUsableId(level.style));
 const plainLinks = (numbering: NumberingModel): boolean =>
