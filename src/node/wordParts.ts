@@ -1,7 +1,7 @@
 import { DocumentProblem } from "../core/documentProblem.js";
 import { _findPartPaths } from "mammoth/lib/docx/docx-reader.js";
 import { readString } from "mammoth/lib/xml/reader.js";
-import { joinPath, openArrayBuffer, splitPath } from "mammoth/lib/zipfile.js";
+import { openArrayBuffer } from "mammoth/lib/zipfile.js";
 import type JSZip from "jszip";
 import { z } from "zod";
 import { hasMoreNodesThan, looksLikeXml, MAX_PART_NODES } from "../core/xmlNodes.js";
@@ -22,12 +22,6 @@ export type WordPartPaths = z.infer<typeof partPathsSchema>;
 // mammoth where it will read them keeps every check on the parts it actually converts.
 export const wordPartPaths = async (bytes: Uint8Array): Promise<WordPartPaths> =>
   partPathsSchema.parse(await _findPartPaths(await openArrayBuffer(bytes)));
-
-// Where mammoth looks for the relationships of a part it reads with a body.
-export const relationshipsPath = (path: string): string => {
-  const { dirname, basename } = splitPath(path);
-  return joinPath(dirname, "_rels", `${basename}.rels`);
-};
 
 // The unpacked size of every part, media included, is checked before conversion.
 export const MAX_PART_MEBIBYTES = 64;
@@ -53,10 +47,15 @@ const readCapped = (entry: JSZip.JSZipObject, maxBytes: number, keep: boolean): 
     stream.on("error", reject);
   });
 
+export const readWordPartBytes = (
+  entry: JSZip.JSZipObject,
+  maxBytes = MAX_PART_BYTES,
+): Promise<Buffer> => readCapped(entry, maxBytes, true);
+
 export const readWordPart = async (
   entry: JSZip.JSZipObject,
   maxBytes = MAX_PART_BYTES,
-): Promise<string> => (await readCapped(entry, maxBytes, true)).toString("utf8");
+): Promise<string> => (await readWordPartBytes(entry, maxBytes)).toString("utf8");
 
 export const LONG_NAMESPACE_MESSAGE =
   "Word ファイルの内部に、長すぎる設定（名前空間の宣言）があるため読めません。Word で開いて保存し直してから使ってください";

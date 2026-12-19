@@ -25,7 +25,7 @@ export const BODY_PATH = "word/document.xml";
 export const wordWith = async (
   folder: string,
   body: string,
-  extraParts: Record<string, string> = {},
+  extraParts: Record<string, string | Uint8Array> = {},
   bodyPath = BODY_PATH,
 ): Promise<string> => {
   const zip = await JSZip.loadAsync(await readFile(fixturePath("出張規程.docx")));

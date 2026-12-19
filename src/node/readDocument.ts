@@ -57,7 +57,7 @@ import { hasUnreadShapeText, SHAPE_TEXT_MESSAGE } from "../core/wordShapes.js";
 import { hasStyledScript, STYLED_SCRIPT_MESSAGE } from "../core/wordStyles.js";
 import {
   readWordPart,
-  relationshipsPath,
+  readWordPartBytes,
   readWordTree,
   refuseHeavyParts,
   type WordPartPaths,
@@ -140,7 +140,7 @@ type PartCheck = {
   references?: string[];
   notes?: NoteEntry[];
   unmergedMarks?: string[];
-  partDigests?: string[];
+  packageDigests?: string[];
 };
 
 export const CDATA_MESSAGE =
@@ -167,7 +167,6 @@ const storyCheck =
       problem,
       checkboxes: tally,
       unmergedMarks: unmergedMarks > 0 ? [role] : [],
-      partDigests: [`${role}:${shortDigest(xml)}`],
       mergesRows: hasRowMerge(tree),
       dropsText: story.dropsText,
       references: story.references,
@@ -197,7 +196,6 @@ const stylesCheck = async (xml: string): Promise<PartCheck> => {
   return {
     problem,
     checkboxes: NO_CHECKBOXES,
-    partDigests: [`styles:${shortDigest(xml)}`],
   };
 };
 
@@ -209,7 +207,6 @@ const numberingCheck = async (xml: string): Promise<PartCheck> => {
   return {
     problem: null,
     checkboxes: NO_CHECKBOXES,
-    partDigests: [`numbering:${shortDigest(xml)}`],
   };
 };
 
@@ -239,35 +236,28 @@ const checkParts = async (zip: JSZip, paths: WordPartPaths): Promise<PartCheck> 
         references: [...(earlier.references ?? []), ...(part.references ?? [])],
         notes: [...(earlier.notes ?? []), ...(part.notes ?? [])],
         unmergedMarks: [...(earlier.unmergedMarks ?? []), ...(part.unmergedMarks ?? [])],
-        partDigests: [...(earlier.partDigests ?? []), ...(part.partDigests ?? [])],
       };
     },
     Promise.resolve({ problem: null, checkboxes: NO_CHECKBOXES }),
   );
 
-// mammoth also reads the content types and the relationships of the package and of each story.
-const metadataPaths = (paths: WordPartPaths): string[] => [
-  "[Content_Types].xml",
-  "_rels/.rels",
-  ...[paths.mainDocument, paths.footnotes, paths.endnotes, paths.comments].map(relationshipsPath),
-];
-
-const metadataDigests = async (zip: JSZip, paths: WordPartPaths): Promise<string[]> =>
-  metadataPaths(paths).reduce<Promise<string[]>>(async (found, path) => {
-    const earlier = await found;
-    const entry = zip.file(path);
-    const digest = entry === null ? "none" : shortDigest(await readWordPart(entry));
-    return [...earlier, `${path}:${digest}`];
-  }, Promise.resolve([]));
+// Every file, not only those mammoth is known to read: what the record misses, a re-ask misses.
+const packageDigests = async (zip: JSZip): Promise<string[]> =>
+  Object.values(zip.files)
+    .filter((entry) => !entry.dir)
+    .sort((left, right) => (left.name < right.name ? -1 : 1))
+    .reduce<Promise<string[]>>(async (found, entry) => {
+      const earlier = await found;
+      const bytes = await readWordPartBytes(entry);
+      return [...earlier, `${entry.name}:${shortDigest(bytes.toString("latin1"))}`];
+    }, Promise.resolve([]));
 
 const checkWordParts = async (bytes: Uint8Array): Promise<PartCheck> => {
   const zip = await JSZip.loadAsync(bytes);
   await refuseHeavyParts(zip);
-  const paths = await wordPartPaths(bytes);
-  const checked = await checkParts(zip, paths);
+  const checked = await checkParts(zip, await wordPartPaths(bytes));
   if (checked.problem !== null || (checked.unmergedMarks ?? []).length === 0) return checked;
-  const metadata = await metadataDigests(zip, paths);
-  return { ...checked, partDigests: [...(checked.partDigests ?? []), ...metadata] };
+  return { ...checked, packageDigests: await packageDigests(zip) };
 };
 
 // A page or column break separates words as much as a line break does.
@@ -342,7 +332,7 @@ const docxReading = async (bytes: Uint8Array): Promise<HtmlReading> => {
     references,
     notes,
     unmergedMarks,
-    partDigests,
+    packageDigests,
   } = await checkWordParts(bytes);
   if (problem !== null) throw new DocumentProblem(problem);
   const { value, messages } = await wordHtml(bytes, false);
@@ -361,7 +351,7 @@ const docxReading = async (bytes: Uint8Array): Promise<HtmlReading> => {
   const { layout } = htmlToReading(withEmpty.value, WORD_READING);
   return {
     text: htmlToReading(value, WORD_READING).text,
-    layout: withUnmergedMarks(layout, unmergedMarks ?? [], partDigests ?? []),
+    layout: withUnmergedMarks(layout, unmergedMarks ?? [], packageDigests ?? []),
   };
 };
 

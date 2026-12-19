@@ -10,7 +10,6 @@ import {
   MAX_PART_BYTES,
   MAX_PART_MEBIBYTES,
   MAX_PARTS,
-  relationshipsPath,
   PART_TOO_LARGE_MESSAGE,
   readWordPart,
   readWordTree,
@@ -233,17 +232,4 @@ describe("refuseHeavyParts on the number of XML nodes", () => {
       const file = await wordWith(folder, "<w:p/>".repeat(MAX_PART_NODES));
       await assert.rejects(readDocumentText(file), refusesWith(TOO_MANY_NODES_MESSAGE));
     }));
-});
-
-describe("relationshipsPath", () => {
-  it("puts a part's relationships where mammoth looks for them", () => {
-    const paths = ["word/document.xml", "document.xml", "a/b/notes.xml", "/word/x.xml", ""];
-    assert.deepEqual(paths.map(relationshipsPath), [
-      "word/_rels/document.xml.rels",
-      "_rels/document.xml.rels",
-      "a/b/_rels/notes.xml.rels",
-      "/word/_rels/x.xml.rels",
-      "_rels/.rels",
-    ]);
-  });
 });
