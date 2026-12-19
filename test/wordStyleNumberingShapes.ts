@@ -431,6 +431,7 @@ export const DIRECT_DIFFERENT: Shape[] = [
   // A number naming no list, where Word may fall back to the style's numbering.
   shape(styled("S", numPr("7", "0")), numbered("S", "1", "1"), list("", "S")),
   shape(styled("S", numPr("7", "0")), "", list("", "S")),
+  shape(styled("S", numPr("7", "0")), numbered("S", "1")),
   shape(paragraph(numPr("7", "0")), DEFAULTS_NUMBERED),
   // An empty numbering of its own, which Word may read as removing the style's.
   shape(styled("S", "<w:numPr/>"), numbered("S", "1", "1"), list("", "S")),
