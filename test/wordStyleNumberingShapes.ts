@@ -49,6 +49,7 @@ const overridden = (inside: string): string =>
 const twin = (id: string, inside: string): string =>
   style(id, inside, ' w:type="character"') + numbered(id, "1");
 const LONG_ID = "A".repeat(254);
+const LONGEST_ID = "B".repeat(253);
 const MAX_LIST_ID = `${"0".repeat(31)}1`;
 const LONG_LIST_ID = `0${MAX_LIST_ID}`;
 const chain = (length: number): string =>
@@ -138,7 +139,9 @@ export const DIFFERENT: Shape[] = [
   ),
   shape(styled("S"), numbered("S", "1").replace('w:type="paragraph"', 'w:type=""')),
   shape(styled("S"), numbered("S", "1").replace('w:type="paragraph"', 'w:type="list"')),
-  shape(paragraph(""), style(LONG_ID, "") + numbered("N", "1"), list("N")),
+  shape(paragraph(""), titled(LONG_ID, "Short", "") + numbered("N", "1"), list("N")),
+  // A base named past Word's limit may be cut to one that numbers.
+  shape(styled("S"), basedOn("S", `${LONGEST_ID}X`) + numbered(LONGEST_ID, "1")),
   shape(styled("S"), numbered("", "1")),
   // The shared XML reader turns a literal line separator into a space; Word keeps the character.
   shape(styled("A\u2028B"), numbered("A&#x2028;B", "1")),
@@ -314,6 +317,7 @@ export const ALIKE: Shape[] = [
   shape(styled("S"), numbered("S", "1"), list("S")),
   shape(styled("S"), numbered("S", "1", "0"), list("S")),
   shape(styled("S"), numbered("S", "1", "1"), list("", "S")),
+  shape(styled("S"), basedOn("S", LONGEST_ID) + style(LONGEST_ID, "") + numbered("N", "1")),
   shape(
     styled("S"),
     numbered("S", MAX_LIST_ID),

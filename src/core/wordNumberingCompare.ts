@@ -18,8 +18,7 @@ type Context = {
   linksByStyle: Map<string, Link[]>;
   stylesById: Map<string, StyleEntry[]>;
   anyStylesById: Map<string, StyleEntry[]>;
-  stylesUnambiguous: boolean;
-  anyNumberedStyle: boolean;
+  stylesUnclear: boolean;
 };
 
 // Any spelling of zero removes the numbering.
@@ -87,22 +86,29 @@ const isPlainName = (name: string | undefined): boolean =>
 // Word breaks a loop of bases somewhere of its choosing; peel off styles nothing else is based on.
 const basesLoop = (styles: StyleEntry[]): boolean => {
   const ids = new Set(styles.map((style) => style.id));
-  const pending = new Map(
-    styles.map((style) => [style.id, style.basedOn.filter((b) => ids.has(b))]),
-  );
-  const peel = (): boolean => {
-    const bases = new Set([...pending.values()].flat());
-    const loose = [...pending.keys()].filter((id) => !bases.has(id ?? ""));
-    loose.forEach((id) => pending.delete(id));
-    return loose.length > 0;
-  };
-  while (pending.size > 0 && peel());
-  return pending.size > 0;
+  const bases = new Map(styles.map((style) => [style.id, style.basedOn.filter((b) => ids.has(b))]));
+  const incoming = new Map<string | undefined, number>();
+  [...bases.values()].flat().forEach((base) => incoming.set(base, (incoming.get(base) ?? 0) + 1));
+  const loose = [...bases.keys()].filter((id) => !incoming.has(id));
+  const peeled = new Set<string | undefined>();
+  while (loose.length > 0) {
+    const id = loose.pop();
+    peeled.add(id);
+    (bases.get(id) ?? []).forEach((base) => {
+      const left = (incoming.get(base) ?? 0) - 1;
+      incoming.set(base, left);
+      if (left === 0) loose.push(base);
+    });
+  }
+  return peeled.size < bases.size;
 };
 
 const unambiguousStyles = (styles: StyleEntry[]): boolean => {
   const ids = styles.map((style) => style.id);
-  const usable = ids.every((id) => isPlainId(id) && (id ?? "").length <= MAX_STYLE_ID_LENGTH);
+  const references = styles.flatMap((style) => style.basedOn);
+  const usable = [...ids, ...references].every(
+    (id) => isPlainId(id) && (id ?? "").length <= MAX_STYLE_ID_LENGTH,
+  );
   const typed = styles.every((style) => style.type === undefined || STYLE_TYPES.has(style.type));
   const named = styles.every((style) => isPlainName(style.name));
   return usable && typed && named && new Set(ids).size === ids.length && !basesLoop(styles);
@@ -219,7 +225,7 @@ const hasValue = (value: string | undefined): boolean =>
 // A paragraph's own complete numbering is what both read; style numbering must take the plain form.
 const paragraphReadsAlike = (context: Context, paragraph: ParagraphNumbering): boolean => {
   if (hasValue(paragraph.numId) && hasValue(paragraph.ilvl)) return true;
-  if (context.anyNumberedStyle && !context.stylesUnambiguous) return false;
+  if (context.stylesUnclear) return false;
   const { facts } = context;
   const links =
     paragraph.style === undefined ? [] : (context.linksByStyle.get(paragraph.style) ?? []);
@@ -234,8 +240,7 @@ export const hasStyleNumberingDifference = (facts: NumberingFacts): boolean => {
   const context: Context = {
     facts,
     linksByStyle: linksByStyle(facts.numbering),
-    stylesUnambiguous: unambiguousStyles(facts.styles),
-    anyNumberedStyle: anyNumberedStyle(facts),
+    stylesUnclear: anyNumberedStyle(facts) && !unambiguousStyles(facts.styles),
     stylesById: grouped(facts.styles.filter(mayBeParagraph), (style) => style.id),
     anyStylesById: grouped(facts.styles, (style) => style.id),
   };
