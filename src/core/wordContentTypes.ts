@@ -9,30 +9,40 @@ const CONTENT_TYPES_FORM = {
   ]),
 };
 
-// Every name the content-type list maps, folded as Word compares them: overrides by part name,
-// defaults by extension; a name mapped more than once is kept so it can be told apart.
-export type ContentTypes = { overrides: string[]; defaults: string[] };
+// One mapping as written: the name it covers, folded as Word compares names, and its type.
+type Mapping = { key: string; type: string | undefined };
+// Every mapping in the content-type list: overrides by part name, defaults by extension.
+export type ContentTypes = { overrides: Mapping[]; defaults: Mapping[] };
 
 const folded = (value: string | undefined): string => (value ?? "").toLowerCase();
 
 export const plainContentTypes = (tree: unknown): ContentTypes | undefined => {
   const entries = plainPackageList(tree, CONTENT_TYPES_FORM);
   if (entries === undefined) return undefined;
-  const of = (kind: string, key: string): string[] =>
+  const of = (kind: string, key: string): Mapping[] =>
     entries
       .filter((entry) => entry.name === kind)
-      .map((entry) => folded(entry.attributes.get(key)));
+      .map((entry) => ({
+        key: folded(entry.attributes.get(key)),
+        type: entry.attributes.get("ContentType"),
+      }));
   return { overrides: of("Override", "PartName"), defaults: of("Default", "Extension") };
 };
 
 const EXTENSION = /\.([^./]+)$/;
-const countOf = (list: string[], value: string): number =>
-  list.filter((item) => item === value).length;
+const only = (list: Mapping[], key: string): Mapping[] =>
+  list.filter((mapping) => mapping.key === key);
 
-// Whether a part has exactly one content type: one override, or else one default for its extension.
-export const hasOneContentType = (types: ContentTypes, part: string): boolean => {
-  const overrides = countOf(types.overrides, `/${folded(part)}`);
-  if (overrides > 0) return overrides === 1;
+// The one content type a part has: its override if any, else its extension's default; undefined
+// when there is none, or more than one where the part's type is decided.
+export const contentTypeOf = (types: ContentTypes, part: string): string | undefined => {
+  const overrides = only(types.overrides, `/${folded(part)}`);
   const extension = EXTENSION.exec(folded(part))?.[1];
-  return extension !== undefined && countOf(types.defaults, extension) === 1;
+  const chosen =
+    overrides.length > 0
+      ? overrides
+      : extension === undefined
+        ? []
+        : only(types.defaults, extension);
+  return chosen.length === 1 ? chosen[0]?.type : undefined;
 };

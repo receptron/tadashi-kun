@@ -13,7 +13,7 @@ import {
 } from "../core/wordPartTargets.js";
 import { packageNamesPlain, zipNames } from "../core/wordPackageNames.js";
 import { plainRelationships } from "../core/wordRelationships.js";
-import { hasOneContentType, plainContentTypes } from "../core/wordContentTypes.js";
+import { contentTypeOf, plainContentTypes } from "../core/wordContentTypes.js";
 import type JSZip from "jszip";
 import { z } from "zod";
 import { hasMoreNodesThan, looksLikeXml, MAX_PART_NODES } from "../core/xmlNodes.js";
@@ -109,22 +109,40 @@ const refuseUnclearParts = async (
 };
 
 // Word opens a part only through its content type, and mammoth reads any entry by name, so every
-// part mammoth reads, and every relationship file it follows, must have exactly one.
+// part mammoth reads, and every relationship file it follows, must have the one type its role takes.
 const CONTENT_TYPES = "[Content_Types].xml";
+const WORD_TYPES = "application/vnd.openxmlformats-officedocument.wordprocessingml.";
+const RELATIONSHIPS_TYPE = "application/vnd.openxmlformats-package.relationships+xml";
+const MAIN_TYPES = new Set([
+  `${WORD_TYPES}document.main+xml`,
+  `${WORD_TYPES}template.main+xml`,
+  "application/vnd.ms-word.document.macroEnabled.main+xml",
+  "application/vnd.ms-word.template.macroEnabledTemplate.main+xml",
+]);
+const typeOfRole = (kind: string): Set<string> => new Set([`${WORD_TYPES}${kind}+xml`]);
+
+const typedParts = (paths: WordPartPaths): [string, Set<string>][] => {
+  const stories = [paths.mainDocument, paths.footnotes, paths.endnotes, paths.comments];
+  const relationships = new Set([RELATIONSHIPS_TYPE]);
+  return [
+    [PACKAGE_RELATIONS[0], relationships],
+    ...stories.map((story): [string, Set<string>] => [relationshipsPath(story), relationships]),
+    [paths.mainDocument, MAIN_TYPES],
+    [paths.footnotes, typeOfRole("footnotes")],
+    [paths.endnotes, typeOfRole("endnotes")],
+    [paths.comments, typeOfRole("comments")],
+    [paths.styles, typeOfRole("styles")],
+    [paths.numbering, typeOfRole("numbering")],
+  ];
+};
+
 const refuseUnmappedParts = async (zip: JSZip, paths: WordPartPaths): Promise<void> => {
   const entry = zip.file(CONTENT_TYPES);
   if (entry === null) return unclear();
   const types = plainContentTypes(await readWordTree(await readWordPart(entry)));
   if (types === undefined) return unclear();
-  const stories = [paths.mainDocument, paths.footnotes, paths.endnotes, paths.comments];
-  const read = [
-    PACKAGE_RELATIONS[0],
-    ...stories.map(relationshipsPath),
-    ...stories,
-    paths.styles,
-    paths.numbering,
-  ].filter((path) => zip.file(path) !== null);
-  if (!read.every((path) => hasOneContentType(types, path))) unclear();
+  const read = typedParts(paths).filter(([path]) => zip.file(path) !== null);
+  if (!read.every(([path, allowed]) => allowed.has(contentTypeOf(types, path) ?? ""))) unclear();
 };
 
 // The body, notes, comments and styles can live anywhere the relationships point; asking

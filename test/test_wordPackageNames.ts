@@ -11,6 +11,7 @@ type RawEntry = {
   centralExtra?: number[];
   localExtra?: number[];
   localSignature?: number;
+  centralSignature?: number;
   localExtraLength?: number;
   comment?: string;
 };
@@ -19,6 +20,7 @@ type RawEnd = {
   count?: number;
   onDisk?: number;
   disk?: number;
+  directoryDisk?: number;
   sizeDelta?: number;
   prefix?: number[];
   trailing?: number[];
@@ -48,7 +50,7 @@ const centralHeader = (entry: RawEntry, offset: number): number[] => {
   const extra = entry.centralExtra ?? [];
   const comment = ascii(entry.comment ?? "");
   return [
-    ...uint32(0x02014b50),
+    ...uint32(entry.centralSignature ?? 0x02014b50),
     ...Array<number>(24).fill(0),
     ...uint16(name.length),
     ...uint16(extra.length),
@@ -73,7 +75,7 @@ const rawZip = (entries: RawEntry[], end: RawEnd = {}): Uint8Array => {
   const record = [
     ...uint32(0x06054b50),
     ...uint16(end.disk ?? 0),
-    ...uint16(end.disk ?? 0),
+    ...uint16(end.directoryDisk ?? 0),
     ...uint16(end.onDisk ?? count),
     ...uint16(count),
     ...uint32(centrals.length + (end.sizeDelta ?? 0)),
@@ -144,6 +146,8 @@ describe("zipNames on the directory's layout", () => {
       rawZip([...entries, { central: "b.xml" }], { count: 2 }),
       rawZip(entries, { onDisk: 1 }),
       rawZip(entries, { disk: 1 }),
+      rawZip(entries, { directoryDisk: 1 }),
+      rawZip([{ central: "a.xml" }, { central: "b.xml", centralSignature: 0x02014b51 }]),
       rawZip(entries, { sizeDelta: -1 }),
       rawZip(entries, { sizeDelta: 0xffffffff - 2 * 51 }),
       rawZip(entries, { prefix: [0] }),
@@ -154,7 +158,7 @@ describe("zipNames on the directory's layout", () => {
     assert.deepEqual(
       forms.map(zipNames).map((names) => names?.map((name) => name.unicodeCopy)),
       // An extra field cut short counts as a Unicode copy, so the name is refused.
-      [undefined, undefined, undefined, undefined, undefined, undefined, undefined, [true], [true]],
+      [...Array<undefined>(9).fill(undefined), [true], [true]],
     );
   });
 });

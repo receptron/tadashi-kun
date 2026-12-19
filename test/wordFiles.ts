@@ -46,6 +46,45 @@ const linkAddedParts = async (
   );
 };
 
+const WORD_TYPES = "application/vnd.openxmlformats-officedocument.wordprocessingml.";
+const CONTENT_TYPES = "[Content_Types].xml";
+const ROLE_TYPES = new Map([
+  ["officeDocument", `${WORD_TYPES}document.main+xml`],
+  ...LINKED_PARTS.map((kind): [string, string] => [kind, `${WORD_TYPES}${kind}+xml`]),
+]);
+const LINK = /Type="[^"]*\/(\w+)"\s+Target="([^"]*)"/g;
+
+// The parts the package's relationship files point at, with the content type of each one's role.
+const linkedTypes = async (zip: JSZip): Promise<string[]> => {
+  const files = zip.file(/_rels\/[^/]*\.rels$/);
+  const found = await Promise.all(
+    files.map(async (file) => {
+      const base = file.name.replace(/_rels\/[^/]*$/, "");
+      const links = [...(await file.async("string")).matchAll(LINK)];
+      return links.flatMap(([, kind = "", target = ""]) => {
+        const part = target.startsWith("/") ? target.slice(1) : `${base}${target}`;
+        const type = ROLE_TYPES.get(kind);
+        return type === undefined || zip.file(part) === null ? [] : [[part, type]];
+      });
+    }),
+  );
+  return found
+    .flat()
+    .map(([part, type]) => `<Override PartName="/${part}" ContentType="${type}"/>`);
+};
+
+// Word opens a part only through its content type, so each part a relationship points at gets the
+// type of its role, unless the test writes the list itself.
+const typeLinkedParts = async (
+  zip: JSZip,
+  extraParts: Record<string, string | Uint8Array>,
+): Promise<void> => {
+  if (CONTENT_TYPES in extraParts) return;
+  const types = (await zip.file(CONTENT_TYPES)?.async("string")) ?? "";
+  const overrides = (await linkedTypes(zip)).filter((override) => !types.includes(override));
+  zip.file(CONTENT_TYPES, types.replace("</Types>", `${overrides.join("")}</Types>`));
+};
+
 export const wordWith = async (
   folder: string,
   body: string,
@@ -67,6 +106,7 @@ export const wordWith = async (
   );
   Object.entries(extraParts).forEach(([name, xml]) => zip.file(name, xml));
   await linkAddedParts(zip, extraParts);
+  await typeLinkedParts(zip, extraParts);
   const file = path.join(folder, `${Math.random().toString(16).slice(2)}.docx`);
   await writeFile(file, await zip.generateAsync({ type: "uint8array" }));
   return file;
