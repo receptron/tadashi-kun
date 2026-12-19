@@ -35,6 +35,21 @@ const vml = (attributes: string, shape = "v:shape"): string =>
   `<w:pict><${shape} xmlns:v="${VML}" xmlns:o="${OFFICE}" xmlns:r="${R}"><v:imagedata${attributes}/></${shape.split(" ")[0]}></w:pict>`;
 const vmlBox = (inside: string): string =>
   `<w:pict><v:rect xmlns:v="${VML}"><v:textbox><w:txbxContent>${inside}</w:txbxContent></v:textbox></v:rect></w:pict>`;
+const framedBox = (inside: string): string =>
+  `<w:drawing><wp:anchor xmlns:wp="${WP}"><wp:docPr id="2" name="b"/><a:graphic xmlns:a="${A}"><a:graphicData uri="${SHAPES}"><wps:wsp xmlns:wps="${SHAPES}"><wps:txbx><w:txbxContent>${inside}</w:txbxContent></wps:txbx></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing>`;
+const vmlShape = (attributes: string, inside: string): string =>
+  `<w:pict><v:rect xmlns:v="${VML}" xmlns:o="${OFFICE}" xmlns:r="${R}"${attributes}>${inside}</v:rect></w:pict>`;
+const both = (form: string): [string, string] => [form, form];
+// A picture with its SVG copy, and one with a link, both as Word saves them.
+const SVG_PICTURE = image(
+  ' descr="A"',
+  WP,
+  "inline",
+  graphic(
+    `<pic:pic xmlns:pic="${PIC}"><pic:blipFill><a:blip xmlns:r="${R}" r:embed="rId5"><a:extLst><a:ext><x:svg xmlns:x="urn:example" r:embed="rId6"/></a:ext></a:extLst></a:blip></pic:blipFill></pic:pic>`,
+  ),
+);
+const LINKED_PICTURE = `<w:drawing><wp:inline xmlns:wp="${WP}"><wp:docPr id="1" name="p" descr="A"><a:hlinkClick xmlns:a="${A}" xmlns:r="${R}" r:id="rId7"/></wp:docPr>${BLIP}</wp:inline></w:drawing>`;
 const PAIRED = image(' descr="A"', WP, "inline", graphic(picture(), picture()));
 const twoPictures = (first: string, second: string): string =>
   image(` descr="${first}"`) + image(` descr="${second}"`);
@@ -51,6 +66,7 @@ const differences = async (pairs: [string, string][]): Promise<boolean[]> =>
     ),
   );
 const inPicture = (text: string): string => `<w:p><w:r>${described(text)}</w:r></w:p>`;
+const UNFILED = inPicture("A").replace('r:embed="rId5"', "");
 
 const APART: [string, string][] = [
   [described("A"), described("B")],
@@ -91,6 +107,21 @@ const APART: [string, string][] = [
     described("A"),
     image(' descr="A"', WP, "inline", graphic(picture('r:embed="rId5" rs:embed=""'))),
   ],
+  [box(inPicture("A")), box(inPicture("B"))],
+  [framedBox(inPicture("A")), vmlBox(inPicture("B"))],
+  [framedBox(inPicture("A")), vmlBox(UNFILED)],
+  [vmlBox(inPicture("A")), vmlBox(inPicture("B"))],
+  [vmlShape(' alt="A"', '<v:fill type="frame" r:id="rId5"/>'), vmlShape("", "")],
+  [vmlShape("", '<v:fill type="frame" r:id="rId5"/>'), vmlShape("", "")],
+  [vmlShape("", '<v:image src="media/p.png" alt="A"/>'), vmlShape("", "")],
+  [vmlShape("", '<v:stroke o:relid="rId5"/>'), vmlShape("", "")],
+  both(image("", WP, "inline", graphic(picture("")))),
+  both(image("", WP, "inline", graphic(picture('r:embed="rId5" rs:embed=""')))),
+  both(vml(' r:id="rId5"', 'v:shape alt="A"')),
+  both(vml(' r:id="rId5"', "v:oval")),
+  both(vml(' r:id="rId5" alt="A"')),
+  both(vml(' r:id="rId5"><v:imagedata r:id="rId5" o:title="A"/></v:imagedata')),
+  both(`<x:held xmlns:x="urn:example">${image("")}</x:held>`),
 ];
 
 const ALIKE: [string, string][] = [
@@ -104,9 +135,11 @@ const ALIKE: [string, string][] = [
   [described("A"), image(' descr="A"', WP, "inline", graphic(picture('r:link="rId6"')))],
   [described("A"), image(' descr="A"', WP, "inline", graphic(picture('rs:embed="rId5"')))],
   [twoPictures("A", "B"), twoPictures("A", "B")],
-  [box(inPicture("A")), box(inPicture("B"))],
   [box(""), box("")],
-  [vmlBox(inPicture("A")), vmlBox(inPicture("B"))],
+  [framedBox(inPicture("A")), vmlBox(inPicture("A"))],
+  [vmlShape("", '<v:fill color="red"/><v:stroke weight="1pt"/>'), vmlShape("", "")],
+  [SVG_PICTURE, described("A")],
+  [LINKED_PICTURE, described("A")],
   [PAIRED, PAIRED],
   [
     described("A"),
@@ -173,7 +206,7 @@ describe("hasAlternateImageDifference on branches and nesting", () => {
     const found = await Promise.all(
       xmls.map(async (xml) => hasAlternateImageDifference(await readWordTree(xml))),
     );
-    assert.deepEqual(found, [true, true, true, true, false, false, false]);
+    assert.deepEqual(found, [true, true, true, false, false, false, false]);
   });
 
   it("finds a difference in any alternate, and none in a part without one", async () => {
@@ -229,10 +262,25 @@ describe("readDocument on images in alternate content", () => {
     });
   });
 
-  it("reads a file whose two branches describe it alike", async () => {
+  it("reads a file whose two branches describe it alike, in text boxes too", async () => {
     await inFolder(async (folder) => {
-      const path = await wordWith(folder, body(described("A"), described("A")), IMAGES);
-      assert.equal((await readDocument(path)).text, "本文");
+      const pairs = [
+        [described("A"), described("A")],
+        [framedBox(inPicture("A")), vmlBox(inPicture("A"))],
+      ];
+      for (const [choice, fallback] of pairs) {
+        const path = await wordWith(folder, body(choice ?? "", fallback ?? ""), IMAGES);
+        assert.equal((await readDocument(path)).text, "本文");
+      }
+    });
+  });
+
+  it("refuses a text box whose fallback picture names no file", async () => {
+    await inFolder(async (folder) => {
+      const path = await wordWith(folder, body(framedBox(inPicture("A")), vmlBox(UNFILED)), IMAGES);
+      await assert.rejects(readDocument(path), (error: Error) =>
+        error.message.includes(ALTERNATE_STRUCTURE_MESSAGE),
+      );
     });
   });
 });
