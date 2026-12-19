@@ -17,23 +17,43 @@ const LEVEL_DEPTH = 2;
 const PROPERTY_DEPTH = 3;
 
 type Level = { styles: (string | undefined)[]; formats: (string | undefined)[]; index: string };
-type Walk = { depth: number; inAbstract: boolean; level: Level | undefined; levels: Level[] };
+// mammoth keeps the last level without an index, and only when no level is indexed "0".
+type Definition = { indexes: Set<string>; unindexed: Level | undefined };
+type Walk = {
+  depth: number;
+  definition: Definition | undefined;
+  level: Level | undefined;
+  levels: Level[];
+};
 
 const readProperty = (level: Level, name: XmlName, attributes: Record<string, string>): void => {
   if (isMainElement(name, STYLE)) level.styles.push(effectiveValue(attributes, "val"));
   if (isMainElement(name, FORMAT)) level.formats.push(effectiveValue(attributes, "val"));
 };
 
-const onOpening = (walk: Walk, name: XmlName, attributes: Record<string, string>): void => {
-  if (walk.depth === ABSTRACT_DEPTH) walk.inAbstract = isMainElement(name, ABSTRACT_NUMBERING);
-  if (walk.depth === LEVEL_DEPTH && walk.inAbstract && isMainElement(name, LEVEL)) {
-    walk.level = {
-      styles: [],
-      formats: [],
-      index: effectiveValue(attributes, "ilvl") ?? UNINDEXED_LEVEL,
-    };
-    walk.levels.push(walk.level);
+const openLevel = (walk: Walk, definition: Definition, attributes: Record<string, string>) => {
+  const index = effectiveValue(attributes, "ilvl");
+  walk.level = { styles: [], formats: [], index: index ?? UNINDEXED_LEVEL };
+  if (index === undefined) {
+    definition.unindexed = walk.level;
+    return;
   }
+  definition.indexes.add(index);
+  walk.levels.push(walk.level);
+};
+
+const closeDefinition = (walk: Walk, definition: Definition): void => {
+  if (definition.unindexed !== undefined && !definition.indexes.has(UNINDEXED_LEVEL))
+    walk.levels.push(definition.unindexed);
+  walk.definition = undefined;
+};
+
+const onOpening = (walk: Walk, name: XmlName, attributes: Record<string, string>): void => {
+  if (walk.depth === ABSTRACT_DEPTH && isMainElement(name, ABSTRACT_NUMBERING))
+    walk.definition = { indexes: new Set(), unindexed: undefined };
+  const { definition } = walk;
+  if (walk.depth === LEVEL_DEPTH && definition !== undefined && isMainElement(name, LEVEL))
+    openLevel(walk, definition, attributes);
   if (walk.depth === PROPERTY_DEPTH && walk.level !== undefined)
     readProperty(walk.level, name, attributes);
   walk.depth += 1;
@@ -42,10 +62,12 @@ const onOpening = (walk: Walk, name: XmlName, attributes: Record<string, string>
 const onClosing = (walk: Walk): void => {
   walk.depth -= 1;
   if (walk.depth === LEVEL_DEPTH) walk.level = undefined;
+  if (walk.depth === ABSTRACT_DEPTH && walk.definition !== undefined)
+    closeDefinition(walk, walk.definition);
 };
 
 const numberingLevels = (numbering: unknown): Level[] => {
-  const walk: Walk = { depth: ROOT_DEPTH, inAbstract: false, level: undefined, levels: [] };
+  const walk: Walk = { depth: ROOT_DEPTH, definition: undefined, level: undefined, levels: [] };
   walkXmlTree(numbering, {
     onOpen: (name, attributes) => onOpening(walk, name, attributes),
     onClose: () => onClosing(walk),
