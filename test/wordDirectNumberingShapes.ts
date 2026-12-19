@@ -91,6 +91,59 @@ const PLAIN_FORMATS = [
 ];
 
 export const DIRECT_DIFFERENT: Shape[] = [
+  // Past the largest 32-bit integer, whether the list is matched, dangling, styled or a definition.
+  shape(
+    paragraph(numPr("2147483648", "0")),
+    "",
+    definition("1", level("0", "decimal")) + instance("2147483648", "1"),
+  ),
+  shape(paragraph(numPr("2147483648", "0")), ""),
+  shape(
+    styled("S"),
+    numbered("S", "2147483648"),
+    definition("1", level("0", "decimal", "S")) + instance("2147483648", "1"),
+  ),
+  shape(
+    paragraph(numPr("1", "0")),
+    "",
+    definition("2147483648", level("0", "bullet")) + instance("1", "2147483648"),
+  ),
+  // Long numbers a float would merge are past that integer too.
+  shape(
+    paragraph(numPr("9007199254740993", "0")),
+    "",
+    list() + '<w:num w:numId="9007199254740992"><w:abstractNumId w:val="1"/></w:num>',
+  ),
+  shape(
+    paragraph(numPr("9007199254740993", "0")),
+    "",
+    definition("9007199254740993", level("0", "decimal")) +
+      definition("9007199254740992", level("0", "bullet")) +
+      '<w:num w:numId="9007199254740993"><w:abstractNumId w:val="9007199254740993"/></w:num>' +
+      '<w:num w:numId="9007199254740992"><w:abstractNumId w:val="9007199254740992"/></w:num>',
+  ),
+  // A list or definition spelled with a sign or spaces is the same one to Word.
+  shape(
+    paragraph(numPr("5", "0")),
+    "",
+    definition("1", level("0", "decimal")) + instance("+5", "1"),
+  ),
+  shape(
+    paragraph(numPr("1", "0")),
+    "",
+    definition("5", level("0", "decimal")) +
+      definition(" 5 ", level("0", "bullet")) +
+      instance("1", "5"),
+  ),
+  // A style named as every object is, and linked by no level, even without numbering of its own.
+  shape(styled("toString"), style("toString", "")),
+  // A linked level whose format is written without a value.
+  shape(
+    styled("S"),
+    numbered("S", "1"),
+    definition("1", '<w:lvl w:ilvl="0"><w:numFmt/><w:pStyle w:val="S"/></w:lvl>') +
+      instance("1", "1"),
+  ),
   shape(
     paragraph(numPr("1", "0")),
     "",
@@ -240,19 +293,37 @@ export const DIRECT_ALIKE: Shape[] = [
   shape(paragraph(numPr("7", "bogus")), ""),
   shape(paragraph(numPr("0", "256")), ""),
   shape(styled("S", numPr("7", "0")), style("S", "")),
-  // Two long numbers a float would merge, each its own list.
-  shape(
-    paragraph(numPr("9007199254740993", "0")),
-    "",
-    list() + '<w:num w:numId="9007199254740992"><w:abstractNumId w:val="1"/></w:num>',
-  ),
-  shape(
-    paragraph(numPr("9007199254740993", "0")),
-    "",
-    definition("9007199254740993", level("0", "decimal")) +
-      definition("9007199254740992", level("0", "bullet")) +
-      '<w:num w:numId="9007199254740993"><w:abstractNumId w:val="9007199254740993"/></w:num>' +
-      '<w:num w:numId="9007199254740992"><w:abstractNumId w:val="9007199254740992"/></w:num>',
-  ),
   shape(paragraph(numPr(`${"0".repeat(31)}7`, "0")), ""),
+  // The largest 32-bit integer, as a list, a dangling number and a definition.
+  shape(
+    paragraph(numPr("2147483647", "0")),
+    "",
+    definition("1", level("0", "decimal")) + instance("2147483647", "1"),
+  ),
+  shape(paragraph(numPr("2147483647", "0")), ""),
+  shape(
+    paragraph(numPr("1", "0")),
+    "",
+    definition("2147483647", level("0", "bullet")) + instance("1", "2147483647"),
+  ),
+  // A link named "__proto__" misleads only a paragraph that names a style.
+  shape(paragraph(numPr("1")), "", list("__proto__")),
+  shape(
+    paragraph(numPr("1")),
+    "",
+    list() +
+      definition("2", level("0", "decimal")) +
+      instance(
+        "2",
+        "2",
+        '<w:lvlOverride w:ilvl="0"><w:lvl w:ilvl="0"><w:numFmt w:val="decimal"/><w:pStyle w:val="__proto__"/></w:lvl></w:lvlOverride>',
+      ),
+  ),
+  // A linked level with no format element, and a dangling number beside an unrelated numbered style.
+  shape(
+    styled("S"),
+    numbered("S", "1"),
+    definition("1", '<w:lvl w:ilvl="0"><w:pStyle w:val="S"/></w:lvl>') + instance("1", "1"),
+  ),
+  shape(paragraph(numPr("7", "0")), numbered("N", "1")),
 ];

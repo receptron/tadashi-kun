@@ -50,8 +50,19 @@ const MAX_NUMBER_ID_LENGTH = 32;
 const isDigits = (value: string | undefined): value is string =>
   value !== undefined && DIGITS.test(value);
 
+// Word reads a list or definition id as a 32-bit integer; past its largest value the reading is unknown.
+const MAX_NUMBER_ID = "2147483647";
+const ZEROS_BEFORE_DIGIT = /^0+(?=\d)/;
+const withinInteger = (digits: string): boolean => {
+  const value = digits.replace(ZEROS_BEFORE_DIGIT, "");
+  return (
+    value.length < MAX_NUMBER_ID.length ||
+    (value.length === MAX_NUMBER_ID.length && value <= MAX_NUMBER_ID)
+  );
+};
+
 const isNumberId = (value: string | undefined): value is string =>
-  isDigits(value) && value.length <= MAX_NUMBER_ID_LENGTH;
+  isDigits(value) && value.length <= MAX_NUMBER_ID_LENGTH && withinInteger(value);
 
 const grouped = <T>(items: T[], keyOf: (item: T) => string | undefined): Map<string, T[]> => {
   const found = new Map<string, T[]>();
@@ -246,8 +257,12 @@ const answersUnlinked = (context: Context, id: string | undefined): boolean =>
   id !== undefined && Reflect.has(Object.prototype, id) && !context.linksByStyle.has(id);
 
 const plainLink = (level: NumberingLevel): boolean =>
-  level.styleLinkCount === 0 ||
-  (level.styleLinkCount === 1 && isUsableId(level.style) && level.style !== PROTOTYPE_KEY);
+  level.styleLinkCount === 0 || (level.styleLinkCount === 1 && isUsableId(level.style));
+
+// Only a paragraph naming a style makes mammoth look one up.
+const lookupMisleads = (context: Context, style: string | undefined): boolean =>
+  style !== undefined &&
+  (answersUnlinked(context, style) || context.linksByStyle.has(PROTOTYPE_KEY));
 const plainLinks = (numbering: NumberingModel): boolean =>
   [
     ...numbering.abstracts.flatMap((abstract) => abstract.levels),
@@ -323,7 +338,7 @@ const paragraphReadsAlike = (context: Context, paragraph: ParagraphNumbering): b
   const { numId, ilvl } = paragraph;
   if (numId === MISSING_VALUE || ilvl === MISSING_VALUE) return false;
   if (numId !== undefined && ilvl !== undefined) return directReadsAlike(context, paragraph, ilvl);
-  if (answersUnlinked(context, paragraph.style) || context.stylesUnclear || context.linksUnclear)
+  if (lookupMisleads(context, paragraph.style) || context.stylesUnclear || context.linksUnclear)
     return false;
   const { links, numbered } = fromStyles(context, paragraph);
   if (numbered.length > 0 || context.facts.defaultsNumbered)
