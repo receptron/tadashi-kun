@@ -123,6 +123,28 @@ const DIFFERENT: Shape[] = [
     shape(styled("S"), numbered("S", id), list("S").replace('w:numId="1"', `w:numId="${id}"`)),
   ),
   shape(styled("S"), numbered("S", "1"), list("S") + instance("01", "1")),
+  // A number or level written without a value is read as absent by mammoth; Word's reading is unknown.
+  shape(
+    styled("S"),
+    style("S", '<w:pPr><w:numPr><w:ilvl/><w:numId w:val="1"/></w:numPr></w:pPr>'),
+    list("S"),
+  ),
+  shape(
+    styled("S"),
+    style("S", '<w:pPr><w:numPr><w:ilvl val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>'),
+    list("S"),
+  ),
+  shape(styled("S", "<w:numPr><w:numId/></w:numPr>"), numbered("S", "1"), list("S")),
+  shape(
+    styled("S", '<w:numPr><w:ilvl w:val="0"/><w:numId/></w:numPr>'),
+    numbered("S", "1"),
+    list("S"),
+  ),
+  shape(
+    styled("S"),
+    numbered("S", "1"),
+    decimals(level("0", "decimal", "S") + level("-1", "decimal")),
+  ),
   // A base's numbering counts even when the style gives the same level the list links.
   shape(
     styled("S"),
@@ -276,6 +298,7 @@ const ALIKE: Shape[] = [
     numbered("S", "01"),
     decimals(level("0", "decimal", "S")).replace('w:numId="1"', 'w:numId="01"'),
   ),
+  shape(styled("S"), numbered("S", "1", "01"), decimals(level("01", "decimal", "S"))),
   // mammoth drops a level without an index where another says "0", so it links nothing.
   shape(
     styled("S"),

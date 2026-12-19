@@ -1,6 +1,6 @@
 import type { AbstractNumbering, NumberingLevel, NumberingModel } from "./wordNumberingModel.js";
 import { reservedStyleType } from "./wordReservedStyleNames.js";
-import type { ParagraphNumbering, StyleEntry } from "./wordStyleNumbering.js";
+import { MISSING_VALUE, type ParagraphNumbering, type StyleEntry } from "./wordStyleNumbering.js";
 
 export const STYLE_NUMBERING_MESSAGE =
   "Word ファイルの中に、スタイルに付けた番号（見出しの自動番号など）を、ただし君が Word と同じ番号として読めるか確かめられない段落があります。番号の付け方の設定とスタイルの定義が同じ段を指していないと、番号が抜けたり、違う段の番号に見えたりするためです。PDF かテキストで保存し直してください";
@@ -162,9 +162,12 @@ const plainStyleNumbering = (
   return sameLevel(facts, style, context.linksByStyle.get(named) ?? []);
 };
 
+const hasValue = (value: string | undefined): boolean =>
+  value !== undefined && value !== MISSING_VALUE;
+
 // A paragraph's own complete numbering is what both read; style numbering must take the plain form.
 const paragraphReadsAlike = (context: Context, paragraph: ParagraphNumbering): boolean => {
-  if (paragraph.numId !== undefined && paragraph.ilvl !== undefined) return true;
+  if (hasValue(paragraph.numId) && hasValue(paragraph.ilvl)) return true;
   const { facts } = context;
   const links =
     paragraph.style === undefined ? [] : (context.linksByStyle.get(paragraph.style) ?? []);

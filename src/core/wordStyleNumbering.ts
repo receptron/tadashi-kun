@@ -40,10 +40,13 @@ const walkKeys = <T>(
 // The last names of the path, so "p>pPr>numPr" reads the same at any depth.
 const tail = (path: string[], count: number): string => path.slice(-count).join(">");
 
+// A number or level written without a value: mammoth treats it as absent, Word's reading is unknown.
+export const MISSING_VALUE = "";
+
 // mammoth reads the first of each; a second is refused before this is used.
 const readRef = (ref: NumberingRef, key: string, value: string | undefined): void => {
-  if (key === "ilvl" && ref.ilvl === undefined) ref.ilvl = value;
-  if (key === "numId" && ref.numId === undefined) ref.numId = value;
+  if (key === "ilvl" && ref.ilvl === undefined) ref.ilvl = value ?? MISSING_VALUE;
+  if (key === "numId" && ref.numId === undefined) ref.numId = value ?? MISSING_VALUE;
 };
 
 const onParagraphOpen = (
