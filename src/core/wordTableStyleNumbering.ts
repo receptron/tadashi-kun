@@ -36,7 +36,7 @@ export const tableStylesNumbered = (styles: unknown): boolean => {
       const at = path.slice(1).join(">");
       if (at === PART_NUMBERING) found.any = true;
       const style = seen.at(-1);
-      if (style !== undefined && path[1] === "style") noteProperty(style, at, attributes);
+      if (style !== undefined) noteProperty(style, at, attributes);
     },
     onClose: () => void path.pop(),
     onText: () => undefined,
