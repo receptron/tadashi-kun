@@ -38,8 +38,12 @@ describe("readDocument layout records every file in the package of such a file",
         [`word/_rels/${story}.xml.rels`]: targets(target)["word/_rels/document.xml.rels"] ?? "",
       })),
     ),
-    // Two bytes that read as the same text when taken as UTF-8.
+    // Bytes that read alike as UTF-8, and bytes that differ only in the high bit.
     [[0xff], [0xfe]].map((bytes) => ({ ...LINK, "word/media/pic.bin": Uint8Array.from(bytes) })),
+    [
+      [0x41, 0x7f],
+      [0x41, 0xff],
+    ].map((bytes) => ({ ...LINK, "word/media/pic.bin": Uint8Array.from(bytes) })),
     ["b", "c"].map((name) => ({
       ...LINK,
       "word/media/a.bin": "A",
