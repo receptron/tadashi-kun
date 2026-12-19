@@ -27,6 +27,7 @@ type Context = {
   anyNumberedStyle: boolean;
   stylesUnclear: boolean;
   linksUnclear: boolean;
+  anyPrototypeLink: boolean;
   defaults: StyleEntry[];
   numberedAbove: Map<StyleEntry, StyleEntry[]>;
   numberedFromDefaults: StyleEntry[] | undefined;
@@ -263,20 +264,24 @@ const levelsPlain = (context: Context, abstract: AbstractNumbering): boolean => 
 const plainLink = (level: NumberingLevel): boolean =>
   level.styleLinkCount === 0 || (level.styleLinkCount === 1 && isUsableId(level.style));
 
+const everyLevel = (numbering: NumberingModel): NumberingLevel[] => [
+  ...numbering.abstracts.flatMap((abstract) => abstract.levels),
+  ...numbering.instances.flatMap((instance) => instance.overrides),
+];
+
 // mammoth looks a style up in a plain object, where a style no level links still finds a name every
-// object has; a level linked to "__proto__" becomes the object's prototype, so any lookup is unclear.
-// Word gives no style that id, so refusing every lookup beside such a link costs no real document.
+// object has; a level linked to "__proto__" may become the object's prototype, so any lookup is
+// unclear. Word gives no style that id, so refusing every lookup beside any such link, read or not,
+// costs no real document.
 const PROTOTYPE_KEY = "__proto__";
+const anyPrototypeLink = (numbering: NumberingModel): boolean =>
+  everyLevel(numbering).some((level) => level.style === PROTOTYPE_KEY);
 const lookupMisleads = (context: Context, style: string | undefined): boolean => {
   if (style === undefined) return false;
-  if (context.linksByStyle.has(PROTOTYPE_KEY)) return true;
+  if (context.anyPrototypeLink) return true;
   return Reflect.has(Object.prototype, style) && !context.linksByStyle.has(style);
 };
-const plainLinks = (numbering: NumberingModel): boolean =>
-  [
-    ...numbering.abstracts.flatMap((abstract) => abstract.levels),
-    ...numbering.instances.flatMap((instance) => instance.overrides),
-  ].every(plainLink);
+const plainLinks = (numbering: NumberingModel): boolean => everyLevel(numbering).every(plainLink);
 
 // Word writes a heading's level in the style and links the same level back; any other pairing is open.
 const sameLevel = (context: Context, style: StyleEntry, links: Link[]): boolean => {
@@ -366,6 +371,7 @@ export const hasNumberingDifference = (facts: NumberingFacts): boolean => {
     anyNumberedStyle: anyNumberedStyle(facts),
     stylesUnclear: anyNumberedStyle(facts) && !unambiguousStyles(facts.styles),
     linksUnclear: !plainLinks(facts.numbering),
+    anyPrototypeLink: anyPrototypeLink(facts.numbering),
     defaults: facts.styles.filter((style) => mayBeParagraph(style) && style.isDefault),
     numberedAbove: new Map(),
     numberedFromDefaults: undefined,

@@ -97,6 +97,38 @@ export const DIRECT_DIFFERENT: Shape[] = [
   shape(styled("S"), style("S", ""), list("", "__proto__")),
   shape(styled("S"), numbered("S", "1"), list("S", "__proto__")),
   shape(styled("isOrdered", numPr("1")), style("isOrdered", ""), list("", "__proto__")),
+  // The same for a "__proto__" link mammoth never indexes: on an override, or an unindexed level.
+  shape(
+    styled("S", numPr("1")),
+    style("S", ""),
+    list() +
+      definition("2", level("0", "decimal")) +
+      instance(
+        "2",
+        "2",
+        `<w:lvlOverride w:ilvl="0">${level("0", "decimal", "__proto__")}</w:lvlOverride>`,
+      ),
+  ),
+  shape(
+    styled("S", numPr("1")),
+    style("S", ""),
+    list() +
+      definition(
+        "2",
+        level("0", "decimal") +
+          '<w:lvl><w:numFmt w:val="decimal"/><w:pStyle w:val="__proto__"/></w:lvl>',
+      ) +
+      instance("2", "2"),
+  ),
+  // Each definition's levels are judged on their own: a plain first list cannot clear the second.
+  shape(
+    paragraph(numPr("1", "0")) + paragraph(numPr("2", "0")),
+    "",
+    definition("1", level("0", "decimal")) +
+      instance("1", "1") +
+      definition("2", level("0", "decimal") + level("9", "decimal")) +
+      instance("2", "2"),
+  ),
   // A paragraph's number past 32 characters though small, or written with a sign or spaces.
   shape(paragraph(numPr(`${"0".repeat(32)}7`, "0")), ""),
   shape(paragraph(numPr("+7", "0")), ""),
