@@ -157,6 +157,30 @@ const DIFFERENT: Shape[] = [
     style("S", '<w:pPr><w:numPr><w:ilvl val="0"/><w:numId w:val="0"/></w:numPr></w:pPr>'),
   ),
   shape(styled("S"), numbered("S", "00", "1")),
+  // Every copy of a base and every base a style names are followed.
+  shape(styled("S"), basedOn("S", "B") + style("B", "") + numbered("B", "1")),
+  shape(
+    styled("S"),
+    style("S", '<w:basedOn w:val="B"/><w:basedOn w:val="N"/>') +
+      style("B", "") +
+      numbered("N", "1"),
+  ),
+  shape(
+    styled("S"),
+    style("S", '<w:basedOn w:val="N"/><w:basedOn w:val="B"/>') +
+      style("B", "") +
+      numbered("N", "1"),
+  ),
+  // An empty id is not one Word is known to resolve as written.
+  shape(styled(""), numbered("", "1"), list("")),
+  shape(styled(""), style("", "") + style("N", `<w:pPr>${numPr("1", "0")}</w:pPr>`, DEFAULT)),
+  // A style named in the document's paragraph defaults may bring numbering to every paragraph.
+  shape(
+    paragraph(""),
+    '<w:docDefaults><w:pPrDefault><w:pPr><w:pStyle w:val="S"/></w:pPr></w:pPrDefault></w:docDefaults>' +
+      numbered("S", "1"),
+    list("S"),
+  ),
   // Bases are followed past the first.
   shape(styled("S"), chain(2) + numbered("B2", "1")),
   shape(
@@ -396,13 +420,25 @@ describe("readDocument on a paragraph numbered by its style", () => {
       );
     }));
 
-  it("refuses numbering in the document's paragraph defaults", () =>
+  it("refuses numbering or a style in the document's paragraph defaults", () =>
     inFolder(async (folder) => {
-      const file = await wordWith(folder, paragraph(""), {
-        "word/styles.xml": `<w:styles xmlns:w="${MAIN}">${DEFAULTS_NUMBERED}</w:styles>`,
-        "word/numbering.xml": numberingPart(list()),
-      });
-      await assert.rejects(readDocumentText(file), refusesWith(STYLE_NUMBERING_MESSAGE));
+      const defaultStyle = `<w:docDefaults><w:pPrDefault><w:pPr><w:pStyle w:val="S"/></w:pPr></w:pPrDefault></w:docDefaults>${numbered("S", "1")}`;
+      const files = await Promise.all(
+        [
+          [DEFAULTS_NUMBERED, list()],
+          [defaultStyle, list("S")],
+        ].map(([styles, numbering]) =>
+          wordWith(folder, paragraph(""), {
+            "word/styles.xml": `<w:styles xmlns:w="${MAIN}">${styles}</w:styles>`,
+            "word/numbering.xml": numberingPart(numbering ?? ""),
+          }),
+        ),
+      );
+      await Promise.all(
+        files.map((file) =>
+          assert.rejects(readDocumentText(file), refusesWith(STYLE_NUMBERING_MESSAGE)),
+        ),
+      );
     }));
 
   it("refuses where mammoth would drop the number Word shows", () =>

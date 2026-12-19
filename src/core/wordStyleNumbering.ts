@@ -117,14 +117,17 @@ export const styleEntries = (styles: unknown): StyleEntry[] => {
 
 const DEFAULT_PROPERTIES = "docDefaults>pPrDefault>pPr";
 
-// Word applies numbering in the document's paragraph defaults to every paragraph.
+// Word applies numbering in the document's paragraph defaults to every paragraph, and a style named
+// there may bring its own; neither is something mammoth reads.
+const DEFAULT_NUMBERING_SOURCES = new Set(["numPr", "pStyle"]);
+
 export const defaultsNumbered = (styles: unknown): boolean => {
   const scan: Scan<true> = { path: [], open: [], found: [] };
   const found = walkKeys(
     styles,
     scan,
     (key) => {
-      if (scan.path.slice(1).join(">") === DEFAULT_PROPERTIES && key === "numPr")
+      if (scan.path.slice(1).join(">") === DEFAULT_PROPERTIES && DEFAULT_NUMBERING_SOURCES.has(key))
         scan.found.push(true);
     },
     () => undefined,

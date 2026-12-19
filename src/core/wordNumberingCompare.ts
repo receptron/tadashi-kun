@@ -81,7 +81,7 @@ const paragraphStyles = (context: Context, id: string): StyleEntry[] =>
 
 // The one paragraph style Word surely applies under this id, if there is one.
 const certainStyle = (context: Context, id: string): StyleEntry | undefined => {
-  if (IGNORED_STYLES.has(id) || id.length > MAX_STYLE_ID_LENGTH) return undefined;
+  if (id === "" || IGNORED_STYLES.has(id) || id.length > MAX_STYLE_ID_LENGTH) return undefined;
   const all = context.anyStylesById.get(id) ?? [];
   const [style] = all;
   return all.length === 1 && style !== undefined && surelyParagraph(style) ? style : undefined;
