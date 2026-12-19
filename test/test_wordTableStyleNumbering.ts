@@ -29,6 +29,8 @@ const NUMBERED_FORMS = [
     "paragraph",
   ),
   tableStyle('<w:pPr><w:numPr><w:numId w:val="0"/></w:numPr></w:pPr>'),
+  // Only a style directly under the root decides whose properties follow.
+  tableStyle(`<w:name><w:style w:type="paragraph"/></w:name><w:pPr>${NUMBERING}</w:pPr>`),
 ];
 const PLAIN_FORMS = [
   "",
@@ -37,6 +39,7 @@ const PLAIN_FORMS = [
   tableStyle(`<w:rPr>${NUMBERING}</w:rPr>`),
   `<w:docDefaults><w:pPrDefault><w:pPr>${NUMBERING}</w:pPr></w:pPrDefault></w:docDefaults>`,
   tableStyle(`<w:x><w:pPr>${NUMBERING}</w:pPr></w:x>`),
+  tableStyle(`<x:pPr xmlns:x="urn:x">${NUMBERING}</x:pPr>`),
 ];
 
 describe("tableStylesNumbered", () => {
@@ -100,5 +103,12 @@ describe("readDocumentText on numbering from a table style", () => {
       assert.equal(await readDocumentText(noTable), "出張");
       const plain = await fileWith(folder, table('<w:tblStyle w:val="T"/>'), PLAIN_FORMS[1] ?? "");
       assert.equal(await readDocumentText(plain), "出張");
+      // mammoth does not show comments, so a table in one is never read.
+      const commented = await wordWith(folder, CELL.slice(6, -7), {
+        "word/styles.xml": stylesOf(NUMBERED_FORMS[0] ?? ""),
+        "word/numbering.xml": LIST,
+        "word/comments.xml": `<w:comments xmlns:w="${MAIN}"><w:comment w:id="0">${table("")}</w:comment></w:comments>`,
+      });
+      assert.equal(await readDocumentText(commented), "出張");
     }));
 });
