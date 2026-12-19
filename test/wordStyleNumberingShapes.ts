@@ -56,6 +56,14 @@ const chain = (length: number): string =>
   Array.from({ length }, (_, at) => basedOn(at === 0 ? "S" : `B${at}`, `B${at + 1}`)).join("");
 
 export const DIFFERENT: Shape[] = [
+  // A second level linked under a name past Word's limit may be cut to the numbered style.
+  shape(styled(LONGEST_ID), numbered(LONGEST_ID, "1"), list(LONGEST_ID, `${LONGEST_ID}X`)),
+  // The second paragraph's base was worked out for the first and must still count.
+  shape(
+    styled("B") + styled("S"),
+    numbered("B", "1") + style("S", '<w:basedOn w:val="B"/>'),
+    list("B"),
+  ),
   shape(styled("S"), numbered("S", "1")),
   shape(styled("S"), numbered("S", "1", "1"), list("S")),
   shape(styled("S"), numbered("S", "1", "01"), list("", "S")),
@@ -348,6 +356,7 @@ export const ALIKE: Shape[] = [
   shape(styled("A"), basedOn("A", "B") + basedOn("B", "A")),
   shape(styled("S"), basedOn("S", "X")),
   shape(styled("S"), chain(4000)),
+  shape(styled("S"), chain(4000) + numbered("N", "1")),
   shape(styled("S"), style("S", "") + style("S", "")),
   shape(styled("S"), style("S", `<w:pPr>${numPr("1", "0")}</w:pPr>`, ' w:type="character"')),
   shape(styled("S"), style("S", `<w:rPr>${numPr("1", "0")}</w:rPr>`)),

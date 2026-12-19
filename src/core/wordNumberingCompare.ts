@@ -1,4 +1,9 @@
-import type { AbstractNumbering, NumberingLevel, NumberingModel } from "./wordNumberingModel.js";
+import type {
+  AbstractNumbering,
+  NumberingInstance,
+  NumberingLevel,
+  NumberingModel,
+} from "./wordNumberingModel.js";
 import { reservedStyleType } from "./wordReservedStyleNames.js";
 import { MISSING_VALUE, type ParagraphNumbering, type StyleEntry } from "./wordStyleNumbering.js";
 
@@ -22,6 +27,9 @@ type Context = {
   stylesUnclear: boolean;
   defaults: StyleEntry[];
   numberedAbove: Map<StyleEntry, StyleEntry[]>;
+  numberedFromDefaults: StyleEntry[] | undefined;
+  instancesByNumber: Map<string, NumberingInstance[]>;
+  abstractsByNumber: Map<string, AbstractNumbering[]>;
 };
 
 // Any spelling of zero removes the numbering.
@@ -80,6 +88,8 @@ const STYLE_TYPES = new Set([PARAGRAPH, "character", "table", "numbering"]);
 const PLAIN_ID = /^[^\s\u0085]+$/u;
 
 const isPlainId = (id: string | undefined): boolean => id !== undefined && PLAIN_ID.test(id);
+const isUsableId = (id: string | undefined): boolean =>
+  isPlainId(id) && (id ?? "").length <= MAX_STYLE_ID_LENGTH;
 
 // Word may give a style without a usable id, or a later copy of one, any id it likes, and may read an
 // unknown type as a paragraph; only a part free of all three settles which style a reference reaches.
@@ -109,9 +119,7 @@ const basesLoop = (styles: StyleEntry[]): boolean => {
 const unambiguousStyles = (styles: StyleEntry[]): boolean => {
   const ids = styles.map((style) => style.id);
   const references = styles.flatMap((style) => style.basedOn);
-  const usable = [...ids, ...references].every(
-    (id) => isPlainId(id) && (id ?? "").length <= MAX_STYLE_ID_LENGTH,
-  );
+  const usable = [...ids, ...references].every(isUsableId);
   const typed = styles.every((style) => style.type === undefined || STYLE_TYPES.has(style.type));
   const named = styles.every((style) => isPlainName(style.name));
   return usable && typed && named && new Set(ids).size === ids.length && !basesLoop(styles);
@@ -143,13 +151,6 @@ const certainStyle = (context: Context, id: string): StyleEntry | undefined => {
   const all = context.anyStylesById.get(id) ?? [];
   const [style] = all;
   return all.length === 1 && style !== undefined && surelyParagraph(style) ? style : undefined;
-};
-
-// The styles Word could apply: the one named when it is certain, otherwise its copies and the defaults.
-const appliedStyles = (context: Context, named: string | undefined): StyleEntry[] => {
-  const certain = named === undefined ? undefined : certainStyle(context, named);
-  if (certain !== undefined) return [certain];
-  return [...(named === undefined ? [] : paragraphStyles(context, named)), ...context.defaults];
 };
 
 // Only whether none, one or more numbered styles are reached matters, so two are enough to keep.
@@ -186,31 +187,54 @@ const numberedAbove = (context: Context, start: StyleEntry): StyleEntry[] => {
   return known.get(start) ?? [];
 };
 
-const numberedAs = <T extends { id: string | undefined }>(items: T[], id: string): T[] =>
-  items.filter((item) => item.id !== undefined && Number(item.id) === Number(id));
+// Word reads an id as a number; one that is not a number matches nothing.
+const numberKey = (id: string | undefined): string | undefined => {
+  const value = Number(id);
+  return id === undefined || Number.isNaN(value) ? undefined : String(value);
+};
+const byNumber = <T extends { id: string | undefined }>(items: T[]): Map<string, T[]> =>
+  grouped(items, (item) => numberKey(item.id));
+const reachedFrom = (context: Context, styles: StyleEntry[]): StyleEntry[] =>
+  firstDistinct(styles.flatMap((style) => numberedAbove(context, style)));
+
+// The numbered styles Word could reach: from the named style when it is certain, otherwise
+// from its copies and from the defaults, which are worked out once for every paragraph.
+const reachedNumbered = (context: Context, named: string | undefined): StyleEntry[] => {
+  const certain = named === undefined ? undefined : certainStyle(context, named);
+  if (certain !== undefined) return numberedAbove(context, certain);
+  context.numberedFromDefaults ??= reachedFrom(context, context.defaults);
+  const copies = named === undefined ? [] : paragraphStyles(context, named);
+  return firstDistinct([...reachedFrom(context, copies), ...context.numberedFromDefaults]);
+};
+
+const numberedAs = <T>(index: Map<string, T[]>, id: string): T[] =>
+  index.get(numberKey(id) ?? "") ?? [];
 
 // Word reads ids and levels as numbers and mammoth as text, so one must match exactly and alone.
-const plainDefinition = (facts: NumberingFacts, numId: string): AbstractNumbering | undefined => {
-  const instances = numberedAs(facts.numbering.instances, numId);
+const plainDefinition = (context: Context, numId: string): AbstractNumbering | undefined => {
+  const instances = numberedAs(context.instancesByNumber, numId);
   const instance = instances.length === 1 ? instances[0] : undefined;
   if (instance?.id !== numId || instance.overrides.length > 0) return undefined;
   const { abstractId } = instance;
   if (!isNumberId(abstractId)) return undefined;
-  const abstracts = numberedAs(facts.numbering.abstracts, abstractId);
+  const abstracts = numberedAs(context.abstractsByNumber, abstractId);
   const abstract = abstracts.length === 1 ? abstracts[0] : undefined;
   return abstract?.id === abstractId && abstract.styleLink === undefined ? abstract : undefined;
 };
 
-// Word loads levels 0 to 8 only, each once.
+// Word loads levels 0 to 8 only, each once, and may cut a style link past its limit to another style.
 const plainLevels = (abstract: AbstractNumbering): boolean => {
   const indexes = abstract.levels.map((level) => level.index);
   const numbers = new Set(indexes.map(Number));
   const loadable = indexes.every((index) => isDigits(index) && Number(index) <= MAX_LEVEL);
-  return loadable && numbers.size === indexes.length;
+  const linked = abstract.levels.every(
+    (level) => level.style === undefined || isUsableId(level.style),
+  );
+  return loadable && linked && numbers.size === indexes.length;
 };
 
 // Word writes a heading's level in the style and links the same level back; any other pairing is open.
-const sameLevel = (facts: NumberingFacts, style: StyleEntry, links: Link[]): boolean => {
+const sameLevel = (context: Context, style: StyleEntry, links: Link[]): boolean => {
   const numId = style.numbering?.numId;
   const ilvl = style.numbering?.ilvl ?? TOP_LEVEL;
   if (!isNumberId(numId)) return false;
@@ -219,7 +243,7 @@ const sameLevel = (facts: NumberingFacts, style: StyleEntry, links: Link[]): boo
     return style.numbering?.ilvl === undefined && links.length === 0;
   const [link] = links;
   if (links.length !== 1 || link === undefined) return false;
-  const abstract = plainDefinition(facts, numId);
+  const abstract = plainDefinition(context, numId);
   if (abstract !== link.abstract || !plainLevels(abstract)) return false;
   return link.level.index === ilvl && link.level.format !== NO_FORMAT;
 };
@@ -236,7 +260,7 @@ const plainStyleNumbering = (
   if (paragraph.numId !== undefined || paragraph.ilvl !== undefined) return false;
   const style = certainStyle(context, named);
   if (style === undefined || numbered.length !== 1) return false;
-  return sameLevel(facts, style, context.linksByStyle.get(named) ?? []);
+  return sameLevel(context, style, context.linksByStyle.get(named) ?? []);
 };
 
 const hasValue = (value: string | undefined): boolean =>
@@ -249,8 +273,7 @@ const paragraphReadsAlike = (context: Context, paragraph: ParagraphNumbering): b
   const { facts } = context;
   const links =
     paragraph.style === undefined ? [] : (context.linksByStyle.get(paragraph.style) ?? []);
-  const applied = context.anyNumberedStyle ? appliedStyles(context, paragraph.style) : [];
-  const numbered = firstDistinct(applied.flatMap((style) => numberedAbove(context, style)));
+  const numbered = context.anyNumberedStyle ? reachedNumbered(context, paragraph.style) : [];
   if (numbered.length === 0 && !facts.defaultsNumbered) return links.length === 0;
   return plainStyleNumbering(context, paragraph, numbered);
 };
@@ -264,6 +287,9 @@ export const hasStyleNumberingDifference = (facts: NumberingFacts): boolean => {
     stylesUnclear: anyNumberedStyle(facts) && !unambiguousStyles(facts.styles),
     defaults: facts.styles.filter((style) => mayBeParagraph(style) && style.isDefault),
     numberedAbove: new Map(),
+    numberedFromDefaults: undefined,
+    instancesByNumber: byNumber(facts.numbering.instances),
+    abstractsByNumber: byNumber(facts.numbering.abstracts),
     stylesById: grouped(facts.styles.filter(mayBeParagraph), (style) => style.id),
     anyStylesById: grouped(facts.styles, (style) => style.id),
   };
