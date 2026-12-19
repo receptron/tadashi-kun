@@ -7,11 +7,11 @@ import {
 } from "./wordXmlTree.js";
 import { isPlacementText } from "./wordPlacement.js";
 
-const VML = "urn:schemas-microsoft-com:vml";
+export const VML = "urn:schemas-microsoft-com:vml";
 
 // The Word elements whose every child mammoth's body reader reads, after its own reader table.
 // A deletion or a move's old place is dropped on purpose, as Word does not show it as text.
-const READS_ALL = new Set([
+export const READS_ALL = new Set([
   ...["body", "footnote", "endnote", "comment", "p", "r", "hyperlink", "tbl", "tr", "tc"],
   ...["customXml", "ins", "moveTo", "smartTag", "object", "drawing", "pict", "txbxContent"],
   ...["sdtContent", "del", "moveFrom"],
@@ -28,7 +28,7 @@ const NOTE_PARTS = new Map([
   ["comments", "comment"],
 ]);
 const SEPARATORS = new Set(["separator", "continuationSeparator"]);
-const VML_READS_ALL = new Set(["roundrect", "shape", "textbox", "group", "rect"]);
+export const VML_READS_ALL = new Set(["roundrect", "shape", "textbox", "group", "rect"]);
 const TEXT_HOLDERS = new Set(["t", "instrText", "delText", "delInstrText"]);
 
 const isMain = (name: XmlName, local: string): boolean =>
