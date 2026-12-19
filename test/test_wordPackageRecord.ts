@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import JSZip from "jszip";
 import { readDocument } from "../src/node/readDocument.js";
 import { inFolder, wordWith } from "./wordFiles.js";
 
@@ -76,5 +77,47 @@ describe("readDocument layout records every file in the package of such a file",
         media.map((line) => line.split(":")[0]),
         ["word/media/a.bin", "word/media/b.bin"],
       );
+    }));
+});
+
+describe("readDocument reads the package again only for such a file", () => {
+  const PROBE = "word/media/probe.bin";
+  const isZipEntry = (value: unknown): value is JSZip.JSZipObject =>
+    typeof value === "object" && value !== null && "nodeStream" in value;
+
+  // Counts reads of the probe file; the first read of every file is the size check.
+  const probeReads = async (read: () => Promise<unknown>): Promise<number> => {
+    const zip = new JSZip();
+    zip.file(PROBE, "x");
+    const entry = zip.file(PROBE);
+    if (entry === null) throw new Error("probe missing");
+    const prototype: unknown = Object.getPrototypeOf(entry);
+    if (!isZipEntry(prototype)) throw new Error("no shared entry prototype");
+    const original = prototype.nodeStream;
+    const count = { reads: 0 };
+    prototype.nodeStream = function (this: JSZip.JSZipObject, ...rest) {
+      if (this.name === PROBE) count.reads += 1;
+      return original.apply(this, rest);
+    };
+    try {
+      await read();
+    } finally {
+      prototype.nodeStream = original;
+    }
+    return count.reads;
+  };
+
+  it("reads each file once more when a deleted-mark paragraph is left, and not otherwise", () =>
+    inFolder(async (folder) => {
+      const bodies = [linked(""), linked(deleted()), `${deleted()}${linked("")}`];
+      const files = await Promise.all(
+        bodies.map((body) => wordWith(folder, body, { ...LINK, [PROBE]: "x" })),
+      );
+      const reads = await files.reduce<Promise<number[]>>(async (found, file) => {
+        const earlier = await found;
+        earlier.push(await probeReads(() => readDocument(file)));
+        return earlier;
+      }, Promise.resolve([]));
+      assert.deepEqual(reads, [1, 2, 1]);
     }));
 });
