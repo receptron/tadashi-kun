@@ -59,6 +59,14 @@ const STRICT_PICTURE = described("A")
   .replace(PIC, "http://purl.oclc.org/ooxml/drawingml/picture")
   .replace(PIC, "http://purl.oclc.org/ooxml/drawingml/picture")
   .replace(`xmlns:r="${R}"`, `xmlns:r="${R_STRICT}"`);
+const UNPROPERTIED = described("A").replace(/<wp:docPr[^>]*\/>/, "");
+const linked = (file: string): string => image(' descr="A"', WP, "inline", graphic(picture(file)));
+const VML_ALIAS = (ids: string): string =>
+  vml(ids).replace(`xmlns:r="${R}"`, `xmlns:r="${R}" xmlns:rs="${R_STRICT}"`);
+const GROUPED_VML = `<w:pict><v:group xmlns:v="${VML}"><v:roundrect xmlns:r="${R}"><v:imagedata r:id="rId5"/></v:roundrect></v:group></w:pict>`;
+// A boxed picture reached through a table, a tracked insertion and a link.
+const wrapped = (text: string): string =>
+  `<w:tbl><w:tr><w:tc><w:p><w:ins w:id="1" w:author="a"><w:hyperlink><w:r>${described(text)}</w:r></w:hyperlink></w:ins></w:p></w:tc></w:tr></w:tbl>`;
 const PAIRED = image(' descr="A"', WP, "inline", graphic(picture(), picture()));
 const twoPictures = (first: string, second: string): string =>
   image(` descr="${first}"`) + image(` descr="${second}"`);
@@ -163,6 +171,10 @@ const APART: [string, string][] = [
     image(""),
   ],
   [image(' title="A"'), image(' descr="" title="B"')],
+  [UNPROPERTIED, described("A")],
+  [linked('r:link=""'), described("A")],
+  [linked('r:link="rId6" rs:link=""'), described("A")],
+  [framedBox(wrapped("A")), vmlBox(wrapped("B"))],
   // A fileless picture Word may show, from the choice side.
   [image(' descr="A"', WP, "inline", graphic(picture(""))), described("A")],
   [image(' descr="A"', WP, "inline", graphic(picture('r:embed=""'))), described("A")],
@@ -229,6 +241,14 @@ const ALIKE: [string, string][] = [
   [LINKED_PICTURE, described("A")],
   [LINKED_PICTURE.replaceAll("hlinkClick", "hlinkHover"), described("A")],
   [STRICT_PICTURE, described("A")],
+  [UNPROPERTIED, image("")],
+  [image(' descr="  " title="A"'), described("A")],
+  [image(' hidden="off" descr="A"'), described("A")],
+  [linked('r:link="" rs:link="rId6"'), described("A")],
+  [linked('r:embed="rId5" r:link=""'), described("A")],
+  [VML_ALIAS(' r:id="" rs:id="rId5"'), image("")],
+  [GROUPED_VML, image("")],
+  inBoxes(wrapped("A")),
   inBoxes(VML_LAST),
   [image(' hidden="0" descr="A"'), described("A")],
   [image(' hidden="false" descr="A"'), described("A")],
