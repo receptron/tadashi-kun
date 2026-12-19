@@ -172,6 +172,7 @@ const DIFFERENT: Shape[] = [
   shape(styled("S"), numbered("S", "1").replace('w:type="paragraph"', 'w:type=""')),
   shape(styled("S"), numbered("S", "1").replace('w:type="paragraph"', 'w:type="list"')),
   shape(paragraph(""), style(LONG_ID, "") + numbered("N", "1"), list("N")),
+  shape(styled("S"), numbered("", "1")),
   // Every copy of a base and every base a style names are followed.
   shape(styled("S"), basedOn("S", "B") + style("B", "") + numbered("B", "1")),
   shape(

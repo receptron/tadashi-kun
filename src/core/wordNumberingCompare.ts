@@ -19,7 +19,7 @@ type Context = {
   stylesById: Map<string, StyleEntry[]>;
   anyStylesById: Map<string, StyleEntry[]>;
   stylesUnambiguous: boolean;
-  usesStyleNumbering: boolean;
+  anyNumberedStyle: boolean;
 };
 
 // Any spelling of zero removes the numbering.
@@ -77,9 +77,8 @@ const unambiguousStyles = (styles: StyleEntry[]): boolean => {
   return usable && typed && new Set(ids).size === ids.length;
 };
 
-const anyStyleNumbering = (facts: NumberingFacts, links: Map<string, Link[]>): boolean =>
-  facts.defaultsNumbered ||
-  links.size > 0 ||
+// Default numbering and links to a paragraph's own style are refused per paragraph whatever the part.
+const anyNumberedStyle = (facts: NumberingFacts): boolean =>
   facts.styles.some((style) => style.numbering !== undefined);
 
 // A style that names no type is a paragraph style.
@@ -189,7 +188,7 @@ const hasValue = (value: string | undefined): boolean =>
 // A paragraph's own complete numbering is what both read; style numbering must take the plain form.
 const paragraphReadsAlike = (context: Context, paragraph: ParagraphNumbering): boolean => {
   if (hasValue(paragraph.numId) && hasValue(paragraph.ilvl)) return true;
-  if (context.usesStyleNumbering && !context.stylesUnambiguous) return false;
+  if (context.anyNumberedStyle && !context.stylesUnambiguous) return false;
   const { facts } = context;
   const links =
     paragraph.style === undefined ? [] : (context.linksByStyle.get(paragraph.style) ?? []);
@@ -201,12 +200,11 @@ const paragraphReadsAlike = (context: Context, paragraph: ParagraphNumbering): b
 
 // Whether a paragraph's numbering from styles could read differently in Word and in mammoth.
 export const hasStyleNumberingDifference = (facts: NumberingFacts): boolean => {
-  const links = linksByStyle(facts.numbering);
   const context: Context = {
     facts,
-    linksByStyle: links,
+    linksByStyle: linksByStyle(facts.numbering),
     stylesUnambiguous: unambiguousStyles(facts.styles),
-    usesStyleNumbering: anyStyleNumbering(facts, links),
+    anyNumberedStyle: anyNumberedStyle(facts),
     stylesById: grouped(facts.styles.filter(mayBeParagraph), (style) => style.id),
     anyStylesById: grouped(facts.styles, (style) => style.id),
   };
