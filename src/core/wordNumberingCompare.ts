@@ -5,7 +5,7 @@ import type {
   NumberingModel,
 } from "./wordNumberingModel.js";
 import { reservedStyleType } from "./wordReservedStyleNames.js";
-import { MISSING_VALUE, type ParagraphNumbering, type StyleEntry } from "./wordStyleNumbering.js";
+import type { ParagraphNumbering, StyleEntry } from "./wordStyleNumbering.js";
 
 export const NUMBERING_DIFFERENCE_MESSAGE =
   "Word ファイルの中に、段落の番号（箇条書き・段落番号や、見出しの自動番号など）を、ただし君が Word と同じ種類と段の番号として読めるか確かめられない段落か、どのスタイルを指すか確かめられない番号の付け方の設定があります。番号の付け方の設定が普通でない形だと、番号が抜けたり、違う種類や段の番号に見えたりするためです。PDF かテキストで保存し直してください";
@@ -287,7 +287,6 @@ const plainDirectNumbering = (context: Context, numId: string, ilvl: string): bo
 // A paragraph's own numbering must take the plain form, and so must numbering from its style.
 const paragraphReadsAlike = (context: Context, paragraph: ParagraphNumbering): boolean => {
   const { numId, ilvl } = paragraph;
-  if (numId === MISSING_VALUE || ilvl === MISSING_VALUE) return false;
   if (numId !== undefined && ilvl !== undefined) return plainDirectNumbering(context, numId, ilvl);
   if (context.stylesUnclear || context.linksUnclear) return false;
   const links =

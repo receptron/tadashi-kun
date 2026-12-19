@@ -399,6 +399,9 @@ export const DIRECT_DIFFERENT: Shape[] = [
   shape(paragraph(numPr("01", "0")), ""),
   shape(paragraph(numPr("1", "01")), ""),
   shape(paragraph(numPr("1", "5")), ""),
+  // Word reads both levels as the first, and mammoth the one written "0".
+  shape(paragraph(numPr("1", "0")), "", decimals(level("0", "decimal") + level("00", "bullet"))),
+  shape(paragraph(numPr("1", "0")), "", decimals(level("0", "decimal") + level("9", "decimal"))),
   shape(paragraph(numPr("x", "0")), ""),
   shape(
     paragraph(numPr("1", "0")),
