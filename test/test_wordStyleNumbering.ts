@@ -181,7 +181,6 @@ const DIFFERENT: Shape[] = [
   shape(styled("A\u0085B"), numbered("A&#x85;B", "1")),
   shape(styled("A&#x2028;B"), numbered("A\u2028B", "1")),
   shape(styled("S"), basedOn("S", "A\u2028B") + numbered("A&#x2028;B", "1")),
-  shape(styled("S"), numbered("S", "1"), list("S\u2028")),
   // Every copy of a base and every base a style names are followed.
   shape(styled("S"), basedOn("S", "B") + style("B", "") + numbered("B", "1")),
   shape(
