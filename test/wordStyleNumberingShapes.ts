@@ -9,7 +9,7 @@ export const style = (id: string, inside: string, attributes = ' w:type="paragra
   `<w:style${attributes} w:styleId="${id}"><w:name w:val="${id}"/>${inside}</w:style>`;
 export const numbered = (id: string, numId?: string, ilvl?: string, base = ""): string =>
   style(id, `${base}<w:pPr>${numPr(numId, ilvl)}</w:pPr>`);
-const titled = (id: string, name: string, inside: string, type = "paragraph"): string =>
+export const titled = (id: string, name: string, inside: string, type = "paragraph"): string =>
   `<w:style w:type="${type}" w:styleId="${id}"><w:name w:val="${name}"/>${inside}</w:style>`;
 const basedOn = (id: string, base: string): string => style(id, `<w:basedOn w:val="${base}"/>`);
 export const paragraph = (properties: string): string =>
@@ -17,36 +17,36 @@ export const paragraph = (properties: string): string =>
 export const styled = (id: string, numbering = ""): string =>
   paragraph(`<w:pStyle w:val="${id}"/>${numbering}`);
 
-const level = (index: string, format: string, linkedStyle = ""): string =>
+export const level = (index: string, format: string, linkedStyle = ""): string =>
   `<w:lvl w:ilvl="${index}"><w:numFmt w:val="${format}"/>` +
   (linkedStyle === "" ? "" : `<w:pStyle w:val="${linkedStyle}"/>`) +
   "</w:lvl>";
 export const definition = (id: string, levels: string): string =>
   `<w:abstractNum w:abstractNumId="${id}">${levels}</w:abstractNum>`;
-const instance = (id: string, abstractId: string, overrides = ""): string =>
+export const instance = (id: string, abstractId: string, overrides = ""): string =>
   `<w:num w:numId="${id}"><w:abstractNumId w:val="${abstractId}"/>${overrides}</w:num>`;
 // One list: level 0 decimal, level 1 bullet, each linked to the style given.
 export const list = (first = "", second = ""): string =>
   definition("1", level("0", "decimal", first) + level("1", "bullet", second)) + instance("1", "1");
 
 export type Shape = { body: string; styles: string; numbering: string };
-const shape = (body: string, styles: string, numbering = list()): Shape => ({
+export const shape = (body: string, styles: string, numbering = list()): Shape => ({
   body,
   styles,
   numbering,
 });
 
-const DEFAULT = ' w:type="paragraph" w:default="1"';
+export const DEFAULT = ' w:type="paragraph" w:default="1"';
 // A numbered default character style, which Word may read as a paragraph style under a reserved name.
 const characterDefault = (name: string): string =>
   `<w:style w:type="character" w:default="1" w:styleId="C"><w:name w:val="${name}"/><w:pPr>${numPr("1")}</w:pPr></w:style>`;
 export const DEFAULTS_NUMBERED = `<w:docDefaults><w:pPrDefault><w:pPr>${numPr("1", "0")}</w:pPr></w:pPrDefault></w:docDefaults>`;
-const decimals = (inside: string): string => definition("1", inside) + instance("1", "1");
+export const decimals = (inside: string): string => definition("1", inside) + instance("1", "1");
 const linkedTwice =
   definition("1", level("0", "decimal", "S")) +
   definition("2", level("0", "decimal", "S")) +
   instance("1", "1");
-const overridden = (inside: string): string =>
+export const overridden = (inside: string): string =>
   definition("1", level("0", "decimal", "S")) + instance("1", "1", inside);
 
 const twin = (id: string, inside: string): string =>

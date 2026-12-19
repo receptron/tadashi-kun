@@ -5,10 +5,11 @@ import type {
   NumberingModel,
 } from "./wordNumberingModel.js";
 import { reservedStyleType } from "./wordReservedStyleNames.js";
+import { plainFormat } from "./wordNumberFormats.js";
 import { MISSING_VALUE, type ParagraphNumbering, type StyleEntry } from "./wordStyleNumbering.js";
 
-export const STYLE_NUMBERING_MESSAGE =
-  "Word ファイルの中に、スタイルに付けた番号（見出しの自動番号など）を、ただし君が Word と同じ種類と段の番号として読めるか確かめられない段落か、どのスタイルを指すか確かめられない番号の付け方の設定があります。番号の付け方の設定とスタイルの定義が同じ段を指していないと、番号が抜けたり、違う段の番号に見えたりするためです。PDF かテキストで保存し直してください";
+export const NUMBERING_DIFFERENCE_MESSAGE =
+  "Word ファイルの中に、段落の番号（箇条書き・段落番号や、見出しの自動番号など）を、ただし君が Word と同じ種類と段の番号として読めるか確かめられない段落か、どのスタイルを指すか確かめられない番号の付け方の設定があります。番号の付け方の設定が普通でない形だと、番号が抜けたり、違う種類や段の番号に見えたりするためです。PDF かテキストで保存し直してください";
 
 export type NumberingFacts = {
   paragraphs: ParagraphNumbering[];
@@ -26,17 +27,19 @@ type Context = {
   anyNumberedStyle: boolean;
   stylesUnclear: boolean;
   linksUnclear: boolean;
+  anyPrototypeLink: boolean;
   defaults: StyleEntry[];
   numberedAbove: Map<StyleEntry, StyleEntry[]>;
   numberedFromDefaults: StyleEntry[] | undefined;
   instancesByNumber: Map<string, NumberingInstance[]>;
   abstractsByNumber: Map<string, AbstractNumbering[]>;
+  // Each definition's levels are checked once, however many paragraphs reach it.
+  plainLevelsSeen: Map<AbstractNumbering, boolean>;
 };
 
 // Any spelling of zero removes the numbering.
 const NO_NUMBERING = 0;
 const TOP_LEVEL = "0";
-const NO_FORMAT = "none";
 const DIGITS = /^\d+$/;
 const MAX_LEVEL = 8;
 // Word drops what these styles define, and ignores an id longer than this.
@@ -50,8 +53,19 @@ const MAX_NUMBER_ID_LENGTH = 32;
 const isDigits = (value: string | undefined): value is string =>
   value !== undefined && DIGITS.test(value);
 
+// Word reads a list or definition id as a 32-bit integer; past its largest value the reading is unknown.
+const MAX_NUMBER_ID = "2147483647";
+const ZEROS_BEFORE_DIGIT = /^0+(?=\d)/;
+const withinInteger = (digits: string): boolean => {
+  const value = digits.replace(ZEROS_BEFORE_DIGIT, "");
+  return (
+    value.length < MAX_NUMBER_ID.length ||
+    (value.length === MAX_NUMBER_ID.length && value <= MAX_NUMBER_ID)
+  );
+};
+
 const isNumberId = (value: string | undefined): value is string =>
-  isDigits(value) && value.length <= MAX_NUMBER_ID_LENGTH;
+  isDigits(value) && value.length <= MAX_NUMBER_ID_LENGTH && withinInteger(value);
 
 const grouped = <T>(items: T[], keyOf: (item: T) => string | undefined): Map<string, T[]> => {
   const found = new Map<string, T[]>();
@@ -189,8 +203,13 @@ const numberedAbove = (context: Context, start: StyleEntry): StyleEntry[] => {
   return known.get(start) ?? [];
 };
 
-// Word reads an id as a number; one that is not a number matches nothing.
+// Word reads an id as an integer, spaces and a plus sign allowed; its digits are kept whole, as a
+// float would merge long ones, and any other spelling a number reads as is kept too.
+const INTEGER = /^\s*\+?(\d+)\s*$/;
+const LEADING_ZEROS = /^0+(?=\d)/;
 const numberKey = (id: string | undefined): string | undefined => {
+  const digits = id === undefined ? undefined : INTEGER.exec(id)?.[1];
+  if (digits !== undefined) return digits.replace(LEADING_ZEROS, "");
   const value = Number(id);
   return id === undefined || Number.isNaN(value) ? undefined : String(value);
 };
@@ -232,15 +251,37 @@ const plainLevels = (abstract: AbstractNumbering): boolean => {
   return loadable && numbers.size === indexes.length;
 };
 
+const levelsPlain = (context: Context, abstract: AbstractNumbering): boolean => {
+  const seen = context.plainLevelsSeen.get(abstract);
+  if (seen !== undefined) return seen;
+  const plain = plainLevels(abstract);
+  context.plainLevelsSeen.set(abstract, plain);
+  return plain;
+};
+
 // A level links plainly when it names one usable style id or none; mammoth keeps the first value
 // as written, while Word may cut, trim or skip it, so where it points is unknown.
 const plainLink = (level: NumberingLevel): boolean =>
   level.styleLinkCount === 0 || (level.styleLinkCount === 1 && isUsableId(level.style));
-const plainLinks = (numbering: NumberingModel): boolean =>
-  [
-    ...numbering.abstracts.flatMap((abstract) => abstract.levels),
-    ...numbering.instances.flatMap((instance) => instance.overrides),
-  ].every(plainLink);
+
+const everyLevel = (numbering: NumberingModel): NumberingLevel[] => [
+  ...numbering.abstracts.flatMap((abstract) => abstract.levels),
+  ...numbering.instances.flatMap((instance) => instance.overrides),
+];
+
+// mammoth looks a style up in a plain object, where a style no level links still finds a name every
+// object has; a level linked to "__proto__" may become the object's prototype, so any lookup is
+// unclear. Word gives no style that id, so refusing every lookup beside any such link, read or not,
+// costs no real document.
+const PROTOTYPE_KEY = "__proto__";
+const anyPrototypeLink = (numbering: NumberingModel): boolean =>
+  everyLevel(numbering).some((level) => level.style === PROTOTYPE_KEY);
+const lookupMisleads = (context: Context, style: string | undefined): boolean => {
+  if (style === undefined) return false;
+  if (context.anyPrototypeLink) return true;
+  return Reflect.has(Object.prototype, style) && !context.linksByStyle.has(style);
+};
+const plainLinks = (numbering: NumberingModel): boolean => everyLevel(numbering).every(plainLink);
 
 // Word writes a heading's level in the style and links the same level back; any other pairing is open.
 const sameLevel = (context: Context, style: StyleEntry, links: Link[]): boolean => {
@@ -253,8 +294,8 @@ const sameLevel = (context: Context, style: StyleEntry, links: Link[]): boolean 
   const [link] = links;
   if (links.length !== 1 || link === undefined) return false;
   const abstract = plainDefinition(context, numId);
-  if (abstract !== link.abstract || !plainLevels(abstract)) return false;
-  return link.level.index === ilvl && link.level.format !== NO_FORMAT;
+  if (abstract !== link.abstract || !levelsPlain(context, abstract)) return false;
+  return link.level.index === ilvl && plainFormat(link.level.formatCount, link.level.format);
 };
 
 // Word numbers it from the named style alone, written the one way both read alike.
@@ -266,35 +307,71 @@ const plainStyleNumbering = (
   const { facts } = context;
   const named = paragraph.style;
   if (facts.defaultsNumbered || named === undefined) return false;
-  if (paragraph.numId !== undefined || paragraph.ilvl !== undefined) return false;
+  if (paragraph.listed) return false;
   const style = certainStyle(context, named);
   if (style === undefined || numbered.length !== 1) return false;
   return sameLevel(context, style, context.linksByStyle.get(named) ?? []);
 };
 
-const hasValue = (value: string | undefined): boolean =>
-  value !== undefined && value !== MISSING_VALUE;
-
-// A paragraph's own complete numbering is what both read; style numbering must take the plain form.
-const paragraphReadsAlike = (context: Context, paragraph: ParagraphNumbering): boolean => {
-  if (hasValue(paragraph.numId) && hasValue(paragraph.ilvl)) return true;
-  if (context.stylesUnclear || context.linksUnclear) return false;
-  const { facts } = context;
-  const links =
-    paragraph.style === undefined ? [] : (context.linksByStyle.get(paragraph.style) ?? []);
-  const numbered = context.anyNumberedStyle ? reachedNumbered(context, paragraph.style) : [];
-  if (numbered.length === 0 && !facts.defaultsNumbered) return links.length === 0;
-  return plainStyleNumbering(context, paragraph, numbered);
+// What a paragraph's own number names: no list (zero, which Word reads as removing numbering), a
+// list neither has, one plain level both read alike, or something they may read apart.
+type DirectForm = "removed" | "dangling" | "plain" | "unclear";
+const directForm = (context: Context, numId: string, ilvl: string): DirectForm => {
+  if (!isNumberId(numId)) return "unclear";
+  const found = numberedAs(context.instancesByNumber, numId).length > 0;
+  if (numberKey(numId) === String(NO_NUMBERING)) return found ? "unclear" : "removed";
+  if (!found) return "dangling";
+  const abstract = plainDefinition(context, numId);
+  if (abstract === undefined || !levelsPlain(context, abstract)) return "unclear";
+  const level = abstract.levels.find((candidate) => candidate.index === ilvl);
+  return level !== undefined && plainFormat(level.formatCount, level.format) ? "plain" : "unclear";
 };
 
-// Whether a paragraph's numbering from styles could read differently in Word and in mammoth.
-export const hasStyleNumberingDifference = (facts: NumberingFacts): boolean => {
+type FromStyles = { links: Link[]; numbered: StyleEntry[] };
+const fromStyles = (context: Context, paragraph: ParagraphNumbering): FromStyles => ({
+  links: paragraph.style === undefined ? [] : (context.linksByStyle.get(paragraph.style) ?? []),
+  numbered: context.anyNumberedStyle ? reachedNumbered(context, paragraph.style) : [],
+});
+
+// Word may fall back to a style's numbering where a number names no list; mammoth does not.
+const stylesBringNothing = (context: Context, paragraph: ParagraphNumbering): boolean => {
+  if (context.stylesUnclear || context.linksUnclear || context.facts.defaultsNumbered) return false;
+  const { links, numbered } = fromStyles(context, paragraph);
+  return links.length === 0 && numbered.length === 0;
+};
+
+const directReadsAlike = (context: Context, paragraph: ParagraphNumbering, ilvl: string) => {
+  const form = directForm(context, paragraph.numId ?? "", ilvl);
+  if (form === "dangling") return stylesBringNothing(context, paragraph);
+  return form === "removed" || form === "plain";
+};
+
+// A paragraph's own numbering must take the plain form, and so must numbering from its style; a
+// value left out is read as absent by mammoth, which then turns to the style.
+const paragraphReadsAlike = (context: Context, paragraph: ParagraphNumbering): boolean => {
+  const { numId, ilvl } = paragraph;
+  if (numId === MISSING_VALUE || ilvl === MISSING_VALUE) return false;
+  if (numId !== undefined && ilvl !== undefined) return directReadsAlike(context, paragraph, ilvl);
+  if (lookupMisleads(context, paragraph.style) || context.stylesUnclear || context.linksUnclear)
+    return false;
+  const { links, numbered } = fromStyles(context, paragraph);
+  if (numbered.length > 0 || context.facts.defaultsNumbered)
+    return plainStyleNumbering(context, paragraph, numbered);
+  // Without a level of its own, a paragraph takes the first level in both.
+  return (
+    links.length === 0 && (numId === undefined || directReadsAlike(context, paragraph, TOP_LEVEL))
+  );
+};
+
+// Whether a paragraph's numbering, its own or from styles, could read differently in Word and in mammoth.
+export const hasNumberingDifference = (facts: NumberingFacts): boolean => {
   const context: Context = {
     facts,
     linksByStyle: linksByStyle(facts.numbering),
     anyNumberedStyle: anyNumberedStyle(facts),
     stylesUnclear: anyNumberedStyle(facts) && !unambiguousStyles(facts.styles),
     linksUnclear: !plainLinks(facts.numbering),
+    anyPrototypeLink: anyPrototypeLink(facts.numbering),
     defaults: facts.styles.filter((style) => mayBeParagraph(style) && style.isDefault),
     numberedAbove: new Map(),
     numberedFromDefaults: undefined,
@@ -302,6 +379,7 @@ export const hasStyleNumberingDifference = (facts: NumberingFacts): boolean => {
     abstractsByNumber: byNumber(facts.numbering.abstracts),
     stylesById: grouped(facts.styles.filter(mayBeParagraph), (style) => style.id),
     anyStylesById: grouped(facts.styles, (style) => style.id),
+    plainLevelsSeen: new Map(),
   };
   return facts.paragraphs.some((paragraph) => !paragraphReadsAlike(context, paragraph));
 };
