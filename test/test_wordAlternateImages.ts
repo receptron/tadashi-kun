@@ -138,8 +138,8 @@ const APART: [string, string][] = [
   both(`<x:held xmlns:x="urn:example">${image("")}</x:held>`),
   inBoxes(VML_FIRST),
   [framedBox(control(described("A"))), vmlBox(control(described("B")))],
-  both(framedBox(control("", described("A")))),
-  both(framedBox(DELETED_MARK)),
+  inBoxes(control("", described("A"))),
+  inBoxes(DELETED_MARK),
   [
     LINKED_PICTURE.replace('r:id="rId7"/>', `r:id="rId7">${IMAGE_DATA_B}</a:hlinkClick>`),
     described("A"),
@@ -172,7 +172,9 @@ const ALIKE: [string, string][] = [
   [LINKED_PICTURE, described("A")],
   inBoxes(VML_LAST),
   inBoxes(control(described("A"))),
-  inBoxes(DELETED_MARK.replace('<w:pPr><w:rPr><w:del w:id="1" w:author="a"/></w:rPr></w:pPr>', "")),
+  inBoxes(DELETED_MARK.replace('<w:del w:id="1" w:author="a"/>', "<w:b/>")),
+  // Within one w:pict, mammoth keeps what was moved inside it ahead of what was not.
+  inBoxes(`${vml(' r:id="rId5"')}${described("A")}`),
   [PAIRED, PAIRED],
   [
     described("A"),
@@ -278,6 +280,18 @@ describe("hasAlternateImageDifference on shape templates", () => {
       [template('><v:fill type="frame" r:id="rId5"/></v:shapetype>'), "", filled, true],
       [template('><v:stroke weight="1pt"/></v:shapetype>'), "", filled, false],
       [template(' alt="A"/>'), image(""), typed.replace("#Photo", "#Other"), false],
+      [
+        template('><v:fill r:id="rId5"/></v:shapetype>').replace(' id="Photo"', ""),
+        "",
+        vmlShape("", ""),
+        false,
+      ],
+      [
+        template('><v:fill r:id="rId5"/></v:shapetype>'),
+        "",
+        '<x:held xmlns:x="urn:example" type="#Photo"/>',
+        false,
+      ],
     ];
     const found = await Promise.all(
       cases.map(async ([templates, choice, fallback]) =>
