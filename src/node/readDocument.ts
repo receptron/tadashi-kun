@@ -356,7 +356,7 @@ const checkWordParts = async (bytes: Uint8Array): Promise<PartCheck> => {
   const zip = await JSZip.loadAsync(bytes);
   await refuseHeavyParts(zip);
   if (await metadataHasTwins(zip, [PACKAGE_RELATIONSHIPS])) return ATTRIBUTE_TWINS;
-  const paths = await wordPartPaths(bytes);
+  const paths = await wordPartPaths(bytes, Object.keys(zip.files));
   if (await metadataHasTwins(zip, metadataPaths(paths))) return ATTRIBUTE_TWINS;
   const checked = withStyleNumbering(withStyledScripts(await checkParts(zip, paths)));
   if (checked.problem !== null || (checked.unmergedMarks ?? []).length === 0) return checked;

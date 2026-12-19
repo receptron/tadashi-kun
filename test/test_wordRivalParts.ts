@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { hasRivalTargets } from "../src/core/wordPartTargets.js";
 import { readDocumentText } from "../src/node/readDocument.js";
-import { RIVAL_PARTS_MESSAGE } from "../src/node/wordParts.js";
+import { PART_TARGET_MESSAGE, RIVAL_PARTS_MESSAGE } from "../src/node/wordParts.js";
 import { inFolder, MAIN, refusesWith, wordWith } from "./wordFiles.js";
 
 const TYPES = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
@@ -157,12 +157,13 @@ describe("readDocumentText on rival parts mammoth resolves in other ways", () =>
     inFolder(async (folder) => {
       const compatibility = "http://schemas.openxmlformats.org/markup-compatibility/2006";
       const rootless = `<mc:AlternateContent xmlns:mc="${compatibility}"><mc:Fallback/></mc:AlternateContent>`;
-      const texts = await Promise.all(
-        ["_rels/.rels", "word/_rels/document.xml.rels"].map(async (name) =>
-          readDocumentText(await wordWith(folder, said("本文"), { [name]: rootless })),
-        ),
-      );
-      assert.deepEqual(texts, ["本文", "本文"]);
+      const body = await wordWith(folder, said("本文"), {
+        "word/_rels/document.xml.rels": rootless,
+      });
+      assert.equal(await readDocumentText(body), "本文");
+      // With no link to the body, Word opens nothing where mammoth reads its usual place.
+      const unlinked = await wordWith(folder, said("本文"), { "_rels/.rels": rootless });
+      await assert.rejects(readDocumentText(unlinked), refusesWith(PART_TARGET_MESSAGE));
     }));
   it("refuses rivals named beside a body kept in another folder, one from the root", () =>
     inFolder(async (folder) => {

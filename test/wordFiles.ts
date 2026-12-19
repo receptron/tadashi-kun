@@ -22,6 +22,30 @@ export const BOOKMARK = '<w:bookmarkStart w:id="0" w:name="Example"/><w:bookmark
 // A real Word file with its body swapped, so only what is under test differs between runs.
 export const BODY_PATH = "word/document.xml";
 
+const DOCUMENT_RELATIONSHIPS = "word/_rels/document.xml.rels";
+const LINKED_PARTS = ["comments", "endnotes", "footnotes", "numbering", "styles"];
+const PART_TYPES = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
+
+// Word reaches a part only through a relationship, so a part added at its usual place gets one,
+// unless the test writes the body's relationships itself.
+const linkAddedParts = async (
+  zip: JSZip,
+  extraParts: Record<string, string | Uint8Array>,
+): Promise<void> => {
+  if (DOCUMENT_RELATIONSHIPS in extraParts) return;
+  const added = LINKED_PARTS.filter((kind) => `word/${kind}.xml` in extraParts);
+  if (added.length === 0) return;
+  const relationships = (await zip.file(DOCUMENT_RELATIONSHIPS)?.async("string")) ?? "";
+  const links = added.map(
+    (kind) =>
+      `<Relationship Id="rIdTest${kind}" Type="${PART_TYPES}${kind}" Target="${kind}.xml"/>`,
+  );
+  zip.file(
+    DOCUMENT_RELATIONSHIPS,
+    relationships.replace("</Relationships>", `${links.join("")}</Relationships>`),
+  );
+};
+
 export const wordWith = async (
   folder: string,
   body: string,
@@ -42,6 +66,7 @@ export const wordWith = async (
     packageRelationships.replace(`Target="${BODY_PATH}"`, `Target="${bodyPath}"`),
   );
   Object.entries(extraParts).forEach(([name, xml]) => zip.file(name, xml));
+  await linkAddedParts(zip, extraParts);
   const file = path.join(folder, `${Math.random().toString(16).slice(2)}.docx`);
   await writeFile(file, await zip.generateAsync({ type: "uint8array" }));
   return file;
