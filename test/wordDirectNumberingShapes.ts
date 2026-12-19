@@ -129,6 +129,16 @@ export const DIRECT_DIFFERENT: Shape[] = [
       definition("2", level("0", "decimal") + level("9", "decimal")) +
       instance("2", "2"),
   ),
+  shape(
+    paragraph(numPr("1", "0")) + paragraph(numPr("2", "0")),
+    "",
+    definition("2", level("0", "decimal") + level("9", "decimal")) +
+      definition("1", level("0", "decimal")) +
+      instance("1", "1") +
+      instance("2", "2"),
+  ),
+  // An empty numPr beside the same style written plainly is its own paragraph to check.
+  shape(styled("S") + styled("S", "<w:numPr/>"), numbered("S", "1"), list("S")),
   // A paragraph's number past 32 characters though small, or written with a sign or spaces.
   shape(paragraph(numPr(`${"0".repeat(32)}7`, "0")), ""),
   shape(paragraph(numPr("+7", "0")), ""),
@@ -303,6 +313,8 @@ export const DIRECT_DIFFERENT: Shape[] = [
 ];
 
 export const DIRECT_ALIKE: Shape[] = [
+  // A complete pair is read without any style lookup, so a "__proto__" link does not matter.
+  shape(styled("S", numPr("1", "0")), style("S", ""), list("", "__proto__")),
   shape(paragraph(numPr("1", "1")), ""),
   shape(paragraph(numPr("0", "0")), ""),
   shape(paragraph(numPr("00")), ""),
