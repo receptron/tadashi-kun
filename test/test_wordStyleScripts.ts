@@ -6,6 +6,7 @@ import {
   styleScripts,
   stylesReachingText,
 } from "../src/core/wordStyleScripts.js";
+import { SETTINGS_ALTERNATE_MESSAGE } from "../src/core/wordSettingsAlternates.js";
 import { STYLED_SCRIPT_MESSAGE } from "../src/core/wordStyles.js";
 import { readDocumentText } from "../src/node/readDocument.js";
 import { readWordTree } from "../src/node/wordParts.js";
@@ -343,14 +344,14 @@ describe("readDocumentText on a style with a script in other parts", () => {
       );
     }));
 
-  it("refuses a derived style kept inside a wrapper Word reads into", () =>
+  it("refuses a style part with a wrapper Word reads into, before reading its styles", () =>
     inFolder(async (folder) => {
       const root = `<w:styles xmlns:w="${MAIN}" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:x="urn:x" mc:Ignorable="x" mc:ProcessContent="x:group">`;
       const wrapped = `${root}${style("character", "S")}<x:group>${style("character", "T", '<w:basedOn w:val="S"/>')}</x:group></w:styles>`;
       const file = await wordWith(folder, BODY(run("<w:t>2</w:t>", "T")), {
         "word/styles.xml": wrapped,
       });
-      await assert.rejects(readDocumentText(file), refusesWith(STYLED_SCRIPT_MESSAGE));
+      await assert.rejects(readDocumentText(file), refusesWith(SETTINGS_ALTERNATE_MESSAGE));
     }));
 
   it("refuses as well when a numbering part is read after the styles", () =>

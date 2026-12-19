@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import mammoth from "mammoth";
 import { hasMixedStyleLevels, NUMBERING_STYLE_MESSAGE } from "../src/core/wordNumberingStyles.js";
+import { STYLE_NUMBERING_MESSAGE } from "../src/core/wordNumberingCompare.js";
 import { readDocumentText } from "../src/node/readDocument.js";
 import { readWordTree } from "../src/node/wordParts.js";
 import { inFolder, MAIN, refusesWith, wordWith } from "./wordFiles.js";
@@ -167,8 +168,15 @@ const intact = (id: string, format: string): string =>
   definition(id, linked(0, format)) +
   `<w:num w:numId="${id}"><w:abstractNumId w:val="${id}"/></w:num>`;
 const STYLED = '<w:p><w:pPr><w:pStyle w:val="S"/></w:pPr><w:r><w:t>出張</w:t></w:r></w:p>';
+// Word numbers a paragraph from its style's own numbering, which the link points back to.
+const NUMBERED_STYLE =
+  `<w:styles xmlns:w="${MAIN}"><w:style w:type="paragraph" w:styleId="S"><w:name w:val="S"/>` +
+  '<w:pPr><w:numPr><w:numId w:val="01"/></w:numPr></w:pPr></w:style></w:styles>';
 const wordFile = (folder: string, definitions: string): Promise<string> =>
-  wordWith(folder, STYLED, { "word/numbering.xml": numbering(definitions) });
+  wordWith(folder, STYLED, {
+    "word/numbering.xml": numbering(definitions),
+    "word/styles.xml": NUMBERED_STYLE,
+  });
 
 describe("readDocument on a style linked from two numberings", () => {
   it("refuses where the order of the definitions decides the list mammoth reads", () =>
@@ -188,9 +196,10 @@ describe("readDocument on a style linked from two numberings", () => {
       );
     }));
 
-  it("reads one where either link gives the same list", () =>
+  // A style linked twice is still refused, by the check on what the style itself numbers.
+  it("leaves one where either link gives the same list to the style check", () =>
     inFolder(async (folder) => {
       const file = await wordFile(folder, intact("01", "decimal") + intact("02", "lowerLetter"));
-      assert.match(await readDocumentText(file), /出張/);
+      await assert.rejects(readDocumentText(file), refusesWith(STYLE_NUMBERING_MESSAGE));
     }));
 });
