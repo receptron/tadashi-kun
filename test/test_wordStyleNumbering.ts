@@ -308,8 +308,8 @@ describe("the parts read for numbering", () => {
       `<w:document xmlns:w="${MAIN}"><w:body>${PARAGRAPHS}</w:body></w:document>`,
     );
     assert.deepEqual(paragraphNumberings(story), [
-      { style: "A", numId: "2", ilvl: "1" },
-      { style: undefined, numId: undefined, ilvl: undefined },
+      { style: "A", numId: "2", ilvl: "1", listed: true },
+      { style: undefined, numId: undefined, ilvl: undefined, listed: false },
     ]);
   });
 
@@ -339,7 +339,16 @@ describe("the parts read for numbering", () => {
         {
           id: "1",
           styleLink: "L",
-          levels: [{ index: "0", ordered: false, format: "bullet", style: "S", styleLinkCount: 2 }],
+          levels: [
+            {
+              index: "0",
+              ordered: false,
+              format: "bullet",
+              formatCount: 2,
+              style: "S",
+              styleLinkCount: 2,
+            },
+          ],
         },
       ],
       instances: [
@@ -347,7 +356,14 @@ describe("the parts read for numbering", () => {
           id: "1",
           abstractId: "1",
           overrides: [
-            { index: "2", ordered: true, format: undefined, style: undefined, styleLinkCount: 0 },
+            {
+              index: "2",
+              ordered: true,
+              format: undefined,
+              formatCount: 0,
+              style: undefined,
+              styleLinkCount: 0,
+            },
           ],
         },
       ],

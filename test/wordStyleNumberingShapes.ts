@@ -418,6 +418,35 @@ export const DIRECT_DIFFERENT: Shape[] = [
   ),
   shape(paragraph('<w:numPr><w:ilvl w:val="0"/><w:numId/></w:numPr>'), ""),
   shape(paragraph('<w:numPr><w:ilvl/><w:numId w:val="1"/></w:numPr>'), ""),
+  // A value left out sends mammoth to the style, where Word reads the paragraph's own number.
+  ...["<w:ilvl/>", '<w:ilvl val="0"/>', '<w:ilvl w:val=""/>'].flatMap((level) =>
+    ["0", "7"].map((numId) =>
+      shape(
+        styled("S", `<w:numPr>${level}<w:numId w:val="${numId}"/></w:numPr>`),
+        numbered("S", "1", "1"),
+        list("", "S"),
+      ),
+    ),
+  ),
+  // A number naming no list, where Word may fall back to the style's numbering.
+  shape(styled("S", numPr("7", "0")), numbered("S", "1", "1"), list("", "S")),
+  shape(styled("S", numPr("7", "0")), "", list("", "S")),
+  shape(paragraph(numPr("7", "0")), DEFAULTS_NUMBERED),
+  // An empty numbering of its own, which Word may read as removing the style's.
+  shape(styled("S", "<w:numPr/>"), numbered("S", "1", "1"), list("", "S")),
+  // A format Word does not define, a format without its value, and no number on the level read.
+  ...['<w:numFmt w:val="bogus"/>', "<w:numFmt/>", '<w:numFmt w:val="custom"/>'].map((format) =>
+    shape(paragraph(numPr("1", "0")), "", decimals(`<w:lvl w:ilvl="0">${format}</w:lvl>`)),
+  ),
+  shape(
+    styled("S"),
+    numbered("S", "1"),
+    decimals('<w:lvl w:ilvl="0"><w:numFmt w:val="bogus"/><w:pStyle w:val="S"/></w:lvl>'),
+  ),
+  shape(paragraph(numPr("1", "0")), "", decimals(level("0", "none") + level("1", "decimal"))),
+  shape(paragraph(numPr("1", "1")), "", decimals(level("0", "decimal") + level("1", "none"))),
+  shape(paragraph(numPr("1")), "", decimals(level("0", "none") + level("1", "decimal"))),
+  shape(paragraph(numPr(`1${"0".repeat(32)}`, "0")), ""),
   // A paragraph naming a style Word may not apply as written can take the numbered default.
   shape(styled("C"), style("C", "", ' w:type="character"') + NUMBERED_DEFAULT),
   shape(styled("C"), titled("C", "Book Title", "") + NUMBERED_DEFAULT),
@@ -435,6 +464,27 @@ export const DIRECT_ALIKE: Shape[] = [
     overridden('<w:lvlOverride w:ilvl="0"><w:startOverride w:val="3"/></w:lvlOverride>'),
   ),
   shape(styled("C"), style("C", "", ' w:type="character"') + style("N", "", DEFAULT)),
+  shape(paragraph(numPr("1")), "", decimals(level("0", "decimal"))),
+  shape(paragraph(numPr("1", "1")), "", decimals(level("0", "none") + level("1", "decimal"))),
+  shape(paragraph(numPr("1", "0")), "", decimals('<w:lvl w:ilvl="0"/>')),
+  shape(paragraph(numPr("1", "0")), "", decimals(level("0", "japaneseCounting"))),
+  shape(paragraph("<w:numPr/>"), ""),
+  shape(styled("S", numPr("7", "0")), style("S", "")),
+  // Two long numbers a float would merge, each its own list.
+  shape(
+    paragraph(numPr("9007199254740993", "0")),
+    "",
+    list() + '<w:num w:numId="9007199254740992"><w:abstractNumId w:val="1"/></w:num>',
+  ),
+  shape(
+    paragraph(numPr("9007199254740993", "0")),
+    "",
+    definition("9007199254740993", level("0", "decimal")) +
+      definition("9007199254740992", level("0", "bullet")) +
+      '<w:num w:numId="9007199254740993"><w:abstractNumId w:val="9007199254740993"/></w:num>' +
+      '<w:num w:numId="9007199254740992"><w:abstractNumId w:val="9007199254740992"/></w:num>',
+  ),
+  shape(paragraph(numPr(`${"0".repeat(31)}7`, "0")), ""),
 ];
 
 export const ALIKE: Shape[] = [

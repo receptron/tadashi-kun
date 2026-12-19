@@ -3,7 +3,8 @@ import { MAIN_NAMESPACES, walkXmlTree, type XmlName } from "./wordXmlTree.js";
 
 // Numbering as written on a paragraph or a style: either half may be missing.
 export type NumberingRef = { numId: string | undefined; ilvl: string | undefined };
-export type ParagraphNumbering = NumberingRef & { style: string | undefined };
+// listed: the paragraph writes its own numbering, even an empty one.
+export type ParagraphNumbering = NumberingRef & { style: string | undefined; listed: boolean };
 export type StyleEntry = {
   id: string | undefined;
   type: string | undefined;
@@ -54,11 +55,13 @@ const onParagraphOpen = (
   key: string,
   attributes: Record<string, string>,
 ) => {
-  if (key === "p") scan.open.push({ style: undefined, numId: undefined, ilvl: undefined });
+  if (key === "p")
+    scan.open.push({ style: undefined, numId: undefined, ilvl: undefined, listed: false });
   const paragraph = scan.open.at(-1);
   if (paragraph === undefined) return;
   const value = effectiveValue(attributes, "val");
   if (tail(scan.path, 2) === "p>pPr" && key === "pStyle") paragraph.style ??= value;
+  if (tail(scan.path, 2) === "p>pPr" && key === "numPr") paragraph.listed = true;
   if (tail(scan.path, 3) === "p>pPr>numPr") readRef(paragraph, key, value);
 };
 
