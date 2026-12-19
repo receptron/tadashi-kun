@@ -302,6 +302,42 @@ const NUMBERING =
   '<w:num w:numId="1"><w:abstractNumId w:val="1"/><w:abstractNumId w:val="2"/>' +
   '<w:lvlOverride w:ilvl="2"><w:lvl w:ilvl="5"/></w:lvlOverride></w:num>';
 
+// The first of each value, levels at their own index, and how many of each were written.
+const NUMBERING_MODEL = {
+  abstracts: [
+    {
+      id: "1",
+      styleLink: "L",
+      levels: [
+        {
+          index: "0",
+          ordered: false,
+          format: "bullet",
+          formatCount: 2,
+          style: "S",
+          styleLinkCount: 2,
+        },
+      ],
+    },
+  ],
+  instances: [
+    {
+      id: "1",
+      abstractId: "1",
+      overrides: [
+        {
+          index: "2",
+          ordered: true,
+          format: undefined,
+          formatCount: 0,
+          style: undefined,
+          styleLinkCount: 0,
+        },
+      ],
+    },
+  ],
+};
+
 describe("the parts read for numbering", () => {
   it("reads each paragraph's first style and numbering, once", async () => {
     const story = await readWordTree(
@@ -334,39 +370,6 @@ describe("the parts read for numbering", () => {
     const tree = await readWordTree(
       `<w:numbering xmlns:w="${MAIN}" xmlns:x="${FOREIGN}">${NUMBERING}</w:numbering>`,
     );
-    assert.deepEqual(numberingModel(tree), {
-      abstracts: [
-        {
-          id: "1",
-          styleLink: "L",
-          levels: [
-            {
-              index: "0",
-              ordered: false,
-              format: "bullet",
-              formatCount: 2,
-              style: "S",
-              styleLinkCount: 2,
-            },
-          ],
-        },
-      ],
-      instances: [
-        {
-          id: "1",
-          abstractId: "1",
-          overrides: [
-            {
-              index: "2",
-              ordered: true,
-              format: undefined,
-              formatCount: 0,
-              style: undefined,
-              styleLinkCount: 0,
-            },
-          ],
-        },
-      ],
-    });
+    assert.deepEqual(numberingModel(tree), NUMBERING_MODEL);
   });
 });
