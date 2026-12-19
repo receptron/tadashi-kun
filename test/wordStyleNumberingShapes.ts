@@ -105,9 +105,19 @@ export const DIFFERENT: Shape[] = [
   shape(styled("S"), numbered("S", "1"), list("", "S")),
   shape(paragraph(""), style("N", `<w:pPr>${numPr("1", "0")}</w:pPr>`, DEFAULT)),
   shape(styled("X"), style("N", `<w:pPr>${numPr("1", "0")}</w:pPr>`, DEFAULT), list("X")),
+  ...[true, false].map((plainFirst) => {
+    const plain = style("P", "", DEFAULT);
+    const numberedDefault = style("N", `<w:pPr>${numPr("1")}</w:pPr>`, DEFAULT);
+    return shape(paragraph(""), plainFirst ? plain + numberedDefault : numberedDefault + plain);
+  }),
+  // An override can link the style to a second level that mammoth never reads.
   shape(
-    paragraph(""),
-    style("P", "", DEFAULT) + style("N", `<w:pPr>${numPr("1")}</w:pPr>`, DEFAULT),
+    styled("S"),
+    numbered("S", "1"),
+    list("S").replace(
+      '<w:abstractNumId w:val="1"/>',
+      '<w:abstractNumId w:val="1"/><w:lvlOverride w:ilvl="1"><w:lvl w:ilvl="1"><w:numFmt w:val="bullet"/><w:pStyle w:val="S"/></w:lvl></w:lvlOverride>',
+    ),
   ),
   shape(styled("S"), basedOn("S", "B") + numbered("B", "1", "0"), list("S")),
   shape(styled("S"), basedOn("S", "B") + numbered("B", "1")),
