@@ -6,6 +6,7 @@ export type NumberingLevel = {
   index: string | undefined;
   ordered: boolean;
   format: string | undefined;
+  formatCount: number;
   style: string | undefined;
   styleLinkCount: number;
 };
@@ -113,6 +114,7 @@ const onClose = (scan: Scan): void => {
       index: level.index,
       ordered: level.formats[0] !== BULLET,
       format: level.formats[0],
+      formatCount: level.formats.length,
       style: level.styles[0],
       styleLinkCount: level.styles.length,
     });
