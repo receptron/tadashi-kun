@@ -32,6 +32,8 @@ type Context = {
   numberedFromDefaults: StyleEntry[] | undefined;
   instancesByNumber: Map<string, NumberingInstance[]>;
   abstractsByNumber: Map<string, AbstractNumbering[]>;
+  // Each definition's levels are checked once, however many paragraphs reach it.
+  plainLevelsSeen: Map<AbstractNumbering, boolean>;
 };
 
 // Any spelling of zero removes the numbering.
@@ -248,20 +250,27 @@ const plainLevels = (abstract: AbstractNumbering): boolean => {
   return loadable && numbers.size === indexes.length;
 };
 
+const levelsPlain = (context: Context, abstract: AbstractNumbering): boolean => {
+  const seen = context.plainLevelsSeen.get(abstract);
+  if (seen !== undefined) return seen;
+  const plain = plainLevels(abstract);
+  context.plainLevelsSeen.set(abstract, plain);
+  return plain;
+};
+
 // A level links plainly when it names one usable style id or none; mammoth keeps the first value
 // as written, while Word may cut, trim or skip it, so where it points is unknown.
 const plainLink = (level: NumberingLevel): boolean =>
   level.styleLinkCount === 0 || (level.styleLinkCount === 1 && isUsableId(level.style));
 
-// mammoth looks a style up in a plain object: a style no level links still finds a name every object
-// has, and, once a level links "__proto__", that level's own fields.
+// mammoth looks a style up in a plain object, where a style no level links still finds a name every
+// object has; a level linked to "__proto__" becomes the object's prototype, so any lookup is unclear.
+// Word gives no style that id, so refusing every lookup beside such a link costs no real document.
 const PROTOTYPE_KEY = "__proto__";
-const LEVEL_FIELDS = new Set(["isOrdered", "level", "paragraphStyleId"]);
 const lookupMisleads = (context: Context, style: string | undefined): boolean => {
   if (style === undefined) return false;
-  if (context.linksByStyle.has(style)) return false;
-  const swapped = context.linksByStyle.has(PROTOTYPE_KEY) && LEVEL_FIELDS.has(style);
-  return swapped || Reflect.has(Object.prototype, style);
+  if (context.linksByStyle.has(PROTOTYPE_KEY)) return true;
+  return Reflect.has(Object.prototype, style) && !context.linksByStyle.has(style);
 };
 const plainLinks = (numbering: NumberingModel): boolean =>
   [
@@ -280,7 +289,7 @@ const sameLevel = (context: Context, style: StyleEntry, links: Link[]): boolean 
   const [link] = links;
   if (links.length !== 1 || link === undefined) return false;
   const abstract = plainDefinition(context, numId);
-  if (abstract !== link.abstract || !plainLevels(abstract)) return false;
+  if (abstract !== link.abstract || !levelsPlain(context, abstract)) return false;
   return link.level.index === ilvl && plainFormat(link.level.formatCount, link.level.format);
 };
 
@@ -308,7 +317,7 @@ const directForm = (context: Context, numId: string, ilvl: string): DirectForm =
   if (numberKey(numId) === String(NO_NUMBERING)) return found ? "unclear" : "removed";
   if (!found) return "dangling";
   const abstract = plainDefinition(context, numId);
-  if (abstract === undefined || !plainLevels(abstract)) return "unclear";
+  if (abstract === undefined || !levelsPlain(context, abstract)) return "unclear";
   const level = abstract.levels.find((candidate) => candidate.index === ilvl);
   return level !== undefined && plainFormat(level.formatCount, level.format) ? "plain" : "unclear";
 };
@@ -364,6 +373,7 @@ export const hasNumberingDifference = (facts: NumberingFacts): boolean => {
     abstractsByNumber: byNumber(facts.numbering.abstracts),
     stylesById: grouped(facts.styles.filter(mayBeParagraph), (style) => style.id),
     anyStylesById: grouped(facts.styles, (style) => style.id),
+    plainLevelsSeen: new Map(),
   };
   return facts.paragraphs.some((paragraph) => !paragraphReadsAlike(context, paragraph));
 };

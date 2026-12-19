@@ -91,6 +91,16 @@ const PLAIN_FORMATS = [
 ];
 
 export const DIRECT_DIFFERENT: Shape[] = [
+  // Beside a level linked "__proto__", every style lookup is refused, even where mammoth happens to
+  // answer alike; this deliberately refuses some files both read the same.
+  shape(styled("S", numPr("1")), style("S", ""), list("", "__proto__")),
+  shape(styled("S"), style("S", ""), list("", "__proto__")),
+  shape(styled("S"), numbered("S", "1"), list("S", "__proto__")),
+  shape(styled("isOrdered", numPr("1")), style("isOrdered", ""), list("", "__proto__")),
+  // A paragraph's number past 32 characters though small, or written with a sign or spaces.
+  shape(paragraph(numPr(`${"0".repeat(32)}7`, "0")), ""),
+  shape(paragraph(numPr("+7", "0")), ""),
+  shape(paragraph(numPr(" 7 ", "0")), ""),
   // Eleven digits sort before the largest integer but are past it.
   shape(paragraph(numPr("10000000000", "0")), ""),
   // Writing only the level still makes mammoth look the style up.
@@ -330,10 +340,6 @@ export const DIRECT_ALIKE: Shape[] = [
     definition("1", '<w:lvl w:ilvl="0"><w:pStyle w:val="S"/></w:lvl>') + instance("1", "1"),
   ),
   shape(paragraph(numPr("7", "0")), numbered("N", "1")),
-  // A level linked "__proto__" answers only for its own field names, never for another style.
-  shape(styled("S", numPr("1")), style("S", ""), list("", "__proto__")),
-  shape(styled("S"), style("S", ""), list("", "__proto__")),
-  shape(styled("S"), numbered("S", "1"), list("S", "__proto__")),
-  // Without that link, a level's field name is an ordinary style name.
+  // Without a level linked "__proto__", a level's field name is an ordinary style name.
   shape(styled("level", numPr("1")), style("level", ""), list()),
 ];
