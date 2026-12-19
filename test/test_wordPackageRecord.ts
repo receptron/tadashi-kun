@@ -23,39 +23,39 @@ const packaged = (extra: string): Record<string, string> => ({
 });
 const LINK = targets("https://a.example/");
 
-describe("readDocument layout records every file in the package of such a file", () => {
-  const pairs = [
-    ["https://a.example/", "https://b.example/"].map(targets),
-    [
-      "",
-      `<Relationship Id="rId2" Type="${RELATIONSHIPS}/extended-properties" Target="docProps/app.xml"/>`,
-    ].map(packaged),
-    ["image/png", "image/jpeg"].map((bin) => ({ ...targets("https://a.example/"), ...types(bin) })),
-    ["h1", "h2"].map((tag) => ({ ...LINK, "mammoth/style-map": `p => ${tag}:fresh` })),
-    ...["footnotes", "endnotes", "comments"].map((story) =>
-      ["https://a.example/", "https://b.example/"].map((target) => ({
-        ...LINK,
-        [`word/_rels/${story}.xml.rels`]: targets(target)["word/_rels/document.xml.rels"] ?? "",
-      })),
-    ),
-    // Bytes that read alike as UTF-8, and bytes that differ only in the high bit.
-    [[0xff], [0xfe]].map((bytes) => ({ ...LINK, "word/media/pic.bin": Uint8Array.from(bytes) })),
-    [
-      [0x41, 0x7f],
-      [0x41, 0xff],
-    ].map((bytes) => ({ ...LINK, "word/media/pic.bin": Uint8Array.from(bytes) })),
-    ["b", "c"].map((name) => ({
+const pairs = [
+  ["https://a.example/", "https://b.example/"].map(targets),
+  [
+    "",
+    `<Relationship Id="rId2" Type="${RELATIONSHIPS}/extended-properties" Target="docProps/app.xml"/>`,
+  ].map(packaged),
+  ["image/png", "image/jpeg"].map((bin) => ({ ...targets("https://a.example/"), ...types(bin) })),
+  ["h1", "h2"].map((tag) => ({ ...LINK, "mammoth/style-map": `p => ${tag}:fresh` })),
+  ...["footnotes", "endnotes", "comments"].map((story) =>
+    ["https://a.example/", "https://b.example/"].map((target) => ({
       ...LINK,
-      "word/media/a.bin": "A",
-      [`word/media/${name}.bin`]: "B",
+      [`word/_rels/${story}.xml.rels`]: targets(target)["word/_rels/document.xml.rels"] ?? "",
     })),
-    // One name holding a line break must not read as two files.
-    [
-      { ...LINK, "x/a": "A", "x/b": "Z" },
-      { ...LINK, [`x/a:${shortDigest("A")}\nx/b`]: "Z" },
-    ],
-  ];
+  ),
+  // Bytes that read alike as UTF-8, and bytes that differ only in the high bit.
+  [[0xff], [0xfe]].map((bytes) => ({ ...LINK, "word/media/pic.bin": Uint8Array.from(bytes) })),
+  [
+    [0x41, 0x7f],
+    [0x41, 0xff],
+  ].map((bytes) => ({ ...LINK, "word/media/pic.bin": Uint8Array.from(bytes) })),
+  ["b", "c"].map((name) => ({
+    ...LINK,
+    "word/media/a.bin": "A",
+    [`word/media/${name}.bin`]: "B",
+  })),
+  // One name holding a line break must not read as two files.
+  [
+    { ...LINK, "x/a": "A", "x/b": "Z" },
+    { ...LINK, [`x/a:${shortDigest("A")}\nx/b`]: "Z" },
+  ],
+];
 
+describe("readDocument layout records every file in the package of such a file", () => {
   it("changes with them only when such a paragraph is left", () =>
     inFolder(async (folder) => {
       await Promise.all(
