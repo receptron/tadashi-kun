@@ -236,7 +236,8 @@ const STYLES =
     ' w:type="paragraph" w:default="0"',
   ) +
   style("B", '<w:pPr><x:numPr><x:numId x:val="1"/></x:numPr></w:pPr>', ' w:default="true"') +
-  `<w:x>${style("C", "")}</w:x>`;
+  `<w:x>${style("C", "")}</w:x>` +
+  `<x:wrap>${style("D", "")}</x:wrap>`;
 
 const NUMBERING =
   definition(

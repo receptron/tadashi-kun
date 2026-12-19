@@ -18,7 +18,10 @@ type Context = {
   linksByStyle: Map<string, Link[]>;
   stylesById: Map<string, StyleEntry[]>;
   anyStylesById: Map<string, StyleEntry[]>;
+  anyNumberedStyle: boolean;
   stylesUnclear: boolean;
+  defaults: StyleEntry[];
+  numberedAbove: Map<StyleEntry, StyleEntry[]>;
 };
 
 // Any spelling of zero removes the numbering.
@@ -146,24 +149,41 @@ const certainStyle = (context: Context, id: string): StyleEntry | undefined => {
 const appliedStyles = (context: Context, named: string | undefined): StyleEntry[] => {
   const certain = named === undefined ? undefined : certainStyle(context, named);
   if (certain !== undefined) return [certain];
-  const defaults = context.facts.styles.filter((style) => mayBeParagraph(style) && style.isDefault);
-  return [...(named === undefined ? [] : paragraphStyles(context, named)), ...defaults];
+  return [...(named === undefined ? [] : paragraphStyles(context, named)), ...context.defaults];
 };
 
-// Every copy of every style the applied ones are based on, however the chain is written.
-// A work list rather than recursion, so a long chain cannot exhaust the stack.
-const reachableStyles = (context: Context, applied: StyleEntry[]): StyleEntry[] => {
-  const seen = new Set<StyleEntry>();
-  const pending = [...applied];
+// Only whether none, one or more numbered styles are reached matters, so two are enough to keep.
+const MAX_NUMBERED_KEPT = 2;
+const firstDistinct = (styles: StyleEntry[]): StyleEntry[] =>
+  [...new Set(styles)].slice(0, MAX_NUMBERED_KEPT);
+
+const basesOf = (context: Context, style: StyleEntry): StyleEntry[] =>
+  style.basedOn.flatMap((base) => (base === undefined ? [] : paragraphStyles(context, base)));
+
+// The numbered styles a style reaches through its bases, each style worked out once; a work list
+// rather than recursion so a long chain cannot exhaust the stack, and a style is entered only once.
+const numberedAbove = (context: Context, start: StyleEntry): StyleEntry[] => {
+  const known = context.numberedAbove;
+  const entered = new Set<StyleEntry>();
+  const pending = [start];
   while (pending.length > 0) {
-    const style = pending.pop();
-    if (style === undefined || seen.has(style)) continue;
-    seen.add(style);
-    style.basedOn.forEach((base) => {
-      if (base !== undefined) pending.push(...paragraphStyles(context, base));
-    });
+    const style = pending.at(-1);
+    if (style === undefined) break;
+    const bases = basesOf(context, style);
+    const unknown = bases.filter((base) => !known.has(base) && !entered.has(base));
+    entered.add(style);
+    if (!known.has(style) && unknown.length > 0) pending.push(...unknown);
+    else {
+      pending.pop();
+      const own = style.numbering === undefined ? [] : [style];
+      if (!known.has(style))
+        known.set(
+          style,
+          firstDistinct([...own, ...bases.flatMap((base) => known.get(base) ?? [])]),
+        );
+    }
   }
-  return [...seen];
+  return known.get(start) ?? [];
 };
 
 const numberedAs = <T extends { id: string | undefined }>(items: T[], id: string): T[] =>
@@ -229,8 +249,8 @@ const paragraphReadsAlike = (context: Context, paragraph: ParagraphNumbering): b
   const { facts } = context;
   const links =
     paragraph.style === undefined ? [] : (context.linksByStyle.get(paragraph.style) ?? []);
-  const reached = reachableStyles(context, appliedStyles(context, paragraph.style));
-  const numbered = reached.filter((style) => style.numbering !== undefined);
+  const applied = context.anyNumberedStyle ? appliedStyles(context, paragraph.style) : [];
+  const numbered = firstDistinct(applied.flatMap((style) => numberedAbove(context, style)));
   if (numbered.length === 0 && !facts.defaultsNumbered) return links.length === 0;
   return plainStyleNumbering(context, paragraph, numbered);
 };
@@ -240,7 +260,10 @@ export const hasStyleNumberingDifference = (facts: NumberingFacts): boolean => {
   const context: Context = {
     facts,
     linksByStyle: linksByStyle(facts.numbering),
+    anyNumberedStyle: anyNumberedStyle(facts),
     stylesUnclear: anyNumberedStyle(facts) && !unambiguousStyles(facts.styles),
+    defaults: facts.styles.filter((style) => mayBeParagraph(style) && style.isDefault),
+    numberedAbove: new Map(),
     stylesById: grouped(facts.styles.filter(mayBeParagraph), (style) => style.id),
     anyStylesById: grouped(facts.styles, (style) => style.id),
   };

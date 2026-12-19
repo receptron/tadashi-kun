@@ -92,7 +92,8 @@ const openStyle = (attributes: Record<string, string>): StyleEntry => ({
 
 const onStyleOpen = (scan: Scan<StyleEntry>, key: string, attributes: Record<string, string>) => {
   const at = scan.path.slice(1).join(">");
-  if (at === "" && key === "style") scan.found.push(openStyle(attributes));
+  // Only a direct child of the root is a style; an ignored wrapper's path also reads as empty.
+  if (scan.path.length === 1 && key === "style") scan.found.push(openStyle(attributes));
   const style = scan.found.at(-1);
   if (style === undefined) return;
   const value = effectiveValue(attributes, "val");

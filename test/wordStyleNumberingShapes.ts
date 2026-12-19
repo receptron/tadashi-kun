@@ -140,6 +140,9 @@ export const DIFFERENT: Shape[] = [
   shape(styled("S"), numbered("S", "1").replace('w:type="paragraph"', 'w:type=""')),
   shape(styled("S"), numbered("S", "1").replace('w:type="paragraph"', 'w:type="list"')),
   shape(paragraph(""), titled(LONG_ID, "Short", "") + numbered("N", "1"), list("N")),
+  // A base reference that no usable style id could match leaves Word's choice unknown.
+  ...["A B", ""].map((base) => shape(styled("S"), basedOn("S", base) + numbered("N", "1"))),
+  shape(styled("S"), style("S", "<w:basedOn/>") + numbered("N", "1")),
   // A base named past Word's limit may be cut to one that numbers.
   shape(styled("S"), basedOn("S", `${LONGEST_ID}X`) + numbered(LONGEST_ID, "1")),
   shape(styled("S"), numbered("", "1")),
