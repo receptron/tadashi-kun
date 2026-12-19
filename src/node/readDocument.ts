@@ -60,6 +60,7 @@ import {
 import { hasUnreadShapeText, SHAPE_TEXT_MESSAGE } from "../core/wordShapes.js";
 import { hasAlternateImageDifference } from "../core/wordAlternateImages.js";
 import { scriptReachesText, styleScripts, stylesReachingText } from "../core/wordStyleScripts.js";
+import { hasMixedStyleLevels, NUMBERING_STYLE_MESSAGE } from "../core/wordNumberingStyles.js";
 import { STYLED_SCRIPT_MESSAGE } from "../core/wordStyles.js";
 import { hasUnreadTableException, TABLE_EXCEPTION_MESSAGE } from "../core/wordTableExceptions.js";
 import {
@@ -227,7 +228,9 @@ const numberingCheck = async (xml: string): Promise<PartCheck> => {
   if (await partHasAttributeTwins(xml)) return ATTRIBUTE_TWINS;
   if (hasSettingsAlternate(tree)) return SETTINGS_ALTERNATE;
   if (hasRepeatedProperties(tree)) return REPEATED_PROPERTIES;
-  const problem = hasRepeatedNumbering(tree) ? REPEATED_NUMBERING_MESSAGE : null;
+  if (hasRepeatedNumbering(tree))
+    return { problem: REPEATED_NUMBERING_MESSAGE, checkboxes: NO_CHECKBOXES };
+  const problem = hasMixedStyleLevels(tree) ? NUMBERING_STYLE_MESSAGE : null;
   return { problem, checkboxes: NO_CHECKBOXES };
 };
 
