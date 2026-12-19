@@ -68,6 +68,8 @@ export const DIFFERENT: Shape[] = [
   ].map((link) =>
     shape(styled("S"), numbered("S", "1"), list("S", "T").replace('<w:pStyle w:val="T"/>', link)),
   ),
+  // An unusable link stops reading even where no style carries numbering.
+  shape(paragraph(""), "", list("A B")),
   // The same holds for a level in an override, even on a list no paragraph uses.
   shape(
     styled("S"),
