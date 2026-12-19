@@ -113,10 +113,15 @@ const readCapped = (entry: JSZip.JSZipObject, maxBytes: number, keep: boolean): 
     stream.on("error", reject);
   });
 
+export const readWordPartBytes = (
+  entry: JSZip.JSZipObject,
+  maxBytes = MAX_PART_BYTES,
+): Promise<Buffer> => readCapped(entry, maxBytes, true);
+
 export const readWordPart = async (
   entry: JSZip.JSZipObject,
   maxBytes = MAX_PART_BYTES,
-): Promise<string> => (await readCapped(entry, maxBytes, true)).toString("utf8");
+): Promise<string> => (await readWordPartBytes(entry, maxBytes)).toString("utf8");
 
 export const LONG_NAMESPACE_MESSAGE =
   "Word ファイルの内部に、長すぎる設定（名前空間の宣言）があるため読めません。Word で開いて保存し直してから使ってください";

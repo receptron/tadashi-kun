@@ -41,6 +41,7 @@ import {
   losesCellMerging,
 } from "../core/wordMessages.js";
 import { wordLayoutDocument } from "../core/wordLayoutTree.js";
+import { shortDigest } from "../core/sourceChange.js";
 import { hasCdataSection } from "../core/xmlCdata.js";
 import {
   DROPPED_TEXT_MESSAGE,
@@ -61,6 +62,7 @@ import { STYLED_SCRIPT_MESSAGE } from "../core/wordStyles.js";
 import { hasUnreadTableException, TABLE_EXCEPTION_MESSAGE } from "../core/wordTableExceptions.js";
 import {
   readWordPart,
+  readWordPartBytes,
   relationshipsPath,
   readWordTree,
   refuseHeavyParts,
@@ -143,6 +145,8 @@ type PartCheck = {
   dropsText?: boolean;
   references?: string[];
   notes?: NoteEntry[];
+  unmergedMarks?: string[];
+  packageDigests?: string[];
   // Character styles with a script, and the character styles runs with text are given.
   scriptedStyles?: string[];
   textStyles?: string[];
@@ -175,11 +179,12 @@ const storyCheck =
     if (hasCdataSection(xml)) return { problem: CDATA_MESSAGE, checkboxes: NO_CHECKBOXES };
     if (hasUnreadShapeText(tree)) return { problem: SHAPE_TEXT_MESSAGE, checkboxes: NO_CHECKBOXES };
     if (hasUnreadTableException(tree)) return TABLE_EXCEPTION_DROPPED;
-    const { problem, tally } = scanCheckboxes(tree);
+    const { problem, tally, unmergedMarks } = scanCheckboxes(tree);
     const story = readStory(tree, role);
     return {
       problem,
       checkboxes: tally,
+      unmergedMarks: unmergedMarks > 0 ? [role] : [],
       mergesRows: hasRowMerge(tree),
       dropsText: story.dropsText,
       references: story.references,
@@ -256,6 +261,7 @@ const mergeChecks = (earlier: PartCheck, part: PartCheck): PartCheck => ({
   notes: [...(earlier.notes ?? []), ...(part.notes ?? [])],
   scriptedStyles: [...(earlier.scriptedStyles ?? []), ...(part.scriptedStyles ?? [])],
   textStyles: [...(earlier.textStyles ?? []), ...(part.textStyles ?? [])],
+  unmergedMarks: [...(earlier.unmergedMarks ?? []), ...(part.unmergedMarks ?? [])],
 });
 
 // mammoth reads a script only from a run's own formatting, so a styled one would read as plain.
@@ -265,14 +271,8 @@ const withStyledScripts = (found: PartCheck): PartCheck => {
 };
 
 // One part at a time, so only one part's text is held while it is checked.
-const checkWordParts = async (bytes: Uint8Array): Promise<PartCheck> => {
-  const zip = await JSZip.loadAsync(bytes);
-  await refuseHeavyParts(zip);
-  if (await metadataHasTwins(zip, [PACKAGE_RELATIONSHIPS])) return ATTRIBUTE_TWINS;
-  const paths = await wordPartPaths(bytes);
-  if (await metadataHasTwins(zip, metadataPaths(paths))) return ATTRIBUTE_TWINS;
-  const checks = partChecks(paths);
-  const found = await checks.reduce<Promise<PartCheck>>(
+const checkParts = async (zip: JSZip, paths: WordPartPaths): Promise<PartCheck> =>
+  partChecks(paths).reduce<Promise<PartCheck>>(
     async (previous, [path, check]) => {
       const earlier = await previous;
       const entry = zip.file(path);
@@ -281,7 +281,28 @@ const checkWordParts = async (bytes: Uint8Array): Promise<PartCheck> => {
     },
     Promise.resolve({ problem: null, checkboxes: NO_CHECKBOXES }),
   );
-  return withStyledScripts(found);
+
+// Every file, not only those mammoth is known to read: what the record misses, a re-ask misses.
+const packageDigests = async (zip: JSZip): Promise<string[]> =>
+  Object.values(zip.files)
+    .filter((entry) => !entry.dir)
+    .sort((left, right) => (left.name < right.name ? -1 : 1))
+    .reduce<Promise<string[]>>(async (found, entry) => {
+      const earlier = await found;
+      const bytes = await readWordPartBytes(entry);
+      earlier.push(JSON.stringify([entry.name, shortDigest(bytes.toString("latin1"))]));
+      return earlier;
+    }, Promise.resolve([]));
+
+const checkWordParts = async (bytes: Uint8Array): Promise<PartCheck> => {
+  const zip = await JSZip.loadAsync(bytes);
+  await refuseHeavyParts(zip);
+  if (await metadataHasTwins(zip, [PACKAGE_RELATIONSHIPS])) return ATTRIBUTE_TWINS;
+  const paths = await wordPartPaths(bytes);
+  if (await metadataHasTwins(zip, metadataPaths(paths))) return ATTRIBUTE_TWINS;
+  const checked = withStyledScripts(await checkParts(zip, paths));
+  if (checked.problem !== null || (checked.unmergedMarks ?? []).length === 0) return checked;
+  return { ...checked, packageDigests: await packageDigests(zip) };
 };
 
 // A page or column break separates words as much as a line break does.
@@ -337,11 +358,27 @@ const wordHtml = (bytes: Uint8Array, forLayout: boolean) =>
     },
   );
 
+// mammoth drops a deleted-mark paragraph no plain paragraph follows, where Word may still show an
+// empty line. Where and as what it shows can depend on any file in the package, so the name and a
+// digest of the bytes of each one join the layout.
+const withUnmergedMarks = (layout: string, marks: string[], digests: string[]): string =>
+  marks.length === 0
+    ? layout
+    : [layout, `deleted-mark ${JSON.stringify(marks)}`, ...digests].join("\n");
+
 // An empty paragraph in a cell moves the box below it down a line, so the layout keeps it; the
 // text leaves it out, as it would add a line of bare separators.
 const docxReading = async (bytes: Uint8Array): Promise<HtmlReading> => {
-  const { problem, checkboxes, mergesRows, dropsText, references, notes } =
-    await checkWordParts(bytes);
+  const {
+    problem,
+    checkboxes,
+    mergesRows,
+    dropsText,
+    references,
+    notes,
+    unmergedMarks,
+    packageDigests,
+  } = await checkWordParts(bytes);
   if (problem !== null) throw new DocumentProblem(problem);
   const { value, messages } = await wordHtml(bytes, false);
   const dropped = droppedElements(messages);
@@ -357,7 +394,10 @@ const docxReading = async (bytes: Uint8Array): Promise<HtmlReading> => {
   if (losesNote(references ?? [], notes ?? [])) throw new DocumentProblem(DROPPED_TEXT_MESSAGE);
   const withEmpty = await wordHtml(bytes, true);
   const { layout } = htmlToReading(withEmpty.value, WORD_READING);
-  return { text: htmlToReading(value, WORD_READING).text, layout };
+  return {
+    text: htmlToReading(value, WORD_READING).text,
+    layout: withUnmergedMarks(layout, unmergedMarks ?? [], packageDigests ?? []),
+  };
 };
 
 const BINARY_NAMES: Partial<Record<DocumentFormat, string>> = { pdf: "PDF", docx: "Word" };

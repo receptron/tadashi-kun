@@ -7,6 +7,7 @@ import {
   compareSource,
   hasStaleAnswers,
   sameSource,
+  shortDigest,
   sourceDigest,
 } from "../src/core/sourceChange.js";
 import { examplePath } from "./helpers.js";
@@ -164,5 +165,18 @@ describe("compareSource with the layout a document was read in", () => {
     assert.equal(hasStaleAnswers(saved, original, moved), true);
     assert.equal(hasStaleAnswers(saved, original, layout), false);
     assert.equal(hasStaleAnswers({ ...saved, answers: [] }, original, moved), false);
+  });
+});
+
+describe("shortDigest", () => {
+  it("keeps the values it gave when it walked an array of code points", () => {
+    const texts = ["", "第1条", "😀☑", "\ud800", "\udc00\ud800a"];
+    assert.deepEqual(texts.map(shortDigest), [
+      "bdcb81aee8d83",
+      "1b1df3f5cafd36",
+      "15a5799f87c7ab",
+      "1fb54e0827e5c5",
+      "85ec2a725106d",
+    ]);
   });
 });
