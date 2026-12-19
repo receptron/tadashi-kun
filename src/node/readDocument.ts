@@ -278,8 +278,9 @@ const partChecks = (paths: WordPartPaths): [string, (xml: string) => Promise<Par
 
 // mammoth also reads these to find the parts, link targets and file types.
 const PACKAGE_RELATIONSHIPS = "_rels/.rels";
+const CONTENT_TYPES = "[Content_Types].xml";
 const metadataPaths = (paths: WordPartPaths): string[] => [
-  "[Content_Types].xml",
+  CONTENT_TYPES,
   ...[paths.mainDocument, paths.footnotes, paths.endnotes, paths.comments].map(relationshipsPath),
 ];
 
@@ -355,7 +356,7 @@ const packageDigests = async (zip: JSZip): Promise<string[]> =>
 const checkWordParts = async (bytes: Uint8Array): Promise<PartCheck> => {
   const zip = await JSZip.loadAsync(bytes);
   await refuseHeavyParts(zip);
-  if (await metadataHasTwins(zip, [PACKAGE_RELATIONSHIPS])) return ATTRIBUTE_TWINS;
+  if (await metadataHasTwins(zip, [PACKAGE_RELATIONSHIPS, CONTENT_TYPES])) return ATTRIBUTE_TWINS;
   const paths = await wordPartPaths(bytes, zip);
   if (await metadataHasTwins(zip, metadataPaths(paths))) return ATTRIBUTE_TWINS;
   const checked = withStyleNumbering(withStyledScripts(await checkParts(zip, paths)));

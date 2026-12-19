@@ -13,6 +13,7 @@ import {
 } from "../core/wordPartTargets.js";
 import { packageNamesPlain, zipNames } from "../core/wordPackageNames.js";
 import { plainRelationships } from "../core/wordRelationships.js";
+import { hasOneContentType, plainContentTypes } from "../core/wordContentTypes.js";
 import type JSZip from "jszip";
 import { z } from "zod";
 import { hasMoreNodesThan, looksLikeXml, MAX_PART_NODES } from "../core/xmlNodes.js";
@@ -33,7 +34,7 @@ export const RIVAL_PARTS_MESSAGE =
   "Word ファイルの中に、本文やスタイルなどの部品の置き場所が二つ書かれていて、どちらを読めばよいか確かめられません。Word で開いて、Word 形式のまま保存し直してから使ってください";
 
 export const PART_TARGET_MESSAGE =
-  "Word ファイルの中で、本文やスタイルなどの部品の名前や置き場所が普通でない書き方（「./」や「../」を含む、大文字と小文字が違う、厳格な形式、外の場所を指す、名前が重なる、分けて入っているなど）か、置き場所の書かれていない部品があり、Word と同じ部品を読めるか確かめられません。Word で開いて、「Word 文書（*.docx）」の形式で保存し直してから使ってください";
+  "Word ファイルの中で、本文やスタイルなどの部品の名前や置き場所が普通でない書き方（「./」や「../」を含む、大文字と小文字が違う、厳格な形式、外の場所を指す、名前が重なる、分けて入っているなど）か、置き場所や種類の書かれていない部品があり、Word と同じ部品を読めるか確かめられません。Word で開いて、「Word 文書（*.docx）」の形式で保存し直してから使ってください";
 const DOCUMENT_PARTS = ["comments", "endnotes", "footnotes", "numbering", "styles"];
 
 type DocxFile = { exists: (path: string) => unknown };
@@ -107,6 +108,25 @@ const refuseUnclearParts = async (
   if (all.some(partChoiceUnclear)) unclear();
 };
 
+// Word opens a part only through its content type, and mammoth reads any entry by name, so every
+// part mammoth reads, and every relationship file it follows, must have exactly one.
+const CONTENT_TYPES = "[Content_Types].xml";
+const refuseUnmappedParts = async (zip: JSZip, paths: WordPartPaths): Promise<void> => {
+  const entry = zip.file(CONTENT_TYPES);
+  if (entry === null) return unclear();
+  const types = plainContentTypes(await readWordTree(await readWordPart(entry)));
+  if (types === undefined) return unclear();
+  const stories = [paths.mainDocument, paths.footnotes, paths.endnotes, paths.comments];
+  const read = [
+    PACKAGE_RELATIONS[0],
+    ...stories.map(relationshipsPath),
+    ...stories,
+    paths.styles,
+    paths.numbering,
+  ].filter((path) => zip.file(path) !== null);
+  if (!read.every((path) => hasOneContentType(types, path))) unclear();
+};
+
 // The body, notes, comments and styles can live anywhere the relationships point; asking
 // mammoth where it will read them keeps every check on the parts it actually converts.
 export const wordPartPaths = async (bytes: Uint8Array, zip: JSZip): Promise<WordPartPaths> => {
@@ -114,6 +134,7 @@ export const wordPartPaths = async (bytes: Uint8Array, zip: JSZip): Promise<Word
   const paths = partPathsSchema.parse(await _findPartPaths(docx));
   if (!isDocxFile(docx)) throw new DocumentProblem(RIVAL_PARTS_MESSAGE);
   await refuseUnclearParts(zip, bytes, paths.mainDocument);
+  await refuseUnmappedParts(zip, paths);
   return paths;
 };
 

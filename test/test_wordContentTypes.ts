@@ -1,0 +1,115 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import mammoth from "mammoth";
+import { readFile, writeFile } from "node:fs/promises";
+import JSZip from "jszip";
+import { hasOneContentType, plainContentTypes } from "../src/core/wordContentTypes.js";
+import { readDocument } from "../src/node/readDocument.js";
+import { PART_TARGET_MESSAGE, readWordTree } from "../src/node/wordParts.js";
+import { inFolder, MAIN, refusesWith, wordWith } from "./wordFiles.js";
+
+const TYPES = "http://schemas.openxmlformats.org/package/2006/content-types";
+const types = (inside: string): string => `<Types xmlns="${TYPES}">${inside}</Types>`;
+const DEFAULTS =
+  '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+  '<Default Extension="xml" ContentType="application/xml"/>';
+const override = (part: string): string =>
+  `<Override PartName="/${part}" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>`;
+const readTypes = async (xml: string) => plainContentTypes(await readWordTree(xml));
+
+describe("plainContentTypes", () => {
+  it("reads defaults and overrides written plainly, folded as Word compares them", async () => {
+    assert.deepEqual(await readTypes(types(`\n${DEFAULTS}${override("Word/S.xml")}\n`)), {
+      overrides: ["/word/s.xml"],
+      defaults: ["rels", "xml"],
+    });
+    assert.deepEqual(await readTypes(types("")), { overrides: [], defaults: [] });
+  });
+  it("finds nothing certain in any other form", async () => {
+    const forms = [
+      types('<Default Extension="xml" ContentType="a" Extra="1"/>'),
+      types('<Other Extension="xml"/>'),
+      types('<Default Extension="xml" ContentType="a">text</Default>'),
+      types("text"),
+      `<Types xmlns="urn:other">${DEFAULTS}</Types>`,
+      `<Types xmlns="${TYPES}" x="1">${DEFAULTS}</Types>`,
+      `<Other xmlns="${TYPES}"/>`,
+    ];
+    const read = await Promise.all(forms.map(readTypes));
+    assert.deepEqual(
+      read,
+      forms.map(() => undefined),
+    );
+  });
+});
+
+describe("hasOneContentType", () => {
+  const listed = {
+    overrides: ["/word/s.unknown", "/word/twice.xml", "/word/twice.xml"],
+    defaults: ["xml", "rels"],
+  };
+  it("takes one override first, or else one default for the extension, whatever the case", () => {
+    const parts = [
+      "word/s.unknown",
+      "Word/S.Unknown",
+      "word/document.xml",
+      "_rels/.rels",
+      "WORD/A.XML",
+    ];
+    assert.deepEqual(
+      parts.map((part) => hasOneContentType(listed, part)),
+      parts.map(() => true),
+    );
+  });
+  it("refuses a part with no content type, or with two", () => {
+    const parts = ["word/s.bin", "word/noextension", "word/twice.xml", "word/folder.xml/"];
+    assert.deepEqual(
+      parts.map((part) => hasOneContentType(listed, part)),
+      parts.map(() => false),
+    );
+    assert.equal(
+      hasOneContentType({ overrides: [], defaults: ["xml", "xml"] }, "word/a.xml"),
+      false,
+    );
+  });
+});
+
+const HEADING = '<w:p><w:pPr><w:pStyle w:val="H"/></w:pPr><w:r><w:t>X</w:t></w:r></w:p>';
+const STYLES = `<w:styles xmlns:w="${MAIN}"><w:style w:type="paragraph" w:styleId="H"><w:name w:val="heading 1"/></w:style></w:styles>`;
+const STYLES_LINK =
+  '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId9" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="s.unknown"/></Relationships>';
+const htmlOf = async (file: string): Promise<string> =>
+  (await mammoth.convertToHtml({ path: file })).value;
+
+describe("readDocument on the content type of each part it reads", () => {
+  it("reads a part only Word can type, and refuses it untyped", () =>
+    inFolder(async (folder) => {
+      const at = (contentTypes: string) =>
+        wordWith(folder, HEADING, {
+          "word/_rels/document.xml.rels": STYLES_LINK,
+          "word/s.unknown": STYLES,
+          "[Content_Types].xml": contentTypes,
+        });
+      const untyped = await at(types(DEFAULTS));
+      assert.equal(await htmlOf(untyped), "<h1>X</h1>");
+      await assert.rejects(readDocument(untyped), refusesWith(PART_TARGET_MESSAGE));
+      const typed = await readDocument(await at(types(DEFAULTS + override("word/s.unknown"))));
+      assert.equal(typed.text, "X");
+      const twice = await at(
+        types(DEFAULTS + override("word/s.unknown") + override("WORD/S.UNKNOWN")),
+      );
+      await assert.rejects(readDocument(twice), refusesWith(PART_TARGET_MESSAGE));
+    }));
+  it("refuses a package with no content-type list, or relationship files without a type", () =>
+    inFolder(async (folder) => {
+      const missing = await wordWith(folder, HEADING, {});
+      const zip = await JSZip.loadAsync(await readFile(missing));
+      zip.remove("[Content_Types].xml");
+      await writeFile(missing, await zip.generateAsync({ type: "uint8array" }));
+      const untypedLinks = await wordWith(folder, HEADING, {
+        "[Content_Types].xml": types('<Default Extension="xml" ContentType="application/xml"/>'),
+      });
+      for (const file of [missing, untypedLinks])
+        await assert.rejects(readDocument(file), refusesWith(PART_TARGET_MESSAGE));
+    }));
+});

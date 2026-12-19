@@ -11,48 +11,82 @@ type RawEntry = {
   centralExtra?: number[];
   localExtra?: number[];
   localSignature?: number;
+  comment?: string;
+};
+// How the end record is written; each field left out is the plain one-disk value.
+type RawEnd = {
+  count?: number;
+  onDisk?: number;
+  disk?: number;
+  size?: number;
+  prefix?: number[];
+  trailing?: number[];
 };
 
 const UNICODE_PATH = [0x75, 0x70, 0x01, 0x00, 0x01];
+const BENIGN_EXTRA = [0x55, 0x54, 0x01, 0x00, 0x00];
 const uint16 = (value: number): number[] => [value & 0xff, (value >> 8) & 0xff];
 const uint32 = (value: number): number[] => [...uint16(value & 0xffff), ...uint16(value >>> 16)];
 const ascii = (text: string): number[] => Array.from(text, (char) => char.charCodeAt(0));
 
-// A stored ZIP with empty entries, its names and extra fields written as given.
-const rawZip = (entries: RawEntry[], count = entries.length): Uint8Array => {
+const localHeader = (entry: RawEntry): number[] => {
+  const name = ascii(entry.local ?? entry.central);
+  const extra = entry.localExtra ?? [];
+  return [
+    ...uint32(entry.localSignature ?? 0x04034b50),
+    ...Array<number>(22).fill(0),
+    ...uint16(name.length),
+    ...uint16(extra.length),
+    ...name,
+    ...extra,
+  ];
+};
+
+const centralHeader = (entry: RawEntry, offset: number): number[] => {
+  const name = ascii(entry.central);
+  const extra = entry.centralExtra ?? [];
+  const comment = ascii(entry.comment ?? "");
+  return [
+    ...uint32(0x02014b50),
+    ...Array<number>(24).fill(0),
+    ...uint16(name.length),
+    ...uint16(extra.length),
+    ...uint16(comment.length),
+    ...Array<number>(8).fill(0),
+    ...uint32(offset),
+    ...name,
+    ...extra,
+    ...comment,
+  ];
+};
+
+// A stored ZIP with empty entries, its names, extra fields and end record written as given.
+const rawZip = (entries: RawEntry[], end: RawEnd = {}): Uint8Array => {
   const locals: number[] = [];
   const centrals: number[] = [];
   entries.forEach((entry) => {
-    const offset = locals.length;
-    const localName = ascii(entry.local ?? entry.central);
-    const localExtra = entry.localExtra ?? [];
-    locals.push(...uint32(entry.localSignature ?? 0x04034b50), ...Array<number>(22).fill(0));
-    locals.push(
-      ...uint16(localName.length),
-      ...uint16(localExtra.length),
-      ...localName,
-      ...localExtra,
-    );
-    const centralName = ascii(entry.central);
-    const centralExtra = entry.centralExtra ?? [];
-    centrals.push(...uint32(0x02014b50), ...Array<number>(24).fill(0));
-    centrals.push(...uint16(centralName.length), ...uint16(centralExtra.length), 0, 0);
-    centrals.push(...Array<number>(8).fill(0), ...uint32(offset), ...centralName, ...centralExtra);
+    centrals.push(...centralHeader(entry, locals.length));
+    locals.push(...localHeader(entry));
   });
-  const end = [
+  const count = end.count ?? entries.length;
+  const record = [
     ...uint32(0x06054b50),
-    0,
-    0,
-    0,
-    0,
+    ...uint16(end.disk ?? 0),
+    ...uint16(end.disk ?? 0),
+    ...uint16(end.onDisk ?? count),
     ...uint16(count),
-    ...uint16(count),
-    ...uint32(centrals.length),
+    ...uint32(end.size ?? centrals.length),
     ...uint32(locals.length),
     0,
     0,
   ];
-  return new Uint8Array([...locals, ...centrals, ...end]);
+  return new Uint8Array([
+    ...(end.prefix ?? []),
+    ...locals,
+    ...centrals,
+    ...record,
+    ...(end.trailing ?? []),
+  ]);
 };
 
 const named = (central: string, more: Partial<ZipName> = {}): ZipName => ({
@@ -86,9 +120,47 @@ describe("zipNames", () => {
       named("w.xml", { local: undefined, unicodeCopy: true }),
     ]);
   });
+});
+
+describe("zipNames on the directory's layout", () => {
+  it("finds a Unicode copy after another extra field, and reads past an entry's comment", () => {
+    const names = zipNames(
+      rawZip([
+        { central: "a.xml", centralExtra: [...BENIGN_EXTRA, ...UNICODE_PATH], comment: "note" },
+        { central: "b.xml", localExtra: [...BENIGN_EXTRA, ...UNICODE_PATH] },
+        { central: "c.xml", centralExtra: BENIGN_EXTRA, localExtra: BENIGN_EXTRA, comment: "x" },
+      ]),
+    );
+    assert.deepEqual(names, [
+      named("a.xml", { unicodeCopy: true }),
+      named("b.xml", { unicodeCopy: true }),
+      named("c.xml"),
+    ]);
+  });
+  it("walks no directory but the plain one-disk form that ends where the end record starts", () => {
+    const entries: RawEntry[] = [{ central: "a.xml" }, { central: "b.xml" }];
+    const forms = [
+      rawZip([...entries, { central: "b.xml" }], { count: 2 }),
+      rawZip(entries, { onDisk: 1 }),
+      rawZip(entries, { disk: 1 }),
+      rawZip(entries, { size: 0xffffffff }),
+      rawZip(entries, { prefix: [0] }),
+      rawZip(entries, { trailing: [0] }),
+      rawZip([{ central: "a.xml", centralExtra: [0x55, 0x54, 0x09, 0x00] }]),
+      rawZip([{ central: "a.xml", localExtra: [0x55] }]),
+    ];
+    assert.deepEqual(
+      forms.map(zipNames).map((names) => names?.map((name) => name.unicodeCopy)),
+      // An extra field cut short counts as a Unicode copy, so the name is refused.
+      [undefined, undefined, undefined, undefined, undefined, undefined, [true], [true]],
+    );
+  });
+});
+
+describe("zipNames on an unreadable directory", () => {
   it("walks nothing it cannot read plainly", () => {
-    const zip64 = rawZip([{ central: "a.xml" }], 0xffff);
-    const short = rawZip([{ central: "a.xml" }], 2);
+    const zip64 = rawZip([{ central: "a.xml" }], { count: 0xffff });
+    const short = rawZip([{ central: "a.xml" }], { count: 2 });
     const cases = [
       zipNames(new Uint8Array()),
       zipNames(new Uint8Array(40)),
@@ -164,6 +236,7 @@ describe("plainRelationships", () => {
       relations('<Relationship Id="r" Type="t" Target="s.xml" Extra="1"/>'),
       relations('<Relationship xmlns:x="urn:x" Id="r" x:Target="s.xml"/>'),
       relations('<Relationship Id="r">text</Relationship>'),
+      relations('<Relationship Id="r" Type="t " Target="s.xml"/>'),
       relations("text"),
       `<Relationships xmlns="urn:other">${LINK}</Relationships>`,
       `<Other xmlns="${PACKAGE}"/>`,
