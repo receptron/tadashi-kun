@@ -1,6 +1,7 @@
 import { READS_ALL, VML, VML_READS_ALL } from "./wordReadPlaces.js";
 import {
   attributeValues,
+  isRecord,
   MAIN_NAMESPACES,
   MARKUP_COMPATIBILITY,
   type XmlName,
@@ -34,6 +35,8 @@ const NO_NAMESPACE = new Set([""]);
 const FRAMES = new Set(["inline", "anchor"]);
 // Links on a picture, which name a target rather than a picture.
 const PICTURE_LINKS = new Set(["hlinkClick", "hlinkHover"]);
+// Revisions mammoth drops whole, and the tool reads as Word's final text, so neither shows a picture.
+const DROPPED_REVISIONS = new Set(["del", "moveFrom"]);
 // The SVG copy Word saves inside a picture, shown in place of that same picture.
 const SVG_COPY = new Set(["http://schemas.microsoft.com/office/drawing/2016/SVG/main"]);
 // Attributes that point at a file outside the part, as a picture's source does.
@@ -59,9 +62,6 @@ type Element = { name: XmlName; attributes: Record<string, string>; children: El
 // mammoth moves what a w:pict holds to after the paragraph that holds it.
 type Reading = { inline: Token[]; deferred: Token[] };
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null;
-
 const asElement = (node: unknown): Element[] => {
   if (!isRecord(node) || node.type !== "element" || typeof node.name !== "string") return [];
   const attributes: Record<string, string> = {};
@@ -85,8 +85,13 @@ const lastValue = (element: Element, local: string, namespaces: Set<string>): st
 
 const isBlank = (value: string | undefined): boolean => value === undefined || /^\s*$/.test(value);
 
+const isDroppedRevision = (element: Element): boolean =>
+  MAIN_NAMESPACES.has(element.name.namespace) && DROPPED_REVISIONS.has(element.name.local);
+
 const readsChildren = (element: Element): boolean =>
-  (MAIN_NAMESPACES.has(element.name.namespace) && READS_ALL.has(element.name.local)) ||
+  (MAIN_NAMESPACES.has(element.name.namespace) &&
+    READS_ALL.has(element.name.local) &&
+    !isDroppedRevision(element)) ||
   (VML_NAMESPACES.has(element.name.namespace) && VML_READS_ALL.has(element.name.local));
 
 const pathBlips = (frame: Element): Element[] =>
@@ -215,6 +220,7 @@ const controlWordTokens = (control: Element): Token[] => {
 // The pictures Word may show under this element, or UNREAD where it is not known how.
 const wordTokens = (element: Element): Token[] => {
   if (isFrame(element)) return frameWordTokens(element);
+  if (isDroppedRevision(element)) return [];
   if (is(element, MAIN_NAMESPACES, "sdt")) return controlWordTokens(element);
   if (is(element, MAIN_NAMESPACES, "p") && hasDeletedMark(element) && holdsPicture(element))
     return [UNREAD];

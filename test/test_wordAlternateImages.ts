@@ -171,6 +171,19 @@ const ALIKE: [string, string][] = [
   [SVG_PICTURE, described("A")],
   [LINKED_PICTURE, described("A")],
   inBoxes(VML_LAST),
+  // A deleted or moved-away run shows no picture in either reading.
+  ...["del", "moveFrom"].map((revision) =>
+    inBoxes(
+      VML_FIRST.replace(
+        /<w:r>(.*?)<\/w:r>/,
+        `<w:${revision} w:id="1" w:author="a"><w:r>$1</w:r></w:${revision}>`,
+      ),
+    ),
+  ),
+  [
+    `<w:del w:id="1" w:author="a"><w:r>${described("B")}</w:r></w:del>${described("A")}`,
+    described("A"),
+  ],
   inBoxes(control(described("A"))),
   inBoxes(DELETED_MARK.replace('<w:del w:id="1" w:author="a"/>', "<w:b/>")),
   // Within one w:pict, mammoth keeps what was moved inside it ahead of what was not.
@@ -347,6 +360,12 @@ describe("readDocument on images in alternate content", () => {
         [described("A"), described("A")],
         inBoxes(inPicture("A")),
         inBoxes(control(described("A"))),
+        inBoxes(
+          VML_FIRST.replace(
+            /<w:r>(.*?)<\/w:r>/,
+            '<w:del w:id="1" w:author="a"><w:r>$1</w:r></w:del>',
+          ),
+        ),
       ];
       for (const [choice, fallback] of pairs) {
         const path = await wordWith(folder, body(choice ?? "", fallback ?? ""), IMAGES);
