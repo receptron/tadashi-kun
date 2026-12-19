@@ -78,6 +78,16 @@ const control = (...contents: string[]): string =>
 const DELETED_MARK = `<w:p><w:pPr><w:rPr><w:del w:id="1" w:author="a"/></w:rPr></w:pPr><w:r>${vml(' r:id="rId5"')}</w:r></w:p><w:p><w:r>${described("A")}</w:r></w:p>`;
 const IMAGE_DATA_B = `<v:imagedata xmlns:v="${VML}" xmlns:o="${OFFICE}" xmlns:r="${R}" r:id="rId5" o:title="B"/>`;
 
+const HIDDEN_B = image(' hidden="1" descr="B"');
+const besideHidden = (wrap: (inside: string) => string): string =>
+  `${wrap(HIDDEN_B)}<w:p><w:r>${described("A")}</w:r></w:p>`;
+const inRevision =
+  (revision: string) =>
+  (inside: string): string =>
+    `<w:p><w:${revision} w:id="1" w:author="a"><w:r>${inside}</w:r></w:${revision}></w:p>`;
+const inDeletedRow = (inside: string): string =>
+  `<w:tbl><w:tr><w:trPr><w:del w:id="1" w:author="a"/></w:trPr><w:tc><w:p><w:r>${inside}</w:r></w:p></w:tc></w:tr></w:tbl>`;
+
 const APART: [string, string][] = [
   [described("A"), described("B")],
   [described("A"), image("")],
@@ -137,6 +147,7 @@ const APART: [string, string][] = [
   ),
   both(`<x:held xmlns:x="urn:example">${image("")}</x:held>`),
   inBoxes(VML_FIRST),
+  inBoxes(besideHidden(inRevision("ins"))),
   // Word shows no hidden frame or shape, and mammoth reads them all.
   [image(' hidden="1" descr="A"', WP, "anchor"), described("A")],
   [image(' hidden="true" descr="A"'), described("A")],
@@ -380,6 +391,10 @@ const body = (choice: string, fallback: string): string =>
   `<w:p><w:r><w:t>本文</w:t></w:r><w:r>${alternate(choice, fallback)}</w:r></w:p>`;
 
 const READ_ALIKE: [string, string][] = [
+  // A hidden picture in dropped content hides nothing that is shown.
+  inBoxes(besideHidden(inRevision("del"))),
+  inBoxes(besideHidden(inRevision("moveFrom"))),
+  inBoxes(besideHidden(inDeletedRow)),
   [described("A"), described("A")],
   inBoxes(inPicture("A")),
   inBoxes(control(described("A"))),

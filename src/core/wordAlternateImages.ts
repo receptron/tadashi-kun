@@ -192,9 +192,12 @@ const descendants = (element: Element): Element[] => [
   ...element.children.flatMap(descendants),
 ];
 
+const liveDescendants = (element: Element): Element[] =>
+  isDropped(element) ? [] : [element, ...element.children.flatMap(liveDescendants)];
+
 // Any hidden flag in a frame (on it, its properties or a picture in it) may hide what it holds.
 const isHiddenFrame = (frame: Element): boolean =>
-  descendants(frame).some((element) => isOn(lastValue(element, "hidden", NO_NAMESPACE)));
+  liveDescendants(frame).some((element) => isOn(lastValue(element, "hidden", NO_NAMESPACE)));
 
 const isHiddenShape = (element: Element): boolean =>
   VML_NAMESPACES.has(element.name.namespace) &&
@@ -275,9 +278,6 @@ const alternateDiffers = (alternate: Element): boolean => {
   const read = mammothTokens(alternate);
   return branchWordTokens(alternate).some((shown) => !sameTokens(shown, read));
 };
-
-const liveDescendants = (element: Element): Element[] =>
-  isDropped(element) ? [] : [element, ...element.children.flatMap(liveDescendants)];
 
 // VML shape templates, by id, that give a shape using them a picture or a description.
 type Templates = { pictured: Set<string>; described: Set<string> };
