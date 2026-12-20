@@ -56,12 +56,10 @@ const BACKEND_NAMES: Record<BackendName, string> = {
   codex: "Codex（codex コマンド）",
 };
 
-// A base URL may carry a user name and password; only where it points is shown.
+// A base URL may carry a user name, a password or a key in its query; the origin and path have none.
 export const shownBaseUrl = (value: string): string => {
   if (!URL.canParse(value)) return "（URL として読めません）";
   const url = new URL(value);
-  url.username = "";
-  url.password = "";
   return `${url.origin}${url.pathname}`;
 };
 
