@@ -67,7 +67,11 @@ const reading = {
 
 // Answers a question request or a reading request, and keeps every prompt it was sent; with no
 // reading given it fails on the reading request, as a model that stops partway would.
-const answeringClaude = (dir: string, givenReading: object | null = reading): string => {
+const answeringClaude = (
+  dir: string,
+  givenReading: object | null = reading,
+  meanwhile: string[] = [],
+): string => {
   const bin = path.join(dir, "bin");
   const replies = JSON.stringify({ questions, reading: givenReading });
   const script = [
@@ -79,9 +83,10 @@ const answeringClaude = (dir: string, givenReading: object | null = reading): st
     `const replies = ${replies};`,
     'const reply = prompt.includes("## 怪しい箇所の候補") ? replies.questions : replies.reading;',
     "if (reply === null) process.exit(3);",
+    ...meanwhile,
     "process.stdout.write(JSON.stringify({ result: JSON.stringify(reply) }));",
   ].join("\n");
-  mkdirSync(bin);
+  mkdirSync(bin, { recursive: true });
   writeFileSync(path.join(bin, "claude"), script, { mode: 0o755 });
   return bin;
 };
@@ -101,6 +106,15 @@ const runWith = (dir: string, givenReading: object | null, ...args: string[]) =>
   });
 
 const run = (dir: string, ...args: string[]) => runWith(dir, reading, ...args);
+
+// A second run saving the answers file while this one waits for the model.
+const runWhileAnotherSaves = (dir: string, state: string, ...args: string[]) =>
+  spawnSync(process.execPath, ["--import", "tsx", cli, ...args], {
+    encoding: "utf8",
+    env: envWith(
+      answeringClaude(dir, reading, [`fs.appendFileSync(${JSON.stringify(state)}, "\\n");`]),
+    ),
+  });
 
 // The new reading of 第1条 pays the allowance a kept rule forbids on a day trip.
 const conflictingReading = {
@@ -277,19 +291,73 @@ describe("check on a changed text, what the model is given and what is kept", SH
     });
   });
 
+  const fullRecheck = (dir: string, answers: object[]) => {
+    const { source, state } = prepare(dir);
+    writeFileSync(source, BEFORE);
+    writeFileSync(state, JSON.stringify({ ...savedState, answers, formalization: null }));
+    const formalized = run(dir, "formalize", source, "--llm", "claude", "--yes");
+    const checked = run(dir, "check", source, "--no-llm", "--no-lean", "--yes");
+    return { formalized, checked, sent: readFileSync(path.join(dir, "prompts.txt"), "utf8") };
+  };
+
   it("reads every line again from the saved answers once the saved reading is removed", () => {
     inTempDir((dir) => {
-      const { source, state } = prepare(dir);
-      writeFileSync(source, BEFORE);
-      writeFileSync(state, JSON.stringify({ ...savedState, formalization: null }));
-      const result = run(dir, "check", source, "--llm", "claude", "--no-lean", "--yes");
-      assert.equal(result.status, 0, result.stderr);
-      const sent = readFileSync(path.join(dir, "prompts.txt"), "utf8");
+      const { formalized, checked, sent } = fullRecheck(dir, savedState.answers);
+      assert.equal(formalized.status, 0, formalized.stderr);
+      assert.equal(checked.status, 0, checked.stderr);
       assert.match(
         sent,
         /第1条 社員は出張の前に申請する。[\s\S]*第2条 日帰りの出張には日当を支払わない。/,
       );
+      assert.match(sent, /当日中/);
       assert.doesNotMatch(sent, /## 怪しい箇所の候補/);
+    });
+  });
+
+  it("asks nothing new on a full recheck of a text that had no questions", () => {
+    inTempDir((dir) => {
+      const { formalized, checked, sent } = fullRecheck(dir, []);
+      assert.equal(formalized.status, 0, formalized.stderr);
+      assert.equal(checked.status, 0, checked.stderr);
+      assert.doesNotMatch(sent, /## 怪しい箇所の候補/);
+    });
+  });
+});
+
+describe("check on a changed text, against other writers", SHEBANG_SKIP, () => {
+  it("does not write the Lean file over the answers file", () => {
+    inTempDir((dir) => {
+      const { source, state } = prepare(dir);
+      writeFileSync(source, "第2条 日帰りの出張には日当を支払わない。\n");
+      const before = readFileSync(state);
+      const args = ["--no-llm", "--yes", "--lean", process.execPath, "--lean-out", state];
+      const result = run(dir, "check", source, ...args);
+      assert.equal(result.status, 2);
+      assert.match(
+        result.stderr,
+        /--lean-out に、文章のファイルや答えのファイルと同じ場所は指定できません/,
+      );
+      assert.deepEqual(readFileSync(state), before);
+    });
+  });
+
+  it("stops without overwriting when the answers file was saved by someone else meanwhile", () => {
+    inTempDir((dir) => {
+      const { source, state } = prepare(dir);
+      const result = runWhileAnotherSaves(
+        dir,
+        state,
+        "check",
+        source,
+        "--llm",
+        "claude",
+        "--no-lean",
+        "--yes",
+      );
+      assert.equal(result.status, 2);
+      assert.match(result.stderr, /ほかで書き換えられました/);
+      const kept = readFileSync(state, "utf8");
+      assert.ok(kept.startsWith(JSON.stringify(savedState)) && kept.endsWith("\n"));
     });
   });
 });

@@ -4,7 +4,7 @@ import type { LineMark } from "./state.js";
 
 // A definition changes how other lines read, so a change to one is never checked line by line.
 const DEFINITION_HEAD = /「[^」]+」\s*とは/;
-const DEFINITION_TAIL = /(?:をいう|をいいます)(?:。|$)/;
+const DEFINITION_TAIL = /をいう|をいいます/;
 const DEFINED_FROM_HERE = /以下(?:「[^」]+」|『[^』]+』|同じ)/;
 const SENTENCE_END = /。$/;
 

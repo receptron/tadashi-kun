@@ -29,6 +29,9 @@ type Pairing = {
   // Current lines to read again; it only grows, until nothing more joins it.
   redo: Set<number>;
   dependencies: Span[][];
+  oldByLabel: Map<string, number[]>;
+  oldByDigest: Map<string, number[]>;
+  origins: Map<Rule, Origins>;
 };
 
 class Refusal extends Error {}
@@ -78,8 +81,14 @@ const refuseWholeRedo = (pairing: Pairing): void => {
     throw new Refusal("言葉を定める行（「〜」とは）が変わったため");
 };
 
+const indexBy = (marks: readonly LineMark[], key: (mark: LineMark) => string) =>
+  marks.reduce(
+    (byKey, mark, index) => byKey.set(key(mark), [...(byKey.get(key(mark)) ?? []), index]),
+    new Map<string, number[]>(),
+  );
+
 const oldIndexesOf = (pairing: Pairing, label: string): number[] =>
-  pairing.lines.old.flatMap((mark, index) => (mark.label === label.trim() ? [index] : []));
+  pairing.oldByLabel.get(label.trim()) ?? [];
 
 const isKept = (pairing: Pairing, oldIndex: number): boolean => {
   const next = pairing.oldToNew.get(oldIndex);
@@ -113,19 +122,30 @@ const componentsOf = (source: string): string[] =>
 
 const matchesOf = (pairing: Pairing, component: string): number[] => {
   const read = splitArticles(component)[0]?.text ?? component;
-  const digests = new Set([component, read].map(lineDigest));
-  return pairing.lines.old.flatMap((mark, index) => (digests.has(mark.digest) ? [index] : []));
+  const digests = [...new Set([component, read].map(lineDigest))];
+  return digests.flatMap((digest) => pairing.oldByDigest.get(digest) ?? []);
 };
 
-type Origins = { lines: number[]; complete: boolean; bySource: number[] };
+type Origins = { lines: number[]; bySource: number[] };
 
 // The lines a rule was made from: its label's lines and every line its source text came from.
-const originsOf = (pairing: Pairing, rule: Rule): Origins => {
-  const matches = componentsOf(rule.source).map((component) => matchesOf(pairing, component));
+// A source part found on no line means part of the rule came from somewhere it cannot follow.
+const placedOrigins = (pairing: Pairing, rule: Rule): Origins => {
+  const components = componentsOf(rule.source);
+  const matches = components.map((component) => matchesOf(pairing, component));
+  if (components.length === 0 || matches.some((found) => found.length === 0))
+    throw new Refusal(`規則 ${rule.id} の原文が、どの行から来たか分からないため`);
   const bySource = [...new Set(matches.flat())];
   const lines = [...new Set([...oldIndexesOf(pairing, rule.article), ...bySource])];
-  const complete = matches.every((found) => found.length > 0);
-  return { lines, complete, bySource };
+  return { lines, bySource };
+};
+
+const originsOf = (pairing: Pairing, rule: Rule): Origins => {
+  const known = pairing.origins.get(rule);
+  if (known !== undefined) return known;
+  const found = placedOrigins(pairing, rule);
+  pairing.origins.set(rule, found);
+  return found;
 };
 
 const relabeled = (pairing: Pairing, rule: Rule, origins: Origins): Rule | null => {
@@ -137,9 +157,7 @@ const relabeled = (pairing: Pairing, rule: Rule, origins: Origins): Rule | null 
 // A rule survives only when every line it came from survives and its label still names one place.
 const keptRule = (pairing: Pairing, rule: Rule): Rule | null => {
   const origins = originsOf(pairing, rule);
-  if (origins.lines.length === 0)
-    throw new Refusal(`規則 ${rule.id} がどの行から作られたか分からないため`);
-  const intact = origins.complete && origins.lines.every((index) => isKept(pairing, index));
+  const intact = origins.lines.every((index) => isKept(pairing, index));
   const kept = intact ? relabeled(pairing, rule, origins) : null;
   if (kept === null) redoOld(pairing, origins.lines);
   return kept;
@@ -284,7 +302,16 @@ const startPairing = (old: LineMark[], articles: readonly Article[]): Pairing =>
   const oldToNew = pairLines(lines);
   const newToOld = new Map([...oldToNew].map(([from, to]) => [to, from]));
   const redo = new Set<number>();
-  const pairing = { lines, oldToNew, newToOld, redo, dependencies: lineDependencies(articles) };
+  const pairing = {
+    lines,
+    oldToNew,
+    newToOld,
+    redo,
+    dependencies: lineDependencies(articles),
+    oldByLabel: indexBy(old, (mark) => mark.label),
+    oldByDigest: indexBy(old, (mark) => mark.digest),
+    origins: new Map<Rule, Origins>(),
+  };
   unpairedNew(pairing).forEach((index) => redo.add(index));
   return pairing;
 };

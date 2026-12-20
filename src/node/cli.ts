@@ -37,6 +37,7 @@ import {
   SEND_ARTICLES_QUESTION,
 } from "../core/articleList.js";
 import { findLean, locateLean, runLean } from "./lean.js";
+import { refuseLeanOutClash } from "./leanOutGuard.js";
 import { readDocument, UnreadableDocument } from "./readDocument.js";
 import { siblingSourcePath } from "./sourcePath.js";
 import { replaceFile } from "./stateFile.js";
@@ -54,6 +55,7 @@ import {
   type Io,
 } from "./pipeline.js";
 import { carryOver, type Carried } from "../core/carryOver.js";
+import { recheckLines } from "../core/recheckPreview.js";
 import { createTerminalIo } from "./terminal.js";
 import { writeError, writeOut } from "./terminalWrite.js";
 import { CANCELLED_REWRITE_EXIT_CODE, rewriteStep, type RewriteDeps } from "./rewrite.js";
@@ -317,17 +319,26 @@ const buildDeps = async (
   runLean: plan.verify ? createLeanRunner(values, io.print) : null,
 });
 
-const runRecheck = async (
-  run: { paths: Paths; source: SourceRead; state: State; carried: Carried },
-  deps: Deps,
-  written: Written,
-): Promise<number> => {
+const STATE_CHANGED_MEANWHILE =
+  "調べている間に、答えのファイルがほかで書き換えられました。上書きせずに止めました。もう一度 check を実行してください";
+
+type RecheckRun = {
+  paths: Paths;
+  source: SourceRead;
+  state: State;
+  carried: Carried;
+  before: string | null;
+};
+
+const runRecheck = async (run: RecheckRun, deps: Deps, written: Written): Promise<number> => {
   const text = requireText(run.source);
   const rechecked = await recheckStep(text, run.state, run.carried, deps, run.source.layout);
   const kept = withSourceFile(run.paths, rechecked);
   // Checked before it is saved, so a stop, a broken reading or a failed Lean check keeps the old save.
   const code = exitCodeFor(await verifyStep(kept, deps));
   if (code === LEAN_FAILED) deps.io.print(LEAN_FAILED_KEEPS_SAVE);
+  else if ((await readStateText(run.paths)) !== run.before)
+    throw new Error(STATE_CHANGED_MEANWHILE);
   else await saveState(run.paths, kept, written);
   return code;
 };
@@ -395,7 +406,7 @@ const runChanged = async (
   const plan = run.carried.redo.length > 0 ? RECHECK_PLAN : VERIFY_ONLY_PLAN;
   const deps = await buildDeps(plan, values, counted.io, run.paths, written);
   try {
-    return await runRecheck(run, deps, written);
+    return await runRecheck({ ...run, before }, deps, written);
   } catch (error) {
     if (!isSendDeclined(error)) throw error;
     const files = { before, written, choicesMade: counted.choicesMade() };
@@ -414,22 +425,6 @@ const VERIFY_ONLY_PLAN: StepPlan = { ask: false, formalize: false, verify: true,
 const LEAN_FAILED = 2;
 const LEAN_FAILED_KEEPS_SAVE =
   "確かめ終わらなかったので、答えのファイルは書き換えていません（前に保存したままです）。";
-
-const removedLine = (carried: Carried): string[] =>
-  carried.removed.length === 0
-    ? []
-    : [`前の文章にあって今は無い行（書き換えた行も含みます）: ${carried.removed.join("、")}`];
-
-const recheckLines = (carried: Carried): string[] => [
-  `変わった条文だけを確かめ直せます。確かめ直すのは次の ${carried.redo.length} 行です（変わっていない条文の答え ${carried.answers.length} 件と式は使い回します）。`,
-  ...carried.redo.map((article) => `  ${article.label} ${article.text}`),
-  ...removedLine(carried),
-  ...(carried.redo.length === 0
-    ? ["確かめ直す行はないので、言語モデルには何も送りません。"]
-    : [
-        "言語モデルに送るのは、この行と、保存してある対象・性質（述語）の名前と説明・規則と例の状況（前提）の名前と、新しく答えた内容と、文章全体についての答えです。",
-      ]),
-];
 
 // Only check reads changed lines alone; a reason it cannot is said, and the whole is read again.
 const chooseRecheck = async (
@@ -465,6 +460,7 @@ const runCommand = async (
   const state = parseState(paths, before);
   const { io, choicesMade } = countingChoices(terminal);
   const source = await readSource(sourcePath(paths, state));
+  await refuseLeanOutClash(values["lean-out"], [paths.state, sourcePath(paths, state)]);
   const status = compareSource(state.sourceDigest, source.text, source.layout);
   refuseUnreadableCheck(command, source);
   reportUnreadable(source, io);
