@@ -102,19 +102,6 @@ const recheckAfterEdit = async (asked = questions) => {
 };
 
 describe("recheckStep", () => {
-  it("keeps a new answer on the changed lines when the model names a kept one", async () => {
-    const misnumbered = {
-      ...questions,
-      questions: questions.questions.map((question) => ({ ...question, articles: ["第2条"] })),
-    };
-    const { result } = await recheckAfterEdit(misnumbered);
-    const fresh = result.answers.filter((answer) => answer.question.includes("いつまでに"));
-    assert.deepEqual(
-      fresh.map((answer) => answer.articles),
-      [["第1条"]],
-    );
-  });
-
   it("sends only the changed lines and keeps the rest of the saved work", async () => {
     const { prompts, saves, result } = await recheckAfterEdit();
     assert.equal(prompts.length, 2);
@@ -168,5 +155,20 @@ describe("recheckStep", () => {
     );
     assert.equal("progress" in result, false);
     assert.equal("formalizing" in result, false);
+  });
+});
+
+describe("recheckStep: labels on new answers", () => {
+  it("keeps a new answer on the changed lines when the model names a kept one", async () => {
+    const misnumbered = {
+      ...questions,
+      questions: questions.questions.map((question) => ({ ...question, articles: ["第2条"] })),
+    };
+    const { result } = await recheckAfterEdit(misnumbered);
+    const fresh = result.answers.filter((answer) => answer.question.includes("いつまでに"));
+    assert.deepEqual(
+      fresh.map((answer) => answer.articles),
+      [["第1条"]],
+    );
   });
 });
