@@ -1,6 +1,7 @@
 import type { Assumption, Formalization, Literal, Rule } from "./schema.js";
 import type { Assignment } from "./search.js";
 import type { Analysis, Conflict } from "./solve.js";
+import { commentText } from "./leanComment.js";
 
 export const MAX_LEAN_CASE_SPLITS = 12;
 
@@ -81,7 +82,7 @@ const caseSplit = (predicateIds: string[]): string => {
 const conflictTheorem = (name: string, rules: Rule[], assumption: Assumption): string[] => {
   const predicateIds = predicatesIn(rules, assumption);
   return [
-    `-- ${assumption.description}`,
+    `-- ${commentText(assumption.description)}`,
     ...conflictHeader(name, predicateIds, rules, assumption),
     ...rules.map((rule) => `  have h_${rule.id} := ${rule.id} witness`),
     caseSplit(predicateIds),
@@ -179,7 +180,10 @@ const printAxioms = (theorems: LeanTheorem[]): string[] =>
   theorems.map((theorem) => `#print axioms ${theorem.name}`);
 
 export const generateLean = (formalization: Formalization, analysis: Analysis): LeanDocument => {
-  const header = [`-- tadashi-kun が作った検査用のファイル（対象: ${formalization.entity}）`, ""];
+  const header = [
+    `-- tadashi-kun が作った検査用のファイル（対象: ${commentText(formalization.entity)}）`,
+    "",
+  ];
   if (analysis.model === null) {
     const section = conflictSection(formalization, analysis);
     const source = [...header, ...section.lines, ...printAxioms(section.theorems), ""].join("\n");
