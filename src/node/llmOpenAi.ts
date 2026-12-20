@@ -52,7 +52,10 @@ export type OpenAiOptions = {
 };
 
 export const createOpenAiGenerator = (model: string, options: OpenAiOptions): GenerateJson => {
+  const baseURL = (options.env.OPENAI_BASE_URL ?? "").trim();
   const client = new OpenAI({
+    apiKey: options.env.OPENAI_API_KEY,
+    ...(baseURL.length > 0 ? { baseURL } : {}),
     timeout: API_TIMEOUT_MS,
     logger: SDK_LOGGER,
     ...(options.fetch ? { fetch: options.fetch } : {}),
