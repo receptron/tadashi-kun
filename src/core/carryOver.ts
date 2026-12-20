@@ -126,8 +126,17 @@ const componentsOf = (source: string): string[] =>
     .map((line) => line.trim())
     .filter((line) => line !== "");
 
+// A source part as the model may have copied it: bare, with its 第N条, or as the prompt showed the
+// line (「2行目 に支給する。」), whose label is then one of the saved labels.
+const textOf = (pairing: Pairing, component: string): string => {
+  const space = component.search(/\s/);
+  const shownLabel = space > 0 ? component.slice(0, space) : "";
+  if (pairing.oldByLabel.has(shownLabel)) return component.slice(space).trim();
+  return splitArticles(component)[0]?.text ?? component;
+};
+
 const matchesOf = (pairing: Pairing, component: string): number[] => {
-  const read = splitArticles(component)[0]?.text ?? component;
+  const read = textOf(pairing, component);
   const digests = [...new Set([component, read].map(lineDigest))];
   return digests.flatMap((digest) => pairing.oldByDigest.get(digest) ?? []);
 };
@@ -154,10 +163,20 @@ const originsOf = (pairing: Pairing, rule: Rule): Origins => {
   return found;
 };
 
+// A source written with its old number would name the wrong line once renumbered, so it keeps only
+// the text the number was put in front of.
+const bareSource = (pairing: Pairing, source: string): string =>
+  componentsOf(source)
+    .map((component) => textOf(pairing, component))
+    .join("\n");
+
 const relabeled = (pairing: Pairing, rule: Rule, origins: Origins): Rule | null => {
   const byLabel = oldIndexesOf(pairing, rule.article);
   const article = newLabelFor(pairing, byLabel.length > 0 ? byLabel : origins.bySource);
-  return article === null ? null : { ...rule, article };
+  if (article === null) return null;
+  return article === rule.article
+    ? rule
+    : { ...rule, article, source: bareSource(pairing, rule.source) };
 };
 
 // Nothing may be added between the lines a rule's source spans, or the rule may no longer say it.

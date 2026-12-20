@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { linkSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { splitArticles } from "../src/core/articles.js";
@@ -343,7 +343,9 @@ describe("check on a changed text, against other writers", SHEBANG_SKIP, () => {
       assert.deepEqual(readFileSync(state), before);
     });
   });
+});
 
+describe("check on a changed text, against links and other runs", SHEBANG_SKIP, () => {
   it("does not write the Lean file over the text through a hard link", () => {
     inTempDir((dir) => {
       const { source, state } = prepare(dir);
@@ -355,6 +357,20 @@ describe("check on a changed text, against other writers", SHEBANG_SKIP, () => {
       assert.equal(result.status, 2);
       assert.match(result.stderr, /--lean-out に、文章のファイルや答えのファイルと同じ場所/);
       assert.deepEqual([readFileSync(source), readFileSync(state)], [textBefore, stateBefore]);
+    });
+  });
+
+  it("does not write the Lean file through a link to the answers file a first run creates", () => {
+    inTempDir((dir) => {
+      const { source, state } = prepare(dir);
+      rmSync(state);
+      const link = path.join(dir, "別名.lean");
+      symlinkSync(state, link);
+      const args = ["--llm", "claude", "--yes", "--lean", process.execPath, "--lean-out", link];
+      const result = run(dir, "check", source, ...args);
+      assert.equal(result.status, 2, result.stderr);
+      assert.match(result.stderr, /--lean-out に、文章のファイルや答えのファイルと同じ場所/);
+      assert.equal(typeof JSON.parse(readFileSync(state, "utf8")), "object");
     });
   });
 

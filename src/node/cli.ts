@@ -36,8 +36,8 @@ import {
   visibleText,
   SEND_ARTICLES_QUESTION,
 } from "../core/articleList.js";
-import { findLean, locateLean, runLean } from "./lean.js";
-import { refuseLeanOutClash } from "./leanOutGuard.js";
+import { locateLean } from "./lean.js";
+import { createLeanRunner, refuseLeanOutClash } from "./leanRunner.js";
 import { readDocument, UnreadableDocument } from "./readDocument.js";
 import { siblingSourcePath } from "./sourcePath.js";
 import { replaceFile } from "./stateFile.js";
@@ -213,18 +213,6 @@ const createLlm = (values: Options): GenerateJson | null => {
   return createGenerator(choice.backend, values.model ?? null);
 };
 
-const createLeanRunner = (values: Options, print: (line: string) => void): Deps["runLean"] => {
-  if (values["no-lean"]) return null;
-  const leanPath = findLean(values.lean, process.env);
-  if (leanPath === null) {
-    print(
-      "Lean が見つからないので、Lean での確認を省きます（入れ方: https://lean-lang.org/install/ 、または --lean で場所を指定）",
-    );
-    return null;
-  }
-  return (source) => runLean(leanPath, source, values["lean-out"]);
-};
-
 // ask alone clears a saved formula without making a new one, which the prompt has to say.
 const formulaNote = (plan: StepPlan): string =>
   plan.ask && !plan.formalize && plan.discards.some((item) => item.includes("論理式"))
@@ -316,7 +304,13 @@ const buildDeps = async (
   save: (state) => saveState(paths, withSourceFile(paths, state), written),
   tokenize: plan.ask ? await createTokenizer() : () => [],
   generate: plan.ask || plan.formalize ? gatedLlm(values, io) : null,
-  runLean: plan.verify ? createLeanRunner(values, io.print) : null,
+  runLean: plan.verify
+    ? createLeanRunner(
+        { lean: values.lean, skip: values["no-lean"] === true, out: values["lean-out"] },
+        io.print,
+        [paths.state, paths.source],
+      )
+    : null,
 });
 
 const STATE_CHANGED_MEANWHILE =
