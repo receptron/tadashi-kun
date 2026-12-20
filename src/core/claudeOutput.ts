@@ -30,6 +30,20 @@ export const parseAnswerText = <Schema extends z.ZodType>(
     : { ok: false, error: z.prettifyError(parsed.error) };
 };
 
+// For answers given in a declared format: the whole text is the JSON, nothing is cut out of it.
+export const parseWholeAnswer = <Schema extends z.ZodType>(
+  schema: Schema,
+  text: string,
+): ParseResult<z.infer<Schema>> => {
+  if (text.trim().length === 0) return { ok: false, error: "答えに JSON が見つかりません" };
+  const value = parseJson(text);
+  if (!value.ok) return value;
+  const parsed = schema.safeParse(value.value);
+  return parsed.success
+    ? { ok: true, value: parsed.data }
+    : { ok: false, error: z.prettifyError(parsed.error) };
+};
+
 export const parseClaudeOutput = <Schema extends z.ZodType>(
   schema: Schema,
   stdout: string,

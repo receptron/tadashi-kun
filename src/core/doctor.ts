@@ -1,3 +1,4 @@
+import { hideSecrets, secretsIn } from "./secrets.js";
 import { sentences } from "./sentences.js";
 import {
   chooseBackend,
@@ -71,7 +72,7 @@ export const shownBaseUrl = (value: string): string => {
 const baseUrlLines = (backend: BackendName, env: Record<string, string | undefined>): string[] => {
   const baseUrl = (env.OPENAI_BASE_URL ?? "").trim();
   return backend === "openai" && baseUrl.length > 0
-    ? [`接続先: ${shownBaseUrl(baseUrl)}（OPENAI_BASE_URL）`]
+    ? [`接続先: ${hideSecrets(shownBaseUrl(baseUrl), secretsIn(env))}（OPENAI_BASE_URL）`]
     : [];
 };
 

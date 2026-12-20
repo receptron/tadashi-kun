@@ -123,6 +123,15 @@ describe("doctor with OpenAI", () => {
     ["user", "pa55", secret, "k=x"].forEach((part) => assert.ok(!text.includes(part), part));
   });
 
+  it("hides a key that also appears in the address's path", () => {
+    const key = "sk-FAKE-path";
+    const text = modelLines({
+      env: { OPENAI_API_KEY: key, OPENAI_BASE_URL: `https://example.invalid/${key}/v1` },
+    }).join("\n");
+    assert.ok(!text.includes(key), text);
+    assert.match(text, /接続先: https:\/\/example\.invalid\/.+\/v1（OPENAI_BASE_URL）/);
+  });
+
   it("says nothing about a base URL when Claude is used", () => {
     const text = modelLines({ env: { ...ANTHROPIC, OPENAI_BASE_URL: "http://x" } }).join("\n");
     assert.ok(!text.includes("接続先"), text);

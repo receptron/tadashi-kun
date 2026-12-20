@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { hideSecrets, SECRET_MARK, secretsIn } from "../src/core/secrets.js";
+import { sdkLoggerFor } from "../src/node/sdkLogger.js";
 import { writeError } from "../src/node/terminalWrite.js";
 
 describe("secretsIn", () => {
@@ -30,11 +31,14 @@ describe("secretsIn", () => {
     assert.ok(secretsIn({ OPENAI_BASE_URL: "http://h.example/v1?k=a b" }).includes("k=a b"));
   });
 
-  it("ignores what is empty, too short to be a key, or not a URL", () => {
+  it("takes a credential of any length", () => {
+    assert.deepEqual(secretsIn({ ANTHROPIC_API_KEY: "abc" }), ["abc"]);
+  });
+
+  it("ignores what is empty or not a URL, and a base URL with nothing secret in it", () => {
     assert.deepEqual(
       secretsIn({
         OPENAI_API_KEY: "  ",
-        ANTHROPIC_API_KEY: "abc",
         OPENAI_BASE_URL: "not a url",
         ANTHROPIC_BASE_URL: "https://host.example/v1",
         HOME: "/home/someone",
@@ -46,6 +50,34 @@ describe("secretsIn", () => {
 
   it("does not throw on a broken escape in a URL", () => {
     assert.ok(secretsIn({ OPENAI_BASE_URL: "https://a%E0b:pw%ZZxy@h.example/" }).includes("a%E0b"));
+  });
+});
+
+describe("hideSecrets with the secrets of a base URL", () => {
+  const hiddenFrom = (url: string, text: string): string =>
+    hideSecrets(text, secretsIn({ OPENAI_BASE_URL: url }));
+
+  it("hides each query value however the text prints it", () => {
+    const url = "https://h.example/v1?version=2&k=FAKE%2FVALUE&token=xxyyzz";
+    const text = [
+      "post https://h.example/v1/responses?version=2&k=FAKE%2FVALUE&token=[REDACTED]",
+      "invalid parameter FAKE/VALUE",
+      "token xxyyzz",
+    ].join("\n");
+    const hidden = hiddenFrom(url, text);
+    ["FAKE%2FVALUE", "FAKE/VALUE", "xxyyzz", "version=2"].forEach((part) =>
+      assert.ok(!hidden.includes(part), `${part} in ${hidden}`),
+    );
+    assert.ok(hidden.includes("https://h.example/v1/responses?"), hidden);
+  });
+
+  it("hides a user name and password however short", () => {
+    const hidden = hiddenFrom("https://u:pw@host.example/", "to https://u:pw@host.example/ failed");
+    assert.equal(hidden, `to https://${SECRET_MARK}host.example/ failed`);
+  });
+
+  it("does not hide a short lone query value elsewhere in the text", () => {
+    assert.equal(hiddenFrom("https://h.example/?v=2", "exit 2"), "exit 2");
   });
 });
 
@@ -71,24 +103,55 @@ describe("hideSecrets", () => {
   });
 });
 
+const capturingStderr = (body: () => void): string[] => {
+  const write = process.stderr.write;
+  const written: string[] = [];
+  process.stderr.write = (chunk: string | Uint8Array): boolean => {
+    written.push(String(chunk));
+    return true;
+  };
+  try {
+    body();
+  } finally {
+    process.stderr.write = write;
+  }
+  return written;
+};
+
 describe("writeError", () => {
   it("hides the credentials in the environment from what it writes", () => {
     const secret = "sk-proj-never-shown";
     const before = process.env.OPENAI_API_KEY;
-    const write = process.stderr.write;
-    const written: string[] = [];
     process.env.OPENAI_API_KEY = secret;
-    process.stderr.write = (chunk: string | Uint8Array): boolean => {
-      written.push(String(chunk));
-      return true;
-    };
     try {
-      writeError(`エラー: Incorrect API key provided: ${secret}\n`);
+      const written = capturingStderr(() =>
+        writeError(`エラー: Incorrect API key provided: ${secret}\n`),
+      );
+      assert.deepEqual(written, [`エラー: Incorrect API key provided: ${SECRET_MARK}\n`]);
     } finally {
-      process.stderr.write = write;
       if (before === undefined) delete process.env.OPENAI_API_KEY;
       else process.env.OPENAI_API_KEY = before;
     }
-    assert.deepEqual(written, [`エラー: Incorrect API key provided: ${SECRET_MARK}\n`]);
+  });
+});
+
+describe("sdkLoggerFor", () => {
+  it("hides the credentials of the env it was made with, which process.env may not hold", () => {
+    const env = {
+      OPENAI_API_KEY: "sk-only-given",
+      OPENAI_BASE_URL: "https://h.example/v1?k=CUSTOM_FAKE",
+    };
+    const written = capturingStderr(() =>
+      sdkLoggerFor(env).debug(
+        "post %s with %s",
+        "https://h.example/v1/responses?k=CUSTOM_FAKE",
+        "sk-only-given",
+      ),
+    );
+    assert.equal(written.length, 1);
+    ["CUSTOM_FAKE", "sk-only-given"].forEach((part) =>
+      assert.ok(!written[0]?.includes(part), written[0]),
+    );
+    assert.ok(written[0]?.startsWith("post https://h.example/v1/responses?"), written[0]);
   });
 });

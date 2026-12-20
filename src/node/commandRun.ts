@@ -35,15 +35,20 @@ export const runCommand = (run: CommandRun): Promise<CommandOutcome> =>
       ok: false,
       failure: { kind: "timed-out", timeout_ms: run.timeout_ms },
     };
-    afterTimeout(
-      signal,
-      () => child.kill("SIGKILL"),
-      () => resolve(timedOut),
-    );
+    // Our ends of the pipes and the child itself would otherwise keep this process from exiting.
+    const letGo = (): void => {
+      [child.stdin, child.stdout, child.stderr].forEach((stream) => stream.destroy());
+      child.unref();
+      resolve(timedOut);
+    };
+    afterTimeout(signal, () => child.kill("SIGKILL"), letGo);
     const stdout: string[] = [];
     const stderr: string[] = [];
-    child.stdout.on("data", (chunk: Buffer) => stdout.push(chunk.toString("utf8")));
-    child.stderr.on("data", (chunk: Buffer) => stderr.push(chunk.toString("utf8")));
+    // Decoded as a stream, so a character split between two chunks stays whole.
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", (chunk: string) => stdout.push(chunk));
+    child.stderr.on("data", (chunk: string) => stderr.push(chunk));
     // A command that exits without reading its input breaks the pipe; its exit code says why.
     child.stdin.on("error", () => undefined);
     // After a timeout the process may still be running, so only "close" settles a started one.

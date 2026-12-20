@@ -15,7 +15,7 @@ const schema = z.object({ answer: z.number(), note: z.string() });
 const PROMPT = { system: "指示", user: "本文" };
 const KEY = { OPENAI_API_KEY: "sk-test" };
 
-type Sent = { url: string; body: Record<string, unknown> };
+type Sent = { url: string; body: Record<string, unknown>; authorization: string | null };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -46,7 +46,11 @@ const fakeFetch = (reply: object, status = 200) => {
   const sent: Sent[] = [];
   const fetch: typeof globalThis.fetch = async (input, init) => {
     const body: unknown = JSON.parse(typeof init?.body === "string" ? init.body : "{}");
-    sent.push({ url: String(input), body: isRecord(body) ? body : {} });
+    sent.push({
+      url: String(input),
+      body: isRecord(body) ? body : {},
+      authorization: new Headers(init?.headers).get("authorization"),
+    });
     return new Response(JSON.stringify(reply), {
       status,
       headers: { "content-type": "application/json" },
@@ -114,12 +118,15 @@ describe("createOpenAiGenerator, when the answer is not usable", () => {
 
   it("says it could not read an answer outside the schema, not that the call failed", async () => {
     await Promise.all(
-      ["{}", '{"answer":"x","note":"y"}', "{not json", ""].map((text) =>
+      ["{}", '{"answer":"x","note":"y"}', "{not json", "", `[${GOOD}]`].map((text) =>
         assert.rejects(generate(textReply(text)).run, { message: UNREADABLE_ANSWER_MESSAGE }),
       ),
     );
-    const { run } = generate(responseBody([]));
-    await assert.rejects(run, { message: UNREADABLE_ANSWER_MESSAGE });
+    await Promise.all(
+      [responseBody([]), {}, { output: null }].map((reply) =>
+        assert.rejects(generate(reply).run, { message: UNREADABLE_ANSWER_MESSAGE }),
+      ),
+    );
   });
 
   it("does not take a message that did not finish, even when its text fits", async () => {
@@ -150,6 +157,7 @@ describe("createOpenAiGenerator, when the answer is not usable", () => {
       const { run, sent } = generate(textReply(GOOD));
       await run();
       assert.match(sent[0]?.url ?? "", /^https:\/\/api\.openai\.com\/v1\/responses/);
+      assert.equal(sent[0]?.authorization, "Bearer sk-test");
       assert.throws(
         () => createOpenAiGenerator("m", { env: {} }),
         /^Error: OPENAI_API_KEY が設定されていません/,

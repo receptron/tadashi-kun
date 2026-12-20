@@ -3,6 +3,8 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { commandFailureText } from "../src/core/commandFailure.js";
 import { runCommand, type CommandRun } from "../src/node/commandRun.js";
 
@@ -36,6 +38,16 @@ describe("runCommand", () => {
     const script =
       'let t="";process.stdin.on("data",d=>t+=d).on("end",()=>process.stdout.write(t.toUpperCase()))';
     assert.deepEqual(await node(script, { input: "abc" }), { ok: true, stdout: "ABC" });
+  });
+
+  it("keeps a character whole when it arrives in two pieces", async () => {
+    const split = (stream: string) =>
+      `const b=Buffer.from("規則");process.${stream}.write(b.subarray(0,1));setTimeout(()=>process.${stream}.write(b.subarray(1)),100)`;
+    assert.deepEqual(await node(split("stdout")), { ok: true, stdout: "規則" });
+    assert.deepEqual(await node(`${split("stderr")};setTimeout(()=>process.exit(3),200)`), {
+      ok: false,
+      failure: { kind: "exit", code: 3, stderr: "規則" },
+    });
   });
 
   it("reports the exit code and what the command said", async () => {
@@ -105,6 +117,39 @@ describe("runCommand, when a process it started outlives it", () => {
         }
         rmSync(dir, { recursive: true, force: true });
       }
+    },
+  );
+});
+
+describe("runCommand, in a process of its own", () => {
+  it(
+    "lets that process exit once it gives up, though the pipes never close",
+    { timeout: GIVE_UP_LIMIT_MS },
+    () => {
+      const runner = path.join(
+        path.dirname(fileURLToPath(import.meta.url)),
+        "..",
+        "src",
+        "node",
+        "commandRun.ts",
+      );
+      const grandchild = `require("child_process").spawn(process.execPath,["-e","setTimeout(()=>{},${LONG_MS})"],{stdio:"inherit"})`;
+      const script = [
+        `import { runCommand } from ${JSON.stringify(pathToFileURL(runner).href)};`,
+        `const outcome = await runCommand({ command: process.execPath, args: ["-e", ${JSON.stringify(`${grandchild};setTimeout(()=>{},${LONG_MS})`)}], input: "", shell: false, timeout_ms: ${SHORT_MS} });`,
+        "console.log(JSON.stringify(outcome));",
+      ].join("\n");
+      const result = spawnSync(
+        process.execPath,
+        ["--import", "tsx", "--input-type=module", "-e", script],
+        {
+          encoding: "utf8",
+          timeout: GIVE_UP_LIMIT_MS,
+        },
+      );
+      assert.equal(result.error, undefined);
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(result.stdout, /"kind":"timed-out"/);
     },
   );
 });

@@ -5,7 +5,7 @@ import { zodTextFormat } from "openai/helpers/zod";
 import type { z } from "zod";
 import { RETRY_ADVICE } from "../core/apiFailure.js";
 import { commandFailureText } from "../core/commandFailure.js";
-import { parseAnswerText, type ParseResult } from "../core/claudeOutput.js";
+import { parseWholeAnswer, type ParseResult } from "../core/claudeOutput.js";
 import type { Prompt } from "../core/prompts.js";
 import { sentences } from "../core/sentences.js";
 import { answerWithRetry, commandPrompt } from "./commandAnswer.js";
@@ -74,7 +74,7 @@ const askOnce = async <Schema extends z.ZodType>(
 ): Promise<ParseResult<z.infer<Schema>>> => {
   await rm(path.join(folder, ANSWER_FILE), { force: true });
   await runCodex(folder, commandPrompt(schema, prompt, previousError), model);
-  return parseAnswerText(schema, await readAnswer(folder));
+  return parseWholeAnswer(schema, await readAnswer(folder));
 };
 
 const unreadable = (error: string): Error =>
