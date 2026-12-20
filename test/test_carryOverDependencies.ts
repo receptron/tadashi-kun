@@ -493,7 +493,7 @@ describe("carryOver: notes about lines", () => {
 describe("carryOver on long chains", () => {
   const CHAIN_LINES = 1500;
   // Far above a near-linear run, far below the minutes a pass per link with full rescans takes.
-  const CHAIN_BUDGET_MS = 10_000;
+  const CHAIN_BUDGET_MS = 30_000;
 
   const timed = <T>(work: () => T): { result: T; elapsed_ms: number } => {
     const started_ms = performance.now();

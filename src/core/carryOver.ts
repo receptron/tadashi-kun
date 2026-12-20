@@ -1,3 +1,4 @@
+import { renumberedConsistently } from "./renumbering.js";
 import { renderedLine, splitArticles, type Article } from "./articles.js";
 import { lineDependencies, type Span } from "./lineDependencies.js";
 import { lineDigest, lineMarks } from "./lineMarks.js";
@@ -63,7 +64,7 @@ const pairLines = (lines: Lines): Map<number, number> => {
   const pairs = oldKeys.flatMap((key, index): [number, number][] =>
     oldCounts.get(key) === 1 && newCounts.get(key) === 1 ? [[index, newIndex.get(key) ?? -1]] : [],
   );
-  return new Map(pairs);
+  return renumberedConsistently(lines, new Map(pairs));
 };
 
 const unpairedNew = (pairing: Pairing): number[] =>
@@ -234,13 +235,28 @@ const renumberedNote = (answer: Answer, articles: readonly string[]): string => 
 const MENTION =
   /第[0-9０-９〇一二三四五六七八九十百千]+条(?:の[0-9０-９一二三四五六七八九十]+)?|[0-9０-９]+行目/g;
 
+const LINE_NUMBER = /([0-9]+行目)）?$/;
+
+// 「2行目」 also names an item line labelled 「①（2行目）」, so it is looked up by its line number.
+const movedLineNumber = (pairing: Pairing, mention: string): boolean =>
+  pairing.lines.old.some((mark, index) => {
+    if (LINE_NUMBER.exec(mark.label)?.[1] !== mention) return false;
+    const next = pairing.oldToNew.get(index);
+    const label = next === undefined ? "" : (pairing.lines.current[next]?.label ?? "");
+    return LINE_NUMBER.exec(label)?.[1] !== mention;
+  });
+
+const movedArticle = (pairing: Pairing, mention: string): boolean => {
+  const olds = oldIndexesOf(pairing, mention);
+  return olds.length > 0 && newLabelFor(pairing, olds) !== mention;
+};
+
 const namesMovedLine = (pairing: Pairing, answer: Answer): boolean =>
   [answer.question.replace(SAME_LABEL_NOTE, ""), answer.answer]
     .flatMap((text) => [...text.matchAll(MENTION)].map((found) => found[0]))
-    .some((label) => {
-      const olds = oldIndexesOf(pairing, label);
-      return olds.length > 0 && newLabelFor(pairing, olds) !== label;
-    });
+    .some((mention) =>
+      mention.endsWith("行目") ? movedLineNumber(pairing, mention) : movedArticle(pairing, mention),
+    );
 
 const answerLines = (pairing: Pairing, answer: Answer): number[] =>
   answer.articles.flatMap((label) => {

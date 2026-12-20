@@ -14,8 +14,8 @@ const CLOSER_OF = new Map(
 // 「1）」 after a space, a mark or the start of the text numbers a list item and closes nothing.
 const LIST_MARK_BEFORE = /(?:^|[\s\u3000、。，,：:；;「『])[0-9０-９]{1,2}$/;
 
-// Only a number naming something (「別表 1）を」: a kanji word, then a particle) really closes there.
-const NAMED_NUMBER_BEFORE = /\p{Script=Han}[\s\u3000]*[0-9０-９]{1,2}$/u;
+// Only a number after a word that names numbered things (「別表 1）を」), then a particle, closes there.
+const NAMED_NUMBER_BEFORE = /(?:表|図|様式|号|項|条|章|節|欄)[\s\u3000]*[0-9０-９]{1,2}$/;
 const CLOSE_FOLLOWED_BY = /^[をにのはがとでへもや、。，,]/;
 
 const isListMark = (chars: readonly string[], index: number): boolean => {

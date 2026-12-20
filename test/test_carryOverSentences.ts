@@ -388,3 +388,56 @@ describe("carryOver: an answer whose words name a line", () => {
     assert.deepEqual(keptWith("民法第709条によりますか？"), [["第4条"]]);
   });
 });
+
+describe("carryOver: a heading body that starts with a word naming its own number", () => {
+  const rest = "\n第9条 本規約第五条の違反者には支給する。\n第10条 署名する。\n第11条 届け出る。";
+  const renumbered = (first: string): string[] | null => {
+    const before = `${first}${rest}`;
+    return redoOf(before, before.replace("第6条", "第5条").replace("\n第10条 署名する。", ""));
+  };
+
+  it("reads the line again when its number is edited in place, however the body starts", () => {
+    assert.deepEqual(renumbered("第6条（秘密保持）違反の場合は支給しない。"), ["第5条", "第9条"]);
+    assert.deepEqual(renumbered("第6条 秘密保持違反の場合は支給しない。"), ["第5条", "第9条"]);
+    assert.deepEqual(renumbered("第6条\n秘密保持違反の場合は支給しない。"), [
+      "第5条",
+      "2行目",
+      "第9条",
+    ]);
+  });
+
+  it("reads everything again when that line defines a word", () => {
+    assert.equal(renumbered("第6条（秘密保持）違反の会員を「違反者」という。"), null);
+  });
+
+  it("keeps an inline list open after a kanji word that does not name numbered things", () => {
+    const defining =
+      "第1条 「対象者」とは、社員（除外対象 1）やむを得ない事情がある者。\n2）休職者。）とする。\n第2条 対象者には支給する。\n第3条 署名する。";
+    assert.equal(redoOf(defining, defining.replace("休職者", "役員")), null);
+  });
+});
+
+describe("carryOver: an answer naming an item by its line number", () => {
+  const before = "前文。\n① 速やかに申請する。\n第9条 署名する。";
+  const after = "① 速やかに申請する。\n第9条 署名する。";
+  const keptAfter = (question: string, answer: string, edited = after): string[][] => {
+    const work = {
+      ...savedFor(before),
+      answers: [{ questionId: "q1", articles: ["第9条"], question, answer }],
+    };
+    const result = carryOver(work, splitArticles(edited));
+    assert.ok(result.ok, result.ok ? "" : result.reason);
+    return result.carried.answers.map((kept) => kept.articles);
+  };
+
+  it("asks again when the words name the item's old line, with or without its mark", () => {
+    assert.deepEqual(keptAfter("①（2行目）の期限は？", "翌日"), []);
+    assert.deepEqual(keptAfter("期限は？", "2行目の翌日"), []);
+  });
+
+  it("keeps the answer when the item did not move", () => {
+    const edited = before.replace("前文", "まえがき");
+    assert.deepEqual(keptAfter("①（2行目）の期限は？", "翌日", edited), [["第9条"]]);
+    assert.deepEqual(keptAfter("期限は？", "2行目の翌日", edited), [["第9条"]]);
+  });
+});
