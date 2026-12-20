@@ -72,6 +72,33 @@ describe("sectionProblems", () => {
     assert.deepEqual(sectionProblems(first, second()), []);
   });
 
+  it("asks to reuse a known predicate instead of a second name with the same description", () => {
+    const renamed = second({
+      predicates: [
+        { id: "Apply", label: "P" },
+        { id: "R", label: "R" },
+      ],
+    });
+    assert.match(
+      sectionProblems(first, renamed).join("\n"),
+      /述語「Apply」（P）は、先の区切りの「P」と同じ説明です/,
+    );
+    assert.deepEqual(sectionProblems(first, second()), []);
+  });
+
+  it("treats a description that differs only by surrounding spaces as the same", () => {
+    const spaced = second({
+      predicates: [
+        { id: "Apply", label: " P " },
+        { id: "R", label: "R" },
+      ],
+    });
+    assert.match(
+      sectionProblems(first, spaced).join("\n"),
+      /述語「Apply」（ P ）は、先の区切りの「P」/,
+    );
+  });
+
   it("checks the first section on its own", () => {
     assert.deepEqual(sectionProblems(null, first), []);
     assert.match(sectionProblems(null, second()).join("\n"), /述語「P」が predicates にありません/);
@@ -105,5 +132,34 @@ describe("sectionProblems", () => {
   it("reports a predicate nobody defined", () => {
     const unknown = second({ rules: [rule("rule2", [], "all", [lit("S")])] });
     assert.match(sectionProblems(first, unknown).join("\n"), /述語「S」が predicates にありません/);
+  });
+});
+
+describe("sectionProblems: descriptions", () => {
+  it("asks again when the first section gives one description to two names", () => {
+    const doubled = {
+      ...first,
+      predicates: [
+        { id: "P", label: "支給する" },
+        { id: "Q", label: "支給する" },
+      ],
+    };
+    assert.match(
+      sectionProblems(null, doubled).join("\n"),
+      /述語の説明「支給する」が二つの名前に付いています/,
+    );
+  });
+
+  it("asks again when one section gives one description to two new names", () => {
+    const doubled = second({
+      predicates: [
+        { id: "R", label: "支給する" },
+        { id: "Pay", label: "支給する " },
+      ],
+    });
+    assert.match(
+      sectionProblems(first, doubled).join("\n"),
+      /述語の説明「支給する」が二つの名前に付いています/,
+    );
   });
 });

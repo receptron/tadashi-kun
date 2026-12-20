@@ -33,14 +33,19 @@ export const fakeIo = (
 
 export const tokenize = () => [];
 
+// questionLists answers one request each, in order; questions answers every request after them.
 export const fakeGenerate = (
-  answers: { questions?: QuestionList; formalizations?: Formalization[] },
+  answers: {
+    questions?: QuestionList;
+    questionLists?: QuestionList[];
+    formalizations?: Formalization[];
+  },
   prompts: Prompt[] = [],
 ): GenerateJson =>
   (async <Schema extends z.ZodType>(schema: Schema, prompt: Prompt): Promise<z.infer<Schema>> => {
     prompts.push(prompt);
     const value = Object.is(schema, questionListSchema)
-      ? answers.questions
+      ? (answers.questionLists?.shift() ?? answers.questions)
       : answers.formalizations?.shift();
     if (value === undefined) throw new Error("偽の言語モデルに答えが用意されていません");
     return schema.parse(value);

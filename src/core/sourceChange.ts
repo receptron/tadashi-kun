@@ -45,8 +45,12 @@ export const shortDigest = (text: string): string => cyrb53(text).toString(HEX_R
 const LAYOUT_PREFIX = "layout-cyrb53-v1:";
 const PART_SEPARATOR = ";";
 
+// Only the label and text are digested, so how a heading is read never marks a document as changed.
+const digestedLines = (text: string): { label: string; text: string }[] =>
+  splitArticleLines(text).map((article) => ({ label: article.label, text: article.text }));
+
 const textDigest = (text: string): string =>
-  `${DIGEST_PREFIX}${cyrb53(JSON.stringify(splitArticleLines(text))).toString(HEX_RADIX)}`;
+  `${DIGEST_PREFIX}${cyrb53(JSON.stringify(digestedLines(text))).toString(HEX_RADIX)}`;
 
 // A document read with its layout gets a second part, so a box moved without changing the text
 // still reads as a change.

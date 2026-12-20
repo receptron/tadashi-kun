@@ -104,6 +104,19 @@ describe("compareSource against digests already saved", () => {
     ];
     saved.forEach(([text, digest]) => assert.equal(compareSource(digest, text), "unchanged"));
   });
+
+  it("keeps the digests of texts whose number runs into the sentence", () => {
+    const saved = [
+      ["第1条社員は申請する。", "articles-cyrb53-v2:1c7e943ca8839f"],
+      ["第1条 社員は申請する。", "articles-cyrb53-v2:1c7e943ca8839f"],
+      [
+        "第5条（第2項を除く。）に違反した会員は退会処分とする。",
+        "articles-cyrb53-v2:de7749f0e0747",
+      ],
+    ];
+    saved.forEach(([text, digest]) => assert.equal(compareSource(digest, text), "unchanged"));
+    assert.equal(compareSource(saved[0]?.[1] ?? "", "第2条社員は申請する。"), "changed");
+  });
 });
 
 describe("compareSource with the layout a document was read in", () => {

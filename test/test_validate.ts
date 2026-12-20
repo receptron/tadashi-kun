@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { formalizationSchema } from "../src/core/schema.js";
-import { validateFormalization } from "../src/core/validate.js";
+import { sameDescriptions, validateFormalization } from "../src/core/validate.js";
 import { formalizationOf, lit, loadExample, rule } from "./helpers.js";
 
 describe("validateFormalization", () => {
@@ -52,5 +52,26 @@ describe("validateFormalization", () => {
       formalizationSchema.safeParse({ ...sample, limitations: undefined }).success,
       false,
     );
+  });
+});
+
+describe("sameDescriptions", () => {
+  it("reports one description given to two names, ignoring surrounding spaces", () => {
+    const twice = formalizationOf(["P", "Pay"], []);
+    const labelled = {
+      ...twice,
+      predicates: [
+        { id: "P", label: "支給する" },
+        { id: "Pay", label: " 支給する" },
+      ],
+    };
+    assert.match(
+      sameDescriptions(labelled).join("\n"),
+      /述語の説明「支給する」が二つの名前に付いています/,
+    );
+  });
+
+  it("finds nothing when every description differs", () => {
+    assert.deepEqual(sameDescriptions(formalizationOf(["P", "Q"], [])), []);
   });
 });

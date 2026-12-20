@@ -33,16 +33,29 @@ import { splitArticles } from "../core/articles.js";
 import {
   articleListLines,
   NOTHING_SENT_MESSAGE,
+  visibleText,
   SEND_ARTICLES_QUESTION,
 } from "../core/articleList.js";
-import { findLean, locateLean, runLean } from "./lean.js";
+import { locateLean } from "./lean.js";
+import { createLeanRunner, refuseLeanOutClash } from "./leanRunner.js";
 import { readDocument, UnreadableDocument } from "./readDocument.js";
 import { siblingSourcePath } from "./sourcePath.js";
 import { replaceFile } from "./stateFile.js";
 import { createGenerator, isClaudeAvailable, type GenerateJson } from "./llm.js";
 import { askedBeforeFirstSend, isSendDeclined } from "./sendGate.js";
 import { textToRestore } from "../core/declineRestore.js";
-import { askStep, exitCodeFor, formalizeStep, verifyStep, type Deps, type Io } from "./pipeline.js";
+import {
+  askStep,
+  exitCodeFor,
+  formalizeStep,
+  NEEDS_MODEL_FOR_CHANGE,
+  recheckStep,
+  verifyStep,
+  type Deps,
+  type Io,
+} from "./pipeline.js";
+import { carryOver, type Carried } from "../core/carryOver.js";
+import { recheckLines } from "../core/recheckPreview.js";
 import { createTerminalIo } from "./terminal.js";
 import { writeError, writeOut } from "./terminalWrite.js";
 import { CANCELLED_REWRITE_EXIT_CODE, rewriteStep, type RewriteDeps } from "./rewrite.js";
@@ -71,7 +84,7 @@ const USAGE = `使い方: tadashi-kun <コマンド> <ファイル> [オプシ�
   --lean <パス>           lean コマンドの場所
   --no-lean               Lean での確認を省く
   --lean-out <ファイル>   作った Lean のファイルを保存する（rewrite では使えない）
-  --yes                   質問に最初の候補で答え、確認を「はい」にする（保存済みのものを捨てる場面では止まる）
+  --yes                   質問に最初の候補で答え、確認を「はい」にする（全部やり直すときに捨てる答え・読み方・途中の作業があれば止まる。変わった条文だけを確かめ直すときは止まらず、その行の答えは捨てて新しく作った質問に答える）
   -h, --help              この説明を出す
 
 終了値（doctor 以外）: 0 矛盾なし（調べる規則がない場合も含む） / 1 矛盾あり / 2 エラー、Lean の検査に失敗、または check・rewrite の取りやめ`;
@@ -200,18 +213,6 @@ const createLlm = (values: Options): GenerateJson | null => {
   return createGenerator(choice.backend, values.model ?? null);
 };
 
-const createLeanRunner = (values: Options, print: (line: string) => void): Deps["runLean"] => {
-  if (values["no-lean"]) return null;
-  const leanPath = findLean(values.lean, process.env);
-  if (leanPath === null) {
-    print(
-      "Lean が見つからないので、Lean での確認を省きます（入れ方: https://lean-lang.org/install/ 、または --lean で場所を指定）",
-    );
-    return null;
-  }
-  return (source) => runLean(leanPath, source, values["lean-out"]);
-};
-
 // ask alone clears a saved formula without making a new one, which the prompt has to say.
 const formulaNote = (plan: StepPlan): string =>
   plan.ask && !plan.formalize && plan.discards.some((item) => item.includes("論理式"))
@@ -240,7 +241,7 @@ const reportSourceChange = (status: SourceStatus, command: Command, state: State
   if (status !== "changed") return;
   if (command === "check")
     io.print(
-      "文章か並び方が、保存したときから変わっています。保存済みのものは前の文章についてのものなので、質問からやり直す必要があります。",
+      "文章か並び方が、保存したときから変わっています。保存済みのものは前の文章についてのものです。",
     );
   if (command === "verify" && state.formalization !== null)
     io.print(
@@ -303,8 +304,38 @@ const buildDeps = async (
   save: (state) => saveState(paths, withSourceFile(paths, state), written),
   tokenize: plan.ask ? await createTokenizer() : () => [],
   generate: plan.ask || plan.formalize ? gatedLlm(values, io) : null,
-  runLean: plan.verify ? createLeanRunner(values, io.print) : null,
+  runLean: plan.verify
+    ? createLeanRunner(
+        { lean: values.lean, skip: values["no-lean"] === true, out: values["lean-out"] },
+        io.print,
+        [paths.state, paths.source],
+      )
+    : null,
 });
+
+const STATE_CHANGED_MEANWHILE =
+  "調べている間に、答えのファイルがほかで書き換えられました。上書きせずに止めました。もう一度 check を実行してください";
+
+type RecheckRun = {
+  paths: Paths;
+  source: SourceRead;
+  state: State;
+  carried: Carried;
+  before: string | null;
+};
+
+const runRecheck = async (run: RecheckRun, deps: Deps, written: Written): Promise<number> => {
+  const text = requireText(run.source);
+  const rechecked = await recheckStep(text, run.state, run.carried, deps, run.source.layout);
+  const kept = withSourceFile(run.paths, rechecked);
+  // Checked before it is saved, so a stop, a broken reading or a failed Lean check keeps the old save.
+  const code = exitCodeFor(await verifyStep(kept, deps));
+  if (code === LEAN_FAILED) deps.io.print(LEAN_FAILED_KEEPS_SAVE);
+  else if ((await readStateText(run.paths)) !== run.before)
+    throw new Error(STATE_CHANGED_MEANWHILE);
+  else await saveState(run.paths, kept, written);
+  return code;
+};
 
 const runSteps = async (
   plan: StepPlan,
@@ -359,6 +390,59 @@ const declined = async (
   return stopped(command, files.nothingSent, io);
 };
 
+const runChanged = async (
+  run: { paths: Paths; source: SourceRead; state: State; carried: Carried },
+  values: Options,
+  counted: { io: Io; choicesMade: () => number },
+  before: string | null,
+): Promise<number> => {
+  const written: Written = { text: null };
+  const plan = run.carried.redo.length > 0 ? RECHECK_PLAN : VERIFY_ONLY_PLAN;
+  const deps = await buildDeps(plan, values, counted.io, run.paths, written);
+  try {
+    return await runRecheck({ ...run, before }, deps, written);
+  } catch (error) {
+    if (!isSendDeclined(error)) throw error;
+    const files = { before, written, choicesMade: counted.choicesMade() };
+    return declined(
+      "check",
+      run.paths,
+      { ...files, nothingSent: NOTHING_SENT_MESSAGE },
+      counted.io,
+    );
+  }
+};
+
+const RECHECK_PLAN: StepPlan = { ask: true, formalize: true, verify: true, discards: [] };
+const VERIFY_ONLY_PLAN: StepPlan = { ask: false, formalize: false, verify: true, discards: [] };
+
+const LEAN_FAILED = 2;
+const LEAN_FAILED_KEEPS_SAVE =
+  "確かめ終わらなかったので、答えのファイルは書き換えていません（前に保存したままです）。";
+
+// Only check reads changed lines alone; a reason it cannot is said, and the whole is read again.
+const chooseRecheck = async (
+  command: Command,
+  status: SourceStatus,
+  state: State,
+  source: SourceRead,
+  run: { values: Options; io: Io },
+): Promise<Carried | null> => {
+  if (command !== "check" || status !== "changed" || source.text === null) return null;
+  const result = carryOver(state, splitArticles(source.text));
+  const needsModel = !result.ok || result.carried.redo.length > 0;
+  if (run.values["no-llm"] && needsModel) throw new Error(NEEDS_MODEL_FOR_CHANGE);
+  if (!result.ok) {
+    run.io.print(
+      `変わった条文だけを確かめ直すことはできません（${result.reason}）。質問からやり直す必要があります。`,
+    );
+    return null;
+  }
+  recheckLines(result.carried).forEach((line) => run.io.print(visibleText(line)));
+  const asked = "変わった条文だけを確かめ直しますか？（いいえなら、全部やり直すか確かめます）";
+  return (await run.io.confirm(asked)) ? result.carried : null;
+};
+
 const runCommand = async (
   command: Command,
   paths: Paths,
@@ -370,11 +454,15 @@ const runCommand = async (
   const state = parseState(paths, before);
   const { io, choicesMade } = countingChoices(terminal);
   const source = await readSource(sourcePath(paths, state));
+  await refuseLeanOutClash(values["lean-out"], [paths.state, sourcePath(paths, state)]);
   const status = compareSource(state.sourceDigest, source.text, source.layout);
-  const plan = planSteps(command, state, status, !values["no-llm"]);
   refuseUnreadableCheck(command, source);
   reportUnreadable(source, io);
   reportSourceChange(status, command, state, io);
+  const carried = await chooseRecheck(command, status, state, source, { values, io });
+  if (carried !== null)
+    return runChanged({ paths, source, state, carried }, values, { io, choicesMade }, before);
+  const plan = planSteps(command, state, status, !values["no-llm"]);
   refuseEarly(plan, state, source, values);
   if (!(await confirmDiscard(plan, paths, values, io)))
     return stopped(command, "やめました。保存済みのものはそのままです。", io);

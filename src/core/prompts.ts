@@ -84,14 +84,20 @@ const answerLines = (articles: Article[], answers: Answer[]): string => {
 const kindLines = (kind: DocumentKind): string =>
   `## 文章の種類\n${DOCUMENT_KIND_NAMES[kind]}（特に見るところ: ${ambiguityFocus(kind)}）`;
 
-export type SectionPosition = { index: number; total: number };
+// changedOnly: only the lines that changed since the document was last checked are sent.
+export type SectionPosition = { index: number; total: number; changedOnly?: boolean };
 
-const sectionLines = (position: SectionPosition): string[] =>
-  position.total > 1
+const CHANGED_ASK =
+  "## 変わった条文\n文章のうち、前に調べたときから変わった条文だけです。ほかの条文は調べ終えているので、ここにある条文についてだけ質問してください。";
+
+const sectionLines = (position: SectionPosition): string[] => [
+  ...(position.changedOnly === true ? [CHANGED_ASK] : []),
+  ...(position.total > 1
     ? [
         `## 区切り\n長い文章を ${position.total} に分けた、${position.index + 1} 番目の区切りです。ほかの区切りは別に調べるので、この区切りの条文についてだけ質問してください。`,
       ]
-    : [];
+    : []),
+];
 
 export const buildRefinePrompt = (
   articles: Article[],
@@ -133,8 +139,17 @@ export type FormalizeSection = {
   known: Formalization | null;
 };
 
-const formalizeSectionLines = ({ index, total }: SectionPosition): string =>
-  `## 区切り\n長い文章を ${total} に分けた、${index + 1} 番目の区切りです。この区切りの条文だけを式にしてください。ほかの区切りの条文は別に式にします。`;
+const CHANGED_FORMALIZE =
+  "## 変わった条文\n文章のうち、前に式に直したときから変わった条文だけです。この条文だけを式にしてください。ほかの条文の式はできています。";
+
+const formalizeSectionLines = ({ index, total, changedOnly }: SectionPosition): string[] => [
+  ...(changedOnly === true ? [CHANGED_FORMALIZE] : []),
+  ...(changedOnly === true && total === 1
+    ? []
+    : [
+        `## 区切り\n長い文章を ${total} に分けた、${index + 1} 番目の区切りです。この区切りの条文だけを式にしてください。ほかの区切りの条文は別に式にします。`,
+      ]),
+];
 
 const knownPredicateLines = (known: Formalization): string =>
   known.predicates.length === 0
@@ -160,7 +175,7 @@ const formalizeHead = (articles: Article[], section: FormalizeSection | undefine
     ? [kindLines(guessDocumentKind(articles))]
     : [
         kindLines(section.kind),
-        formalizeSectionLines(section.position),
+        ...formalizeSectionLines(section.position),
         ...knownLines(section.known),
       ];
 

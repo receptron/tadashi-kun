@@ -36,7 +36,7 @@ Lean: 検査を通りました（sorry なし、標準の公理だけ）。
 
 `rewrite` は、`check` を終えた文章について、答えと矛盾をもとに書き直し案を作り、続けて書き直し案を `check` します。
 
-言語モデルに条文を送る前に、読み取った条文の一覧を出して「この条文を言語モデルに送って進めますか？」と聞きます。保存済みの答えと論理式があれば使い回し、文章が変わっていればそれを知らせてやり直します。詳しくは [細かい決まり](https://github.com/receptron/tadashi-kun/blob/main/docs/reference.md) を見てください。
+言語モデルに条文を送る前に、読み取った条文の一覧（変わった条文だけを確かめ直すときは、確かめ直す行）を出して「この条文を言語モデルに送って進めますか？」と聞きます。保存済みの答えと論理式があれば使い回し、文章が変わっていればそれを知らせてやり直します。詳しくは [細かい決まり](https://github.com/receptron/tadashi-kun/blob/main/docs/reference.md) を見てください。
 
 ## 入れ方
 
@@ -68,7 +68,7 @@ Lean 4 は [elan](https://lean-lang.org/install/) で入れます（Mathlib は�
 | `claude` | Claude Code の `claude -p` | `claude` コマンドが使えること |
 | `auto` | `ANTHROPIC_API_KEY` か `ANTHROPIC_AUTH_TOKEN` があれば `api`、なければ `claude`（`ant auth login` だけでは `api` を選ばない） | — |
 
-`--no-llm` を付けると言語モデルを使いません。`ask` は辞書で拾った質問をそのまま出します。`formalize` と `check` は言語モデルが要ります。
+`--no-llm` を付けると言語モデルを使いません。`ask` は辞書で拾った質問をそのまま出します。`formalize` と `check` は言語モデルが要ります（`check` は、作り終えた論理式が保存されていて、保存したときから文章が変わっていないか、行を消しただけでほかに確かめ直す行がなければ、言語モデルなしで調べられます）。
 
 ## 使い方
 
@@ -82,8 +82,10 @@ tadashi-kun rewrite <文章>      答えと矛盾をもとに書き直し案を�
 
   --llm auto|api|claude   --model <名前>   --no-llm
   --lean <パス>   --no-lean   --lean-out <ファイル>（rewrite では使えない）
-  --yes                   質問に最初の候補で答え、確認を「はい」にする（保存済みのものを捨てる場面では止まる）
+  --yes                   質問に最初の候補で答え、確認を「はい」にする（全部やり直すときに捨てる答え・読み方・途中の作業があれば止まる。変わった条文だけを確かめ直すときは止まらず、その行の答えは捨てて新しく作った質問に答える）
 ```
+
+文章を直してから `check` すると、変わった条文だけを確かめ直します（言葉を定める条文を変えたときなどは、全部やり直します）。規程と答えのファイル（`.tadashi.json`）を git で一緒に管理すれば、CI で調べられます。手順とサンプルは [CI で調べる](https://github.com/receptron/tadashi-kun/blob/main/docs/reference.md#ci-で調べる) にあります。
 
 終了値:
 
