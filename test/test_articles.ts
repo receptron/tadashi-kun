@@ -101,7 +101,11 @@ describe("splitArticles: a number that runs into its sentence", () => {
     const lines: [string, boolean][] = [
       ["第1条", false],
       ["第1条 社員は申請する。", false],
-      ["第1条（目的）この規程は定める。", false],
+      ["第1条（目的）社員は申請する。", false],
+      ["第1条（目的）この規程は定める。", true],
+      ["第1条 から第8条まで", true],
+      ["第1条 乃至第8条", true],
+      ["第1条 1項に違反した者", true],
       ["第1条 （目的）", false],
       ["第1条（第2項を除く。）に違反した者", true],
       ["第1条（目的）に違反した者", true],

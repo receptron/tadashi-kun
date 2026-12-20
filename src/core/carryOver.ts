@@ -229,6 +229,19 @@ const renumberedNote = (answer: Answer, articles: readonly string[]): string => 
   );
 };
 
+// A person's words naming a line whose number moved (「第3条は第1条の例外ですか」) are not rewritten;
+// the answer is asked again instead. A number the old text did not have names something outside it.
+const MENTION =
+  /第[0-9０-９〇一二三四五六七八九十百千]+条(?:の[0-9０-９一二三四五六七八九十]+)?|[0-9０-９]+行目/g;
+
+const namesMovedLine = (pairing: Pairing, answer: Answer): boolean =>
+  [answer.question.replace(SAME_LABEL_NOTE, ""), answer.answer]
+    .flatMap((text) => [...text.matchAll(MENTION)].map((found) => found[0]))
+    .some((label) => {
+      const olds = oldIndexesOf(pairing, label);
+      return olds.length > 0 && newLabelFor(pairing, olds) !== label;
+    });
+
 const answerLines = (pairing: Pairing, answer: Answer): number[] =>
   answer.articles.flatMap((label) => {
     const found = oldIndexesOf(pairing, label);
@@ -243,7 +256,7 @@ const keptAnswer = (pairing: Pairing, answer: Answer): Answer | null => {
   const articles = answer.articles.map((label) =>
     newLabelFor(pairing, oldIndexesOf(pairing, label)),
   );
-  const intact = lines.every((index) => isKept(pairing, index));
+  const intact = lines.every((index) => isKept(pairing, index)) && !namesMovedLine(pairing, answer);
   if (intact && articles.every((label): label is string => label !== null))
     return { ...answer, articles, question: renumberedNote(answer, articles) };
   redoOld(pairing, lines);

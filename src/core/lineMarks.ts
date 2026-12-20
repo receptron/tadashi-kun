@@ -1,4 +1,4 @@
-import type { Article } from "./articles.js";
+import { startsPlainly, type Article } from "./articles.js";
 import { shortDigest } from "./sourceChange.js";
 import type { LineMark } from "./state.js";
 
@@ -14,13 +14,16 @@ const CLOSER_OF = new Map(
 // 「1）」 after a space, a mark or the start of the text numbers a list item and closes nothing.
 const LIST_MARK_BEFORE = /(?:^|[\s\u3000、。，,：:；;「『])[0-9０-９]{1,2}$/;
 
-// A particle right after it (「別表 1）を」) shows the bracket really closes there.
+// Only a number naming something (「別表 1）を」: a kanji word, then a particle) really closes there.
+const NAMED_NUMBER_BEFORE = /\p{Script=Han}[\s\u3000]*[0-9０-９]{1,2}$/u;
 const CLOSE_FOLLOWED_BY = /^[をにのはがとでへもや、。，,]/;
 
-const isListMark = (chars: readonly string[], index: number): boolean =>
-  (chars[index] === "）" || chars[index] === ")") &&
-  LIST_MARK_BEFORE.test(chars.slice(0, index).join("")) &&
-  !CLOSE_FOLLOWED_BY.test(chars[index + 1] ?? "");
+const isListMark = (chars: readonly string[], index: number): boolean => {
+  if (chars[index] !== "）" && chars[index] !== ")") return false;
+  const before = chars.slice(0, index).join("");
+  if (!LIST_MARK_BEFORE.test(before)) return false;
+  return !(NAMED_NUMBER_BEFORE.test(before) && CLOSE_FOLLOWED_BY.test(chars[index + 1] ?? ""));
+};
 
 export const isDefinition = (text: string): boolean => DEFINING_WORD.test(text);
 
@@ -76,6 +79,24 @@ const DEFINES: Pick<LineMark, "defines"> = { defines: true };
 const CONTINUES: Pick<LineMark, "continues"> = { continues: true };
 const NUMBER_IN_TEXT: Pick<LineMark, "numberInText"> = { numberInText: true };
 
+// A number or a title alone on its line, followed by a line that runs on (「第6条」「に違反した者」),
+// is part of that sentence too.
+const BARE_HEADING = /^(?:[（(][^（）()]*[）)])?$/;
+const LINE_NUMBER_LABEL = /^[0-9]+行目$/;
+
+const runsIntoNext = (article: Article, next: Article | undefined): boolean =>
+  article.label.startsWith("第") &&
+  BARE_HEADING.test(article.text.trim()) &&
+  next !== undefined &&
+  LINE_NUMBER_LABEL.test(next.label) &&
+  !startsPlainly(next.text.trim());
+
+const numberInText = (articles: readonly Article[], index: number): boolean => {
+  const article = articles[index];
+  if (article === undefined) return false;
+  return article.numberInText === true || runsIntoNext(article, articles[index + 1]);
+};
+
 export const lineMarks = (articles: readonly Article[]): LineMark[] => {
   const continues = continuesFlags(articles);
   const defines = definingFlags(articles, continues);
@@ -84,6 +105,6 @@ export const lineMarks = (articles: readonly Article[]): LineMark[] => {
     digest: lineDigest(article.text),
     ...(defines[index] === true ? DEFINES : {}),
     ...(continues[index] === true ? CONTINUES : {}),
-    ...(article.numberInText === true ? NUMBER_IN_TEXT : {}),
+    ...(numberInText(articles, index) ? NUMBER_IN_TEXT : {}),
   }));
 };

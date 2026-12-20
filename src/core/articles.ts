@@ -9,14 +9,20 @@ const ARTICLE_HEAD =
 
 const LINE_LABEL = /^[0-9]+行目$/;
 // A number is a heading only in these plain forms: alone, before a short title, or before a space
-// and an ordinary word. Anything else is read as part of the sentence, so the number is compared.
+// and a body that opens with a kanji, katakana, a letter or 「. A body opening with kana or a word
+// that links numbers (から・乃至・及び・以下…) runs on from the number, so the number is compared.
+// This deliberately reads some real headings (「第1条 この規程は」) as text: they are only re-read.
 const SHORT_TITLE = /^[（(][^（）()第。0-9０-９]{1,20}[）)]/;
-const RUNS_ON = /^[のにをはがとでへもや、，,。及又並若第（(]/;
+const PLAIN_START = /^[\p{Script=Han}\p{Script=Katakana}A-Za-zＡ-Ｚａ-ｚ「『]/u;
+const LINKING_START = /^[及又並若第乃以等各]/;
 const LEADING_SPACE = /^[\s\u3000]+/;
+
+export const startsPlainly = (body: string): boolean =>
+  PLAIN_START.test(body) && !LINKING_START.test(body);
 
 const opensPlainly = (rest: string): boolean => {
   const body = rest.replace(LEADING_SPACE, "");
-  return body === "" || !RUNS_ON.test(body);
+  return body === "" || startsPlainly(body);
 };
 
 const isHeadingEnd = (rest: string): boolean => {
