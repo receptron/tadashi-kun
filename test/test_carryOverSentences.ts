@@ -43,6 +43,15 @@ describe("carryOver: where a sentence ends", () => {
     ]);
   });
 
+  it("does not end a sentence at a full stop while a bracket is still open", () => {
+    const before = "第1条 社員（研修中の者を除く。\n役員を含む。）\nに支給する。\n第3条 届け出る。";
+    assert.deepEqual(redoOf(before, before.replace("に支給する。", "に貸与する。")), [
+      "第1条",
+      "2行目",
+      "3行目",
+    ]);
+  });
+
   it("reads everything again when a definition runs past a bracketed full stop", () => {
     const before =
       "第1条 「受給者」とは、社員（研修中の者を除く。）\n及び顧問とする。\n第2条 届け出る。";
