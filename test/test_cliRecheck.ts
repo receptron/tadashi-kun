@@ -229,10 +229,9 @@ describe("check on a changed text, checked before it is saved", SHEBANG_SKIP, ()
     inTempDir((dir) => {
       const { source, state } = prepare(dir);
       const broken = structuredClone(savedState);
-      broken.formalization.rules[1] = {
-        ...broken.formalization.rules[1]!,
-        when: [lit("Ghost")],
-      };
+      broken.formalization.rules = broken.formalization.rules.map((rule) =>
+        rule.id === "rule2" ? { ...rule, when: [lit("Ghost")] } : rule,
+      );
       writeFileSync(state, JSON.stringify(broken));
       writeFileSync(source, "第2条 日帰りの出張には日当を支払わない。\n");
       const before = readFileSync(state);
