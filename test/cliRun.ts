@@ -12,7 +12,9 @@ export const cli = path.join(
 
 // No API credentials reach the child; tests that need a model put a fake `claude` first on PATH.
 export const childEnv = Object.fromEntries(
-  Object.entries(process.env).filter(([name]) => !name.startsWith("ANTHROPIC_")),
+  Object.entries(process.env).filter(
+    ([name]) => !name.startsWith("ANTHROPIC_") && !name.startsWith("OPENAI_"),
+  ),
 );
 
 export const runCli = (...args: string[]) =>

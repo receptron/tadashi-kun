@@ -1,14 +1,15 @@
-import { spawn } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { zodTextFormat } from "openai/helpers/zod";
 import type { z } from "zod";
 import { RETRY_ADVICE } from "../core/apiFailure.js";
+import { commandFailureText } from "../core/commandFailure.js";
 import { parseAnswerText, type ParseResult } from "../core/claudeOutput.js";
 import type { Prompt } from "../core/prompts.js";
 import { sentences } from "../core/sentences.js";
 import { answerWithRetry, commandPrompt } from "./commandAnswer.js";
+import { runCommand } from "./commandRun.js";
 import type { GenerateJson } from "./llm.js";
 
 export const CODEX_ADVICE =
@@ -24,12 +25,8 @@ const ANSWER_FILE = "answer.json";
 const codexFailure = (what: string): Error =>
   new Error(sentences(`codex コマンド${what}`, CODEX_ADVICE));
 
-const detailOf = (stderr: string[]): string => {
-  const text = stderr.join("").trim();
-  return text.length > 0 ? `: ${text}` : "";
-};
-
-// An empty folder and a read-only sandbox, so the agent cannot read or change the user's files.
+// An empty folder and a read-only sandbox: the agent starts with none of the user's files and
+// cannot change any, though the sandbox still lets it read elsewhere on the computer.
 const codexArgs = (model: string | null): string[] => [
   "exec",
   "--sandbox",
@@ -48,24 +45,17 @@ const codexArgs = (model: string | null): string[] => [
   "-",
 ];
 
-const runCodex = (folder: string, input: string, model: string | null): Promise<void> =>
-  new Promise((resolve, reject) => {
-    const child = spawn("codex", codexArgs(model), {
-      cwd: folder,
-      shell: IS_WINDOWS,
-      signal: AbortSignal.timeout(CODEX_TIMEOUT_MS),
-    });
-    const stderr: string[] = [];
-    child.stdout.resume();
-    child.stderr.on("data", (chunk: Buffer) => stderr.push(chunk.toString("utf8")));
-    child.on("error", (error) => reject(codexFailure(`を実行できませんでした: ${error.message}`)));
-    child.on("close", (code) =>
-      code === 0
-        ? resolve()
-        : reject(codexFailure(`が終了値 ${code} で終わりました${detailOf(stderr)}`)),
-    );
-    child.stdin.end(input);
+const runCodex = async (folder: string, input: string, model: string | null): Promise<void> => {
+  const outcome = await runCommand({
+    command: "codex",
+    args: codexArgs(model),
+    input,
+    shell: IS_WINDOWS,
+    timeout_ms: CODEX_TIMEOUT_MS,
+    cwd: folder,
   });
+  if (!outcome.ok) throw codexFailure(commandFailureText(outcome.failure));
+};
 
 const readAnswer = async (folder: string): Promise<string> => {
   try {
@@ -105,6 +95,7 @@ export const createCodexGenerator =
         unreadable,
       );
     } finally {
-      await rm(folder, { recursive: true, force: true });
+      // A failed removal must not replace the answer or the error that came before it.
+      await rm(folder, { recursive: true, force: true }).catch(() => undefined);
     }
   };

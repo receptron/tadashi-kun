@@ -70,7 +70,7 @@ Lean 4 は [elan](https://lean-lang.org/install/) で入れます（Mathlib は�
 | `codex` | Codex の `codex exec` | `codex` コマンドが使えること（`codex login` など） |
 | `auto` | Claude を先に探す。`ANTHROPIC_API_KEY` か `ANTHROPIC_AUTH_TOKEN` があれば `api`、なければ `claude`。どちらも無ければ、`OPENAI_API_KEY` があれば `openai`、なければ `codex`（`ant auth login` だけでは `api` を選ばない） | — |
 
-`OPENAI_BASE_URL` で、OpenAI と同じ形で答える別の接続先（手元の言語モデルなど）を指せます。決まった形の答え（JSON スキーマ）に対応している接続先が前提で、確かめているのは OpenAI 本体だけです。
+`OPENAI_BASE_URL` で、OpenAI と同じ形で答える別の接続先（手元の言語モデルなど）を指せます。決まった形の答え（JSON スキーマ）に対応している接続先が前提です。互換の接続先での動きは確かめていません。
 
 `--no-llm` を付けると言語モデルを使いません。`ask` は辞書で拾った質問をそのまま出します。`formalize` と `check` は言語モデルが要ります（`check` は、作り終えた論理式が保存されていて、保存したときから文章が変わっていないか、行を消しただけでほかに確かめ直す行がなければ、言語モデルなしで調べられます）。
 

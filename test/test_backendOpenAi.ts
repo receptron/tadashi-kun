@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { chooseBackend, type BackendRequest, type CommandCheck } from "../src/core/backend.js";
+import {
+  chooseBackend,
+  isSafeModelName,
+  type BackendRequest,
+  type CommandCheck,
+} from "../src/core/backend.js";
 import { doctorReport, shownBaseUrl, type Prerequisites } from "../src/core/doctor.js";
 
 const present =
@@ -33,6 +38,20 @@ describe("chooseBackend with OpenAI", () => {
     cases.forEach(([env, commands, backend]) =>
       assert.deepEqual(chooseBackend("auto", env, present(...commands)), { ok: true, backend }),
     );
+  });
+
+  it("runs no command at all when an Anthropic credential is set", () => {
+    const { asked, check } = watching("claude", "codex");
+    chooseBackend("auto", { ...ANTHROPIC, ...OPENAI }, check);
+    assert.deepEqual(asked, []);
+  });
+
+  it("still takes whether claude answers, as callers did before Codex", () => {
+    assert.deepEqual(chooseBackend("auto", {}, true), { ok: true, backend: "claude" });
+    assert.deepEqual(chooseBackend("claude", {}, true), { ok: true, backend: "claude" });
+    assert.equal(chooseBackend("auto", {}, false).ok, false);
+    assert.equal(chooseBackend("codex", {}, true).ok, false);
+    assert.deepEqual(chooseBackend("auto", OPENAI, false), { ok: true, backend: "openai" });
   });
 
   it("does not run codex while a Claude is available", () => {
@@ -121,9 +140,39 @@ describe("shownBaseUrl", () => {
     assert.equal(shownBaseUrl("http://localhost:11434/v1/"), "http://localhost:11434/v1/");
   });
 
-  it("does not echo what it cannot read", () => {
-    ["not a url", "", "sk-proj-secret"].forEach((value) =>
-      assert.equal(shownBaseUrl(value), "（URL として読めません）"),
+  it("does not echo what it cannot read, or what has no web address", () => {
+    [
+      "not a url",
+      "",
+      "sk-proj-secret",
+      "user:PASS@host/v1?k=QUERY",
+      "ftp://h.example/x",
+      "file:///etc",
+    ].forEach((value) => assert.equal(shownBaseUrl(value), "（URL として読めません）"));
+  });
+});
+
+describe("isSafeModelName", () => {
+  it("accepts the names models are given", () => {
+    ["claude-opus-5-5", "opus[1m]", "gpt-6.3-astra", "org/model:latest", "model@2026"].forEach(
+      (name) => assert.equal(isSafeModelName(name), true, name),
     );
+  });
+
+  it("refuses anything a shell would read as more than a name", () => {
+    [
+      "",
+      "a b",
+      "a&b",
+      "a|b",
+      "a>b",
+      "a^b",
+      "a%PATH%",
+      '"a"',
+      "a;b",
+      "$(x)",
+      "a`b`",
+      "a\nb",
+    ].forEach((name) => assert.equal(isSafeModelName(name), false, name));
   });
 });

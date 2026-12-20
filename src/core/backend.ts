@@ -7,6 +7,18 @@ export type BackendChoice = { ok: true; backend: BackendName } | { ok: false; me
 // Whether a command answers; asked only when the choice depends on it, since asking runs it.
 export type CommandCheck = (command: "claude" | "codex") => boolean;
 
+// Callers written before Codex was added pass whether claude answers.
+const asCommandCheck = (commands: CommandCheck | boolean): CommandCheck =>
+  typeof commands === "boolean" ? (command) => command === "claude" && commands : commands;
+
+// Command names go through a shell on Windows, so only characters no shell treats specially.
+const SAFE_MODEL_NAME = /^[A-Za-z0-9._:/@[\]-]+$/;
+
+export const isSafeModelName = (name: string): boolean => SAFE_MODEL_NAME.test(name);
+
+export const UNSAFE_MODEL_NAME =
+  "--model の名前に使えない文字があります。英数字と . _ : / @ [ ] - だけを使ってください";
+
 const API_CREDENTIAL_VARIABLES = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"];
 const OPENAI_CREDENTIAL_VARIABLES = ["OPENAI_API_KEY"];
 
@@ -56,8 +68,9 @@ const automaticChoice = (
 export const chooseBackend = (
   request: BackendRequest,
   env: Record<string, string | undefined>,
-  commands: CommandCheck,
+  commandsOrClaude: CommandCheck | boolean,
 ): BackendChoice => {
+  const commands = asCommandCheck(commandsOrClaude);
   if (request === "api") return { ok: true, backend: "api" };
   if (request === "openai")
     return hasOpenAiCredential(env)

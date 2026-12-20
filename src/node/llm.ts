@@ -1,14 +1,15 @@
-import { spawn } from "node:child_process";
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
-import type { BackendName } from "../core/backend.js";
+import { isSafeModelName, UNSAFE_MODEL_NAME, type BackendName } from "../core/backend.js";
 import { parseClaudeOutput } from "../core/claudeOutput.js";
 import type { Prompt } from "../core/prompts.js";
 import type { MessageCreateParamsNonStreaming } from "@anthropic-ai/sdk/resources/beta/messages/messages";
 import { apiFailureMessage, RETRY_ADVICE, UNREADABLE_ANSWER_MESSAGE } from "../core/apiFailure.js";
 import { sentences } from "../core/sentences.js";
 import { classifyApiError } from "./apiErrors.js";
+import { commandFailureText } from "../core/commandFailure.js";
+import { runCommand } from "./commandRun.js";
 import { runQuietly } from "./quietRun.js";
 import { SDK_LOGGER } from "./sdkLogger.js";
 import { answerWithRetry, commandPrompt } from "./commandAnswer.js";
@@ -16,10 +17,6 @@ import { createCodexGenerator } from "./llmCodex.js";
 import { createOpenAiGenerator, DEFAULT_OPENAI_MODEL } from "./llmOpenAi.js";
 
 const REFUSAL_MESSAGE = `言語モデルが回答を断りました。${RETRY_ADVICE}`;
-const detailOf = (stderr: string[]): string => {
-  const text = stderr.join("").trim();
-  return text.length > 0 ? `: ${text}` : "";
-};
 export const CLAUDE_CODE_ADVICE =
   "Claude Code が使える状態か（ログインしているかなど）を確かめてから、もう一度実行してください";
 
@@ -75,25 +72,17 @@ export const createApiGenerator = (model: string): GenerateJson => {
 const claudeFailure = (what: string): Error =>
   new Error(sentences(`claude コマンド${what}`, CLAUDE_CODE_ADVICE));
 
-const runClaude = (input: string, model: string | null): Promise<string> =>
-  new Promise((resolve, reject) => {
-    const args = ["-p", "--output-format", "json", ...(model ? ["--model", model] : [])];
-    const child = spawn("claude", args, {
-      shell: IS_WINDOWS,
-      signal: AbortSignal.timeout(CLAUDE_TIMEOUT_MS),
-    });
-    const stdout: string[] = [];
-    const stderr: string[] = [];
-    child.stdout.on("data", (chunk: Buffer) => stdout.push(chunk.toString("utf8")));
-    child.stderr.on("data", (chunk: Buffer) => stderr.push(chunk.toString("utf8")));
-    child.on("error", (error) => reject(claudeFailure(`を実行できませんでした: ${error.message}`)));
-    child.on("close", (code) =>
-      code === 0
-        ? resolve(stdout.join(""))
-        : reject(claudeFailure(`が終了値 ${code} で終わりました${detailOf(stderr)}`)),
-    );
-    child.stdin.end(input);
+const runClaude = async (input: string, model: string | null): Promise<string> => {
+  const outcome = await runCommand({
+    command: "claude",
+    args: ["-p", "--output-format", "json", ...(model ? ["--model", model] : [])],
+    input,
+    shell: IS_WINDOWS,
+    timeout_ms: CLAUDE_TIMEOUT_MS,
   });
+  if (!outcome.ok) throw claudeFailure(commandFailureText(outcome.failure));
+  return outcome.stdout;
+};
 
 export const createClaudeGenerator =
   (model: string | null): GenerateJson =>
@@ -139,4 +128,7 @@ export const createGenerator = (
   backend: BackendName,
   model: string | null,
   env: Record<string, string | undefined> = process.env,
-): GenerateJson => GENERATORS[backend](model, env);
+): GenerateJson => {
+  if (model !== null && !isSafeModelName(model)) throw new Error(UNSAFE_MODEL_NAME);
+  return GENERATORS[backend](model, env);
+};

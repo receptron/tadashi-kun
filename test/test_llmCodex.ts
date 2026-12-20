@@ -4,7 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { z } from "zod";
-import { createCodexGenerator } from "../src/node/llmCodex.js";
+import type { BackendName } from "../src/core/backend.js";
+import { createGenerator } from "../src/node/llm.js";
 import { SHEBANG_SKIP } from "./cliFakes.js";
 
 const schema = z.object({ answer: z.number(), note: z.string() });
@@ -61,7 +62,7 @@ const withCodex = async (
   const before = process.env.PATH;
   process.env.PATH = `${fakeCodex(dir, replies, exitCode)}${path.delimiter}${before ?? ""}`;
   try {
-    await use(dir, () => createCodexGenerator("m-2")(schema, PROMPT));
+    await use(dir, () => createGenerator("codex", "m-2")(schema, PROMPT));
   } finally {
     process.env.PATH = before;
     rmSync(dir, { recursive: true, force: true });
@@ -86,6 +87,7 @@ describe("createCodexGenerator", SHEBANG_SKIP, () => {
         assert.ok(call.args.includes(arg), arg),
       );
       assert.equal(call.args[call.args.indexOf("--model") + 1], "m-2");
+      assert.equal(call.args[call.args.indexOf("--cd") + 1], ".");
       assert.equal(call.args.at(-1), "-");
       assert.notEqual(path.resolve(call.cwd), path.resolve(process.cwd()));
       assert.equal(existsSync(call.cwd), false);
@@ -145,6 +147,18 @@ describe("createCodexGenerator, when the answer does not fit", SHEBANG_SKIP, () 
         );
       },
       4,
+    );
+  });
+});
+
+describe("createGenerator", () => {
+  it("refuses a model name a shell would split or expand, before running anything", () => {
+    const backends: BackendName[] = ["claude", "codex", "api", "openai"];
+    backends.forEach((backend) =>
+      assert.throws(
+        () => createGenerator(backend, "m & calc", { OPENAI_API_KEY: "k" }),
+        /--model の名前に使えない文字があります/,
+      ),
     );
   });
 });

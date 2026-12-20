@@ -56,10 +56,15 @@ const BACKEND_NAMES: Record<BackendName, string> = {
   codex: "Codex（codex コマンド）",
 };
 
+const WEB_PROTOCOLS = ["http:", "https:"];
+const UNREADABLE_URL = "（URL として読めません）";
+
 // A base URL may carry a user name, a password or a key in its query; the origin and path have none.
+// Other schemes are not shown at all: "user:pass@host" parses as scheme "user" with no host.
 export const shownBaseUrl = (value: string): string => {
-  if (!URL.canParse(value)) return "（URL として読めません）";
+  if (!URL.canParse(value)) return UNREADABLE_URL;
   const url = new URL(value);
+  if (!WEB_PROTOCOLS.includes(url.protocol) || url.host.length === 0) return UNREADABLE_URL;
   return `${url.origin}${url.pathname}`;
 };
 

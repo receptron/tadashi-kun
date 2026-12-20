@@ -61,6 +61,13 @@ const generate = (reply: object, env: Record<string, string> = KEY, status = 200
   return { ...fake, run };
 };
 
+const GOOD = '{"answer":1,"note":"y"}';
+
+const restore = (name: string, value: string | undefined): void => {
+  if (value === undefined) delete process.env[name];
+  else process.env[name] = value;
+};
+
 describe("createOpenAiGenerator", () => {
   it("returns the answer that matches the schema", async () => {
     const { run } = generate(textReply('{"answer":42,"note":"x"}'));
@@ -92,7 +99,9 @@ describe("createOpenAiGenerator", () => {
     assert.match(sent[0]?.url ?? "", /^http:\/\/localhost:9\/v1\/responses/);
     assert.equal("reasoning" in (sent[0]?.body ?? {}), false);
   });
+});
 
+describe("createOpenAiGenerator, when the answer is not usable", () => {
   it("says the model refused, with its reason", async () => {
     const { run } = generate(responseBody([message([{ type: "refusal", refusal: "できません" }])]));
     await assert.rejects(run, /言語モデルが回答を断りました: できません/);
@@ -103,17 +112,57 @@ describe("createOpenAiGenerator", () => {
     await assert.rejects(run, /途中で終わりました（max_output_tokens）/);
   });
 
-  it("does not accept an answer outside the schema", async () => {
+  it("says it could not read an answer outside the schema, not that the call failed", async () => {
     await Promise.all(
-      ["{}", '{"answer":"x","note":"y"}'].map((text) =>
-        assert.rejects(generate(textReply(text)).run),
+      ["{}", '{"answer":"x","note":"y"}', "{not json", ""].map((text) =>
+        assert.rejects(generate(textReply(text)).run, { message: UNREADABLE_ANSWER_MESSAGE }),
       ),
     );
     const { run } = generate(responseBody([]));
     await assert.rejects(run, { message: UNREADABLE_ANSWER_MESSAGE });
   });
 
-  it("names the OpenAI API and keeps its reason when a request fails", async () => {
+  it("does not take a message that did not finish, even when its text fits", async () => {
+    const unfinished = { ...message([{ type: "output_text", text: GOOD, annotations: [] }]) };
+    await Promise.all(
+      ["incomplete", "in_progress"].map((status) =>
+        assert.rejects(
+          generate(responseBody([{ ...unfinished, status }])).run,
+          new RegExp(`途中で終わりました（${status}）`),
+        ),
+      ),
+    );
+    const withoutOverallStatus = {
+      id: "resp_1",
+      object: "response",
+      created_at: 0,
+      model: "m",
+      output: [{ ...unfinished, status: "incomplete" }],
+    };
+    await assert.rejects(generate(withoutOverallStatus).run, /途中で終わりました（incomplete）/);
+  });
+
+  it("reads its address and key only from the env it was given", async () => {
+    const before = { url: process.env.OPENAI_BASE_URL, key: process.env.OPENAI_API_KEY };
+    process.env.OPENAI_BASE_URL = "http://localhost:9/v1";
+    process.env.OPENAI_API_KEY = "sk-from-process";
+    try {
+      const { run, sent } = generate(textReply(GOOD));
+      await run();
+      assert.match(sent[0]?.url ?? "", /^https:\/\/api\.openai\.com\/v1\/responses/);
+      assert.throws(
+        () => createOpenAiGenerator("m", { env: {} }),
+        /^Error: OPENAI_API_KEY が設定されていません/,
+      );
+    } finally {
+      restore("OPENAI_BASE_URL", before.url);
+      restore("OPENAI_API_KEY", before.key);
+    }
+  });
+});
+
+describe("createOpenAiGenerator, when the request fails", () => {
+  it("names the OpenAI API and keeps its reason", async () => {
     const { run } = generate({ error: { message: "Incorrect API key", type: "x" } }, KEY, 401);
     await assert.rejects(run, (error: Error) => {
       assert.match(
