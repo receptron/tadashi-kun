@@ -5,8 +5,8 @@ const CREDENTIAL_VARIABLES = [
   "OPENAI_API_KEY",
 ];
 const URL_VARIABLES = ["ANTHROPIC_BASE_URL", "OPENAI_BASE_URL"];
-// A lone query value or password shorter than this ("2", "v1") would hide ordinary words too; the
-// "name=value" pair and the "user:password@" part around it are hidden whatever their length.
+// A lone query value, password or bare query name shorter than this ("2", "v1", "a") would hide
+// ordinary words too; the "name=value" pair and "user:password@" are hidden whatever their length.
 const MIN_LONE_PART_LENGTH = 4;
 
 // Real keys and tokens are far longer; a shorter value would hide ordinary text ("x" in a path)
@@ -26,8 +26,14 @@ const decodedWith = (part: string, plusIsSpace: boolean): string => {
 const queryPairSecrets = (pair: string): string[] => {
   const [name = "", ...rest] = pair.split("=");
   const value = decodedWith(rest.join("="), true);
-  const whole = rest.length === 0 ? decodedWith(name, true) : `${decodedWith(name, true)}=${value}`;
-  return [whole, ...(value.length >= MIN_LONE_PART_LENGTH ? [value] : [])];
+  if (rest.length === 0) {
+    const bare = decodedWith(name, true);
+    return bare.length >= MIN_LONE_PART_LENGTH ? [bare] : [];
+  }
+  return [
+    `${decodedWith(name, true)}=${value}`,
+    ...(value.length >= MIN_LONE_PART_LENGTH ? [value] : []),
+  ];
 };
 
 const writtenQuery = (value: string): string => value.split("#")[0].split("?").slice(1).join("?");

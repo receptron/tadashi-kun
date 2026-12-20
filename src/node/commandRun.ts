@@ -44,12 +44,22 @@ export const runCommand = (run: CommandRun): Promise<CommandOutcome> =>
       ok: false,
       failure: { kind: "timed-out", timeout_ms: run.timeout_ms },
     };
+    // If this process ends first (a signal, Ctrl+C, any exit), the command must not run on alone.
+    const stopChild = (): void => {
+      child.kill("SIGTERM");
+    };
+    process.on("exit", stopChild);
     // Our ends of the pipes would otherwise keep this process from exiting.
     const letGo = (): void => {
+      process.off("exit", stopChild);
       [child.stdin, child.stdout, child.stderr].forEach((stream) => stream.destroy());
       resolve(timedOut);
     };
-    const forget = afterTimeout(signal, () => child.kill("SIGKILL"), letGo);
+    const stopTimers = afterTimeout(signal, () => child.kill("SIGKILL"), letGo);
+    const forget = (): void => {
+      stopTimers();
+      process.off("exit", stopChild);
+    };
     const stdout: string[] = [];
     const stderr: string[] = [];
     // Decoded as a stream, so a character split between two chunks stays whole.

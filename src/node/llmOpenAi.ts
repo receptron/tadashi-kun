@@ -1,6 +1,11 @@
 import OpenAI from "openai";
 import { zodTextFormat } from "openai/helpers/zod";
-import { apiFailureMessage, RETRY_ADVICE, UNREADABLE_ANSWER_MESSAGE } from "../core/apiFailure.js";
+import {
+  apiFailureMessage,
+  RETRY_ADVICE,
+  UNREADABLE_ANSWER_MESSAGE,
+  type ApiFailure,
+} from "../core/apiFailure.js";
 import { parseWholeAnswer } from "../core/claudeOutput.js";
 import {
   readOpenAiBaseUrl,
@@ -20,6 +25,7 @@ const API_TIMEOUT_MS = 10 * 60 * 1000;
 // Given to the SDK always: left out, it would read OPENAI_BASE_URL from process.env instead.
 const OPENAI_BASE_URL = "https://api.openai.com/v1";
 const FORMAT_NAME = "answer";
+const TOO_SLOW_DETAIL = `${API_TIMEOUT_MS / 60000} 分たっても答えが届き終わりませんでした`;
 
 const refusedMessage = (refusal: string): string =>
   sentences(`言語モデルが回答を断りました: ${refusal}`, RETRY_ADVICE);
@@ -56,13 +62,23 @@ const HIGH_REASONING: ReasoningSetting = { reasoning: { effort: "high" } };
 const reasoningFor = (baseUrl: OpenAiBaseUrl): ReasoningSetting =>
   baseUrl.kind === "default" ? HIGH_REASONING : {};
 
-const request = async <Result>(model: string, send: () => Promise<Result>): Promise<Result> => {
+// The SDK's own timeout ends once the headers arrive; this one also covers reading the body,
+// which a server can keep open by sending a little at a time.
+const request = async <Result>(
+  model: string,
+  send: (signal: AbortSignal) => Promise<Result>,
+): Promise<Result> => {
+  const deadline = new AbortController();
+  const timer = setTimeout(() => deadline.abort(), API_TIMEOUT_MS);
   try {
-    return await send();
+    return await send(deadline.signal);
   } catch (error) {
-    throw new Error(apiFailureMessage(model, classifyOpenAiError(error), "openai"), {
-      cause: error,
-    });
+    const failure: ApiFailure = deadline.signal.aborted
+      ? { kind: "connection", status: null, detail: TOO_SLOW_DETAIL }
+      : classifyOpenAiError(error);
+    throw new Error(apiFailureMessage(model, failure, "openai"), { cause: error });
+  } finally {
+    clearTimeout(timer);
   }
 };
 
@@ -89,16 +105,19 @@ export const createOpenAiGenerator = (model: string, options: OpenAiOptions): Ge
   });
   return async (schema, prompt) => {
     // The raw body: the SDK's own reading of it throws on a malformed answer before we can look.
-    const body = await request(model, async () => {
+    const body = await request(model, async (signal) => {
       const response = await client.responses
-        .create({
-          model,
-          instructions: prompt.system,
-          input: prompt.user,
-          max_output_tokens: MAX_OUTPUT_TOKENS,
-          ...reasoningFor(baseUrl),
-          text: { format: zodTextFormat(schema, FORMAT_NAME) },
-        })
+        .create(
+          {
+            model,
+            instructions: prompt.system,
+            input: prompt.user,
+            max_output_tokens: MAX_OUTPUT_TOKENS,
+            ...reasoningFor(baseUrl),
+            text: { format: zodTextFormat(schema, FORMAT_NAME) },
+          },
+          { signal },
+        )
         .asResponse();
       return await response.text();
     });

@@ -66,6 +66,8 @@ const generate = (reply: object, env: Record<string, string> = KEY, status = 200
 };
 
 const GOOD = '{"answer":1,"note":"y"}';
+const TEN_MINUTES_MS = 10 * 60 * 1000;
+const REAL_WAIT_LIMIT_MS = 10 * 1000;
 
 const restore = (name: string, value: string | undefined): void => {
   if (value === undefined) delete process.env[name];
@@ -293,14 +295,16 @@ describe("createOpenAiGenerator, against what the process and the wire bring", (
 
 describe("createOpenAiGenerator, refusing before or after the call", () => {
   it("sends nothing when OPENAI_BASE_URL is set but is not a web address", () => {
-    ["#local", "localhost:11434/v1", "ftp://h.example/v1"].forEach((value) => {
-      const { sent, fetch } = fakeFetch(textReply(GOOD));
-      assert.throws(
-        () => createOpenAiGenerator("m-1", { env: { ...KEY, OPENAI_BASE_URL: value }, fetch }),
-        /OPENAI_BASE_URL を接続先の URL として読めません/,
-      );
-      assert.equal(sent.length, 0, value);
-    });
+    ["#local", "localhost:11434/v1", "ftp://h.example/v1", "http://u:p@localhost:9/v1"].forEach(
+      (value) => {
+        const { sent, fetch } = fakeFetch(textReply(GOOD));
+        assert.throws(
+          () => createOpenAiGenerator("m-1", { env: { ...KEY, OPENAI_BASE_URL: value }, fetch }),
+          /OPENAI_BASE_URL を接続先の URL として使えません/,
+        );
+        assert.equal(sent.length, 0, value);
+      },
+    );
   });
 
   it("does not take an answer from a response that reports an error", async () => {
@@ -324,4 +328,33 @@ describe("createOpenAiGenerator, refusing before or after the call", () => {
       ),
     );
   });
+});
+
+describe("createOpenAiGenerator, with a body that never finishes", () => {
+  // The clock is faked, so a real wait this long means the deadline never fired.
+  it(
+    "gives up at its own deadline and calls it a failed call",
+    { timeout: REAL_WAIT_LIMIT_MS },
+    async (t) => {
+      t.mock.timers.enable({ apis: ["setTimeout"] });
+      const fetch: typeof globalThis.fetch = async (_input, init) =>
+        new Response(
+          new ReadableStream({
+            start: (controller) => {
+              controller.enqueue(new TextEncoder().encode("{"));
+              init?.signal?.addEventListener("abort", () => controller.error(new Error("aborted")));
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      const pending = createOpenAiGenerator("m-1", { env: KEY, fetch })(schema, PROMPT);
+      const settled = assert.rejects(
+        pending,
+        /OpenAI API（m-1）[\s\S]*分たっても答えが届き終わりませんでした/,
+      );
+      await new Promise((resolve) => setImmediate(resolve));
+      t.mock.timers.tick(TEN_MINUTES_MS + 1);
+      await settled;
+    },
+  );
 });

@@ -115,13 +115,24 @@ describe("doctor with OpenAI", () => {
     );
   });
 
-  it("shows where OPENAI_BASE_URL points, without the key or a password", () => {
+  it("shows where OPENAI_BASE_URL points, without the key or the query", () => {
     const secret = "sk-proj-do-not-print";
     const text = modelLines({
-      env: { OPENAI_API_KEY: secret, OPENAI_BASE_URL: "http://user:pa55@localhost:8080/v1?k=x" },
+      env: { OPENAI_API_KEY: secret, OPENAI_BASE_URL: "http://localhost:8080/v1?k=x" },
     }).join("\n");
-    assert.match(text, /接続先: http:\/\/localhost:8080\/v1（OPENAI_BASE_URL）/);
-    ["user", "pa55", secret, "k=x"].forEach((part) => assert.ok(!text.includes(part), part));
+    assert.match(text, /○ 言語モデル[\s\S]*接続先: http:\/\/localhost:8080\/v1（OPENAI_BASE_URL）/);
+    [secret, "k=x"].forEach((part) => assert.ok(!text.includes(part), part));
+  });
+
+  it("marks an address with a user name or password unusable, without echoing them", () => {
+    const text = modelLines({
+      env: {
+        OPENAI_API_KEY: "sk-FAKE-key",
+        OPENAI_BASE_URL: "http://userQ:pa55Q@localhost:8080/v1",
+      },
+    }).join("\n");
+    assert.match(text, /× 言語モデル\n\s+OPENAI_BASE_URL を接続先の URL として使えません/);
+    ["userQ", "pa55Q"].forEach((part) => assert.ok(!text.includes(part), part));
   });
 
   it("hides a key that also appears in the address's path", () => {
@@ -169,6 +180,8 @@ describe("readOpenAiBaseUrl", () => {
       "user:PASS@host/v1?k=QUERY",
       "ftp://h.example/x",
       "file:///etc",
+      "http://u:p@localhost:8080/v1",
+      "https://only-user@h.example/v1",
     ].forEach((value) => assert.deepEqual(read(value), { kind: "unreadable" }, value));
   });
 });
@@ -178,7 +191,7 @@ describe("doctor, with an address it cannot use", () => {
     const text = modelLines({
       env: { OPENAI_API_KEY: "sk-FAKE-key", OPENAI_BASE_URL: "#local-QUERYX" },
     }).join("\n");
-    assert.match(text, /× 言語モデル\n\s+OPENAI_BASE_URL を接続先の URL として読めません/);
+    assert.match(text, /× 言語モデル\n\s+OPENAI_BASE_URL を接続先の URL として使えません/);
     assert.ok(!text.includes("QUERYX"), text);
   });
 });

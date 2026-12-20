@@ -105,6 +105,11 @@ describe("hideSecrets with the secrets of a base URL", () => {
     );
   });
 
+  it("hides a long bare query name, and leaves a short one and the text around it alone", () => {
+    assert.equal(hiddenFrom("https://h.example/v1?a", "--llm api   --lean"), "--llm api   --lean");
+    assert.equal(hiddenFrom("https://h.example/v1?tokenvalue", "?tokenvalue&"), `?${SECRET_MARK}&`);
+  });
+
   it("hides a user name and password however short", () => {
     const hidden = hiddenFrom("https://u:pw@host.example/", "to https://u:pw@host.example/ failed");
     assert.equal(hidden, `to https://${SECRET_MARK}host.example/ failed`);
