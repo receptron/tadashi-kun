@@ -82,7 +82,7 @@ const USAGE = `使い方: tadashi-kun <コマンド> <ファイル> [オプシ�
   --lean <パス>           lean コマンドの場所
   --no-lean               Lean での確認を省く
   --lean-out <ファイル>   作った Lean のファイルを保存する（rewrite では使えない）
-  --yes                   質問に最初の候補で答え、確認を「はい」にする（保存済みのものを捨てる場面では止まる）
+  --yes                   質問に最初の候補で答え、確認を「はい」にする（保存済みのものを全部捨てる場面では止まる。変わった条文だけを確かめ直すときは、その行の答えだけ聞き直す）
   -h, --help              この説明を出す
 
 終了値（doctor 以外）: 0 矛盾なし（調べる規則がない場合も含む） / 1 矛盾あり / 2 エラー、Lean の検査に失敗、または check・rewrite の取りやめ`;
@@ -325,8 +325,10 @@ const runRecheck = async (
   const text = requireText(run.source);
   const rechecked = await recheckStep(text, run.state, run.carried, deps, run.source.layout);
   const kept = withSourceFile(run.paths, rechecked);
+  // Checked before it is saved, so a stop or a broken reading leaves the previous save in place.
+  const verified = await verifyStep(kept, deps);
   await saveState(run.paths, kept, written);
-  return exitCodeFor(await verifyStep(kept, deps));
+  return exitCodeFor(verified);
 };
 
 const runSteps = async (
@@ -411,6 +413,7 @@ const VERIFY_ONLY_PLAN: StepPlan = { ask: false, formalize: false, verify: true,
 const recheckLines = (carried: Carried): string[] => [
   `変わった条文だけを確かめ直せます。確かめ直すのは次の ${carried.redo.length} 行です（消えた行 ${carried.removed} 行。変わっていない条文の答え ${carried.answers.length} 件と式は使い回します）。`,
   ...carried.redo.map((article) => `  ${article.label} ${article.text}`),
+  "言語モデルに送るのは、この行と、保存してある対象・性質（述語）の名前と説明・規則の名前と、新しく答えた内容です。",
 ];
 
 // Only check reads changed lines alone; a reason it cannot is said, and the whole is read again.

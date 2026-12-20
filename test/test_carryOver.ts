@@ -90,14 +90,14 @@ describe("carryOver", () => {
     assert.equal(carried.removed, 1);
   });
 
-  it("drops the predicates and assumptions only the dropped rules used", () => {
-    const edited = BEFORE.replace("日帰りの出張には日当を支払わない。", "日帰りの出張も精算する。");
+  it("drops the predicates only the dropped rules used, and keeps every example situation", () => {
+    const edited = BEFORE.replace("社員は出張の前に申請する。", "社員は出張の後に報告する。");
     const carried = carriedOrFail(saved(), edited);
     const predicates = carried.formalization.predicates.map((predicate) => predicate.id);
-    assert.deepEqual(predicates, ["Trip", "Apply", "Allowance"]);
+    assert.deepEqual(predicates, ["Trip", "DayTrip", "Allowance"]);
     assert.deepEqual(
       carried.formalization.assumptions.map((assumption) => assumption.id),
-      ["asm1"],
+      ["asm1", "asm2"],
     );
   });
 });
@@ -128,15 +128,36 @@ describe("carryOver: lines that moved or repeat", () => {
     assert.deepEqual(carried.formalization.limitations, ["4行目: 式にしない"]);
   });
 
-  it("keeps everything when only a line was removed", () => {
-    const shorter = BEFORE.split("\n").slice(0, 2).join("\n");
+  it("keeps everything else when only a line was removed", () => {
+    const shorter = BEFORE.split("\n").slice(1).join("\n");
     const carried = carriedOrFail(saved(), shorter);
     assert.deepEqual(carried.redo, []);
     assert.deepEqual(
       carried.formalization.rules.map((rule) => rule.id),
-      ["rule1", "rule2"],
+      ["rule2", "rule3"],
+    );
+    assert.deepEqual(
+      carried.answers.map((kept) => kept.questionId),
+      ["q2"],
     );
     assert.equal(carried.removed, 1);
+  });
+
+  it("reads a line again when an answer it shared lost its other line", () => {
+    const shorter = BEFORE.split("\n").slice(0, 2).join("\n");
+    const carried = carriedOrFail(saved(), shorter);
+    assert.deepEqual(
+      carried.redo.map((article) => article.label),
+      ["第2条"],
+    );
+    assert.deepEqual(
+      carried.formalization.rules.map((rule) => rule.id),
+      ["rule1"],
+    );
+    assert.deepEqual(
+      carried.answers.map((kept) => kept.questionId),
+      ["q1"],
+    );
   });
 });
 

@@ -65,10 +65,11 @@ const reading = {
   limitations: [],
 };
 
-// Answers a question request or a reading request, and keeps every prompt it was sent.
-const answeringClaude = (dir: string): string => {
+// Answers a question request or a reading request, and keeps every prompt it was sent; with no
+// reading given it fails on the reading request, as a model that stops partway would.
+const answeringClaude = (dir: string, givenReading: object | null = reading): string => {
   const bin = path.join(dir, "bin");
-  const replies = JSON.stringify({ questions, reading });
+  const replies = JSON.stringify({ questions, reading: givenReading });
   const script = [
     "#!/usr/bin/env node",
     'if (process.argv.includes("--version")) process.exit(0);',
@@ -77,6 +78,7 @@ const answeringClaude = (dir: string): string => {
     `fs.appendFileSync(${JSON.stringify(path.join(dir, "prompts.txt"))}, prompt + "\\n----\\n");`,
     `const replies = ${replies};`,
     'const reply = prompt.includes("## 怪しい箇所の候補") ? replies.questions : replies.reading;',
+    "if (reply === null) process.exit(3);",
     "process.stdout.write(JSON.stringify({ result: JSON.stringify(reply) }));",
   ].join("\n");
   mkdirSync(bin);
@@ -92,11 +94,31 @@ const prepare = (dir: string) => {
   return { source, state };
 };
 
-const run = (dir: string, ...args: string[]) =>
+const runWith = (dir: string, givenReading: object | null, ...args: string[]) =>
   spawnSync(process.execPath, ["--import", "tsx", cli, ...args], {
     encoding: "utf8",
-    env: envWith(answeringClaude(dir)),
+    env: envWith(answeringClaude(dir, givenReading)),
   });
+
+const run = (dir: string, ...args: string[]) => runWith(dir, reading, ...args);
+
+// The new reading of 第1条 pays the allowance a kept rule forbids on a day trip.
+const conflictingReading = {
+  ...reading,
+  predicates: [
+    { id: "DayTrip", label: "日帰りである" },
+    { id: "Allowance", label: "日当を支払う" },
+  ],
+  rules: [
+    {
+      id: "rule1b",
+      article: "第1条",
+      source: "社員は出張の後に届け出る。",
+      when: [lit("DayTrip")],
+      then: { kind: "all", literals: [lit("Allowance")] },
+    },
+  ],
+};
 
 describe("check on a changed text", SHEBANG_SKIP, () => {
   it("rechecks only the changed lines and keeps the rest", () => {
@@ -166,6 +188,58 @@ describe("check on a changed text, beyond the model", SHEBANG_SKIP, () => {
       const result = run(dir, "check", source, "--no-llm", "--no-lean", "--yes");
       assert.equal(result.status, 0, result.stderr);
       assert.match(result.stdout, /保存済みの論理式を使います/);
+    });
+  });
+});
+
+describe("check on a changed text, checked before it is saved", SHEBANG_SKIP, () => {
+  it("finds a contradiction between a kept rule and a new one, and saves both", () => {
+    inTempDir((dir) => {
+      const { source, state } = prepare(dir);
+      const result = runWith(
+        dir,
+        conflictingReading,
+        "check",
+        source,
+        "--llm",
+        "claude",
+        "--no-lean",
+        "--yes",
+      );
+      assert.equal(result.status, 1, result.stderr);
+      const saved = stateSchema.parse(JSON.parse(readFileSync(state, "utf8")));
+      assert.deepEqual(
+        saved.formalization?.rules.map((rule) => rule.id),
+        ["rule2", "rule1b"],
+      );
+    });
+  });
+
+  it("leaves the save as it was when the model stops after the questions", () => {
+    inTempDir((dir) => {
+      const { source, state } = prepare(dir);
+      const before = readFileSync(state);
+      const result = runWith(dir, null, "check", source, "--llm", "claude", "--no-lean", "--yes");
+      assert.equal(result.status, 2);
+      assert.deepEqual(readFileSync(state), before);
+    });
+  });
+
+  it("leaves the save as it was when the merged reading cannot be checked", () => {
+    inTempDir((dir) => {
+      const { source, state } = prepare(dir);
+      const broken = structuredClone(savedState);
+      broken.formalization.rules[1] = {
+        ...broken.formalization.rules[1]!,
+        when: [lit("Ghost")],
+      };
+      writeFileSync(state, JSON.stringify(broken));
+      writeFileSync(source, "第2条 日帰りの出張には日当を支払わない。\n");
+      const before = readFileSync(state);
+      const result = run(dir, "check", source, "--no-llm", "--no-lean", "--yes");
+      assert.equal(result.status, 2, result.stdout);
+      assert.match(result.stderr, /論理式に問題があります/);
+      assert.deepEqual(readFileSync(state), before);
     });
   });
 });

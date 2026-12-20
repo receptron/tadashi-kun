@@ -330,7 +330,8 @@ const formalizeSections = async (
     sections.map((section) => section.articles),
     state.answers,
   );
-  const continued = await startingFormalizing(state, digest, deps);
+  const { lines: __forLaterText, ...continued } = await startingFormalizing(state, digest, deps);
+  // The line marks are written with the finished reading, so a half-done one never looks reusable.
   const started = { ...continued, sourceDigest: digest };
   const done = started.formalizing?.sectionsDone ?? 0;
   const last = await sections

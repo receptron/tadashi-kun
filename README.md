@@ -68,7 +68,7 @@ Lean 4 は [elan](https://lean-lang.org/install/) で入れます（Mathlib は�
 | `claude` | Claude Code の `claude -p` | `claude` コマンドが使えること |
 | `auto` | `ANTHROPIC_API_KEY` か `ANTHROPIC_AUTH_TOKEN` があれば `api`、なければ `claude`（`ant auth login` だけでは `api` を選ばない） | — |
 
-`--no-llm` を付けると言語モデルを使いません。`ask` は辞書で拾った質問をそのまま出します。`formalize` と `check` は言語モデルが要ります。
+`--no-llm` を付けると言語モデルを使いません。`ask` は辞書で拾った質問をそのまま出します。`formalize` と `check` は言語モデルが要ります（`check` は、保存したときから文章が変わっていなければ、または行を消しただけなら、言語モデルなしで調べられます）。
 
 ## 使い方
 
@@ -82,7 +82,7 @@ tadashi-kun rewrite <文章>      答えと矛盾をもとに書き直し案を�
 
   --llm auto|api|claude   --model <名前>   --no-llm
   --lean <パス>   --no-lean   --lean-out <ファイル>（rewrite では使えない）
-  --yes                   質問に最初の候補で答え、確認を「はい」にする（保存済みのものを捨てる場面では止まる）
+  --yes                   質問に最初の候補で答え、確認を「はい」にする（保存済みのものを全部捨てる場面では止まる。変わった条文だけを確かめ直すときは、その行の答えだけ聞き直す）
 ```
 
 文章を直してから `check` すると、変わった条文だけを確かめ直します（言葉を定める条文を変えたときなどは、全部やり直します）。規程と答えのファイル（`.tadashi.json`）を git で一緒に管理すれば、CI で調べられます。手順とサンプルは [CI で調べる](https://github.com/receptron/tadashi-kun/blob/main/docs/reference.md#ci-で調べる) にあります。
