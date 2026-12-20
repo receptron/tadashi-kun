@@ -111,6 +111,7 @@ describe("recheckStep", () => {
       assert.doesNotMatch(prompt.user, /日帰りの出張には日当を支払わない/);
     });
     assert.match(prompts[1]?.user ?? "", /DayTrip: 日帰りである/);
+    assert.match(prompts[1]?.user ?? "", /\[第1条\] いつまでに届け出る？ → 一週間以内/);
     assert.deepEqual(
       result.formalization?.rules.map((rule) => rule.id),
       ["rule2", "rule1b"],

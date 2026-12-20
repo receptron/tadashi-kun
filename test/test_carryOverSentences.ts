@@ -69,8 +69,63 @@ describe("carryOver: where a sentence ends", () => {
   });
 });
 
+const withRule = (text: string, rule: Pick<Rule, "article" | "source">): SavedWork => {
+  const work = savedFor(text);
+  const formalization = work.formalization ?? assert.fail();
+  const rules = [{ ...(formalization.rules[0] ?? assert.fail()), ...rule }];
+  return {
+    ...work,
+    formalization: { ...formalization, rules: [...rules, ...formalization.rules.slice(-1)] },
+  };
+};
+
+const keptSources = (work: SavedWork, after: string): string[] => {
+  const result = carryOver(work, splitArticles(after));
+  assert.ok(result.ok, result.ok ? "" : result.reason);
+  return result.carried.formalization.rules.map((rule) => rule.source);
+};
+
+describe("carryOver: item marks and brackets", () => {
+  it("reads a line again when only its item mark changed", () => {
+    const before = "第1条 区分\n①の者に支給する。\n第2条 区分②の者に支給しない。\n第3条 届け出る。";
+    const after = "第1条 区分\n②の者に支給する。\n第2条 区分②の者に支給しない。";
+    assert.deepEqual(redoOf(before, after), ["第1条", "②（2行目）"]);
+  });
+
+  it("reads everything again when an item mark changes inside a definition", () => {
+    const before =
+      "第1条 「受給者」とは、区分\n①の社員をいう。\n第2条 届け出る。\n第3条 申請する。";
+    const after = before.replace("①", "②").replace("申請する。", "報告する。");
+    assert.equal(redoOf(before, after), null);
+  });
+
+  it("ignores a closing list mark that has nothing open", () => {
+    const before = "第1条 1）社員（研修中の者を除く。\n）に支給する。\n第2条 顧問に支給しない。";
+    assert.deepEqual(redoOf(before, before.replace("社員", "顧問")), ["第1条", "2行目"]);
+    const defining =
+      "第1条 1）「受給者」とは、社員（研修中の者を除く。\n役員を含む。）を対象とする。\n第2条 届け出る。";
+    assert.equal(redoOf(defining, defining.replace("役員", "顧問")), null);
+  });
+});
+
 describe("carryOver: renumbered sources", () => {
-  it("drops the old number from a kept rule's source, so coverage still finds its line", () => {
+  it("renumbers each part of a source on its own", () => {
+    const before = "第1条 社員\nに支給する。\n第2条 届け出る。";
+    const work = withRule(before, { article: "第1条", source: "第1条 社員\n2行目 に支給する。" });
+    assert.deepEqual(keptSources(work, `前文。\n${before}`), [
+      "第1条 社員\n3行目 に支給する。",
+      "第2条 届け出る。",
+    ]);
+  });
+
+  it("keeps a source part that is a line's exact text", () => {
+    const before = "第1条 1. 社員に支給する。\n第2条 届け出る。\n第3条 申請する。";
+    const work = withRule(before, { article: "第1条", source: "1. 社員に支給する。" });
+    const after = "第1条 目的を書く。\n第2条 1. 社員に支給する。\n第3条 申請する。";
+    assert.deepEqual(keptSources(work, after), ["1. 社員に支給する。", "第3条 申請する。"]);
+  });
+
+  it("writes a kept rule's source with its line's current number, so coverage still finds it", () => {
     const before = "第1条 支給する。\n第2条 届け出る。";
     const after = "第1条 目的を書く。\n第2条 支給する。\n第3条 届け出る。";
     const result = carryOver(savedFor(before), splitArticles(after));
@@ -78,8 +133,8 @@ describe("carryOver: renumbered sources", () => {
     assert.deepEqual(
       result.carried.formalization.rules.map((rule) => [rule.article, rule.source]),
       [
-        ["第2条", "支給する。"],
-        ["第3条", "届け出る。"],
+        ["第2条", "第2条 支給する。"],
+        ["第3条", "第3条 届け出る。"],
       ],
     );
     const missing = unformalizedArticles(splitArticles(after), result.carried.formalization);

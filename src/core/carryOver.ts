@@ -1,4 +1,4 @@
-import { splitArticles, type Article } from "./articles.js";
+import { renderedLine, splitArticles, type Article } from "./articles.js";
 import { lineDependencies, type Span } from "./lineDependencies.js";
 import { lineDigest, lineMarks } from "./lineMarks.js";
 import type { Formalization, Rule } from "./schema.js";
@@ -37,19 +37,25 @@ type Pairing = {
 
 class Refusal extends Error {}
 
+// An item's mark (①, 1.) is written in the text but kept in the label, so it is compared too;
+// the line number after it, and 第N条, are left out so renumbering still pairs.
+const ITEM_LABEL = /^(.*)（[0-9]+行目）$/;
+const pairKey = (mark: LineMark): string =>
+  `${ITEM_LABEL.exec(mark.label)?.[1] ?? ""}\u0000${mark.digest}`;
+
 const countOf = (marks: readonly LineMark[]): Map<string, number> =>
   marks.reduce(
-    (counts, mark) => counts.set(mark.digest, (counts.get(mark.digest) ?? 0) + 1),
+    (counts, mark) => counts.set(pairKey(mark), (counts.get(pairKey(mark)) ?? 0) + 1),
     new Map<string, number>(),
   );
 
 const pairLines = (lines: Lines): Map<number, number> => {
   const oldCounts = countOf(lines.old);
   const newCounts = countOf(lines.current);
-  const newIndex = new Map(lines.current.map((mark, index) => [mark.digest, index]));
+  const newIndex = new Map(lines.current.map((mark, index) => [pairKey(mark), index]));
   const pairs = lines.old.flatMap((mark, index): [number, number][] =>
-    oldCounts.get(mark.digest) === 1 && newCounts.get(mark.digest) === 1
-      ? [[index, newIndex.get(mark.digest) ?? -1]]
+    oldCounts.get(pairKey(mark)) === 1 && newCounts.get(pairKey(mark)) === 1
+      ? [[index, newIndex.get(pairKey(mark)) ?? -1]]
       : [],
   );
   return new Map(pairs);
@@ -63,7 +69,10 @@ const unpairedOld = (pairing: Pairing): LineMark[] =>
 
 const sameDigests = (lines: Lines): boolean =>
   lines.old.length === lines.current.length &&
-  lines.old.every((mark, index) => mark.digest === lines.current[index]?.digest);
+  lines.old.every((mark, index) => {
+    const current = lines.current[index];
+    return current !== undefined && pairKey(mark) === pairKey(current);
+  });
 
 const keptOrder = (pairing: Pairing): boolean => {
   const order = [...pairing.oldToNew.entries()].sort(([a], [b]) => a - b).map(([, next]) => next);
@@ -163,20 +172,30 @@ const originsOf = (pairing: Pairing, rule: Rule): Origins => {
   return found;
 };
 
-// A source written with its old number would name the wrong line once renumbered, so it keeps only
-// the text the number was put in front of.
-const bareSource = (pairing: Pairing, source: string): string =>
+// A part copied exactly as a line's text stays; a part written with a number is rewritten with the
+// number its line has now, or without one when it could be more than one line.
+const currentPart = (pairing: Pairing, component: string): string => {
+  if (pairing.oldByDigest.has(lineDigest(component))) return component;
+  const text = textOf(pairing, component);
+  const found = pairing.oldByDigest.get(lineDigest(text)) ?? [];
+  const next = found.length === 1 ? pairing.oldToNew.get(found[0] ?? -1) : undefined;
+  const line = next === undefined ? undefined : pairing.lines.articles[next];
+  return line === undefined ? text : renderedLine(line);
+};
+
+const currentSource = (pairing: Pairing, source: string): string =>
   componentsOf(source)
-    .map((component) => textOf(pairing, component))
+    .map((component) => currentPart(pairing, component))
     .join("\n");
 
 const relabeled = (pairing: Pairing, rule: Rule, origins: Origins): Rule | null => {
   const byLabel = oldIndexesOf(pairing, rule.article);
   const article = newLabelFor(pairing, byLabel.length > 0 ? byLabel : origins.bySource);
   if (article === null) return null;
-  return article === rule.article
+  const source = currentSource(pairing, rule.source);
+  return article === rule.article && source === componentsOf(rule.source).join("\n")
     ? rule
-    : { ...rule, article, source: bareSource(pairing, rule.source) };
+    : { ...rule, article, source };
 };
 
 // Nothing may be added between the lines a rule's source spans, or the rule may no longer say it.
