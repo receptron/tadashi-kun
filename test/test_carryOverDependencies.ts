@@ -410,7 +410,9 @@ describe("carryOver: definitions written over lines or mid-sentence", () => {
     const result = carryOver(savedFor(before), splitArticles(before.replace("会員制", "有料")));
     assert.equal(result.ok, false);
   });
+});
 
+describe("carryOver: a sentence is read whole", () => {
   it("reads a whole sentence again when a line is added inside it", () => {
     const before = "第1条 宿泊者\nに支給する。\n第2条 日帰りの者に支給しない。";
     const work = savedFor(before);
@@ -449,7 +451,9 @@ describe("carryOver: definitions written over lines or mid-sentence", () => {
     );
     assert.deepEqual(redoLabels(carried), ["第1条", "2行目", "3行目"]);
   });
+});
 
+describe("carryOver: definitions spread over a sentence", () => {
   // Deliberately broad: a changed sentence holding any defining word is never checked alone.
   it("reads everything again when the defining word comes after the changed line", () => {
     const before = "第1条 正社員（\n以下「対象者」という。）は申請する。\n第2条 対象者に支給する。";

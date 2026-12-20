@@ -32,6 +32,7 @@ type Pairing = {
   oldByLabel: Map<string, number[]>;
   oldByDigest: Map<string, number[]>;
   origins: Map<Rule, Origins>;
+  sentences: { old: number[][]; current: number[][] };
 };
 
 class Refusal extends Error {}
@@ -225,11 +226,11 @@ const sentencesOf = (marks: readonly LineMark[]): number[][] =>
 
 // A sentence is read whole: one changed line, before or now, sends every line of it back.
 const spreadOverSentences = (pairing: Pairing): void => {
-  sentencesOf(pairing.lines.current).forEach((sentence) => {
+  pairing.sentences.current.forEach((sentence) => {
     if (sentence.some((index) => pairing.redo.has(index)))
       sentence.forEach((index) => pairing.redo.add(index));
   });
-  sentencesOf(pairing.lines.old).forEach((sentence) => {
+  pairing.sentences.old.forEach((sentence) => {
     if (sentence.some((index) => !isKept(pairing, index))) redoOld(pairing, sentence);
   });
 };
@@ -345,6 +346,7 @@ const startPairing = (old: LineMark[], articles: readonly Article[]): Pairing =>
     oldByLabel: indexBy(old, (mark) => mark.label),
     oldByDigest: indexBy(old, (mark) => mark.digest),
     origins: new Map<Rule, Origins>(),
+    sentences: { old: sentencesOf(old), current: sentencesOf(lines.current) },
   };
   unpairedNew(pairing).forEach((index) => redo.add(index));
   return pairing;
