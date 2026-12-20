@@ -325,10 +325,11 @@ const runRecheck = async (
   const text = requireText(run.source);
   const rechecked = await recheckStep(text, run.state, run.carried, deps, run.source.layout);
   const kept = withSourceFile(run.paths, rechecked);
-  // Checked before it is saved, so a stop or a broken reading leaves the previous save in place.
-  const verified = await verifyStep(kept, deps);
-  await saveState(run.paths, kept, written);
-  return exitCodeFor(verified);
+  // Checked before it is saved, so a stop, a broken reading or a failed Lean check keeps the old save.
+  const code = exitCodeFor(await verifyStep(kept, deps));
+  if (code === LEAN_FAILED) deps.io.print(LEAN_FAILED_KEEPS_SAVE);
+  else await saveState(run.paths, kept, written);
+  return code;
 };
 
 const runSteps = async (
@@ -410,10 +411,24 @@ const runChanged = async (
 const RECHECK_PLAN: StepPlan = { ask: true, formalize: true, verify: true, discards: [] };
 const VERIFY_ONLY_PLAN: StepPlan = { ask: false, formalize: false, verify: true, discards: [] };
 
+const LEAN_FAILED = 2;
+const LEAN_FAILED_KEEPS_SAVE =
+  "確かめ終わらなかったので、答えのファイルは書き換えていません（前に保存したままです）。";
+
+const removedLine = (carried: Carried): string[] =>
+  carried.removed.length === 0
+    ? []
+    : [`前の文章にあって今は無い行（書き換えた行も含みます）: ${carried.removed.join("、")}`];
+
 const recheckLines = (carried: Carried): string[] => [
-  `変わった条文だけを確かめ直せます。確かめ直すのは次の ${carried.redo.length} 行です（消えた行 ${carried.removed} 行。変わっていない条文の答え ${carried.answers.length} 件と式は使い回します）。`,
+  `変わった条文だけを確かめ直せます。確かめ直すのは次の ${carried.redo.length} 行です（変わっていない条文の答え ${carried.answers.length} 件と式は使い回します）。`,
   ...carried.redo.map((article) => `  ${article.label} ${article.text}`),
-  "言語モデルに送るのは、この行と、保存してある対象・性質（述語）の名前と説明・規則の名前と、新しく答えた内容です。",
+  ...removedLine(carried),
+  ...(carried.redo.length === 0
+    ? ["確かめ直す行はないので、言語モデルには何も送りません。"]
+    : [
+        "言語モデルに送るのは、この行と、保存してある対象・性質（述語）の名前と説明・規則と例の状況（前提）の名前と、新しく答えた内容と、文章全体についての答えです。",
+      ]),
 ];
 
 // Only check reads changed lines alone; a reason it cannot is said, and the whole is read again.

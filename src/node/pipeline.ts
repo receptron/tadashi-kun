@@ -470,7 +470,14 @@ export const recheckStep = async (
   const formalization =
     generate === null || carried.redo.length === 0
       ? carried.formalization
-      : await formalizeChanged(carried.redo, kind, fresh, carried.formalization, generate, quiet);
+      : await formalizeChanged(
+          carried.redo,
+          kind,
+          [...carried.answers.filter((answer) => answer.articles.length === 0), ...fresh],
+          carried.formalization,
+          generate,
+          quiet,
+        );
   const { progress: __unused, formalizing: __none, ...rest } = state;
   const digest = sourceDigest(text, layout);
   return { ...rest, sourceDigest: digest, lines: lineMarks(articles), answers, formalization };

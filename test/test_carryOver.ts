@@ -87,7 +87,7 @@ describe("carryOver", () => {
       carried.answers.map((kept) => kept.questionId),
       ["q2"],
     );
-    assert.equal(carried.removed, 1);
+    assert.deepEqual(carried.removed, ["第1条"]);
   });
 
   it("drops the predicates only the dropped rules used, and keeps every example situation", () => {
@@ -140,7 +140,7 @@ describe("carryOver: lines that moved or repeat", () => {
       carried.answers.map((kept) => kept.questionId),
       ["q2"],
     );
-    assert.equal(carried.removed, 1);
+    assert.deepEqual(carried.removed, ["第1条"]);
   });
 
   it("reads a line again when an answer it shared lost its other line", () => {
@@ -168,7 +168,10 @@ describe("carryOver: lines a rule may have come from", () => {
       answers: [],
       formalization: {
         ...savedFormalization(),
-        rules: [ruleFor("rule1", "第1条", "申請する。", "Apply")],
+        rules: [
+          ruleFor("rule1", "第1条", "申請する。", "Apply"),
+          ruleFor("rule2", "第2条", "精算する。", "Allowance"),
+        ],
         assumptions: [],
         limitations: [],
       },
@@ -178,7 +181,10 @@ describe("carryOver: lines a rule may have come from", () => {
       carried.redo.map((article) => article.text),
       ["申請する。", "報告する。"],
     );
-    assert.deepEqual(carried.formalization.rules, []);
+    assert.deepEqual(
+      carried.formalization.rules.map((rule) => rule.id),
+      ["rule2"],
+    );
   });
 
   it("treats two lines with the same text as changed, since they cannot be told apart", () => {

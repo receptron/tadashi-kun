@@ -1,6 +1,6 @@
 import { splitArticles, type Article } from "./articles.js";
 import { lineDependencies, type Span } from "./lineDependencies.js";
-import { isDefinition, lineDigest, lineMarks } from "./lineMarks.js";
+import { lineDigest, lineMarks } from "./lineMarks.js";
 import type { Formalization, Rule } from "./schema.js";
 import type { Answer, LineMark } from "./state.js";
 
@@ -8,7 +8,7 @@ export type Carried = {
   answers: Answer[];
   formalization: Formalization;
   redo: Article[];
-  removed: number;
+  removed: string[];
 };
 
 export type CarryOver = { ok: true; carried: Carried } | { ok: false; reason: string };
@@ -71,8 +71,8 @@ const refuseWholeRedo = (pairing: Pairing): void => {
   if (pairing.oldToNew.size === 0) throw new Refusal("変わっていない行が一つもないため");
   if (!keptOrder(pairing)) throw new Refusal("変わっていない行の並び順が変わったため");
   const gone = unpairedOld(pairing);
-  const addedDefinition = unpairedNew(pairing).some((index) =>
-    isDefinition(pairing.lines.articles[index]?.text ?? ""),
+  const addedDefinition = unpairedNew(pairing).some(
+    (index) => pairing.lines.current[index]?.defines === true,
   );
   if (addedDefinition || gone.some((mark) => mark.defines === true))
     throw new Refusal("言葉を定める行（「〜」とは）が変わったため");
@@ -124,7 +124,7 @@ const originsOf = (pairing: Pairing, rule: Rule): Origins => {
   const matches = componentsOf(rule.source).map((component) => matchesOf(pairing, component));
   const bySource = [...new Set(matches.flat())];
   const lines = [...new Set([...oldIndexesOf(pairing, rule.article), ...bySource])];
-  const complete = matches.length <= 1 || matches.every((found) => found.length > 0);
+  const complete = matches.every((found) => found.length > 0);
   return { lines, complete, bySource };
 };
 
@@ -214,8 +214,6 @@ const spreadOverReferences = (pairing: Pairing): void => {
 type Kept = { rules: Rule[]; answers: Answer[] };
 
 const keepAll = (pairing: Pairing, saved: SavedWork, formalization: Formalization): Kept => {
-  spreadOverLabels(pairing);
-  spreadOverReferences(pairing);
   const rules = formalization.rules.flatMap((rule) => keptRule(pairing, rule) ?? []);
   const answers = saved.answers.flatMap((answer) =>
     answer.articles.length === 0 ? [answer] : (keptAnswer(pairing, answer) ?? []),
@@ -223,8 +221,17 @@ const keepAll = (pairing: Pairing, saved: SavedWork, formalization: Formalizatio
   return { rules, answers };
 };
 
+// Line-to-line spreading repeats on its own first, since it is cheap and a chain moves one step a pass.
+const spreadOverLines = (pairing: Pairing): void => {
+  const before = pairing.redo.size;
+  spreadOverLabels(pairing);
+  spreadOverReferences(pairing);
+  if (pairing.redo.size !== before) spreadOverLines(pairing);
+};
+
 // Dropping one thing can make another line be read again, so this repeats until nothing more moves.
 const settle = (pairing: Pairing, saved: SavedWork, formalization: Formalization): Kept => {
+  spreadOverLines(pairing);
   const before = pairing.redo.size;
   const kept = keepAll(pairing, saved, formalization);
   return pairing.redo.size === before ? kept : settle(pairing, saved, formalization);
@@ -232,14 +239,16 @@ const settle = (pairing: Pairing, saved: SavedWork, formalization: Formalization
 
 const LIMITATION_LABEL = /^\s*([^:：\s]+)\s*[:：]/;
 const LIMITATION_ARTICLE =
-  /^\s*(第[0-9０-９〇一二三四五六七八九十百]+条\S*?|[0-9０-９]+行目)(?=[\s:：（(、，,]|$)/;
+  /^\s*(第[0-9０-９〇一二三四五六七八九十百千]+条\S*?|[0-9０-９]+行目|\S+?（[0-9０-９]+行目）)(?=[\s:：（(、，,]|$)/;
+const LINE_LABEL = new RegExp(LIMITATION_ARTICLE.source.replace("(?=", "$(?="));
 
+// A note naming a line that is gone is dropped; one naming something else, such as 全体, is kept.
 const keptLimitation = (pairing: Pairing, limitation: string): string | null => {
   const named = LIMITATION_LABEL.exec(limitation)?.[1];
   const label = named ?? LIMITATION_ARTICLE.exec(limitation)?.[1];
   if (label === undefined) return limitation;
   const olds = oldIndexesOf(pairing, label);
-  if (olds.length === 0) return named === undefined ? null : limitation;
+  if (olds.length === 0) return named !== undefined && !LINE_LABEL.test(named) ? limitation : null;
   const next = newLabelFor(pairing, olds);
   const intact = next !== null && olds.every((index) => isKept(pairing, index));
   return intact ? limitation.replace(label, next) : null;
@@ -280,14 +289,24 @@ const startPairing = (old: LineMark[], articles: readonly Article[]): Pairing =>
   return pairing;
 };
 
+// Reading every line again, or keeping nothing, is a full restart and goes through its own checks.
+const refuseNothingKept = (pairing: Pairing, saved: SavedWork, kept: Kept): void => {
+  if (pairing.redo.size === pairing.lines.current.length)
+    throw new Refusal("確かめ直す行が全部の行になったため");
+  const hadWork = saved.answers.length > 0 || (saved.formalization?.rules.length ?? 0) > 0;
+  if (hadWork && kept.answers.length === 0 && kept.rules.length === 0)
+    throw new Refusal("使い回せる答えも規則も残らないため");
+};
+
 const carriedFrom = (pairing: Pairing, saved: SavedWork, formalization: Formalization): Carried => {
   const kept = settle(pairing, saved, formalization);
+  refuseNothingKept(pairing, saved, kept);
   const redo = [...pairing.redo].sort((a, b) => a - b);
   return {
     answers: kept.answers,
     formalization: keptFormalization(pairing, formalization, kept.rules),
     redo: redo.flatMap((index) => pairing.lines.articles[index] ?? []),
-    removed: unpairedOld(pairing).length,
+    removed: [...new Set(unpairedOld(pairing).map((mark) => mark.label))],
   };
 };
 

@@ -131,20 +131,43 @@ describe("carryOver: rules and answers spanning lines", () => {
 
 describe("carryOver: rules whose source is unclear", () => {
   it("drops a rule when part of its source cannot be found among the lines", () => {
-    const before = "第1条 申請する。\n第2条 精算する。";
+    const before = "第1条 申請する。\n第2条 精算する。\n第3条 届け出る。";
     const work = savedFor(before, []);
     const formalization: Formalization = {
       ...(work.formalization ?? assert.fail()),
       rules: [
         ruleOf({ label: "第1条", text: "申請する。\n国内は除く。" }, 0),
         ruleOf({ label: "第2条", text: "精算する。" }, 1),
+        ruleOf({ label: "第3条", text: "届け出る。" }, 2),
       ],
     };
     const carried = carriedOrFail({ ...work, formalization }, before.replace("精算", "清算"));
-    assert.deepEqual(carried.formalization.rules, []);
+    assert.deepEqual(
+      carried.formalization.rules.map((rule) => rule.id),
+      ["rule3"],
+    );
     assert.deepEqual(redoLabels(carried), ["第1条", "第2条"]);
   });
 
+  it("drops a rule whose one-line source is not among the lines", () => {
+    const before = "第1条 甲。\n第2条 乙。\n第3条 丙。";
+    const work = savedFor(before, []);
+    const formalization: Formalization = {
+      ...(work.formalization ?? assert.fail()),
+      rules: [
+        ruleOf({ label: "第1条", text: "甲。 乙。" }, 0),
+        ruleOf({ label: "第3条", text: "丙。" }, 2),
+      ],
+    };
+    const carried = carriedOrFail({ ...work, formalization }, before.replace("乙", "丁"));
+    assert.deepEqual(
+      carried.formalization.rules.map((rule) => rule.id),
+      ["rule3"],
+    );
+  });
+});
+
+describe("carryOver: rules over lines read again", () => {
   it("never keeps a rule for a line that is read again", () => {
     const before = "第1条 申請する。\n第2条 国内 申請する。\n第3条 精算する。";
     const carried = carriedOrFail(savedFor(before), "第1条 申請する。\n第3条 精算する。");
@@ -300,9 +323,9 @@ describe("carryOver over generated edits", () => {
     Array.from({ length: RUNS }).forEach(() => {
       const before = randomDraft(random);
       const after = edited(random, before);
-      const result = carryOver(savedFor(before.join("\n")), splitArticles(after.join("\n")));
-      if (!result.ok) return;
       const current = splitArticles(after.join("\n"));
+      const result = carryOver(savedFor(before.join("\n")), current);
+      if (!result.ok) return;
       const redo = new Set(redoLabels(result.carried));
       const oldTexts = new Set(splitArticles(before.join("\n")).map((article) => article.text));
       const message = `seed ${seed}\n${before.join("\n")}\n---\n${after.join("\n")}`;
@@ -318,6 +341,7 @@ describe("carryOver over generated edits", () => {
         assert.equal(redo.has(rule.article), false, message);
       });
       const redoIndexes = new Set(result.carried.redo.map((article) => current.indexOf(article)));
+      assert.equal(redoIndexes.has(-1), false, message);
       lineDependencies(current).forEach((spans, index) => {
         if (redoIndexes.has(index)) return;
         spans.forEach((span) =>
@@ -332,4 +356,78 @@ describe("carryOver over generated edits", () => {
       );
     });
   });
+});
+
+describe("carryOver: when nothing worth keeping is left", () => {
+  it("reads everything again when every line would be read again", () => {
+    const before = "第1条 申請する。\n第2条 前条に従う。";
+    const result = carryOver(savedFor(before), splitArticles(before.replace("申請", "報告")));
+    assert.deepEqual(result, { ok: false, reason: "確かめ直す行が全部の行になったため" });
+  });
+
+  it("reads everything again when no answer and no rule is left", () => {
+    const before = "第1条 表題\n第2条 申請する。\n第3条 精算する。";
+    const work = savedFor(before);
+    const formalization: Formalization = {
+      ...(work.formalization ?? assert.fail()),
+      rules: (work.formalization?.rules ?? []).filter((rule) => rule.article !== "第1条"),
+    };
+    const answers = work.answers.filter((answer) => !answer.articles.includes("第1条"));
+    const after = "第1条 表題\n第2条 報告する。\n第3条 清算する。";
+    const result = carryOver({ ...work, formalization, answers }, splitArticles(after));
+    assert.deepEqual(result, { ok: false, reason: "使い回せる答えも規則も残らないため" });
+  });
+
+  it("names the lines that are gone, so a lost clause can be noticed", () => {
+    const before = "第1条 申請する。\n第2条 精算する。\n第3条 届け出る。";
+    const carried = carriedOrFail(savedFor(before), "第1条 申請する。\n第3条 届け出る。");
+    assert.deepEqual(carried.removed, ["第2条"]);
+  });
+});
+
+describe("carryOver: definitions written over lines or mid-sentence", () => {
+  it("reads everything again when a definition ending in 以下同じ changes", () => {
+    const before = "第1条 対象者は社員をいう。以下同じ。\n第2条 対象者に支給する。";
+    const result = carryOver(savedFor(before), splitArticles(before.replace("社員", "会員")));
+    assert.equal(result.ok, false);
+  });
+
+  it("reads everything again when the second line of an open definition changes", () => {
+    const before = "第1条 「対象者」とは、\n社員とする。\n第2条 対象者に支給する。";
+    const result = carryOver(savedFor(before), splitArticles(before.replace("社員", "会員")));
+    assert.equal(result.ok, false);
+  });
+});
+
+describe("carryOver: notes about lines", () => {
+  const before = "第1条 申請する。\n1. 書面で出す。\n第2条 精算する。\n第3条 届け出る。";
+
+  const limitationsAfter = (after: string, limitations: string[]): string[] => {
+    const work = savedFor(before);
+    const formalization = { ...(work.formalization ?? assert.fail()), limitations };
+    return carriedOrFail({ ...work, formalization }, after).formalization.limitations;
+  };
+
+  it("drops a note with a colon about a line that never existed or is gone", () => {
+    const after = "第1条 申請する。\n第2条 精算する。\n第3条 届け出る。";
+    const notes = ["第9条: 未処理", "1.（2行目）: 未処理", "全体: 金額は扱わない"];
+    assert.deepEqual(limitationsAfter(after, notes), ["全体: 金額は扱わない"]);
+  });
+});
+
+describe("carryOver on a long chain of references", () => {
+  const CHAIN_LINES = 1500;
+  const CHAIN_TIMEOUT_MS = 20_000;
+
+  it(
+    "finishes, reading the whole chain again behind the changed end",
+    { timeout: CHAIN_TIMEOUT_MS },
+    () => {
+      const lines = Array.from({ length: CHAIN_LINES }, (_, index) => `次項に従う${index}。`);
+      const before = ["第1条 表題", ...lines].join("\n");
+      const after = before.replace(`次項に従う${CHAIN_LINES - 1}。`, "終わり。");
+      const carried = carriedOrFail(savedFor(before), after);
+      assert.equal(carried.redo.length, CHAIN_LINES);
+    },
+  );
 });

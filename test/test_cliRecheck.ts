@@ -159,7 +159,10 @@ describe("check on a changed text, beyond the model", SHEBANG_SKIP, () => {
       writeFileSync(source, "第2条 日帰りの出張には日当を支払わない。\n");
       const result = run(dir, "check", source, "--no-llm", "--no-lean", "--yes");
       assert.equal(result.status, 0, result.stderr);
-      assert.match(result.stdout, /確かめ直すのは次の 0 行です（消えた行 1 行/);
+      assert.match(
+        result.stdout,
+        /確かめ直すのは次の 0 行です[\s\S]*今は無い行（書き換えた行も含みます）: 第1条[\s\S]*何も送りません/,
+      );
       const saved = stateSchema.parse(JSON.parse(readFileSync(state, "utf8")));
       assert.deepEqual(
         saved.formalization?.rules.map((rule) => rule.id),
@@ -239,6 +242,54 @@ describe("check on a changed text, checked before it is saved", SHEBANG_SKIP, ()
       assert.equal(result.status, 2, result.stdout);
       assert.match(result.stderr, /論理式に問題があります/);
       assert.deepEqual(readFileSync(state), before);
+    });
+  });
+});
+
+describe("check on a changed text, what the model is given and what is kept", SHEBANG_SKIP, () => {
+  it("leaves the save as it was when Lean does not confirm the result", () => {
+    inTempDir((dir) => {
+      const { source, state } = prepare(dir);
+      writeFileSync(source, "第2条 日帰りの出張には日当を支払わない。\n");
+      const before = readFileSync(state);
+      const result = run(dir, "check", source, "--no-llm", "--yes", "--lean", process.execPath);
+      assert.equal(result.status, 2, result.stdout);
+      assert.match(result.stdout, /答えのファイルは書き換えていません/);
+      assert.deepEqual(readFileSync(state), before);
+    });
+  });
+
+  it("gives the model the answers about the whole text when it reads the changed lines", () => {
+    inTempDir((dir) => {
+      const { source, state } = prepare(dir);
+      const wholeText = { questionId: "q2", articles: [], question: "対象は？", answer: "全社員" };
+      writeFileSync(
+        state,
+        JSON.stringify({ ...savedState, answers: [...savedState.answers, wholeText] }),
+      );
+      const result = run(dir, "check", source, "--llm", "claude", "--no-lean", "--yes");
+      assert.equal(result.status, 0, result.stderr);
+      const sent = readFileSync(path.join(dir, "prompts.txt"), "utf8").split("\n----\n");
+      const reading = sent.filter(
+        (prompt) => prompt.trim() !== "" && !prompt.includes("## 怪しい箇所の候補"),
+      );
+      assert.ok(reading.length > 0 && reading.every((prompt) => prompt.includes("全社員")));
+    });
+  });
+
+  it("reads every line again from the saved answers once the saved reading is removed", () => {
+    inTempDir((dir) => {
+      const { source, state } = prepare(dir);
+      writeFileSync(source, BEFORE);
+      writeFileSync(state, JSON.stringify({ ...savedState, formalization: null }));
+      const result = run(dir, "check", source, "--llm", "claude", "--no-lean", "--yes");
+      assert.equal(result.status, 0, result.stderr);
+      const sent = readFileSync(path.join(dir, "prompts.txt"), "utf8");
+      assert.match(
+        sent,
+        /第1条 社員は出張の前に申請する。[\s\S]*第2条 日帰りの出張には日当を支払わない。/,
+      );
+      assert.doesNotMatch(sent, /## 怪しい箇所の候補/);
     });
   });
 });
