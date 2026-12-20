@@ -167,6 +167,22 @@ describe("askStep and formalizeStep on numbered items", () => {
 });
 
 describe("formalizeStep", () => {
+  it("asks again when one reading gives one description to two names", async () => {
+    const formalization = loadExample("出張規程.tadashi.json");
+    const [firstPredicate] = formalization.predicates;
+    const doubled = {
+      ...formalization,
+      predicates: [
+        ...formalization.predicates,
+        { id: "Twice", label: ` ${firstPredicate?.label ?? ""}` },
+      ],
+    };
+    const prompts: Prompt[] = [];
+    const generate = fakeGenerate({ formalizations: [doubled, formalization] }, prompts);
+    await formalizeStep(sourceText, emptyState("x"), deps({ io: fakeIo(), generate }));
+    assert.match(prompts[1]?.user ?? "", /が二つの名前に付いています/);
+  });
+
   it("tells the model the kind of document, and names the articles no rule covers", async () => {
     const formalization = loadExample("出張規程.tadashi.json");
     const partial = { ...formalization, rules: formalization.rules.slice(1) };

@@ -8,9 +8,23 @@ const ARTICLE_HEAD =
   /^(第[\s\u3000]*[0-9０-９一二三四五六七八九十百千]+[\s\u3000]*条(?:の[0-9０-９一二三四五六七八九十]+|[\s\u3000]*の[\s\u3000]*[0-9０-９一二三四五六七八九十]+(?=[\s\u3000]|$))?)[\s\u3000]*(.*)$/;
 
 const LINE_LABEL = /^[0-9]+行目$/;
-// A heading number is followed by a bracketed title, nothing, or a space and then words that can
-// open a sentence; a particle or a conjunction after it (「第1条 の一部」「第5条 及び」) is running text.
-const HEADING_END = /^(?:$|[（(]|[\s\u3000]+(?![のにをはがとでへもや、，,。及又並若]))/;
+// A number is a heading only in these plain forms: alone, before a short title, or before a space
+// and an ordinary word. Anything else is read as part of the sentence, so the number is compared.
+const SHORT_TITLE = /^[（(][^（）()第。0-9０-９]{1,20}[）)]/;
+const RUNS_ON = /^[のにをはがとでへもや、，,。及又並若第（(]/;
+const LEADING_SPACE = /^[\s\u3000]+/;
+
+const opensPlainly = (rest: string): boolean => {
+  const body = rest.replace(LEADING_SPACE, "");
+  return body === "" || !RUNS_ON.test(body);
+};
+
+const isHeadingEnd = (rest: string): boolean => {
+  const body = rest.replace(LEADING_SPACE, "");
+  const title = SHORT_TITLE.exec(body);
+  if (title !== null) return opensPlainly(body.slice(title[0].length));
+  return body === "" || (body !== rest && opensPlainly(body));
+};
 // 「1.」「1)」「(1)」「①」; 「1.5倍」 is a number, not an item.
 const ITEM_HEAD =
   /^((?:[0-9０-９]+(?:[.．](?![0-9０-９])|[)）])|[(（][0-9０-９]+[)）]|[\u2460-\u2473]))[\s\u3000]*(.+)$/;
@@ -19,7 +33,7 @@ const byArticleNumber = (line: string, index: number): Article => {
   const match = ARTICLE_HEAD.exec(line);
   if (!match) return { label: `${index + 1}行目`, text: line };
   const label = match[1].replace(/[\s\u3000]/g, "");
-  const headed = HEADING_END.test(line.slice(match[1].length));
+  const headed = isHeadingEnd(line.slice(match[1].length));
   return headed ? { label, text: match[2] } : { label, text: match[2], numberInText: true };
 };
 

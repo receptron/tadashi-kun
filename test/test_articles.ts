@@ -96,4 +96,22 @@ describe("splitArticles: a number that runs into its sentence", () => {
       ],
     );
   });
+
+  it("reads a heading only in its plain forms", () => {
+    const lines: [string, boolean][] = [
+      ["第1条", false],
+      ["第1条 社員は申請する。", false],
+      ["第1条（目的）この規程は定める。", false],
+      ["第1条 （目的）", false],
+      ["第1条（第2項を除く。）に違反した者", true],
+      ["第1条（目的）に違反した者", true],
+      ["第1条 第2項に違反した者", true],
+      ["第1条  に違反した者", true],
+      ["第1条　及び第2条", true],
+      ["第1条社員は申請する。", true],
+    ];
+    lines.forEach(([line, inText]) =>
+      assert.equal(splitArticles(line)[0]?.numberInText === true, inText, line),
+    );
+  });
 });

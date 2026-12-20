@@ -287,3 +287,47 @@ describe("carryOver: a number at the start of a sentence", () => {
     assert.deepEqual(redoOf(before, before.replace("署名する", "押印する")), ["第3条"]);
   });
 });
+
+describe("carryOver: a number before a parenthetical or a paragraph", () => {
+  const variants = [
+    "第5条（第2項を除く。）に違反した会員は退会処分とする。",
+    "第5条 第2項に違反した会員は退会処分とする。",
+    "第5条  に違反した会員は退会処分とする。",
+  ];
+  const rest =
+    "\n第9条 本規約第六条に違反した会員は退会処分としない。\n第10条 届出は書面で行う。\n第11条 署名する。";
+
+  variants.forEach((first) => {
+    it(`reads the line again when its own number changes: ${first}`, () => {
+      const before = `${first}${rest}`;
+      const after = before.replace("第5条", "第6条").replace("\n第10条 届出は書面で行う。", "");
+      assert.deepEqual(redoOf(before, after), ["第6条", "第9条"]);
+    });
+  });
+
+  it("reads everything again when the number of a defining sentence changes", () => {
+    const before = `第5条（第2項を除く。）に違反した会員を「違反者」という。${rest}`;
+    const after = before.replace("第5条", "第6条").replace("\n第10条 届出は書面で行う。", "");
+    assert.equal(redoOf(before, after), null);
+  });
+});
+
+describe("carryOver: notes on a line the text no longer has", () => {
+  it("drops every note naming a line number the old text did not have, and keeps the rest", () => {
+    const before = "第1条 申請する。\n第2条 届け出る。";
+    const work = savedFor(before);
+    const formalization = work.formalization ?? assert.fail();
+    const limitations = [
+      "第9条（期限）：未処理",
+      "第9条の金額：未処理",
+      "第9条：未処理",
+      "全体：未処理",
+    ];
+    const result = carryOver(
+      { ...work, formalization: { ...formalization, limitations } },
+      splitArticles(before.replace("第2条 届け出る。", "第9条 精算する。")),
+    );
+    assert.ok(result.ok);
+    assert.deepEqual(result.carried.formalization.limitations, ["全体：未処理"]);
+  });
+});

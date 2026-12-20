@@ -345,15 +345,14 @@ const LIMITATION_LABEL = /^\s*([^:：\s]+)\s*[:：]/;
 const LINE_HEAD =
   "第[0-9０-９〇一二三四五六七八九十百千]+条(?:の[0-9０-９一二三四五六七八九十]+)?|[0-9０-９]+行目|(?:[(（][0-9０-９]+[)）]|[^\\s（(]+?)（[0-9０-９]+行目）";
 const LIMITATION_ARTICLE = new RegExp(`^\\s*(${LINE_HEAD})`);
-const LINE_LABEL = new RegExp(`^(?:${LINE_HEAD})$`);
 
 // A note naming a line that is gone is dropped; one naming something else, such as 全体, is kept.
 const keptLimitation = (pairing: Pairing, limitation: string): string | null => {
-  const named = LIMITATION_LABEL.exec(limitation)?.[1];
-  const label = LIMITATION_ARTICLE.exec(limitation)?.[1] ?? named;
+  const prefix = LIMITATION_ARTICLE.exec(limitation)?.[1];
+  const label = prefix ?? LIMITATION_LABEL.exec(limitation)?.[1];
   if (label === undefined) return limitation;
   const olds = oldIndexesOf(pairing, label);
-  if (olds.length === 0) return named !== undefined && !LINE_LABEL.test(named) ? limitation : null;
+  if (olds.length === 0) return prefix === undefined ? limitation : null;
   const next = newLabelFor(pairing, olds);
   const intact = next !== null && olds.every((index) => isKept(pairing, index));
   return intact ? limitation.replace(label, next) : null;

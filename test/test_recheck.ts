@@ -4,11 +4,12 @@ import { splitArticles } from "../src/core/articles.js";
 import { carryOver, type Carried } from "../src/core/carryOver.js";
 import { lineMarks } from "../src/core/lineMarks.js";
 import type { Prompt } from "../src/core/prompts.js";
+import { SECTION_CHARS } from "../src/core/sections.js";
 import type { Formalization } from "../src/core/schema.js";
 import { emptyState, type QuestionList, type State } from "../src/core/state.js";
 import { NEEDS_MODEL_FOR_CHANGE, recheckStep } from "../src/node/pipeline.js";
-import { lit } from "./helpers.js";
-import { deps, fakeGenerate, fakeIo } from "./pipelineFakes.js";
+import { formalizationOf, lit, rule } from "./helpers.js";
+import { deps, fakeGenerate, fakeIo, questionFor } from "./pipelineFakes.js";
 
 const BEFORE = "第1条 社員は出張の前に申請する。\n第2条 日帰りの出張には日当を支払わない。";
 const AFTER = "第1条 社員は出張の後に届け出る。\n第2条 日帰りの出張には日当を支払わない。";
@@ -184,6 +185,42 @@ describe("recheckStep: labels on new answers", () => {
         .filter((kept) => kept.id === "rule1b")
         .map((kept) => kept.article),
       ["第1条"],
+    );
+  });
+});
+
+describe("recheckStep: labels on new answers across sections", () => {
+  it("keeps each section's new answer on that section's lines", async () => {
+    const before = [1, 2, 3]
+      .map((n) => `第${n}条 ${"あ".repeat(SECTION_CHARS - 20)}${n}。`)
+      .join("\n");
+    const after = before.replace("第1条 あ", "第1条 い").replace("第2条 あ", "第2条 い");
+    const third = splitArticles(before)[2];
+    const kept = {
+      ...rule("rule3", [], "all", [lit("P")]),
+      article: "第3条",
+      source: third?.text ?? "",
+    };
+    const reading = formalizationOf(["P"], [kept]);
+    const fresh = formalizationOf(["P"], []);
+    const state: State = {
+      ...emptyState("規程.txt"),
+      lines: lineMarks(splitArticles(before)),
+      formalization: reading,
+    };
+    const generate = fakeGenerate({
+      questionLists: [questionFor("第2条"), questionFor("第2条")],
+      formalizations: [fresh, fresh],
+    });
+    const result = await recheckStep(
+      after,
+      state,
+      carriedFor(state, after),
+      deps({ io: fakeIo(), generate }),
+    );
+    assert.deepEqual(
+      result.answers.map((answer) => answer.articles),
+      [["第1条"], ["第2条"]],
     );
   });
 });

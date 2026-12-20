@@ -136,6 +136,20 @@ describe("sectionProblems", () => {
 });
 
 describe("sectionProblems: descriptions", () => {
+  it("asks again when the first section gives one description to two names", () => {
+    const doubled = {
+      ...first,
+      predicates: [
+        { id: "P", label: "支給する" },
+        { id: "Q", label: "支給する" },
+      ],
+    };
+    assert.match(
+      sectionProblems(null, doubled).join("\n"),
+      /述語の説明「支給する」が二つの名前に付いています/,
+    );
+  });
+
   it("asks again when one section gives one description to two new names", () => {
     const doubled = second({
       predicates: [
