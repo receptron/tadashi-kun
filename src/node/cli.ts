@@ -33,6 +33,7 @@ import { splitArticles } from "../core/articles.js";
 import {
   articleListLines,
   NOTHING_SENT_MESSAGE,
+  visibleText,
   SEND_ARTICLES_QUESTION,
 } from "../core/articleList.js";
 import { findLean, locateLean, runLean } from "./lean.js";
@@ -42,7 +43,17 @@ import { replaceFile } from "./stateFile.js";
 import { createGenerator, isClaudeAvailable, type GenerateJson } from "./llm.js";
 import { askedBeforeFirstSend, isSendDeclined } from "./sendGate.js";
 import { textToRestore } from "../core/declineRestore.js";
-import { askStep, exitCodeFor, formalizeStep, verifyStep, type Deps, type Io } from "./pipeline.js";
+import {
+  askStep,
+  exitCodeFor,
+  formalizeStep,
+  NEEDS_MODEL_FOR_CHANGE,
+  recheckStep,
+  verifyStep,
+  type Deps,
+  type Io,
+} from "./pipeline.js";
+import { carryOver, type Carried } from "../core/carryOver.js";
 import { createTerminalIo } from "./terminal.js";
 import { writeError, writeOut } from "./terminalWrite.js";
 import { CANCELLED_REWRITE_EXIT_CODE, rewriteStep, type RewriteDeps } from "./rewrite.js";
@@ -240,7 +251,7 @@ const reportSourceChange = (status: SourceStatus, command: Command, state: State
   if (status !== "changed") return;
   if (command === "check")
     io.print(
-      "文章か並び方が、保存したときから変わっています。保存済みのものは前の文章についてのものなので、質問からやり直す必要があります。",
+      "文章か並び方が、保存したときから変わっています。保存済みのものは前の文章についてのものです。",
     );
   if (command === "verify" && state.formalization !== null)
     io.print(
@@ -306,6 +317,18 @@ const buildDeps = async (
   runLean: plan.verify ? createLeanRunner(values, io.print) : null,
 });
 
+const runRecheck = async (
+  run: { paths: Paths; source: SourceRead; state: State; carried: Carried },
+  deps: Deps,
+  written: Written,
+): Promise<number> => {
+  const text = requireText(run.source);
+  const rechecked = await recheckStep(text, run.state, run.carried, deps, run.source.layout);
+  const kept = withSourceFile(run.paths, rechecked);
+  await saveState(run.paths, kept, written);
+  return exitCodeFor(await verifyStep(kept, deps));
+};
+
 const runSteps = async (
   plan: StepPlan,
   paths: Paths,
@@ -359,6 +382,60 @@ const declined = async (
   return stopped(command, files.nothingSent, io);
 };
 
+const runChanged = async (
+  run: { paths: Paths; source: SourceRead; state: State; carried: Carried },
+  values: Options,
+  counted: { io: Io; choicesMade: () => number },
+  before: string | null,
+): Promise<number> => {
+  const written: Written = { text: null };
+  const plan = run.carried.redo.length > 0 ? RECHECK_PLAN : VERIFY_ONLY_PLAN;
+  const deps = await buildDeps(plan, values, counted.io, run.paths, written);
+  try {
+    return await runRecheck(run, deps, written);
+  } catch (error) {
+    if (!isSendDeclined(error)) throw error;
+    const files = { before, written, choicesMade: counted.choicesMade() };
+    return declined(
+      "check",
+      run.paths,
+      { ...files, nothingSent: NOTHING_SENT_MESSAGE },
+      counted.io,
+    );
+  }
+};
+
+const RECHECK_PLAN: StepPlan = { ask: true, formalize: true, verify: true, discards: [] };
+const VERIFY_ONLY_PLAN: StepPlan = { ask: false, formalize: false, verify: true, discards: [] };
+
+const recheckLines = (carried: Carried): string[] => [
+  `変わった条文だけを確かめ直せます。確かめ直すのは次の ${carried.redo.length} 行です（消えた行 ${carried.removed} 行。変わっていない条文の答え ${carried.answers.length} 件と式は使い回します）。`,
+  ...carried.redo.map((article) => `  ${article.label} ${article.text}`),
+];
+
+// Only check reads changed lines alone; a reason it cannot is said, and the whole is read again.
+const chooseRecheck = async (
+  command: Command,
+  status: SourceStatus,
+  state: State,
+  source: SourceRead,
+  run: { values: Options; io: Io },
+): Promise<Carried | null> => {
+  if (command !== "check" || status !== "changed" || source.text === null) return null;
+  const result = carryOver(state, splitArticles(source.text));
+  const needsModel = !result.ok || result.carried.redo.length > 0;
+  if (run.values["no-llm"] && needsModel) throw new Error(NEEDS_MODEL_FOR_CHANGE);
+  if (!result.ok) {
+    run.io.print(
+      `変わった条文だけを確かめ直すことはできません（${result.reason}）。質問からやり直す必要があります。`,
+    );
+    return null;
+  }
+  recheckLines(result.carried).forEach((line) => run.io.print(visibleText(line)));
+  const asked = "変わった条文だけを確かめ直しますか？（いいえなら、全部やり直すか確かめます）";
+  return (await run.io.confirm(asked)) ? result.carried : null;
+};
+
 const runCommand = async (
   command: Command,
   paths: Paths,
@@ -371,10 +448,13 @@ const runCommand = async (
   const { io, choicesMade } = countingChoices(terminal);
   const source = await readSource(sourcePath(paths, state));
   const status = compareSource(state.sourceDigest, source.text, source.layout);
-  const plan = planSteps(command, state, status, !values["no-llm"]);
   refuseUnreadableCheck(command, source);
   reportUnreadable(source, io);
   reportSourceChange(status, command, state, io);
+  const carried = await chooseRecheck(command, status, state, source, { values, io });
+  if (carried !== null)
+    return runChanged({ paths, source, state, carried }, values, { io, choicesMade }, before);
+  const plan = planSteps(command, state, status, !values["no-llm"]);
   refuseEarly(plan, state, source, values);
   if (!(await confirmDiscard(plan, paths, values, io)))
     return stopped(command, "やめました。保存済みのものはそのままです。", io);

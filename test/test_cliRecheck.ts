@@ -1,0 +1,171 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { describe, it } from "node:test";
+import { splitArticles } from "../src/core/articles.js";
+import { lineMarks } from "../src/core/lineMarks.js";
+import { sourceDigest } from "../src/core/sourceChange.js";
+import { STATE_VERSION, stateSchema } from "../src/core/state.js";
+import { envWith, inTempDir, SHEBANG_SKIP } from "./cliFakes.js";
+import { cli } from "./cliRun.js";
+import { lit } from "./helpers.js";
+
+const BEFORE = "第1条 社員は出張の前に申請する。\n第2条 日帰りの出張には日当を支払わない。\n";
+const AFTER = "第1条 社員は出張の後に届け出る。\n第2条 日帰りの出張には日当を支払わない。\n";
+
+const savedState = {
+  version: STATE_VERSION,
+  sourceFile: "規程.txt",
+  sourceDigest: sourceDigest(BEFORE),
+  lines: lineMarks(splitArticles(BEFORE)),
+  answers: [{ questionId: "q1", articles: ["第2条"], question: "日帰りとは？", answer: "当日中" }],
+  formalization: {
+    entity: "出張",
+    predicates: [
+      { id: "Apply", label: "申請する" },
+      { id: "DayTrip", label: "日帰りである" },
+      { id: "Allowance", label: "日当を支払う" },
+    ],
+    rules: [
+      {
+        id: "rule1",
+        article: "第1条",
+        source: "社員は出張の前に申請する。",
+        when: [],
+        then: { kind: "all", literals: [lit("Apply")] },
+      },
+      {
+        id: "rule2",
+        article: "第2条",
+        source: "日帰りの出張には日当を支払わない。",
+        when: [lit("DayTrip")],
+        then: { kind: "all", literals: [lit("Allowance", true)] },
+      },
+    ],
+    assumptions: [{ id: "asm1", description: "日帰りの出張がある", literals: [lit("DayTrip")] }],
+    limitations: [],
+  },
+};
+
+const questions = { questions: [] };
+const reading = {
+  entity: "出張",
+  predicates: [{ id: "Report", label: "届け出る" }],
+  rules: [
+    {
+      id: "rule1b",
+      article: "第1条",
+      source: "社員は出張の後に届け出る。",
+      when: [],
+      then: { kind: "all", literals: [lit("Report")] },
+    },
+  ],
+  assumptions: [],
+  limitations: [],
+};
+
+// Answers a question request or a reading request, and keeps every prompt it was sent.
+const answeringClaude = (dir: string): string => {
+  const bin = path.join(dir, "bin");
+  const replies = JSON.stringify({ questions, reading });
+  const script = [
+    "#!/usr/bin/env node",
+    'if (process.argv.includes("--version")) process.exit(0);',
+    'const fs = process.getBuiltinModule("node:fs");',
+    'const prompt = fs.readFileSync(0, "utf8");',
+    `fs.appendFileSync(${JSON.stringify(path.join(dir, "prompts.txt"))}, prompt + "\\n----\\n");`,
+    `const replies = ${replies};`,
+    'const reply = prompt.includes("## 怪しい箇所の候補") ? replies.questions : replies.reading;',
+    "process.stdout.write(JSON.stringify({ result: JSON.stringify(reply) }));",
+  ].join("\n");
+  mkdirSync(bin);
+  writeFileSync(path.join(bin, "claude"), script, { mode: 0o755 });
+  return bin;
+};
+
+const prepare = (dir: string) => {
+  const source = path.join(dir, "規程.txt");
+  const state = path.join(dir, "規程.tadashi.json");
+  writeFileSync(source, AFTER);
+  writeFileSync(state, JSON.stringify(savedState));
+  return { source, state };
+};
+
+const run = (dir: string, ...args: string[]) =>
+  spawnSync(process.execPath, ["--import", "tsx", cli, ...args], {
+    encoding: "utf8",
+    env: envWith(answeringClaude(dir)),
+  });
+
+describe("check on a changed text", SHEBANG_SKIP, () => {
+  it("rechecks only the changed lines and keeps the rest", () => {
+    inTempDir((dir) => {
+      const { source, state } = prepare(dir);
+      const result = run(dir, "check", source, "--llm", "claude", "--no-lean", "--yes");
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(result.stdout, /変わった条文だけを確かめ直せます。確かめ直すのは次の 1 行です/);
+      const prompts = readFileSync(path.join(dir, "prompts.txt"), "utf8");
+      assert.match(prompts, /出張の後に届け出る/);
+      assert.doesNotMatch(prompts, /日帰りの出張には日当を支払わない/);
+      const saved = stateSchema.parse(JSON.parse(readFileSync(state, "utf8")));
+      assert.deepEqual(
+        saved.formalization?.rules.map((rule) => rule.id),
+        ["rule2", "rule1b"],
+      );
+      assert.equal(saved.sourceDigest, sourceDigest(AFTER));
+      assert.deepEqual(saved.lines, lineMarks(splitArticles(AFTER)));
+    });
+  });
+
+  it("with --no-llm stops before touching the saved work, so CI can catch an unchecked edit", () => {
+    inTempDir((dir) => {
+      const { source, state } = prepare(dir);
+      const before = readFileSync(state, "utf8");
+      const result = run(dir, "check", source, "--no-llm", "--no-lean", "--yes");
+      assert.equal(result.status, 2);
+      assert.match(result.stderr, /変わった条文を確かめ直すには言語モデルが要ります/);
+      assert.equal(readFileSync(state, "utf8"), before);
+    });
+  });
+});
+
+describe("check on a changed text, beyond the model", SHEBANG_SKIP, () => {
+  it("with only a line removed rechecks without the model", () => {
+    inTempDir((dir) => {
+      const { source, state } = prepare(dir);
+      writeFileSync(source, "第2条 日帰りの出張には日当を支払わない。\n");
+      const result = run(dir, "check", source, "--no-llm", "--no-lean", "--yes");
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(result.stdout, /確かめ直すのは次の 0 行です（消えた行 1 行/);
+      const saved = stateSchema.parse(JSON.parse(readFileSync(state, "utf8")));
+      assert.deepEqual(
+        saved.formalization?.rules.map((rule) => rule.id),
+        ["rule2"],
+      );
+    });
+  });
+
+  it("with a changed definition says why and, with --yes, still refuses to discard", () => {
+    inTempDir((dir) => {
+      const { source, state } = prepare(dir);
+      const before = readFileSync(state, "utf8");
+      writeFileSync(source, `${AFTER}第3条 「出張」とは、会社の外で働くことをいう。\n`);
+      const result = run(dir, "check", source, "--llm", "claude", "--no-lean", "--yes");
+      assert.equal(result.status, 2);
+      assert.match(result.stdout, /変わった条文だけを確かめ直すことはできません（言葉を定める行/);
+      assert.match(result.stderr, /上書きしないよう止めました/);
+      assert.equal(readFileSync(state, "utf8"), before);
+    });
+  });
+
+  it("with no change uses the saved work without the model", () => {
+    inTempDir((dir) => {
+      const { source } = prepare(dir);
+      writeFileSync(source, BEFORE);
+      const result = run(dir, "check", source, "--no-llm", "--no-lean", "--yes");
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(result.stdout, /保存済みの論理式を使います/);
+    });
+  });
+});

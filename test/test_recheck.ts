@@ -1,0 +1,158 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { splitArticles } from "../src/core/articles.js";
+import { carryOver, type Carried } from "../src/core/carryOver.js";
+import { lineMarks } from "../src/core/lineMarks.js";
+import type { Prompt } from "../src/core/prompts.js";
+import type { Formalization } from "../src/core/schema.js";
+import { emptyState, type QuestionList, type State } from "../src/core/state.js";
+import { NEEDS_MODEL_FOR_CHANGE, recheckStep } from "../src/node/pipeline.js";
+import { lit } from "./helpers.js";
+import { deps, fakeGenerate, fakeIo } from "./pipelineFakes.js";
+
+const BEFORE = "第1条 社員は出張の前に申請する。\n第2条 日帰りの出張には日当を支払わない。";
+const AFTER = "第1条 社員は出張の後に届け出る。\n第2条 日帰りの出張には日当を支払わない。";
+
+const savedFormalization: Formalization = {
+  entity: "出張",
+  predicates: [
+    { id: "Apply", label: "申請する" },
+    { id: "DayTrip", label: "日帰りである" },
+    { id: "Allowance", label: "日当を支払う" },
+  ],
+  rules: [
+    {
+      id: "rule1",
+      article: "第1条",
+      source: "社員は出張の前に申請する。",
+      when: [],
+      then: { kind: "all", literals: [lit("Apply")] },
+    },
+    {
+      id: "rule2",
+      article: "第2条",
+      source: "日帰りの出張には日当を支払わない。",
+      when: [lit("DayTrip")],
+      then: { kind: "all", literals: [lit("Allowance", true)] },
+    },
+  ],
+  assumptions: [],
+  limitations: [],
+};
+
+const savedState = (): State => ({
+  ...emptyState("規程.txt"),
+  lines: lineMarks(splitArticles(BEFORE)),
+  answers: [{ questionId: "q1", articles: ["第2条"], question: "日帰りとは？", answer: "当日中" }],
+  formalization: savedFormalization,
+});
+
+const carriedFor = (state: State, text: string): Carried => {
+  const result = carryOver(state, splitArticles(text));
+  if (!result.ok) throw new Error(result.reason);
+  return result.carried;
+};
+
+const questions: QuestionList = {
+  questions: [
+    {
+      id: "q1",
+      articles: ["第1条"],
+      kind: "deadline",
+      question: "いつまでに届け出る？",
+      options: ["翌日", "一週間以内"],
+      reason: "期限がない",
+    },
+  ],
+};
+
+const newReading: Formalization = {
+  entity: "出張",
+  predicates: [{ id: "Report", label: "届け出る" }],
+  rules: [
+    {
+      id: "rule1b",
+      article: "第1条",
+      source: "社員は出張の後に届け出る。",
+      when: [],
+      then: { kind: "all", literals: [lit("Report")] },
+    },
+  ],
+  assumptions: [],
+  limitations: [],
+};
+
+const recheckAfterEdit = async () => {
+  const prompts: Prompt[] = [];
+  const saves: State[] = [];
+  const state = savedState();
+  const result = await recheckStep(
+    AFTER,
+    state,
+    carriedFor(state, AFTER),
+    deps({
+      io: fakeIo(),
+      generate: fakeGenerate({ questions, formalizations: [newReading] }, prompts),
+      save: async (saved) => {
+        saves.push(saved);
+      },
+    }),
+  );
+  return { prompts, saves, result };
+};
+
+describe("recheckStep", () => {
+  it("sends only the changed lines and keeps the rest of the saved work", async () => {
+    const { prompts, saves, result } = await recheckAfterEdit();
+    assert.equal(prompts.length, 2);
+    prompts.forEach((prompt) => {
+      assert.match(prompt.user, /## 変わった条文/);
+      assert.match(prompt.user, /出張の後に届け出る/);
+      assert.doesNotMatch(prompt.user, /日帰りの出張には日当を支払わない/);
+    });
+    assert.match(prompts[1]?.user ?? "", /DayTrip: 日帰りである/);
+    assert.deepEqual(
+      result.formalization?.rules.map((rule) => rule.id),
+      ["rule2", "rule1b"],
+    );
+    assert.deepEqual(
+      result.answers.map((answer) => [answer.questionId, answer.articles]),
+      [
+        ["q1", ["第2条"]],
+        ["q2", ["第1条"]],
+      ],
+    );
+    assert.deepEqual(result.lines, lineMarks(splitArticles(AFTER)));
+    assert.deepEqual(saves, [], "nothing is saved partway");
+  });
+
+  it("needs no model when only a line was removed", async () => {
+    const shorter = "第2条 日帰りの出張には日当を支払わない。";
+    const state = savedState();
+    const result = await recheckStep(shorter, state, carriedFor(state, shorter), deps({}));
+    assert.deepEqual(
+      result.formalization?.rules.map((rule) => rule.id),
+      ["rule2"],
+    );
+  });
+
+  it("refuses without a model when a line must be read again", async () => {
+    const state = savedState();
+    await assert.rejects(
+      recheckStep(AFTER, state, carriedFor(state, AFTER), deps({})),
+      new Error(NEEDS_MODEL_FOR_CHANGE),
+    );
+  });
+
+  it("leaves no half-made progress in the result", async () => {
+    const state = { ...savedState(), formalizing: undefined, progress: undefined };
+    const result = await recheckStep(
+      AFTER,
+      state,
+      carriedFor(state, AFTER),
+      deps({ generate: fakeGenerate({ questions, formalizations: [newReading] }) }),
+    );
+    assert.equal("progress" in result, false);
+    assert.equal("formalizing" in result, false);
+  });
+});

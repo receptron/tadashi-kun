@@ -412,7 +412,7 @@ describe("saved work", () => {
         );
         assert.deepEqual(Object(saved).formalization, editedFormalization());
 
-        writeFileSync(source, `${editedText}第6条 追加の条文。\n`);
+        writeFileSync(source, `${editedText}第6条 「出張」とは、会社の外で働くことをいう。\n`);
         const warned = run("", "verify", state, "--no-lean");
         assert.equal(warned.status, 1, warned.stderr);
         assert.match(warned.stdout, /注意: 文章か並び方が、論理式を作ったときから変わっています/);

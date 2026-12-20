@@ -1,6 +1,8 @@
 import { splitArticles, type Article } from "../core/articles.js";
+import type { Carried } from "../core/carryOver.js";
+import { lineMarks } from "../core/lineMarks.js";
 import { unformalizedArticles } from "../core/coverage.js";
-import { detectCandidatesByArticle, type Tokenize } from "../core/detect.js";
+import { detectCandidatesByArticle, type Candidate, type Tokenize } from "../core/detect.js";
 import { canContinue, isUnfinished, UNFINISHED_MESSAGE } from "../core/plan.js";
 import { DOCUMENT_KIND_NAMES, guessDocumentKind, type DocumentKind } from "../core/documentKind.js";
 import { describeAnalysis, describeFormalization } from "../core/explain.js";
@@ -25,6 +27,7 @@ import {
   STALE_ANSWERS_MESSAGE,
 } from "../core/sourceChange.js";
 import {
+  emptyState,
   questionListSchema,
   type Answer,
   type Progress,
@@ -208,7 +211,8 @@ export const askStep = async (
     digest,
     deps,
   );
-  const base = { ...started, sourceDigest: digest, formalization: null };
+  const lines = lineMarks(splitArticles(text));
+  const base = { ...started, sourceDigest: digest, lines, formalization: null };
   const collected = await collectQuestions(base, splitArticles(text), deps);
   announceCount(collected, deps.io);
   return finished(await askRemaining(collected, deps));
@@ -380,7 +384,95 @@ export const formalizeStep = async (
   const digest = sourceDigest(text, layout);
   const formalization = await readingOf(text, digest, state, deps.generate, deps);
   const { formalizing: __finished, ...rest } = state;
-  return { ...rest, sourceDigest: digest, formalization };
+  return { ...rest, sourceDigest: digest, lines: lineMarks(splitArticles(text)), formalization };
+};
+
+const changedTasks = (
+  redo: Article[],
+  candidatesByArticle: Candidate[][],
+  kind: DocumentKind,
+): SectionTask[] =>
+  sectionTasks(redo, candidatesByArticle, kind).map((task) => ({
+    ...task,
+    position: { ...task.position, changedOnly: true },
+  }));
+
+const askAboutChanged = async (
+  redo: Article[],
+  kind: DocumentKind,
+  generate: GenerateJson,
+  deps: Deps,
+): Promise<Answer[]> => {
+  const tasks = changedTasks(redo, detectCandidatesByArticle(redo, deps.tokenize), kind);
+  const collected = await collectByModel(emptyState(""), tasks, generate, deps);
+  announceCount(collected, deps.io);
+  return (await askRemaining(collected, deps)).answers;
+};
+
+const QUESTION_NUMBER = /^q([0-9]+)$/;
+
+// New answers are numbered after every kept one, so no two answers share a number.
+const numberedAfter = (kept: readonly Answer[], fresh: readonly Answer[]): Answer[] => {
+  const last = Math.max(
+    kept.length,
+    ...kept.map((answer) => Number(QUESTION_NUMBER.exec(answer.questionId)?.[1] ?? 0)),
+  );
+  return fresh.map((answer, index) => ({ ...answer, questionId: `q${last + index + 1}` }));
+};
+
+const formalizeChanged = (
+  redo: Article[],
+  kind: DocumentKind,
+  answers: Answer[],
+  known: Formalization,
+  generate: GenerateJson,
+  deps: Deps,
+): Promise<Formalization> => {
+  const tasks = changedTasks(redo, [], kind);
+  const routed = answersForSections(
+    tasks.map((task) => task.articles),
+    answers,
+  );
+  return tasks.reduce<Promise<Formalization>>(async (current, task) => {
+    const sofar = await current;
+    deps.io.print("");
+    deps.io.print(`変わった条文を式に直しています…（${sectionName(task)}）`);
+    const attempt = sectionAttempt(task, routed[task.position.index] ?? [], sofar, deps.io);
+    const read = await stopsIn(task, "式に直す", false, () =>
+      formalizeRound(attempt, deps, generate, [], 1),
+    );
+    return mergeFormalizations(sofar, read);
+  }, Promise.resolve(known));
+};
+
+export const NEEDS_MODEL_FOR_CHANGE =
+  "文章が、答えと論理式を保存したときから変わっています。変わった条文を確かめ直すには言語モデルが要ります（--no-llm を外して check を実行してください）";
+
+// Nothing is saved until the end, so a stop partway leaves the previous save as it was.
+export const recheckStep = async (
+  text: string,
+  state: State,
+  carried: Carried,
+  deps: Deps,
+  layout: string | null = null,
+): Promise<State> => {
+  const { generate } = deps;
+  if (generate === null && carried.redo.length > 0) throw new Error(NEEDS_MODEL_FOR_CHANGE);
+  const articles = splitArticles(text);
+  const kind = announceKind(articles, deps.io);
+  const { save: __notPartway, ...quiet } = deps;
+  const fresh =
+    generate === null || carried.redo.length === 0
+      ? []
+      : await askAboutChanged(carried.redo, kind, generate, quiet);
+  const answers = [...carried.answers, ...numberedAfter(carried.answers, fresh)];
+  const formalization =
+    generate === null || carried.redo.length === 0
+      ? carried.formalization
+      : await formalizeChanged(carried.redo, kind, fresh, carried.formalization, generate, quiet);
+  const { progress: __unused, formalizing: __none, ...rest } = state;
+  const digest = sourceDigest(text, layout);
+  return { ...rest, sourceDigest: digest, lines: lineMarks(articles), answers, formalization };
 };
 
 const printLeanVerdict = (verdict: LeanVerdict, io: Io): void => {

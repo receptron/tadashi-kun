@@ -1,3 +1,4 @@
+import { lineMarks } from "../src/core/lineMarks.js";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -306,7 +307,11 @@ describe("formalizeStep on a short document", () => {
     const result = await formalizeStep(text, example, deps({ generate, save }));
     assert.equal(prompts.length, 1);
     assert.equal(saved.length, 0);
-    assert.deepEqual(result, { ...example, sourceDigest: sourceDigest(text) });
+    assert.deepEqual(result, {
+      ...example,
+      sourceDigest: sourceDigest(text),
+      lines: lineMarks(splitArticles(text)),
+    });
     assert.equal(
       createHash("sha256").update(JSON.stringify(prompts[0])).digest("hex"),
       MAIN_FORMALIZE_SHA256,
