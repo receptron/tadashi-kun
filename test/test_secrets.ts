@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { hideSecrets, SECRET_MARK, secretsIn } from "../src/core/secrets.js";
+import { writeError } from "../src/node/terminalWrite.js";
 
 describe("secretsIn", () => {
   it("collects every credential the CLI may be given", () => {
@@ -23,6 +24,10 @@ describe("secretsIn", () => {
     ["host.example", "/v1", "frag"].forEach((part) =>
       assert.ok(!secrets.some((secret) => secret.includes(part)), part),
     );
+  });
+
+  it("also takes the query as it was written, before the URL parser encodes it", () => {
+    assert.ok(secretsIn({ OPENAI_BASE_URL: "http://h.example/v1?k=a b" }).includes("k=a b"));
   });
 
   it("ignores what is empty, too short to be a key, or not a URL", () => {
@@ -63,5 +68,27 @@ describe("hideSecrets", () => {
       assert.equal(hideSecrets(text, ["sk-secret"]), text),
     );
     assert.equal(hideSecrets("abc", []), "abc");
+  });
+});
+
+describe("writeError", () => {
+  it("hides the credentials in the environment from what it writes", () => {
+    const secret = "sk-proj-never-shown";
+    const before = process.env.OPENAI_API_KEY;
+    const write = process.stderr.write;
+    const written: string[] = [];
+    process.env.OPENAI_API_KEY = secret;
+    process.stderr.write = (chunk: string | Uint8Array): boolean => {
+      written.push(String(chunk));
+      return true;
+    };
+    try {
+      writeError(`エラー: Incorrect API key provided: ${secret}\n`);
+    } finally {
+      process.stderr.write = write;
+      if (before === undefined) delete process.env.OPENAI_API_KEY;
+      else process.env.OPENAI_API_KEY = before;
+    }
+    assert.deepEqual(written, [`エラー: Incorrect API key provided: ${SECRET_MARK}\n`]);
   });
 });

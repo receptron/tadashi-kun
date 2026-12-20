@@ -18,14 +18,11 @@ const decoded = (part: string): string => {
   }
 };
 
-const rawQuery = (value: string): string => value.split("#")[0].split("?").slice(1).join("?");
-
 const urlSecrets = (value: string): string[] => {
   if (!URL.canParse(value)) return [];
   const url = new URL(value);
-  return [url.username, url.password, url.search.slice(1)]
-    .flatMap((part) => [part, decoded(part)])
-    .concat(rawQuery(value));
+  // The parser percent-encodes these; decoding gives back what was written.
+  return [url.username, url.password, url.search.slice(1)].flatMap((part) => [part, decoded(part)]);
 };
 
 export const secretsIn = (env: Record<string, string | undefined>): string[] =>
