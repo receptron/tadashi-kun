@@ -3,6 +3,7 @@ const CREDENTIAL_VARIABLES = [
   "ANTHROPIC_AUTH_TOKEN",
   "CLAUDE_CODE_OAUTH_TOKEN",
   "OPENAI_API_KEY",
+  "CODEX_API_KEY",
 ];
 const URL_VARIABLES = ["ANTHROPIC_BASE_URL", "OPENAI_BASE_URL"];
 // The SDKs add these "Name: value" lines to every request, so any of them may be a credential.
@@ -65,11 +66,13 @@ const urlSecrets = (value: string): string[] => {
   ];
 };
 
+// The whole value, and what follows a scheme ("Bearer <token>"), which a server may echo alone.
 const headerSecrets = (value: string): string[] =>
   value
     .split("\n")
     .filter((line) => line.includes(":"))
     .map((line) => line.slice(line.indexOf(":") + 1).trim())
+    .flatMap((header) => [header, header.replace(/^\S+\s+/, "")])
     .filter((header) => header.length >= MIN_CREDENTIAL_LENGTH);
 
 // Each secret as its decoded text; hideSecrets finds it however it was encoded.
@@ -104,7 +107,13 @@ const secretPattern = (secret: string): RegExp =>
   new RegExp([...secret].map((character) => `(?:${characterPattern(character)})`).join(""), "g");
 
 // Longest first, so a key that contains another secret is hidden whole.
-export const hideSecrets = (text: string, secrets: string[]): string =>
-  [...secrets]
-    .sort((left, right) => right.length - left.length)
-    .reduce((hidden, secret) => hidden.replace(secretPattern(secret), SECRET_MARK), text);
+// A pattern too large to build (a very long secret) must not print the text, or the pattern, instead.
+export const hideSecrets = (text: string, secrets: string[]): string => {
+  try {
+    return [...secrets]
+      .sort((left, right) => right.length - left.length)
+      .reduce((hidden, secret) => hidden.replace(secretPattern(secret), SECRET_MARK), text);
+  } catch {
+    return SECRET_MARK;
+  }
+};

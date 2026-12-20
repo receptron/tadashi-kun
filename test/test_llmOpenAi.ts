@@ -392,3 +392,40 @@ describe("createOpenAiGenerator, with the SDK's own logging on", () => {
     );
   });
 });
+
+describe("createOpenAiGenerator, given an env of its own", () => {
+  it("sends none of the headers, organization or project that process.env holds", async () => {
+    const names = ["OPENAI_CUSTOM_HEADERS", "OPENAI_ORG_ID", "OPENAI_PROJECT_ID"];
+    const saved = names.map((name): [string, string | undefined] => [name, process.env[name]]);
+    process.env.OPENAI_CUSTOM_HEADERS = "X-Gateway-Key: dummy-ambient-key";
+    process.env.OPENAI_ORG_ID = "org-ambient";
+    process.env.OPENAI_PROJECT_ID = "proj-ambient";
+    const headers: Headers[] = [];
+    const fetch: typeof globalThis.fetch = async (_input, init) => {
+      headers.push(new Headers(init?.headers));
+      return new Response(JSON.stringify(textReply(GOOD)), {
+        headers: { "content-type": "application/json" },
+      });
+    };
+    try {
+      await createOpenAiGenerator("m-1", { env: KEY, fetch })(schema, PROMPT);
+      await createOpenAiGenerator("m-1", {
+        env: {
+          ...KEY,
+          OPENAI_CUSTOM_HEADERS: "X-Gateway-Key: given-key",
+          OPENAI_ORG_ID: "org-given",
+        },
+        fetch,
+      })(schema, PROMPT);
+    } finally {
+      saved.forEach(([name, value]) => restore(name, value));
+    }
+    const [ownEnv, withHeaders] = headers;
+    ["x-gateway-key", "openai-organization", "openai-project"].forEach((name) =>
+      assert.equal(ownEnv?.get(name), null, name),
+    );
+    assert.equal(withHeaders?.get("x-gateway-key"), "given-key");
+    assert.equal(withHeaders?.get("openai-organization"), "org-given");
+    assert.equal(withHeaders?.get("authorization"), `Bearer ${KEY.OPENAI_API_KEY}`);
+  });
+});

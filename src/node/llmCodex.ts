@@ -10,6 +10,7 @@ import type { Prompt } from "../core/prompts.js";
 import { sentences } from "../core/sentences.js";
 import { answerWithRetry, commandPrompt } from "./commandAnswer.js";
 import { runCommand } from "./commandRun.js";
+import { withAbsoluteSearchPath } from "../core/searchPath.js";
 import { removeOnExit } from "./exitCleanup.js";
 import type { GenerateJson } from "./llm.js";
 
@@ -54,6 +55,7 @@ const runCodex = async (folder: string, input: string, model: string | null): Pr
     shell: IS_WINDOWS,
     timeout_ms: CODEX_TIMEOUT_MS,
     cwd: folder,
+    env: withAbsoluteSearchPath(process.env, path.delimiter, (entry) => path.resolve(entry)),
   });
   if (!outcome.ok) throw codexFailure(commandFailureText(outcome.failure));
 };

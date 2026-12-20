@@ -120,6 +120,8 @@ describe("createCodexGenerator, when the answer does not fit", SHEBANG_SKIP, () 
       const calls = callsIn(dir);
       assert.equal(calls.length, 2);
       assert.match(calls[1]?.input ?? "", /前回の答えは次の理由で受け付けられませんでした/);
+      assert.match(calls[1]?.input ?? "", /expected number, received string\n\s+→ at answer/);
+      assert.doesNotMatch(calls[0]?.input ?? "", /expected number/);
     });
   });
 
@@ -170,5 +172,26 @@ describe("createGenerator", () => {
         /--model の名前に使えない文字があります/,
       ),
     );
+  });
+});
+
+describe("createCodexGenerator, found through a relative PATH entry", SHEBANG_SKIP, () => {
+  it("runs the same codex it found, though it runs in another folder", async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "tadashi-codex-test-"));
+    const before = { cwd: process.cwd(), path: process.env.PATH };
+    fakeCodex(dir, [GOOD]);
+    process.chdir(dir);
+    process.env.PATH = `bin${path.delimiter}${before.path ?? ""}`;
+    try {
+      assert.deepEqual(await createGenerator("codex", "m-2")(schema, PROMPT), {
+        answer: 7,
+        note: "ok",
+      });
+      assert.equal(callsIn(dir).length, 1);
+    } finally {
+      process.chdir(before.cwd);
+      process.env.PATH = before.path;
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

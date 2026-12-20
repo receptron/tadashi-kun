@@ -17,6 +17,7 @@ import { sentences } from "../core/sentences.js";
 import type { GenerateJson } from "./llm.js";
 import { classifyOpenAiError } from "./openAiErrors.js";
 import { sdkLoggerFor } from "./sdkLogger.js";
+import { givenOrNone, openAiHeaders } from "../core/openAiHeaders.js";
 
 export const DEFAULT_OPENAI_MODEL = "gpt-6.3-astra";
 // Reasoning tokens count against this limit, so it is larger than the Claude one.
@@ -97,8 +98,13 @@ export const createOpenAiGenerator = (model: string, options: OpenAiOptions): Ge
   const client = new OpenAI({
     apiKey,
     baseURL: baseUrl.kind === "given" ? baseUrl.url : OPENAI_BASE_URL,
-    // The SDK lets OPENAI_CUSTOM_HEADERS in process.env replace the key it was given.
-    defaultHeaders: { Authorization: `Bearer ${apiKey}` },
+    defaultHeaders: openAiHeaders(
+      process.env.OPENAI_CUSTOM_HEADERS,
+      options.env.OPENAI_CUSTOM_HEADERS,
+      apiKey,
+    ),
+    organization: givenOrNone(options.env.OPENAI_ORG_ID),
+    project: givenOrNone(options.env.OPENAI_PROJECT_ID),
     timeout: API_TIMEOUT_MS,
     logger: sdkLoggerFor(options.env),
     ...(options.fetch ? { fetch: options.fetch } : {}),

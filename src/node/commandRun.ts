@@ -8,6 +8,7 @@ export type CommandRun = {
   shell: boolean;
   timeout_ms: number;
   cwd?: string;
+  env?: Record<string, string | undefined>;
 };
 
 export type CommandOutcome = { ok: true; stdout: string } | { ok: false; failure: CommandFailure };
@@ -39,7 +40,12 @@ export const afterTimeout = (
 export const runCommand = (run: CommandRun): Promise<CommandOutcome> =>
   new Promise((resolve) => {
     const signal = AbortSignal.timeout(run.timeout_ms);
-    const child = spawn(run.command, run.args, { cwd: run.cwd, shell: run.shell, signal });
+    const child = spawn(run.command, run.args, {
+      cwd: run.cwd,
+      env: run.env,
+      shell: run.shell,
+      signal,
+    });
     const timedOut: CommandOutcome = {
       ok: false,
       failure: { kind: "timed-out", timeout_ms: run.timeout_ms },

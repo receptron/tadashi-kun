@@ -95,6 +95,11 @@ const withGrandchild = async (
   const childScript = `require("fs").writeFileSync(${JSON.stringify(pidFile)},String(${grandchild}.pid));setTimeout(()=>{},${LONG_MS})`;
   try {
     await use(childScript);
+    // Otherwise a child that never started one times out the same way, and the test proves nothing.
+    assert.ok(
+      isAlive(recordedPid(pidFile) ?? assert.fail("no grandchild started")),
+      "grandchild gone",
+    );
   } finally {
     killRecorded(pidFile);
     rmSync(dir, { recursive: true, force: true });

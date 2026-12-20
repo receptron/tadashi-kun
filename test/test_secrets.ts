@@ -27,6 +27,26 @@ describe("secretsIn", () => {
 });
 
 describe("secretsIn, from what the SDKs read beside the keys", () => {
+  it("takes the Codex key, and a bearer token alone as well as with its scheme", () => {
+    assert.deepEqual(secretsIn({ CODEX_API_KEY: "codex-key-1" }), ["codex-key-1"]);
+    assert.equal(
+      hideSecrets(
+        "dummy-ambient-key",
+        secretsIn({ ANTHROPIC_CUSTOM_HEADERS: "Authorization: Bearer dummy-ambient-key" }),
+      ),
+      SECRET_MARK,
+    );
+  });
+
+  it("hides the whole text, and throws nothing, when a secret is too long to look for", () => {
+    const huge = "Q".repeat(8192);
+    assert.equal(hideSecrets(`hello ${huge}`, [huge]), SECRET_MARK);
+    assert.equal(
+      hideSecrets("hello", secretsIn({ OPENAI_CUSTOM_HEADERS: `X-Key: ${huge}` })),
+      SECRET_MARK,
+    );
+  });
+
   it("takes custom header values long enough to be keys", () => {
     assert.deepEqual(
       secretsIn({
@@ -36,6 +56,7 @@ describe("secretsIn, from what the SDKs read beside the keys", () => {
     );
     assert.deepEqual(secretsIn({ ANTHROPIC_CUSTOM_HEADERS: "Authorization: Bearer tok-12345" }), [
       "Bearer tok-12345",
+      "tok-12345",
     ]);
   });
 
