@@ -24,7 +24,29 @@ describe("secretsIn", () => {
       assert.ok(!secrets.some((secret) => secret.includes(part)), part),
     );
   });
+});
 
+describe("secretsIn, from what the SDKs read beside the keys", () => {
+  it("takes custom header values long enough to be keys", () => {
+    assert.deepEqual(
+      secretsIn({
+        OPENAI_CUSTOM_HEADERS: "X-Gateway-Key: dummy-ambient-key\nX-Short: 1\nno colon",
+      }),
+      ["dummy-ambient-key"],
+    );
+    assert.deepEqual(secretsIn({ ANTHROPIC_CUSTOM_HEADERS: "Authorization: Bearer tok-12345" }), [
+      "Bearer tok-12345",
+    ]);
+  });
+
+  it("also takes the query as the URL parser reads it", () => {
+    assert.ok(
+      secretsIn({ OPENAI_BASE_URL: "https://h.example/v1?a=MY\nFAKEKEY" }).includes("a=MYFAKEKEY"),
+    );
+  });
+});
+
+describe("secretsIn, from a base URL's query", () => {
   it("takes each query value decoded, whether it was written encoded or not", () => {
     [
       "http://h.example/v1?k=a b",
@@ -197,22 +219,20 @@ describe("writeOut", () => {
 });
 
 describe("sdkLoggerFor", () => {
-  it("hides the credentials of the env it was made with, which process.env may not hold", () => {
-    const env = {
-      OPENAI_API_KEY: "sk-only-given",
-      OPENAI_BASE_URL: "https://h.example/v1?k=CUSTOM_FAKE",
-    };
+  it("writes the message alone, never the details passed beside it", () => {
     const written = capturingStderr(() =>
-      sdkLoggerFor(env).debug(
-        "post %s with %s",
-        "https://h.example/v1/responses?k=CUSTOM_FAKE",
-        "sk-only-given",
-      ),
+      sdkLoggerFor({}).debug("[log_1] sending request", {
+        headers: { "x-gateway-key": "dummy-ambient-key" },
+      }),
     );
-    assert.equal(written.length, 1);
-    ["CUSTOM_FAKE", "sk-only-given"].forEach((part) =>
-      assert.ok(!written[0]?.includes(part), written[0]),
-    );
-    assert.ok(written[0]?.startsWith("post https://h.example/v1/responses?"), written[0]);
+    assert.deepEqual(written, ["[log_1] sending request\n"]);
+  });
+
+  it("keeps hiding what the client was made with after the env changes", () => {
+    const env: Record<string, string | undefined> = { OPENAI_API_KEY: "sk-only-given" };
+    const logger = sdkLoggerFor(env);
+    delete env.OPENAI_API_KEY;
+    const written = capturingStderr(() => logger.info("post https://h.example/sk-only-given/v1"));
+    assert.ok(!written[0]?.includes("sk-only-given"), written[0]);
   });
 });

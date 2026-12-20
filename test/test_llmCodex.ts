@@ -127,6 +127,7 @@ describe("createCodexGenerator, when the answer does not fit", SHEBANG_SKIP, () 
     await withCodex(["no json", "still none"], async (dir, run) => {
       await assert.rejects(run, /codex コマンドの答えを決まった形として読めませんでした/);
       assert.equal(callsIn(dir).length, 2);
+      callsIn(dir).forEach((call) => assert.equal(existsSync(call.cwd), false, call.cwd));
     });
   });
 
@@ -153,6 +154,7 @@ describe("createCodexGenerator, when the answer does not fit", SHEBANG_SKIP, () 
           /codex コマンドが終了値 4 で終わりました: codex said no.*codex login/,
         );
         assert.equal(callsIn(dir).length, 1);
+        assert.equal(existsSync(callsIn(dir)[0]?.cwd ?? ""), false);
       },
       4,
     );

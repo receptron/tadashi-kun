@@ -1,21 +1,13 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import {
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { childEnv, cli } from "./cliRun.js";
+import { isAlive, killRecorded, recordedPid } from "./processes.js";
 
 const LONG_MS = 60 * 1000;
 const POLL_MS = 50;
@@ -36,6 +28,8 @@ const hangingCodex = (dir: string, startedFile: string): string => {
     "#!/usr/bin/env node",
     // The CLI also runs codex once to see that it is there; only the answering run hangs.
     'if (process.argv[2] !== "exec") process.exit(0);',
+    // A command that does not stop when asked; it must be stopped all the same.
+    'process.on("SIGTERM", () => {});',
     `process.getBuiltinModule("node:fs").writeFileSync(${JSON.stringify(startedFile)}, String(process.pid));`,
     `setTimeout(() => {}, ${LONG_MS});`,
   ].join("\n");
@@ -44,19 +38,10 @@ const hangingCodex = (dir: string, startedFile: string): string => {
 };
 
 const waitFor = async (file: string, waited_ms = 0): Promise<void> => {
-  if (existsSync(file)) return;
+  if (recordedPid(file) !== null) return;
   if (waited_ms > WAIT_LIMIT_MS) throw new Error(`${file} never appeared`);
   await sleep(POLL_MS);
   await waitFor(file, waited_ms + POLL_MS);
-};
-
-const isAlive = (pid: number): boolean => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
 };
 
 // The codex the CLI started must stop with it, not run on alone.
@@ -65,14 +50,6 @@ const waitUntilGone = async (pid: number, waited_ms = 0): Promise<void> => {
   if (waited_ms > WAIT_LIMIT_MS) assert.fail(`codex (pid ${pid}) is still running`);
   await sleep(POLL_MS);
   await waitUntilGone(pid, waited_ms + POLL_MS);
-};
-
-const killRecorded = (pidFile: string): void => {
-  try {
-    process.kill(Number(readFileSync(pidFile, "utf8")), "SIGKILL");
-  } catch {
-    // Already gone, or never started.
-  }
 };
 
 const SKIP = {
@@ -116,7 +93,7 @@ describe("the CLI, stopped by a signal while Codex is answering", SKIP, () => {
           readdirSync(tmp).filter((name) => name.startsWith("tadashi-codex-")),
           [],
         );
-        await waitUntilGone(Number(readFileSync(started, "utf8")));
+        await waitUntilGone(recordedPid(started) ?? assert.fail("no codex pid"));
       } finally {
         killRecorded(started);
         rmSync(dir, { recursive: true, force: true });

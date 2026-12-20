@@ -45,8 +45,9 @@ export const runCommand = (run: CommandRun): Promise<CommandOutcome> =>
       failure: { kind: "timed-out", timeout_ms: run.timeout_ms },
     };
     // If this process ends first (a signal, Ctrl+C, any exit), the command must not run on alone.
+    // Nothing can be waited for while exiting, so it is not asked but killed.
     const stopChild = (): void => {
-      child.kill("SIGTERM");
+      child.kill("SIGKILL");
     };
     process.on("exit", stopChild);
     // Our ends of the pipes would otherwise keep this process from exiting.

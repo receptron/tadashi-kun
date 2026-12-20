@@ -11,7 +11,7 @@ import { classifyApiError } from "./apiErrors.js";
 import { commandFailureText } from "../core/commandFailure.js";
 import { runCommand } from "./commandRun.js";
 import { runQuietly } from "./quietRun.js";
-import { SDK_LOGGER } from "./sdkLogger.js";
+import { sdkLoggerFor } from "./sdkLogger.js";
 import { answerWithRetry, commandPrompt } from "./commandAnswer.js";
 import { createCodexGenerator } from "./llmCodex.js";
 import { createOpenAiGenerator, DEFAULT_OPENAI_MODEL } from "./llmOpenAi.js";
@@ -57,7 +57,7 @@ const parseRequest = <Schema extends z.ZodType>(model: string, schema: Schema, p
   }) satisfies MessageCreateParamsNonStreaming;
 
 export const createApiGenerator = (model: string): GenerateJson => {
-  const client = new Anthropic({ timeout: API_TIMEOUT_MS, logger: SDK_LOGGER });
+  const client = new Anthropic({ timeout: API_TIMEOUT_MS, logger: sdkLoggerFor(process.env) });
   return async (schema, prompt) => {
     const response = await explainingFailure(model, () =>
       client.beta.messages.parse(parseRequest(model, schema, prompt)),

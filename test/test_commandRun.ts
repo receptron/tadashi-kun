@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -7,6 +7,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { commandFailureText } from "../src/core/commandFailure.js";
 import { afterTimeout, runCommand, type CommandRun } from "../src/node/commandRun.js";
+import { isAlive, killRecorded, recordedPid } from "./processes.js";
 
 const SHORT_MS = 300;
 const LONG_MS = 60 * 1000;
@@ -23,15 +24,6 @@ const node = (script: string, change: Partial<CommandRun> = {}): Promise<unknown
     timeout_ms: LONG_MS,
     ...change,
   });
-
-const isAlive = (pid: number): boolean => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-};
 
 describe("runCommand", () => {
   it("returns what the command printed, after giving it the input", async () => {
@@ -86,7 +78,7 @@ describe("runCommand", () => {
         ok: false,
         failure: { kind: "timed-out", timeout_ms: SHORT_MS },
       });
-      assert.equal(isAlive(Number(readFileSync(pidFile, "utf8"))), false);
+      assert.equal(isAlive(recordedPid(pidFile) ?? assert.fail("no pid recorded")), false);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -104,11 +96,7 @@ const withGrandchild = async (
   try {
     await use(childScript);
   } finally {
-    try {
-      process.kill(Number(readFileSync(pidFile, "utf8")), "SIGKILL");
-    } catch {
-      // Already gone, or never started.
-    }
+    killRecorded(pidFile);
     rmSync(dir, { recursive: true, force: true });
   }
 };

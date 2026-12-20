@@ -5,6 +5,8 @@ const CREDENTIAL_VARIABLES = [
   "OPENAI_API_KEY",
 ];
 const URL_VARIABLES = ["ANTHROPIC_BASE_URL", "OPENAI_BASE_URL"];
+// The SDKs add these "Name: value" lines to every request, so any of them may be a credential.
+const HEADER_VARIABLES = ["ANTHROPIC_CUSTOM_HEADERS", "OPENAI_CUSTOM_HEADERS"];
 // A lone query value, password or bare query name shorter than this ("2", "v1", "a") would hide
 // ordinary words too; the "name=value" pair and "user:password@" are hidden whatever their length.
 const MIN_LONE_PART_LENGTH = 4;
@@ -48,16 +50,27 @@ const userInfoSecrets = (url: URL): string[] => {
   );
 };
 
+// The query as written, and as the URL parser reads it (which drops a pasted line break, say).
 const urlSecrets = (value: string): string[] => {
   if (!URL.canParse(value)) return [];
+  const url = new URL(value);
   return [
-    ...userInfoSecrets(new URL(value)),
-    ...writtenQuery(value)
-      .split("&")
-      .filter((pair) => pair.length > 0)
-      .flatMap(queryPairSecrets),
+    ...userInfoSecrets(url),
+    ...[writtenQuery(value), url.search.slice(1)].flatMap((query) =>
+      query
+        .split("&")
+        .filter((pair) => pair.length > 0)
+        .flatMap(queryPairSecrets),
+    ),
   ];
 };
+
+const headerSecrets = (value: string): string[] =>
+  value
+    .split("\n")
+    .filter((line) => line.includes(":"))
+    .map((line) => line.slice(line.indexOf(":") + 1).trim())
+    .filter((header) => header.length >= MIN_CREDENTIAL_LENGTH);
 
 // Each secret as its decoded text; hideSecrets finds it however it was encoded.
 export const secretsIn = (env: Record<string, string | undefined>): string[] => [
@@ -67,6 +80,7 @@ export const secretsIn = (env: Record<string, string | undefined>): string[] => 
         (value) => value.length >= MIN_CREDENTIAL_LENGTH,
       ),
       ...URL_VARIABLES.flatMap((name) => urlSecrets((env[name] ?? "").trim())),
+      ...HEADER_VARIABLES.flatMap((name) => headerSecrets(env[name] ?? "")),
     ].filter((secret) => secret.length > 0),
   ),
 ];

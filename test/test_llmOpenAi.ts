@@ -358,3 +358,37 @@ describe("createOpenAiGenerator, with a body that never finishes", () => {
     },
   );
 });
+
+describe("createOpenAiGenerator, with the SDK's own logging on", () => {
+  it("shows no query, header or key, even when the env changes after the client is made", async () => {
+    const saved = ["OPENAI_LOG", "OPENAI_CUSTOM_HEADERS"].map(
+      (name): [string, string | undefined] => [name, process.env[name]],
+    );
+    process.env.OPENAI_LOG = "debug";
+    process.env.OPENAI_CUSTOM_HEADERS = "X-Gateway-Key: dummy-ambient-key";
+    const write = process.stderr.write;
+    const written: string[] = [];
+    process.stderr.write = (chunk: string | Uint8Array): boolean => {
+      written.push(String(chunk));
+      return true;
+    };
+    try {
+      const env: Record<string, string | undefined> = {
+        ...KEY,
+        OPENAI_BASE_URL: "https://example.invalid/v1?a=MY\nFAKEKEY&k=DUMMYTOKEN",
+      };
+      const { fetch } = fakeFetch(textReply(GOOD));
+      const run = createOpenAiGenerator("m-1", { env, fetch });
+      delete env.OPENAI_BASE_URL;
+      await run(schema, PROMPT);
+    } finally {
+      process.stderr.write = write;
+      saved.forEach(([name, value]) => restore(name, value));
+    }
+    const text = written.join("");
+    assert.match(text, /example\.invalid\/v1\/responses/);
+    ["MYFAKEKEY", "FAKEKEY", "DUMMYTOKEN", "dummy-ambient-key", "sk-test"].forEach((part) =>
+      assert.ok(!text.includes(part), `${part} in ${text}`),
+    );
+  });
+});
