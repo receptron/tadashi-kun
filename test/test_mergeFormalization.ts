@@ -99,6 +99,19 @@ describe("sectionProblems", () => {
     );
   });
 
+  it("asks again when one section gives one description to two new names", () => {
+    const doubled = second({
+      predicates: [
+        { id: "R", label: "支給する" },
+        { id: "Pay", label: "支給する " },
+      ],
+    });
+    assert.match(
+      sectionProblems(first, doubled).join("\n"),
+      /述語の説明「支給する」が二つの名前に付いています/,
+    );
+  });
+
   it("checks the first section on its own", () => {
     assert.deepEqual(sectionProblems(null, first), []);
     assert.match(sectionProblems(null, second()).join("\n"), /述語「P」が predicates にありません/);
