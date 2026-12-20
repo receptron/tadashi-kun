@@ -392,6 +392,13 @@ describe("carryOver: definitions written over lines or mid-sentence", () => {
     assert.equal(result.ok, false);
   });
 
+  it("reads everything again when a line naming a term with 以下「…」 changes", () => {
+    const before =
+      "第1条 会員制の仕組み（以下「本サービス」）を提供する。\n第2条 本サービスは無料とする。";
+    const result = carryOver(savedFor(before), splitArticles(before.replace("会員制", "有料")));
+    assert.equal(result.ok, false);
+  });
+
   it("reads everything again when the second line of an open definition changes", () => {
     const before = "第1条 「対象者」とは、\n社員とする。\n第2条 対象者に支給する。";
     const result = carryOver(savedFor(before), splitArticles(before.replace("社員", "会員")));
