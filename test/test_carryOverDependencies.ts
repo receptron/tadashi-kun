@@ -127,7 +127,9 @@ describe("carryOver: rules and answers spanning lines", () => {
     );
     assert.deepEqual(redoLabels(carried), ["第1条"]);
   });
+});
 
+describe("carryOver: rules whose source is unclear", () => {
   it("drops a rule when part of its source cannot be found among the lines", () => {
     const before = "第1条 申請する。\n第2条 精算する。";
     const work = savedFor(before, []);
