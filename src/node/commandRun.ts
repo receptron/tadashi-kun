@@ -35,10 +35,9 @@ export const runCommand = (run: CommandRun): Promise<CommandOutcome> =>
       ok: false,
       failure: { kind: "timed-out", timeout_ms: run.timeout_ms },
     };
-    // Our ends of the pipes and the child itself would otherwise keep this process from exiting.
+    // Our ends of the pipes would otherwise keep this process from exiting.
     const letGo = (): void => {
       [child.stdin, child.stdout, child.stderr].forEach((stream) => stream.destroy());
-      child.unref();
       resolve(timedOut);
     };
     afterTimeout(signal, () => child.kill("SIGKILL"), letGo);
