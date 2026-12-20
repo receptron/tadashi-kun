@@ -118,7 +118,7 @@ describe("carryOver: lines that moved or repeat", () => {
         limitations: ["3行目: 式にしない"],
       },
     });
-    const carried = carriedOrFail(work, `目的\n${text}`);
+    const carried = carriedOrFail(work, `目的を定める。\n${text}`);
     assert.deepEqual(
       carried.redo.map((article) => article.label),
       ["1行目"],
@@ -214,13 +214,19 @@ describe("carryOver: reading the whole document again", () => {
   it("reads the whole document again when a definition line changed", () => {
     const text = `「出張」とは、会社の外で働くことをいう。\n${BEFORE}`;
     const edited = text.replace("会社の外", "遠く");
-    assert.match(reasonOf(saved(text), edited), /言葉を定める行/);
+    assert.match(reasonOf(saved(text), edited), /言葉を定めたり範囲を決めたりする文/);
   });
 
   it("reads the whole document again when a definition line is added or removed", () => {
     const definition = "「日当」とは、出張の手当をいう。";
-    assert.match(reasonOf(saved(), `${definition}\n${BEFORE}`), /言葉を定める行/);
-    assert.match(reasonOf(saved(`${definition}\n${BEFORE}`), BEFORE), /言葉を定める行/);
+    assert.match(
+      reasonOf(saved(), `${definition}\n${BEFORE}`),
+      /言葉を定めたり範囲を決めたりする文/,
+    );
+    assert.match(
+      reasonOf(saved(`${definition}\n${BEFORE}`), BEFORE),
+      /言葉を定めたり範囲を決めたりする文/,
+    );
   });
 
   it("reads the whole document again when no line text changed", () => {

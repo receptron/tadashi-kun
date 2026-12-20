@@ -73,19 +73,24 @@ const refuseWholeRedo = (pairing: Pairing): void => {
   if (sameDigests(pairing.lines)) throw new Refusal("行の文は変わらず、並び方だけが変わったため");
   if (pairing.oldToNew.size === 0) throw new Refusal("変わっていない行が一つもないため");
   if (!keptOrder(pairing)) throw new Refusal("変わっていない行の並び順が変わったため");
-  const gone = unpairedOld(pairing);
-  const addedDefinition = unpairedNew(pairing).some(
-    (index) => pairing.lines.current[index]?.defines === true,
+};
+
+// Checked once the redo set is settled, so a definition reached through its sentence counts too.
+const refuseChangedDefinition = (pairing: Pairing): void => {
+  const reread = [...pairing.redo].some((index) => pairing.lines.current[index]?.defines === true);
+  const lost = pairing.lines.old.some(
+    (mark, index) => mark.defines === true && !isKept(pairing, index),
   );
-  if (addedDefinition || gone.some((mark) => mark.defines === true))
-    throw new Refusal("言葉を定める行（「〜」とは）が変わったため");
+  if (reread || lost) throw new Refusal("言葉を定めたり範囲を決めたりする文が変わったため");
 };
 
 const indexBy = (marks: readonly LineMark[], key: (mark: LineMark) => string) =>
-  marks.reduce(
-    (byKey, mark, index) => byKey.set(key(mark), [...(byKey.get(key(mark)) ?? []), index]),
-    new Map<string, number[]>(),
-  );
+  marks.reduce((byKey, mark, index) => {
+    const found = byKey.get(key(mark));
+    if (found === undefined) byKey.set(key(mark), [index]);
+    else found.push(index);
+    return byKey;
+  }, new Map<string, number[]>());
 
 const oldIndexesOf = (pairing: Pairing, label: string): number[] =>
   pairing.oldByLabel.get(label.trim()) ?? [];
@@ -154,10 +159,20 @@ const relabeled = (pairing: Pairing, rule: Rule, origins: Origins): Rule | null 
   return article === null ? null : { ...rule, article };
 };
 
+// Nothing may be added between the lines a rule's source spans, or the rule may no longer say it.
+const keptTogether = (pairing: Pairing, oldIndexes: readonly number[]): boolean => {
+  const sorted = [...oldIndexes].sort((a, b) => a - b);
+  const first = sorted[0] ?? 0;
+  const start = pairing.oldToNew.get(first) ?? -1;
+  return sorted.every((index) => pairing.oldToNew.get(index) === start + (index - first));
+};
+
 // A rule survives only when every line it came from survives and its label still names one place.
 const keptRule = (pairing: Pairing, rule: Rule): Rule | null => {
   const origins = originsOf(pairing, rule);
-  const intact = origins.lines.every((index) => isKept(pairing, index));
+  const intact =
+    origins.lines.every((index) => isKept(pairing, index)) &&
+    keptTogether(pairing, origins.bySource);
   const kept = intact ? relabeled(pairing, rule, origins) : null;
   if (kept === null) redoOld(pairing, origins.lines);
   return kept;
@@ -185,10 +200,7 @@ const keptAnswer = (pairing: Pairing, answer: Answer): Answer | null => {
 };
 
 const linesByLabel = (pairing: Pairing): Map<string, number[]> =>
-  pairing.lines.current.reduce(
-    (byLabel, mark, index) => byLabel.set(mark.label, [...(byLabel.get(mark.label) ?? []), index]),
-    new Map<string, number[]>(),
-  );
+  indexBy(pairing.lines.current, (mark) => mark.label);
 
 // Lines sharing a label are asked about and answered together, so they are read again together.
 const spreadOverLabels = (pairing: Pairing): void => {
@@ -198,6 +210,27 @@ const spreadOverLabels = (pairing: Pairing): void => {
     );
     if (oldLabels.size > 1 || indexes.some((index) => pairing.redo.has(index)))
       indexes.forEach((index) => pairing.redo.add(index));
+  });
+};
+
+// The lines of each sentence, a sentence running on until a line ends with 。.
+const sentencesOf = (marks: readonly LineMark[]): number[][] =>
+  marks.reduce<number[][]>((sentences, mark, index) => {
+    const open = index > 0 && marks[index - 1]?.continues === true;
+    const last = sentences[sentences.length - 1];
+    if (open && last !== undefined) last.push(index);
+    else sentences.push([index]);
+    return sentences;
+  }, []);
+
+// A sentence is read whole: one changed line, before or now, sends every line of it back.
+const spreadOverSentences = (pairing: Pairing): void => {
+  sentencesOf(pairing.lines.current).forEach((sentence) => {
+    if (sentence.some((index) => pairing.redo.has(index)))
+      sentence.forEach((index) => pairing.redo.add(index));
+  });
+  sentencesOf(pairing.lines.old).forEach((sentence) => {
+    if (sentence.some((index) => !isKept(pairing, index))) redoOld(pairing, sentence);
   });
 };
 
@@ -243,6 +276,7 @@ const keepAll = (pairing: Pairing, saved: SavedWork, formalization: Formalizatio
 const spreadOverLines = (pairing: Pairing): void => {
   const before = pairing.redo.size;
   spreadOverLabels(pairing);
+  spreadOverSentences(pairing);
   spreadOverReferences(pairing);
   if (pairing.redo.size !== before) spreadOverLines(pairing);
 };
@@ -327,6 +361,7 @@ const refuseNothingKept = (pairing: Pairing, saved: SavedWork, kept: Kept): void
 
 const carriedFrom = (pairing: Pairing, saved: SavedWork, formalization: Formalization): Carried => {
   const kept = settle(pairing, saved, formalization);
+  refuseChangedDefinition(pairing);
   refuseNothingKept(pairing, saved, kept);
   const redo = [...pairing.redo].sort((a, b) => a - b);
   return {

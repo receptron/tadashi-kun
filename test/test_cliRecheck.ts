@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { splitArticles } from "../src/core/articles.js";
@@ -192,7 +192,10 @@ describe("check on a changed text, beyond the model", SHEBANG_SKIP, () => {
       writeFileSync(source, `${AFTER}第3条 「出張」とは、会社の外で働くことをいう。\n`);
       const result = run(dir, "check", source, "--llm", "claude", "--no-lean", "--yes");
       assert.equal(result.status, 2);
-      assert.match(result.stdout, /変わった条文だけを確かめ直すことはできません（言葉を定める行/);
+      assert.match(
+        result.stdout,
+        /変わった条文だけを確かめ直すことはできません（言葉を定めたり範囲を決めたりする文/,
+      );
       assert.match(result.stderr, /上書きしないよう止めました/);
       assert.equal(readFileSync(state, "utf8"), before);
     });
@@ -338,6 +341,20 @@ describe("check on a changed text, against other writers", SHEBANG_SKIP, () => {
         /--lean-out に、文章のファイルや答えのファイルと同じ場所は指定できません/,
       );
       assert.deepEqual(readFileSync(state), before);
+    });
+  });
+
+  it("does not write the Lean file over the text through a hard link", () => {
+    inTempDir((dir) => {
+      const { source, state } = prepare(dir);
+      const link = path.join(dir, "別名.lean");
+      linkSync(source, link);
+      const [textBefore, stateBefore] = [readFileSync(source), readFileSync(state)];
+      const args = ["--no-llm", "--yes", "--lean", process.execPath, "--lean-out", link];
+      const result = run(dir, "check", source, ...args);
+      assert.equal(result.status, 2);
+      assert.match(result.stderr, /--lean-out に、文章のファイルや答えのファイルと同じ場所/);
+      assert.deepEqual([readFileSync(source), readFileSync(state)], [textBefore, stateBefore]);
     });
   });
 

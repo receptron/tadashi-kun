@@ -2,35 +2,24 @@ import type { Article } from "./articles.js";
 import { shortDigest } from "./sourceChange.js";
 import type { LineMark } from "./state.js";
 
-// A definition changes how other lines read, so a change to one is never checked line by line.
-const DEFINITION_HEAD = /「[^」]+」\s*とは/;
-const DEFINITION_TAIL = /をいう|をいいます/;
-const DEFINED_FROM_HERE = /以下(?:「[^」]+」|『[^』]+』|同じ)/;
-const SENTENCE_END = /。$/;
+// Any word that can define, name or scope a term marks the line. The list is broad on purpose: a
+// change near one is read whole, and some safe edits are refused rather than one definition missed.
+const DEFINING_WORD = /とは|いう|いいます|以下|同じ|定義|称する|指す/;
+const SENTENCE_END = /。[）)」』]*$/;
 
-export const isDefinition = (text: string): boolean =>
-  [DEFINITION_HEAD, DEFINITION_TAIL, DEFINED_FROM_HERE].some((pattern) =>
-    pattern.test(text.trim()),
-  );
+export const isDefinition = (text: string): boolean => DEFINING_WORD.test(text);
 
-// A definition whose sentence does not end on its line goes on into the lines after it.
-const definitionFlags = (articles: readonly Article[]): boolean[] => {
-  const flags: boolean[] = [];
-  articles.forEach((article, index) => {
-    const previous = articles[index - 1]?.text.trim() ?? "";
-    const continues = flags[index - 1] === true && !SENTENCE_END.test(previous);
-    flags.push(continues || isDefinition(article.text));
-  });
-  return flags;
-};
+export const endsSentence = (text: string): boolean => SENTENCE_END.test(text.trim());
 
 export const lineDigest = (text: string): string => shortDigest(text.trim());
 
-export const lineMarks = (articles: readonly Article[]): LineMark[] => {
-  const defines = definitionFlags(articles);
-  return articles.map((article, index) =>
-    defines[index] === true
-      ? { label: article.label, digest: lineDigest(article.text), defines: true }
-      : { label: article.label, digest: lineDigest(article.text) },
-  );
-};
+const DEFINES: Pick<LineMark, "defines"> = { defines: true };
+const CONTINUES: Pick<LineMark, "continues"> = { continues: true };
+
+export const lineMarks = (articles: readonly Article[]): LineMark[] =>
+  articles.map((article) => ({
+    label: article.label,
+    digest: lineDigest(article.text),
+    ...(isDefinition(article.text) ? DEFINES : {}),
+    ...(endsSentence(article.text) ? {} : CONTINUES),
+  }));

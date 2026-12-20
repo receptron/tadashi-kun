@@ -31,6 +31,19 @@ const relabeled = (known: Formalization, next: Formalization): string[] =>
         ];
   });
 
+// Two names for one property get separate truth values, which hides every conflict between them.
+const renamed = (known: Formalization, next: Formalization): string[] =>
+  next.predicates.flatMap((predicate) => {
+    const earlier = known.predicates.find(
+      (k) => k.label === predicate.label && k.id !== predicate.id,
+    );
+    return earlier === undefined
+      ? []
+      : [
+          `述語「${predicate.id}」（${predicate.label}）は、先の区切りの「${earlier.id}」と同じ説明です。同じ性質なら「${earlier.id}」を使い、違う性質なら説明を分けてください`,
+        ];
+  });
+
 const otherEntity = (known: Formalization, next: Formalization): string[] =>
   next.entity === known.entity
     ? []
@@ -45,5 +58,6 @@ export const sectionProblems = (known: Formalization | null, next: Formalization
     : [
         ...otherEntity(known, next),
         ...relabeled(known, next),
+        ...renamed(known, next),
         ...validateFormalization(mergeFormalizations(known, next)),
       ];

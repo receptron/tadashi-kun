@@ -53,7 +53,8 @@ const articleSpans = (articles: readonly Article[]): Articles => {
       const span = head === null ? spans.get(current) : undefined;
       spans.set(current, { from: span?.from ?? index, to: index });
     }
-    return [...numbers, current];
+    numbers.push(current);
+    return numbers;
   }, []);
   return { numberOf, spans };
 };

@@ -44,7 +44,11 @@ export const formalizingSchema = z
 export const lineMarkSchema = z.object({
   label: z.string().describe("条文の番号（例: 第3条、5行目）"),
   digest: z.string().describe("その行の文の指紋（比べるためのもの。文章の写しではない）"),
-  defines: z.literal(true).optional().describe("言葉を定める行（「〜」とは）なら true"),
+  defines: z
+    .literal(true)
+    .optional()
+    .describe("言葉を定めたり範囲を決めたりする言い方（とは・いう・以下 など）を含む行なら true"),
+  continues: z.literal(true).optional().describe("文が「。」で終わらず、次の行へ続くなら true"),
 });
 
 export const stateSchema = z.object({

@@ -329,8 +329,8 @@ const edited = (random: () => number, draft: Draft): Draft => {
 const RUNS = 400;
 
 describe("carryOver over generated edits", () => {
-  it("never keeps work for a line that changed or leans on one that changed", () => {
-    const seed = seedFromEnv();
+  const seed = seedFromEnv();
+  it(`never keeps work for a line that changed or leans on one that changed (seed ${seed})`, () => {
     const random = createRandom(seed);
     Array.from({ length: RUNS }).forEach(() => {
       const before = randomDraft(random);
@@ -378,14 +378,14 @@ describe("carryOver: when nothing worth keeping is left", () => {
   });
 
   it("reads everything again when no answer and no rule is left", () => {
-    const before = "第1条 表題\n第2条 申請する。\n第3条 精算する。";
+    const before = "第1条 目的を定める。\n第2条 申請する。\n第3条 精算する。";
     const work = savedFor(before);
     const formalization: Formalization = {
       ...(work.formalization ?? assert.fail()),
       rules: (work.formalization?.rules ?? []).filter((rule) => rule.article !== "第1条"),
     };
     const answers = work.answers.filter((answer) => !answer.articles.includes("第1条"));
-    const after = "第1条 表題\n第2条 報告する。\n第3条 清算する。";
+    const after = "第1条 目的を定める。\n第2条 報告する。\n第3条 清算する。";
     const result = carryOver({ ...work, formalization, answers }, splitArticles(after));
     assert.deepEqual(result, { ok: false, reason: "使い回せる答えも規則も残らないため" });
   });
@@ -408,6 +408,26 @@ describe("carryOver: definitions written over lines or mid-sentence", () => {
     const before =
       "第1条 会員制の仕組み（以下「本サービス」）を提供する。\n第2条 本サービスは無料とする。";
     const result = carryOver(savedFor(before), splitArticles(before.replace("会員制", "有料")));
+    assert.equal(result.ok, false);
+  });
+
+  it("reads a whole sentence again when a line is added inside it", () => {
+    const before = "第1条 宿泊者\nに支給する。\n第2条 日帰りの者に支給しない。";
+    const work = savedFor(before);
+    const formalization: Formalization = {
+      ...(work.formalization ?? assert.fail()),
+      rules: [ruleOf({ label: "第1条", text: "宿泊者\nに支給する。" }, 0)],
+    };
+    const after = "第1条 宿泊者\n又は日帰りの者\nに支給する。\n第2条 日帰りの者に支給しない。";
+    const carried = carriedOrFail({ ...work, formalization }, after);
+    assert.deepEqual(redoLabels(carried), ["第1条", "2行目", "3行目"]);
+    assert.deepEqual(carried.formalization.rules, []);
+  });
+
+  // Deliberately broad: a changed sentence holding any defining word is never checked alone.
+  it("reads everything again when the defining word comes after the changed line", () => {
+    const before = "第1条 正社員（\n以下「対象者」という。）は申請する。\n第2条 対象者に支給する。";
+    const result = carryOver(savedFor(before), splitArticles(before.replace("正社員", "契約社員")));
     assert.equal(result.ok, false);
   });
 
@@ -456,7 +476,7 @@ describe("carryOver on long chains", () => {
       { length: CHAIN_LINES },
       (_, index) => `第${index + 1}条 規定${index}。`,
     );
-    const before = ["前文 表題", ...lines].join("\n");
+    const before = ["前文 目的を書く。", ...lines].join("\n");
     const articles = splitArticles(before);
     const answers = articles.slice(2).map((article, index) => ({
       questionId: `q${index + 1}`,
@@ -465,15 +485,16 @@ describe("carryOver on long chains", () => {
       answer: "はい",
     }));
     const after = before.replace(`規定${CHAIN_LINES - 1}。`, "終わり。");
-    const { elapsed_ms } = timed(() =>
+    const { result, elapsed_ms } = timed(() =>
       carryOver({ ...savedFor(before), answers }, splitArticles(after)),
     );
     assert.ok(elapsed_ms < CHAIN_BUDGET_MS, `${elapsed_ms} ms`);
+    assert.equal(result.ok ? result.carried.redo.length : -1, CHAIN_LINES);
   });
 
   it("finishes, reading the whole chain again behind the changed end", () => {
     const lines = Array.from({ length: CHAIN_LINES }, (_, index) => `次項に従う${index}。`);
-    const before = ["第1条 表題", ...lines].join("\n");
+    const before = ["第1条 目的を書く。", ...lines].join("\n");
     const after = before.replace(`次項に従う${CHAIN_LINES - 1}。`, "終わり。");
     const { result, elapsed_ms } = timed(() => carryOver(savedFor(before), splitArticles(after)));
     assert.ok(elapsed_ms < CHAIN_BUDGET_MS, `${elapsed_ms} ms`);

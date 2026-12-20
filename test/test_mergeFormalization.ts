@@ -72,6 +72,20 @@ describe("sectionProblems", () => {
     assert.deepEqual(sectionProblems(first, second()), []);
   });
 
+  it("asks to reuse a known predicate instead of a second name with the same description", () => {
+    const renamed = second({
+      predicates: [
+        { id: "Apply", label: "P" },
+        { id: "R", label: "R" },
+      ],
+    });
+    assert.match(
+      sectionProblems(first, renamed).join("\n"),
+      /述語「Apply」（P）は、先の区切りの「P」と同じ説明です/,
+    );
+    assert.deepEqual(sectionProblems(first, second()), []);
+  });
+
   it("checks the first section on its own", () => {
     assert.deepEqual(sectionProblems(null, first), []);
     assert.match(sectionProblems(null, second()).join("\n"), /述語「P」が predicates にありません/);
