@@ -1,4 +1,10 @@
-import { articleMentions, articleOfLabel, lineMentions, lineOfLabel } from "./lineMentions.js";
+import {
+  articleMentions,
+  articleOfLabel,
+  lineMentions,
+  lineOfLabel,
+  unreadableReference,
+} from "./lineMentions.js";
 import { renderedLine, splitArticles, type Article } from "./articles.js";
 import { lineDependencies, type Span } from "./lineDependencies.js";
 import { lineDigest, lineMarks } from "./lineMarks.js";
@@ -222,30 +228,55 @@ const keptRule = (pairing: Pairing, rule: Rule): Rule | null => {
 const SAME_LABEL_NOTE = /（[0-9]+つ目の[^）]+）/g;
 
 // A person's words naming a line are not rewritten. The answer stays only while every line they may
-// name is kept where it was; a 第N条 the old text did not have names something outside it, and a
-// line number no label carries (the line of a 第N条) cannot be followed, so it is asked again.
-type MentionIndex = { byArticle: Map<string, number[]>; byLine: Map<number, number[]> };
+// name is kept where it was. A 第N条 names its whole article (its heading and the lines up to the next
+// 第N条), which must stay whole and in order; a 第N条 the old text did not have names something
+// outside it. A line number no label carries, and a reference that cannot be followed, re-ask it.
+type MentionIndex = { byArticle: Map<string, number[][]>; byLine: Map<number, number[]> };
 const mentionIndexes = new WeakMap<Pairing, MentionIndex>();
 
-const groupBy = <K>(
-  marks: readonly LineMark[],
-  key: (mark: LineMark) => K | null,
-): Map<K, number[]> =>
+const isArticleLine = (mark: LineMark | undefined): boolean =>
+  mark?.label.startsWith("第") === true;
+
+// For each line, where the next 第N条 after it starts (or the end of the text).
+const nextArticleStarts = (marks: readonly LineMark[]): number[] =>
+  marks.reduceRight<{ starts: number[]; next: number }>(
+    ({ starts, next }, mark, index) => {
+      starts[index] = next;
+      return { starts, next: isArticleLine(mark) ? index : next };
+    },
+    { starts: [], next: marks.length },
+  ).starts;
+
+const spansByArticle = (marks: readonly LineMark[]): Map<string, number[][]> => {
+  const ends = nextArticleStarts(marks);
+  return marks.reduce((spans, mark, index) => {
+    const article = articleOfLabel(mark.label);
+    if (article === null) return spans;
+    const end = ends[index] ?? marks.length;
+    const span = Array.from({ length: end - index }, (_, offset) => index + offset);
+    const known = spans.get(article);
+    if (known === undefined) return spans.set(article, [span]);
+    known.push(span);
+    return spans;
+  }, new Map<string, number[][]>());
+};
+
+const linesByNumber = (marks: readonly LineMark[]): Map<number, number[]> =>
   marks.reduce((groups, mark, index) => {
-    const found = key(mark);
-    if (found === null) return groups;
-    const group = groups.get(found);
-    if (group === undefined) return groups.set(found, [index]);
+    const line = lineOfLabel(mark.label);
+    if (line === null) return groups;
+    const group = groups.get(line);
+    if (group === undefined) return groups.set(line, [index]);
     group.push(index);
     return groups;
-  }, new Map<K, number[]>());
+  }, new Map<number, number[]>());
 
 const mentionIndex = (pairing: Pairing): MentionIndex => {
   const known = mentionIndexes.get(pairing);
   if (known !== undefined) return known;
   const built = {
-    byArticle: groupBy(pairing.lines.old, (mark) => articleOfLabel(mark.label)),
-    byLine: groupBy(pairing.lines.old, (mark) => lineOfLabel(mark.label)),
+    byArticle: spansByArticle(pairing.lines.old),
+    byLine: linesByNumber(pairing.lines.old),
   };
   mentionIndexes.set(pairing, built);
   return built;
@@ -257,10 +288,22 @@ const keptInPlace = (pairing: Pairing, oldIndex: number, sameLabel: (label: stri
   return isKept(pairing, oldIndex) && label !== undefined && sameLabel(label);
 };
 
+// The heading keeps its number, every line is kept in the same order, and nothing joins the article.
+const spanStays = (pairing: Pairing, span: readonly number[], article: string): boolean => {
+  const [heading = -1] = span;
+  if (!keptInPlace(pairing, heading, (label) => articleOfLabel(label) === article)) return false;
+  const start = pairing.oldToNew.get(heading) ?? -1;
+  const inOrder = span.every(
+    (index, offset) => isKept(pairing, index) && pairing.oldToNew.get(index) === start + offset,
+  );
+  const next = pairing.lines.current[start + span.length];
+  return inOrder && (next === undefined || isArticleLine(next));
+};
+
 const articleStays = (pairing: Pairing, candidates: readonly string[]): boolean =>
   candidates.every((mention) =>
-    (mentionIndex(pairing).byArticle.get(mention) ?? []).every((index) =>
-      keptInPlace(pairing, index, (label) => articleOfLabel(label) === mention),
+    (mentionIndex(pairing).byArticle.get(mention) ?? []).every((span) =>
+      spanStays(pairing, span, mention),
     ),
   );
 
@@ -275,6 +318,7 @@ const lineStays = (pairing: Pairing, line: number): boolean => {
 const namesMovedLine = (pairing: Pairing, answer: Answer): boolean =>
   [answer.question.replace(SAME_LABEL_NOTE, ""), answer.answer].some(
     (text) =>
+      unreadableReference(text) ||
       !articleMentions(text).every((candidates) => articleStays(pairing, candidates)) ||
       !lineMentions(text).every((line) => lineStays(pairing, line)),
   );

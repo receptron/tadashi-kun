@@ -5,6 +5,7 @@ import {
   articleOfLabel,
   lineMentions,
   lineOfLabel,
+  unreadableReference,
 } from "../src/core/lineMentions.js";
 
 describe("articleMentions", () => {
@@ -20,6 +21,10 @@ describe("articleMentions", () => {
     assert.deepEqual(articleMentions("第5条 の 二による"), [["第5条の2", "第5条"]]);
     assert.deepEqual(articleMentions("第2条の3日以内"), [["第2条の3", "第2条"]]);
     assert.deepEqual(articleMentions("第2条の一部"), [["第2条の1", "第2条"]]);
+  });
+
+  it("reads a paragraph or item after the article as part of the article", () => {
+    assert.deepEqual(articleMentions("第16条2項と第8条 第2項 第1号"), [["第16条"], ["第8条"]]);
   });
 
   it("reads a paragraph or item number after の as words, whole numerals only", () => {
@@ -69,5 +74,44 @@ describe("labels in the form of a mention", () => {
     assert.equal(lineOfLabel("①（12行目）"), 12);
     assert.equal(lineOfLabel("(1)（4行目）"), 4);
     ["第3条", "", "行目"].forEach((label) => assert.equal(lineOfLabel(label), null, label));
+  });
+});
+
+describe("unreadableReference", () => {
+  it("finds references that cannot be followed to one line", () => {
+    [
+      "前条と同じ",
+      "次項による",
+      "同号のとおり",
+      "本条の例外",
+      "2条と同じ",
+      "５ 項による",
+      "第2項による",
+      "第2、3条による",
+      "第2条から第5条まで",
+      "第2条～第5条",
+      "第2項の（第1号）",
+      "第8条の5条による",
+      "「前項」と同じく前条による",
+    ].forEach((text) => assert.equal(unreadableReference(text), true, text));
+  });
+
+  it("lets ordinary words and fully written references pass", () => {
+    [
+      "",
+      "はい",
+      "条件は同じ",
+      "事項は省略",
+      "条例による",
+      "第2条と同じ",
+      "第２条と第5条の2による",
+      "3行目と同じ",
+      "民法第709条による",
+      "第2条第2項と同じ",
+      "第16条2項の「前項に違反する事実」には",
+      "第8条第2項第1号による",
+      "第8条第2項の守るべき事項の1つ目（第1号）",
+      "「前条に定める手続」の期限は？",
+    ].forEach((text) => assert.equal(unreadableReference(text), false, text));
   });
 });

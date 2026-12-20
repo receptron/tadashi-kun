@@ -521,3 +521,34 @@ describe("carryOver: notes starting with a number followed by の", () => {
     assert.deepEqual(result.carried.formalization.limitations, limitations.slice(0, 3));
   });
 });
+
+describe("carryOver: an answer naming an article that spans several lines", () => {
+  const text =
+    "第1条 書面を用いる。\n第2条 申請には承認を要する。\n２ 申請は部長が承認する。\n第3条 変更にも承認を要する。\n第4条 署名する。";
+  const keptWith = (said: string, after: string): number | null => {
+    const work = {
+      ...savedFor(text),
+      answers: [{ questionId: "q1", articles: ["第3条"], question: "承認者は？", answer: said }],
+    };
+    const result = carryOver(work, splitArticles(after));
+    return result.ok ? result.carried.answers.length : null;
+  };
+
+  it("asks again when a paragraph of the named article is edited, added or removed", () => {
+    const edited = text.replace("部長", "課長");
+    const added = text.replace("\n第3条", "\n３ 急ぐときは課長が承認する。\n第3条");
+    const removed = text.replace("\n２ 申請は部長が承認する。", "");
+    [edited, added, removed].forEach((after) =>
+      assert.equal(keptWith("第2条と同じ", after), 0, after),
+    );
+  });
+
+  it("keeps the answer while the named article, paragraphs included, is whole", () => {
+    const elsewhere = text.replace("書面を用いる", "電子でもよい");
+    assert.equal(keptWith("第2条と同じ", elsewhere), 1);
+    assert.equal(keptWith("第2条第2項と同じ", elsewhere), 1);
+    assert.equal(keptWith("第2条第2項と同じ", text.replace("部長", "課長")), 0);
+    assert.equal(keptWith("前条と同じ", elsewhere), 0);
+    assert.equal(keptWith("条件は同じ", elsewhere), 1);
+  });
+});

@@ -5,8 +5,11 @@ import { articleNumber } from "./lineDependencies.js";
 const DIGIT = "[0-9０-９〇一二三四五六七八九十百千]";
 const NUMERAL = `${DIGIT}+(?!${DIGIT})`;
 const SPACE = "[\\s\\u3000]*";
+// A paragraph or item after the article (「第16条2項」「第8条第2項第1号」) is part of the mention: the
+// mention names the whole article, so its paragraphs are covered.
+const PART = `(?:${SPACE}第?${SPACE}${NUMERAL}${SPACE}[項号])*`;
 const ARTICLE_MENTION = new RegExp(
-  `第${SPACE}(${NUMERAL})${SPACE}条(?:${SPACE}の${SPACE}(${NUMERAL})(?!${SPACE}[条項号]))?`,
+  `第${SPACE}(${NUMERAL})${SPACE}条(?:${SPACE}の${SPACE}(${NUMERAL})(?!${SPACE}[条項号]))?${PART}`,
   "g",
 );
 const LINE_MENTION = new RegExp(`(${NUMERAL})${SPACE}行目`, "g");
@@ -25,6 +28,26 @@ export const articleMentions = (text: string): string[][] =>
     const base = canonicalArticle(found[1] ?? "", undefined);
     return found[2] === undefined ? [base] : [canonicalArticle(found[1] ?? "", found[2]), base];
   });
+
+// What is left once readable mentions are taken out and still names a line: 前条・本項・同号, a number
+// without 第 (「5条」), a 第N not closed by 条 (「第2項」「第2、3条」), or a range whose inside is unnamed.
+// Text quoted in 「」 is the document's own, whose references the redo spread already follows.
+const QUOTED = /「[^「」]*」|『[^『』]*』/g;
+const RELATIVE = /[前次同本当該各][\s\u3000]*[条項号]/;
+const BARE_NUMBER = new RegExp(`${NUMERAL}${SPACE}[条項号]|第${SPACE}${DIGIT}`);
+const RANGE = new RegExp(`条${SPACE}(?:から|乃至|ないし|[～〜―-])${SPACE}第`);
+
+// 「第1号」 alone after a named article is read as that article's, which the mention covers whole.
+const PART_ALONE = new RegExp(`第${SPACE}${NUMERAL}${SPACE}[項号]`, "g");
+
+export const unreadableReference = (text: string): boolean => {
+  const unquoted = text.replace(QUOTED, "");
+  if (RANGE.test(unquoted)) return true;
+  const named = articleMentions(unquoted).length > 0;
+  const rest = unquoted.replace(ARTICLE_MENTION, "").replace(LINE_MENTION, "");
+  const unnamed = named ? rest.replace(PART_ALONE, "") : rest;
+  return RELATIVE.test(unnamed) || BARE_NUMBER.test(unnamed);
+};
 
 export const lineMentions = (text: string): number[] =>
   [...text.matchAll(LINE_MENTION)].map((found) => articleNumber(found[1] ?? ""));
