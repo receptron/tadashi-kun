@@ -31,6 +31,30 @@ describe("openAiHeaders", () => {
   });
 });
 
+describe("openAiHeaders, with names spelled in different cases", () => {
+  it("keeps one header per name, and only the key's Authorization", () => {
+    const headers = openAiHeaders(
+      "Authorization: Bearer first\nX-Key: ambient",
+      "authorization: Bearer second\nx-key: given",
+      "sk-k",
+    );
+    assert.deepEqual(headers, { "x-key": "given", Authorization: "Bearer sk-k" });
+    assert.equal(
+      new Headers(
+        Object.entries(headers).filter((pair): pair is [string, string] => pair[1] !== null),
+      ).get("authorization"),
+      "Bearer sk-k",
+    );
+  });
+
+  it("removes a process header given only in another case", () => {
+    assert.deepEqual(openAiHeaders("X-Gateway-Key: a", undefined, "k"), {
+      "X-Gateway-Key": null,
+      Authorization: "Bearer k",
+    });
+  });
+});
+
 describe("givenOrNone", () => {
   it("turns an empty or missing value into none, so process.env is not used instead", () => {
     assert.equal(givenOrNone(undefined), null);

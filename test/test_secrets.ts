@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { hideSecrets, SECRET_MARK, secretsIn } from "../src/core/secrets.js";
+import {
+  hideSecrets,
+  SECRET_MARK,
+  secretsIn,
+  SENT_UNHIDDEN_NOTICE,
+  sentUnhiddenNotice,
+} from "../src/core/secrets.js";
+import { shownArticleLines } from "../src/node/articleShow.js";
 import { sdkLoggerFor } from "../src/node/sdkLogger.js";
 import { writeError, writeOut } from "../src/node/terminalWrite.js";
 
@@ -255,5 +262,32 @@ describe("sdkLoggerFor", () => {
     delete env.OPENAI_API_KEY;
     const written = capturingStderr(() => logger.info("post https://h.example/sk-only-given/v1"));
     assert.ok(!written[0]?.includes("sk-only-given"), written[0]);
+  });
+});
+
+describe("sentUnhiddenNotice", () => {
+  it("says hidden text is still sent as written, only when something was hidden", () => {
+    assert.deepEqual(sentUnhiddenNotice(["第1条 sk-FAKE-secret を使う"], ["sk-FAKE-secret"]), [
+      SENT_UNHIDDEN_NOTICE,
+    ]);
+    assert.deepEqual(sentUnhiddenNotice(["第1条 何もない"], ["sk-FAKE-secret"]), []);
+    assert.deepEqual(sentUnhiddenNotice([], ["sk-FAKE-secret"]), []);
+  });
+});
+
+describe("shownArticleLines", () => {
+  it("adds the notice when an article holds a secret from the environment", () => {
+    const before = process.env.CODEX_API_KEY;
+    process.env.CODEX_API_KEY = "codex-secret-in-text";
+    try {
+      const lines = shownArticleLines(
+        [{ label: "第1条", text: "codex-secret-in-text を使う" }],
+        true,
+      );
+      assert.equal(lines.at(-1), SENT_UNHIDDEN_NOTICE);
+    } finally {
+      if (before === undefined) delete process.env.CODEX_API_KEY;
+      else process.env.CODEX_API_KEY = before;
+    }
   });
 });

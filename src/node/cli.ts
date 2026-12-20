@@ -31,13 +31,9 @@ import {
 } from "../core/fileMessages.js";
 import { doctorReport, type LeanFound } from "../core/doctor.js";
 import { splitArticles } from "../core/articles.js";
-import {
-  articleListLines,
-  NOTHING_SENT_MESSAGE,
-  visibleText,
-  SEND_ARTICLES_QUESTION,
-} from "../core/articleList.js";
+import { NOTHING_SENT_MESSAGE, visibleText, SEND_ARTICLES_QUESTION } from "../core/articleList.js";
 import { locateLean } from "./lean.js";
+import { shownArticleLines } from "./articleShow.js";
 import { createLeanRunner, refuseLeanOutClash } from "./leanRunner.js";
 import { readDocument, UnreadableDocument } from "./readDocument.js";
 import { siblingSourcePath } from "./sourcePath.js";
@@ -278,7 +274,7 @@ const showArticles = (
 ): void => {
   if (source.text === null || (!plan.ask && !plan.formalize && command !== "check")) return;
   const mayAsk = sendsToModel(plan, values) && !values.yes;
-  articleListLines(splitArticles(source.text), mayAsk).forEach((line) => io.print(line));
+  shownArticleLines(splitArticles(source.text), mayAsk).forEach((line) => io.print(line));
 };
 
 const stopped = (command: Command, message: string, io: Io): number => {

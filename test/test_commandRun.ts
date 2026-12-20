@@ -96,10 +96,9 @@ const withGrandchild = async (
   try {
     await use(childScript);
     // Otherwise a child that never started one times out the same way, and the test proves nothing.
-    assert.ok(
-      isAlive(recordedPid(pidFile) ?? assert.fail("no grandchild started")),
-      "grandchild gone",
-    );
+    // Windows ends the grandchild with the child, so there it can only be checked that one started.
+    const grandchild = recordedPid(pidFile) ?? assert.fail("no grandchild started");
+    if (process.platform !== "win32") assert.ok(isAlive(grandchild), "grandchild gone");
   } finally {
     killRecorded(pidFile);
     rmSync(dir, { recursive: true, force: true });

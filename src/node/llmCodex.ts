@@ -55,7 +55,12 @@ const runCodex = async (folder: string, input: string, model: string | null): Pr
     shell: IS_WINDOWS,
     timeout_ms: CODEX_TIMEOUT_MS,
     cwd: folder,
-    env: withAbsoluteSearchPath(process.env, path.delimiter, (entry) => path.resolve(entry)),
+    env: withAbsoluteSearchPath(
+      process.env,
+      path.delimiter,
+      (entry) => path.isAbsolute(entry),
+      (entry) => path.resolve(entry),
+    ),
   });
   if (!outcome.ok) throw codexFailure(commandFailureText(outcome.failure));
 };
