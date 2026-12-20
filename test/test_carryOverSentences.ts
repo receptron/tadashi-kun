@@ -149,3 +149,63 @@ describe("carryOver: renumbered sources", () => {
     );
   });
 });
+
+describe("carryOver: numbers and brackets inside a running sentence", () => {
+  it("compares a 第N条 that continues a sentence as text", () => {
+    const before = [
+      "第1条 申請欄の符号が「",
+      "第2条」の者には支給する。",
+      "第8条 符号「第3条」の者には支給しない。",
+      "第9条 署名する。",
+      "第10条 届け出る。",
+    ].join("\n");
+    const after = before.replace("\n第2条」", "\n第3条」").replace("\n第9条 署名する。", "");
+    assert.deepEqual(redoOf(before, after), ["第1条", "第3条", "第8条"]);
+  });
+
+  it("does not let a list closer close an open quotation", () => {
+    const defining =
+      "第1条 「対象者」とは、申請欄に「1）申請する。\n2）区分甲」と記入した者とする。\n対象者には支給する。\n第8条 区分乙には支給しない。\n第9条 署名する。";
+    const edited = defining.replace("区分甲", "区分乙").replace("\n第9条 署名する。", "");
+    assert.equal(redoOf(defining, edited), null);
+    const plain =
+      "第1条 申請欄に「1）申請する。\n2）区分甲」と記入した者に支給する。\n第8条 区分乙には支給しない。";
+    assert.deepEqual(redoOf(plain, plain.replace("区分甲", "区分乙")), ["第1条", "2）（2行目）"]);
+  });
+});
+
+describe("carryOver: notes that name a line", () => {
+  const before = "第1条 申請する。\n第1条 届け出る。\n第2条 署名する。";
+  const after = "第1条 目的を書く。\n第2条 申請する。\n第2条 届け出る。\n第3条 署名する。";
+
+  it("renumbers the 「（2つ目の第1条）」 note in a kept answer's question", () => {
+    const answer = {
+      questionId: "q1",
+      articles: ["第1条"],
+      question: "（2つ目の第1条）いつまで？",
+      answer: "今日",
+    };
+    const result = carryOver({ ...savedFor(before), answers: [answer] }, splitArticles(after));
+    assert.ok(result.ok);
+    assert.deepEqual(
+      result.carried.answers.map((kept) => [kept.articles, kept.question]),
+      [[["第2条"], "（2つ目の第2条）いつまで？"]],
+    );
+  });
+
+  it("keeps a note whose number is followed by more words, renumbered", () => {
+    const work = savedFor(before);
+    const formalization = work.formalization ?? assert.fail();
+    const limitations = ["第1条（期限）：未処理", "第2条の金額は省略", "全体: 例外なし"];
+    const result = carryOver(
+      { ...work, formalization: { ...formalization, limitations } },
+      splitArticles(after),
+    );
+    assert.ok(result.ok);
+    assert.deepEqual(result.carried.formalization.limitations, [
+      "第2条（期限）：未処理",
+      "第3条の金額は省略",
+      "全体: 例外なし",
+    ]);
+  });
+});

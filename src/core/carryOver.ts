@@ -40,23 +40,27 @@ class Refusal extends Error {}
 // An item's mark (①, 1.) is written in the text but kept in the label, so it is compared too;
 // the line number after it, and 第N条, are left out so renumbering still pairs.
 const ITEM_LABEL = /^(.*)（[0-9]+行目）$/;
-const pairKey = (mark: LineMark): string =>
-  `${ITEM_LABEL.exec(mark.label)?.[1] ?? ""}\u0000${mark.digest}`;
+// Inside a running sentence a 第N条 is text, not a heading, so it is compared as well.
+const pairKeys = (marks: readonly LineMark[]): string[] =>
+  marks.map((mark, index) => {
+    const item = ITEM_LABEL.exec(mark.label)?.[1] ?? "";
+    const inSentence = index > 0 && marks[index - 1]?.continues === true;
+    const heading = inSentence && mark.label.startsWith("第") ? mark.label : "";
+    return `${item}\u0000${heading}\u0000${mark.digest}`;
+  });
 
-const countOf = (marks: readonly LineMark[]): Map<string, number> =>
-  marks.reduce(
-    (counts, mark) => counts.set(pairKey(mark), (counts.get(pairKey(mark)) ?? 0) + 1),
+const countOf = (keys: readonly string[]): Map<string, number> =>
+  keys.reduce(
+    (counts, key) => counts.set(key, (counts.get(key) ?? 0) + 1),
     new Map<string, number>(),
   );
 
 const pairLines = (lines: Lines): Map<number, number> => {
-  const oldCounts = countOf(lines.old);
-  const newCounts = countOf(lines.current);
-  const newIndex = new Map(lines.current.map((mark, index) => [pairKey(mark), index]));
-  const pairs = lines.old.flatMap((mark, index): [number, number][] =>
-    oldCounts.get(pairKey(mark)) === 1 && newCounts.get(pairKey(mark)) === 1
-      ? [[index, newIndex.get(pairKey(mark)) ?? -1]]
-      : [],
+  const [oldKeys, newKeys] = [pairKeys(lines.old), pairKeys(lines.current)];
+  const [oldCounts, newCounts] = [countOf(oldKeys), countOf(newKeys)];
+  const newIndex = new Map(newKeys.map((key, index) => [key, index]));
+  const pairs = oldKeys.flatMap((key, index): [number, number][] =>
+    oldCounts.get(key) === 1 && newCounts.get(key) === 1 ? [[index, newIndex.get(key) ?? -1]] : [],
   );
   return new Map(pairs);
 };
@@ -69,10 +73,7 @@ const unpairedOld = (pairing: Pairing): LineMark[] =>
 
 const sameDigests = (lines: Lines): boolean =>
   lines.old.length === lines.current.length &&
-  lines.old.every((mark, index) => {
-    const current = lines.current[index];
-    return current !== undefined && pairKey(mark) === pairKey(current);
-  });
+  pairKeys(lines.old).join("\n") === pairKeys(lines.current).join("\n");
 
 const keptOrder = (pairing: Pairing): boolean => {
   const order = [...pairing.oldToNew.entries()].sort(([a], [b]) => a - b).map(([, next]) => next);
@@ -217,6 +218,16 @@ const keptRule = (pairing: Pairing, rule: Rule): Rule | null => {
   return kept;
 };
 
+// A question can carry 「（2つ目の第1条）」 to tell same-numbered lines apart; it follows the new number.
+const SAME_LABEL_NOTE = /（([0-9]+)つ目の([^）]+)）/g;
+const renumberedNote = (answer: Answer, articles: readonly string[]): string => {
+  const renamed = new Map(answer.articles.map((label, index) => [label, articles[index] ?? label]));
+  return answer.question.replace(
+    SAME_LABEL_NOTE,
+    (note, nth: string, label: string) => `（${nth}つ目の${renamed.get(label) ?? label}）`,
+  );
+};
+
 const answerLines = (pairing: Pairing, answer: Answer): number[] =>
   answer.articles.flatMap((label) => {
     const found = oldIndexesOf(pairing, label);
@@ -233,7 +244,7 @@ const keptAnswer = (pairing: Pairing, answer: Answer): Answer | null => {
   );
   const intact = lines.every((index) => isKept(pairing, index));
   if (intact && articles.every((label): label is string => label !== null))
-    return { ...answer, articles };
+    return { ...answer, articles, question: renumberedNote(answer, articles) };
   redoOld(pairing, lines);
   return null;
 };
@@ -329,14 +340,16 @@ const settle = (pairing: Pairing, saved: SavedWork, formalization: Formalization
 };
 
 const LIMITATION_LABEL = /^\s*([^:：\s]+)\s*[:：]/;
-const LIMITATION_ARTICLE =
-  /^\s*(第[0-9０-９〇一二三四五六七八九十百千]+条\S*?|[0-9０-９]+行目|\S+?（[0-9０-９]+行目）)(?=[\s:：（(、，,]|$)/;
-const LINE_LABEL = new RegExp(LIMITATION_ARTICLE.source.replace("(?=", "$(?="));
+// The same numbers splitArticles gives a line: 第N条 (with の N), N行目, or an item's 1.（N行目）.
+const LINE_HEAD =
+  "第[0-9０-９〇一二三四五六七八九十百千]+条(?:の[0-9０-９一二三四五六七八九十]+)?|[0-9０-９]+行目|[^\\s（(]+?（[0-9０-９]+行目）";
+const LIMITATION_ARTICLE = new RegExp(`^\\s*(${LINE_HEAD})`);
+const LINE_LABEL = new RegExp(`^(?:${LINE_HEAD})$`);
 
 // A note naming a line that is gone is dropped; one naming something else, such as 全体, is kept.
 const keptLimitation = (pairing: Pairing, limitation: string): string | null => {
   const named = LIMITATION_LABEL.exec(limitation)?.[1];
-  const label = named ?? LIMITATION_ARTICLE.exec(limitation)?.[1];
+  const label = LIMITATION_ARTICLE.exec(limitation)?.[1] ?? named;
   if (label === undefined) return limitation;
   const olds = oldIndexesOf(pairing, label);
   if (olds.length === 0) return named !== undefined && !LINE_LABEL.test(named) ? limitation : null;
