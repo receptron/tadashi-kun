@@ -129,7 +129,7 @@ describe("tadashi-kun doctor on the model and its options", SHEBANG_ONLY, () => 
       const help = doctor(fakes, true, "--help");
       assert.equal(help.status, 0);
       assert.match(help.stdout, /^使い方: tadashi-kun doctor/);
-      [["somefile.txt"], ["--llm", "openai"]].forEach((args) => {
+      [["somefile.txt"], ["--llm", "gpt"]].forEach((args) => {
         const refused = doctor(fakes, true, ...args);
         assert.equal(refused.status, 2, args.join(" "));
         assert.match(refused.stdout, /^使い方: tadashi-kun doctor/, args.join(" "));

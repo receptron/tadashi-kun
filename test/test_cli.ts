@@ -44,7 +44,7 @@ describe("tadashi-kun verify", () => {
     try {
       const source = path.join(dir, "rules.txt");
       copyFileSync(examplePath("出張規程.txt"), source);
-      const result = runCli("ask", source, "--llm", "openai", "--yes");
+      const result = runCli("ask", source, "--llm", "gpt", "--yes");
       assert.equal(result.status, 2);
       assert.match(result.stderr, /--llm には/);
     } finally {
