@@ -424,6 +424,32 @@ describe("carryOver: definitions written over lines or mid-sentence", () => {
     assert.deepEqual(carried.formalization.rules, []);
   });
 
+  it("reads the rest of a sentence again when an edit ends it early", () => {
+    const before = "第1条 宿泊者\nに支給する。\n第2条 届け出る。";
+    const after = "第1条 宿泊者に限る。\nに支給する。\n第2条 届け出る。";
+    const carried = carriedOrFail(savedFor(before), after);
+    assert.deepEqual(redoLabels(carried), ["第1条", "2行目"]);
+  });
+
+  it("drops a rule when a sentence is added between the lines it came from", () => {
+    const before = "第1条 甲に支給する。\n乙に支給する。\n第2条 届け出る。";
+    const work = savedFor(before);
+    const formalization: Formalization = {
+      ...(work.formalization ?? assert.fail()),
+      rules: [
+        ruleOf({ label: "第1条", text: "甲に支給する。\n乙に支給する。" }, 0),
+        ruleOf({ label: "第2条", text: "届け出る。" }, 1),
+      ],
+    };
+    const after = "第1条 甲に支給する。\n丙に支給しない。\n乙に支給する。\n第2条 届け出る。";
+    const carried = carriedOrFail({ ...work, formalization, answers: [] }, after);
+    assert.deepEqual(
+      carried.formalization.rules.map((rule) => rule.id),
+      ["rule2"],
+    );
+    assert.deepEqual(redoLabels(carried), ["第1条", "2行目", "3行目"]);
+  });
+
   // Deliberately broad: a changed sentence holding any defining word is never checked alone.
   it("reads everything again when the defining word comes after the changed line", () => {
     const before = "第1条 正社員（\n以下「対象者」という。）は申請する。\n第2条 対象者に支給する。";
