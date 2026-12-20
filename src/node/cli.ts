@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { exitOnStopSignals } from "./exitCleanup.js";
 import { sentences } from "../core/sentences.js";
 import { statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -574,6 +575,7 @@ const main = async (): Promise<number> => {
   }
 };
 
+exitOnStopSignals();
 main().then(
   (code) => {
     process.exitCode = code;

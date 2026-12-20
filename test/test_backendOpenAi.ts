@@ -6,7 +6,8 @@ import {
   type BackendRequest,
   type CommandCheck,
 } from "../src/core/backend.js";
-import { doctorReport, shownBaseUrl, type Prerequisites } from "../src/core/doctor.js";
+import { doctorReport, type Prerequisites } from "../src/core/doctor.js";
+import { readOpenAiBaseUrl } from "../src/core/openAiBaseUrl.js";
 
 const present =
   (...commands: string[]): CommandCheck =>
@@ -142,22 +143,43 @@ describe("doctor with OpenAI", () => {
   });
 });
 
-describe("shownBaseUrl", () => {
-  it("keeps only where the URL points", () => {
-    assert.equal(shownBaseUrl("https://api.example.com/v1"), "https://api.example.com/v1");
-    assert.equal(shownBaseUrl("https://a:b@h.example/p#f"), "https://h.example/p");
-    assert.equal(shownBaseUrl("http://localhost:11434/v1/"), "http://localhost:11434/v1/");
+describe("readOpenAiBaseUrl", () => {
+  const read = (value: string | undefined) => readOpenAiBaseUrl({ OPENAI_BASE_URL: value });
+
+  it("uses OpenAI's own address only when none is set", () => {
+    [undefined, "", "  "].forEach((value) => assert.deepEqual(read(value), { kind: "default" }));
   });
 
-  it("does not echo what it cannot read, or what has no web address", () => {
+  it("takes a web address as given, without its fragment", () => {
+    assert.deepEqual(read(" https://api.example.com/v1 "), {
+      kind: "given",
+      url: "https://api.example.com/v1",
+    });
+    assert.deepEqual(read("http://localhost:11434/v1#f"), {
+      kind: "given",
+      url: "http://localhost:11434/v1",
+    });
+  });
+
+  it("refuses anything else that is set, rather than falling back to OpenAI", () => {
     [
+      "#local",
       "not a url",
-      "",
       "sk-proj-secret",
       "user:PASS@host/v1?k=QUERY",
       "ftp://h.example/x",
       "file:///etc",
-    ].forEach((value) => assert.equal(shownBaseUrl(value), "（URL として読めません）"));
+    ].forEach((value) => assert.deepEqual(read(value), { kind: "unreadable" }, value));
+  });
+});
+
+describe("doctor, with an address it cannot use", () => {
+  it("marks the model missing and does not echo the value", () => {
+    const text = modelLines({
+      env: { OPENAI_API_KEY: "sk-FAKE-key", OPENAI_BASE_URL: "#local-QUERYX" },
+    }).join("\n");
+    assert.match(text, /× 言語モデル\n\s+OPENAI_BASE_URL を接続先の URL として読めません/);
+    assert.ok(!text.includes("QUERYX"), text);
   });
 });
 

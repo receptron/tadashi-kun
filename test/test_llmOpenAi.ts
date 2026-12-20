@@ -290,3 +290,38 @@ describe("createOpenAiGenerator, against what the process and the wire bring", (
     );
   });
 });
+
+describe("createOpenAiGenerator, refusing before or after the call", () => {
+  it("sends nothing when OPENAI_BASE_URL is set but is not a web address", () => {
+    ["#local", "localhost:11434/v1", "ftp://h.example/v1"].forEach((value) => {
+      const { sent, fetch } = fakeFetch(textReply(GOOD));
+      assert.throws(
+        () => createOpenAiGenerator("m-1", { env: { ...KEY, OPENAI_BASE_URL: value }, fetch }),
+        /OPENAI_BASE_URL を接続先の URL として読めません/,
+      );
+      assert.equal(sent.length, 0, value);
+    });
+  });
+
+  it("does not take an answer from a response that reports an error", async () => {
+    const reply = {
+      ...textReply(GOOD),
+      status: undefined,
+      error: { code: "server_error", message: "failed" },
+    };
+    await assert.rejects(generate(reply).run, /言語モデルが答えを作れませんでした（server_error）/);
+    await generate({ ...textReply(GOOD), error: null }).run();
+  });
+
+  it("does not take the rest of an answer when one final message is empty or not text", async () => {
+    const final = (content: object[]) => ({ ...message(content), phase: "final_answer" });
+    const piece = { type: "output_text", text: GOOD, annotations: [] };
+    await Promise.all(
+      [[], [{ type: "text", text: "second" }]].map((content) =>
+        assert.rejects(generate(responseBody([final([piece]), final(content)])).run, {
+          message: UNREADABLE_ANSWER_MESSAGE,
+        }),
+      ),
+    );
+  });
+});

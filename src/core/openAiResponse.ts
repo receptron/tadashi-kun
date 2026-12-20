@@ -16,6 +16,7 @@ const itemSchema = z.object({
 
 const responseSchema = z.object({
   status: z.string().nullish(),
+  error: z.object({ code: z.string().nullish(), message: z.string().nullish() }).nullish(),
   incomplete_details: z.object({ reason: z.string().nullish() }).nullish(),
   output: z.array(itemSchema),
 });
@@ -26,6 +27,7 @@ type ResponseShape = z.infer<typeof responseSchema>;
 export type OpenAiReading =
   | { kind: "answer"; text: string }
   | { kind: "refused"; refusal: string }
+  | { kind: "failed"; reason: string }
   | { kind: "unfinished"; reason: string }
   | { kind: "unreadable" };
 
@@ -57,19 +59,25 @@ const answerMessages = (messages: Item[]): Item[] =>
     ? messages.filter((message) => message.phase === "final_answer")
     : messages;
 
+// Every piece of every message taken must be text: an empty message, a piece with no text or a
+// piece of another kind is a broken answer, and reading the rest would answer something else.
+const answerOf = (answers: Item[]): OpenAiReading => {
+  const pieces = answers.map((message) => message.content ?? []);
+  const texts = pieces.flat().map((part) => (part.type === "output_text" ? part.text : undefined));
+  const broken =
+    pieces.some((content) => content.length === 0) || texts.some((text) => text === undefined);
+  return broken ? { kind: "unreadable" } : { kind: "answer", text: texts.join("") };
+};
+
 export const readOpenAiResponse = (raw: unknown): OpenAiReading => {
   const parsed = responseSchema.safeParse(raw);
   if (!parsed.success) return { kind: "unreadable" };
+  const { error } = parsed.data;
+  if (error) return { kind: "failed", reason: error.code ?? error.message ?? "error" };
   const messages = messagesOf(parsed.data);
   const refusal = refusalOf(messages);
   if (refusal !== null) return { kind: "refused", refusal };
   const unfinished = unfinishedReason(parsed.data, messages);
   if (unfinished !== null) return { kind: "unfinished", reason: unfinished };
-  const answers = answerMessages(messages);
-  const texts = partsOf(answers, "output_text").map((part) => part.text);
-  // A message or a piece with nothing in it is a broken answer, not an empty piece of one.
-  const broken =
-    answers.some((message) => !message.content) || texts.some((text) => text === undefined);
-  if (broken) return { kind: "unreadable" };
-  return { kind: "answer", text: texts.join("") };
+  return answerOf(answerMessages(messages));
 };

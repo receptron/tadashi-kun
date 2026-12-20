@@ -1,3 +1,4 @@
+import { readOpenAiBaseUrl, UNREADABLE_BASE_URL_MESSAGE } from "./openAiBaseUrl.js";
 import { hideSecrets, secretsIn } from "./secrets.js";
 import { sentences } from "./sentences.js";
 import {
@@ -57,22 +58,16 @@ const BACKEND_NAMES: Record<BackendName, string> = {
   codex: "Codex（codex コマンド）",
 };
 
-const WEB_PROTOCOLS = ["http:", "https:"];
-const UNREADABLE_URL = "（URL として読めません）";
-
 // A base URL may carry a user name, a password or a key in its query; the origin and path have none.
-// Other schemes are not shown at all: "user:pass@host" parses as scheme "user" with no host.
-export const shownBaseUrl = (value: string): string => {
-  if (!URL.canParse(value)) return UNREADABLE_URL;
+const shownBaseUrl = (value: string): string => {
   const url = new URL(value);
-  if (!WEB_PROTOCOLS.includes(url.protocol) || url.host.length === 0) return UNREADABLE_URL;
   return `${url.origin}${url.pathname}`;
 };
 
 const baseUrlLines = (backend: BackendName, env: Record<string, string | undefined>): string[] => {
-  const baseUrl = (env.OPENAI_BASE_URL ?? "").trim();
-  return backend === "openai" && baseUrl.length > 0
-    ? [`接続先: ${hideSecrets(shownBaseUrl(baseUrl), secretsIn(env))}（OPENAI_BASE_URL）`]
+  const baseUrl = readOpenAiBaseUrl(env);
+  return backend === "openai" && baseUrl.kind === "given"
+    ? [`接続先: ${hideSecrets(shownBaseUrl(baseUrl.url), secretsIn(env))}（OPENAI_BASE_URL）`]
     : [];
 };
 
@@ -90,6 +85,8 @@ const NO_MODEL_LINES = [
 const modelItem = (prerequisites: Prerequisites): Item => {
   const { request, env, commands } = prerequisites;
   const choice = chooseBackend(request, env, commands);
+  if (choice.ok && choice.backend === "openai" && readOpenAiBaseUrl(env).kind === "unreadable")
+    return { name: "言語モデル", status: "missing", lines: [UNREADABLE_BASE_URL_MESSAGE] };
   if (choice.ok && choice.backend === "api" && !hasApiCredential(env))
     return { name: "言語モデル", status: "unchecked", lines: API_UNCHECKED_LINES };
   if (choice.ok)

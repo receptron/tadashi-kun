@@ -2,6 +2,11 @@ import OpenAI from "openai";
 import { zodTextFormat } from "openai/helpers/zod";
 import { apiFailureMessage, RETRY_ADVICE, UNREADABLE_ANSWER_MESSAGE } from "../core/apiFailure.js";
 import { parseWholeAnswer } from "../core/claudeOutput.js";
+import {
+  readOpenAiBaseUrl,
+  UNREADABLE_BASE_URL_MESSAGE,
+  type OpenAiBaseUrl,
+} from "../core/openAiBaseUrl.js";
 import { readOpenAiResponse } from "../core/openAiResponse.js";
 import { sentences } from "../core/sentences.js";
 import type { GenerateJson } from "./llm.js";
@@ -19,6 +24,9 @@ const FORMAT_NAME = "answer";
 const refusedMessage = (refusal: string): string =>
   sentences(`言語モデルが回答を断りました: ${refusal}`, RETRY_ADVICE);
 
+const failedMessage = (reason: string): string =>
+  sentences(`言語モデルが答えを作れませんでした（${reason}）`, RETRY_ADVICE);
+
 const cutShortMessage = (reason: string): string =>
   sentences(`言語モデルの答えが途中で終わりました（${reason}）`, RETRY_ADVICE);
 
@@ -35,6 +43,7 @@ const jsonOf = (body: string): unknown => {
 const answerText = (raw: unknown): string => {
   const reading = readOpenAiResponse(raw);
   if (reading.kind === "refused") throw new Error(refusedMessage(reading.refusal));
+  if (reading.kind === "failed") throw new Error(failedMessage(reading.reason));
   if (reading.kind === "unfinished") throw new Error(cutShortMessage(reading.reason));
   if (reading.kind === "unreadable") throw new Error(UNREADABLE_ANSWER_MESSAGE);
   return reading.text;
@@ -44,8 +53,8 @@ type ReasoningSetting = { reasoning?: { effort: "high" } };
 const HIGH_REASONING: ReasoningSetting = { reasoning: { effort: "high" } };
 
 // A server reached through OPENAI_BASE_URL may not take OpenAI's reasoning setting.
-const reasoningFor = (env: Record<string, string | undefined>): ReasoningSetting =>
-  (env.OPENAI_BASE_URL ?? "").trim().length > 0 ? {} : HIGH_REASONING;
+const reasoningFor = (baseUrl: OpenAiBaseUrl): ReasoningSetting =>
+  baseUrl.kind === "default" ? HIGH_REASONING : {};
 
 const request = async <Result>(model: string, send: () => Promise<Result>): Promise<Result> => {
   try {
@@ -67,11 +76,11 @@ const NO_KEY_MESSAGE = "OPENAI_API_KEY が設定されていません。OpenAI �
 export const createOpenAiGenerator = (model: string, options: OpenAiOptions): GenerateJson => {
   const apiKey = (options.env.OPENAI_API_KEY ?? "").trim();
   if (apiKey.length === 0) throw new Error(NO_KEY_MESSAGE);
-  // The SDK would append /responses after a "#…", inside the fragment that is never sent.
-  const baseURL = (options.env.OPENAI_BASE_URL ?? "").trim().split("#")[0];
+  const baseUrl = readOpenAiBaseUrl(options.env);
+  if (baseUrl.kind === "unreadable") throw new Error(UNREADABLE_BASE_URL_MESSAGE);
   const client = new OpenAI({
     apiKey,
-    baseURL: baseURL.length > 0 ? baseURL : OPENAI_BASE_URL,
+    baseURL: baseUrl.kind === "given" ? baseUrl.url : OPENAI_BASE_URL,
     // The SDK lets OPENAI_CUSTOM_HEADERS in process.env replace the key it was given.
     defaultHeaders: { Authorization: `Bearer ${apiKey}` },
     timeout: API_TIMEOUT_MS,
@@ -87,7 +96,7 @@ export const createOpenAiGenerator = (model: string, options: OpenAiOptions): Ge
           instructions: prompt.system,
           input: prompt.user,
           max_output_tokens: MAX_OUTPUT_TOKENS,
-          ...reasoningFor(options.env),
+          ...reasoningFor(baseUrl),
           text: { format: zodTextFormat(schema, FORMAT_NAME) },
         })
         .asResponse();
