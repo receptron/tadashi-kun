@@ -130,6 +130,13 @@ describe("createCodexGenerator, when the answer does not fit", SHEBANG_SKIP, () 
     });
   });
 
+  it("asks again when the answer is wrapped in something larger", async () => {
+    await withCodex([`[${GOOD}]`, GOOD], async (dir, run) => {
+      assert.deepEqual(await run(), { answer: 7, note: "ok" });
+      assert.equal(callsIn(dir).length, 2);
+    });
+  });
+
   it("does not reuse an answer left by the call before", async () => {
     await withCodex(['{"answer":"x"}'], async (dir, run) => {
       await assert.rejects(run, /答えに JSON が見つかりません/);
@@ -140,11 +147,12 @@ describe("createCodexGenerator, when the answer does not fit", SHEBANG_SKIP, () 
   it("passes on codex's own reason when it fails", async () => {
     await withCodex(
       [GOOD],
-      async (_dir, run) => {
+      async (dir, run) => {
         await assert.rejects(
           run,
           /codex コマンドが終了値 4 で終わりました: codex said no.*codex login/,
         );
+        assert.equal(callsIn(dir).length, 1);
       },
       4,
     );

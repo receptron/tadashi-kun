@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { hideSecrets, SECRET_MARK, secretsIn } from "../src/core/secrets.js";
 import { sdkLoggerFor } from "../src/node/sdkLogger.js";
-import { writeError } from "../src/node/terminalWrite.js";
+import { writeError, writeOut } from "../src/node/terminalWrite.js";
 
 describe("secretsIn", () => {
   it("collects every credential the CLI may be given", () => {
@@ -19,16 +19,18 @@ describe("secretsIn", () => {
     const secrets = secretsIn({
       OPENAI_BASE_URL: "https://us%40er:pa%2055@host.example/v1?key=abcd#frag",
     });
-    ["us%40er", "us@er", "pa%2055", "pa 55", "key=abcd"].forEach((part) =>
-      assert.ok(secrets.includes(part), part),
-    );
+    assert.deepEqual(secrets, ["us@er:pa 55@", "us@er", "pa 55", "key=abcd", "abcd"]);
     ["host.example", "/v1", "frag"].forEach((part) =>
       assert.ok(!secrets.some((secret) => secret.includes(part)), part),
     );
   });
 
-  it("also takes the query as it was written, before the URL parser encodes it", () => {
-    assert.ok(secretsIn({ OPENAI_BASE_URL: "http://h.example/v1?k=a b" }).includes("k=a b"));
+  it("takes each query value decoded, whether it was written encoded or not", () => {
+    [
+      "http://h.example/v1?k=a b",
+      "http://h.example/v1?k=a%20b",
+      "http://h.example/v1?k=a+b",
+    ].forEach((url) => assert.ok(secretsIn({ OPENAI_BASE_URL: url }).includes("k=a b"), url));
   });
 
   it("takes a credential long enough to be a key, and leaves a stand-in like x alone", () => {
@@ -72,6 +74,35 @@ describe("hideSecrets with the secrets of a base URL", () => {
       assert.ok(!hidden.includes(part), `${part} in ${hidden}`),
     );
     assert.ok(hidden.includes("https://h.example/v1/responses?"), hidden);
+  });
+
+  it("hides a value in any encoding a printer may choose", () => {
+    const url = "https://h.example/v1?k=FAKE%20SECRET&t=FAKE~TILDE&u=%E8%A6%8F%E5%89%87xy";
+    [
+      "FAKE SECRET",
+      "FAKE+SECRET",
+      "FAKE%20SECRET",
+      "FAKE~TILDE",
+      "FAKE%7ETILDE",
+      "FAKE%7eTILDE",
+      "規則xy",
+      "%e8%a6%8f%e5%89%87xy",
+      "k%3DFAKE%20SECRET",
+    ].forEach((printed) =>
+      assert.equal(hiddenFrom(url, `[${printed}]`), `[${SECRET_MARK}]`, printed),
+    );
+  });
+
+  it("finds a key the SDK printed percent-encoded", () => {
+    const hidden = hideSecrets("key=sk%2Dproj%2Done", secretsIn({ OPENAI_API_KEY: "sk-proj-one" }));
+    assert.equal(hidden, `key=${SECRET_MARK}`);
+  });
+
+  it("leaves text that only looks close alone", () => {
+    const secrets = secretsIn({ OPENAI_BASE_URL: "https://h.example/v1?k=FAKE%20SECRET" });
+    ["FAKE_SECRET", "FAKESECRET", "FAKE%2520SECRET"].forEach((text) =>
+      assert.equal(hideSecrets(text, secrets), text, text),
+    );
   });
 
   it("hides a user name and password however short", () => {
@@ -135,6 +166,28 @@ describe("writeError", () => {
       if (before === undefined) delete process.env.OPENAI_API_KEY;
       else process.env.OPENAI_API_KEY = before;
     }
+  });
+});
+
+describe("writeOut", () => {
+  it("hides a key that comes back inside a model's answer", () => {
+    const secret = "sk-proj-in-an-answer";
+    const before = process.env.OPENAI_API_KEY;
+    const write = process.stdout.write;
+    const written: string[] = [];
+    process.env.OPENAI_API_KEY = secret;
+    process.stdout.write = (chunk: string | Uint8Array): boolean => {
+      written.push(String(chunk));
+      return true;
+    };
+    try {
+      writeOut(`→ ${secret}\n`);
+    } finally {
+      process.stdout.write = write;
+      if (before === undefined) delete process.env.OPENAI_API_KEY;
+      else process.env.OPENAI_API_KEY = before;
+    }
+    assert.deepEqual(written, [`→ ${SECRET_MARK}\n`]);
   });
 });
 

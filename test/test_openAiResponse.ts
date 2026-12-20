@@ -31,6 +31,11 @@ describe("readOpenAiResponse", () => {
     assert.deepEqual(readOpenAiResponse(response(output)), { kind: "answer", text: '{"a":1}' });
   });
 
+  it("reads no unmarked message once any message is marked", () => {
+    const output = [message([text("{")], { phase: "commentary" }), message([text('{"a":1}')])];
+    assert.deepEqual(readOpenAiResponse(response(output)), { kind: "answer", text: "" });
+  });
+
   it("finds no answer in commentary alone", () => {
     const output = [message([text('{"a":1}')], { phase: "commentary" })];
     assert.deepEqual(readOpenAiResponse(response(output)), { kind: "answer", text: "" });
@@ -92,12 +97,20 @@ describe("readOpenAiResponse, when there is no usable answer", () => {
       assert.deepEqual(readOpenAiResponse(raw), { kind: "unreadable" }, JSON.stringify(raw)),
     );
     assert.deepEqual(
+      readOpenAiResponse(
+        response([
+          message([text("{}")], { phase: "final_answer" }),
+          { type: "message", status: "completed", phase: "final_answer" },
+        ]),
+      ),
+      { kind: "unreadable" },
+    );
+    assert.deepEqual(
       readOpenAiResponse(response([message([{ type: "output_text" }, text("{}")])])),
       { kind: "unreadable" },
     );
     assert.deepEqual(readOpenAiResponse({ output: [{ type: "message" }] }), {
-      kind: "answer",
-      text: "",
+      kind: "unreadable",
     });
   });
 });

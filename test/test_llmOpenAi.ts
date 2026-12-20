@@ -225,3 +225,68 @@ describe("classifyOpenAiError", () => {
     assert.ok(!text.includes("ANTHROPIC"), text);
   });
 });
+
+describe("createOpenAiGenerator, against what the process and the wire bring", () => {
+  it("sends the key it was given even when OPENAI_CUSTOM_HEADERS sets another", async () => {
+    const before = process.env.OPENAI_CUSTOM_HEADERS;
+    process.env.OPENAI_CUSTOM_HEADERS = "Authorization: Bearer fake-ambient";
+    try {
+      const { run, sent } = generate(textReply(GOOD));
+      await run();
+      assert.equal(sent[0]?.authorization, "Bearer sk-test");
+    } finally {
+      restore("OPENAI_CUSTOM_HEADERS", before);
+    }
+  });
+
+  it("posts to the path of the address, leaving out a fragment", async () => {
+    const { run, sent } = generate(textReply(GOOD), {
+      ...KEY,
+      OPENAI_BASE_URL: "https://example.invalid/v1#fragment",
+    });
+    await run();
+    assert.equal(new URL(sent[0]?.url ?? "x:").pathname, "/v1/responses");
+  });
+
+  it("calls a body cut off in transit a failed call, not an unreadable answer", async () => {
+    const fetch: typeof globalThis.fetch = async () =>
+      new Response(
+        new ReadableStream({
+          start: (controller) => controller.error(new TypeError("terminated")),
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    const run = () => createOpenAiGenerator("m-1", { env: KEY, fetch })(schema, PROMPT);
+    await assert.rejects(run, (error: Error) => {
+      assert.match(error.message, /OpenAI API（m-1）/);
+      assert.notEqual(error.message, UNREADABLE_ANSWER_MESSAGE);
+      return true;
+    });
+  });
+
+  it("does not take an answer the server says was cut short, though no status says so", async () => {
+    const reply = {
+      ...textReply(GOOD),
+      status: undefined,
+      incomplete_details: { reason: "max_output_tokens" },
+    };
+    await assert.rejects(generate(reply).run, /途中で終わりました（max_output_tokens）/);
+  });
+
+  it("reads only final answers once any message is marked, and all of each", async () => {
+    const final = (content: object[] | undefined) => ({
+      ...message(content ?? []),
+      phase: "final_answer",
+      content,
+    });
+    const piece = { type: "output_text", text: GOOD, annotations: [] };
+    await Promise.all(
+      [
+        [final([piece]), final(undefined)],
+        [{ ...message([piece]), phase: "commentary" }, message([piece])],
+      ].map((output) =>
+        assert.rejects(generate(responseBody(output)).run, { message: UNREADABLE_ANSWER_MESSAGE }),
+      ),
+    );
+  });
+});

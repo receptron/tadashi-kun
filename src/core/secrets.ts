@@ -15,51 +15,45 @@ const MIN_CREDENTIAL_LENGTH = 8;
 
 export const SECRET_MARK = "（伏せました）";
 
-const decoded = (part: string): string => {
+const decodedWith = (part: string, plusIsSpace: boolean): string => {
   try {
-    return decodeURIComponent(part.replaceAll("+", " "));
+    return decodeURIComponent(plusIsSpace ? part.replaceAll("+", " ") : part);
   } catch {
     return part;
   }
 };
 
-// Each form a part may be printed in: as written, decoded, and encoded again.
-const forms = (part: string): string[] => [part, decoded(part), encodeURIComponent(decoded(part))];
-
-const queryParts = (query: string): string[] =>
-  query
-    .split("&")
-    .filter((pair) => pair.length > 0)
-    .flatMap((pair) => {
-      const value = pair.split("=").slice(1).join("=");
-      return [
-        ...forms(pair),
-        ...forms(value).filter((form) => form.length >= MIN_LONE_PART_LENGTH),
-      ];
-    });
+const queryPairSecrets = (pair: string): string[] => {
+  const [name = "", ...rest] = pair.split("=");
+  const value = decodedWith(rest.join("="), true);
+  const whole = rest.length === 0 ? decodedWith(name, true) : `${decodedWith(name, true)}=${value}`;
+  return [whole, ...(value.length >= MIN_LONE_PART_LENGTH ? [value] : [])];
+};
 
 const writtenQuery = (value: string): string => value.split("#")[0].split("?").slice(1).join("?");
 
-const writtenUserInfo = (value: string): string => {
-  const afterScheme = value.split("//").slice(1).join("//");
-  const authority = afterScheme.split(/[/?#]/)[0];
-  return authority.includes("@") ? authority.slice(0, authority.lastIndexOf("@") + 1) : "";
+const userInfoSecrets = (url: URL): string[] => {
+  const user = decodedWith(url.username, false);
+  const password = decodedWith(url.password, false);
+  if (user.length === 0 && password.length === 0) return [];
+  const whole = password.length > 0 ? `${user}:${password}@` : `${user}@`;
+  return [whole, user, password].filter(
+    (part, index) => index === 0 || part.length >= MIN_LONE_PART_LENGTH,
+  );
 };
 
 const urlSecrets = (value: string): string[] => {
   if (!URL.canParse(value)) return [];
-  const url = new URL(value);
-  const query = writtenQuery(value);
   return [
-    writtenUserInfo(value),
-    ...forms(url.username).filter((form) => form.length >= MIN_LONE_PART_LENGTH),
-    ...forms(url.password).filter((form) => form.length >= MIN_LONE_PART_LENGTH),
-    ...forms(query),
-    ...forms(url.search.slice(1)),
-    ...queryParts(query),
+    ...userInfoSecrets(new URL(value)),
+    ...writtenQuery(value)
+      .split("&")
+      .filter((pair) => pair.length > 0)
+      .flatMap(queryPairSecrets),
   ];
 };
 
+// Each secret as its decoded text; hideSecrets finds it however it was encoded.
 export const secretsIn = (env: Record<string, string | undefined>): string[] => [
   ...new Set(
     [
@@ -71,8 +65,26 @@ export const secretsIn = (env: Record<string, string | undefined>): string[] => 
   ),
 ];
 
+const UTF8 = new TextEncoder();
+
+const hexByte = (byte: number): string =>
+  `%${[...byte.toString(16).padStart(2, "0")]
+    .map((digit) => (/[a-f]/.test(digit) ? `[${digit}${digit.toUpperCase()}]` : digit))
+    .join("")}`;
+
+// One character, written as itself, percent-encoded in either case, or (a space) as "+".
+const characterPattern = (character: string): string =>
+  [
+    character.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+    [...UTF8.encode(character)].map(hexByte).join(""),
+    ...(character === " " ? ["\\+"] : []),
+  ].join("|");
+
+const secretPattern = (secret: string): RegExp =>
+  new RegExp([...secret].map((character) => `(?:${characterPattern(character)})`).join(""), "g");
+
 // Longest first, so a key that contains another secret is hidden whole.
 export const hideSecrets = (text: string, secrets: string[]): string =>
   [...secrets]
     .sort((left, right) => right.length - left.length)
-    .reduce((hidden, secret) => hidden.split(secret).join(SECRET_MARK), text);
+    .reduce((hidden, secret) => hidden.replace(secretPattern(secret), SECRET_MARK), text);

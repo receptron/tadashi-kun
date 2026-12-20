@@ -22,10 +22,11 @@ const refusedMessage = (refusal: string): string =>
 const cutShortMessage = (reason: string): string =>
   sentences(`言語モデルの答えが途中で終わりました（${reason}）`, RETRY_ADVICE);
 
-const bodyOf = async (response: globalThis.Response): Promise<unknown> => {
+// Only a body that arrived and is not JSON is "unreadable"; one cut off in transit is a failed call.
+const jsonOf = (body: string): unknown => {
   try {
-    const body: unknown = await response.json();
-    return body;
+    const parsed: unknown = JSON.parse(body);
+    return parsed;
   } catch {
     return null;
   }
@@ -66,18 +67,21 @@ const NO_KEY_MESSAGE = "OPENAI_API_KEY が設定されていません。OpenAI �
 export const createOpenAiGenerator = (model: string, options: OpenAiOptions): GenerateJson => {
   const apiKey = (options.env.OPENAI_API_KEY ?? "").trim();
   if (apiKey.length === 0) throw new Error(NO_KEY_MESSAGE);
-  const baseURL = (options.env.OPENAI_BASE_URL ?? "").trim();
+  // The SDK would append /responses after a "#…", inside the fragment that is never sent.
+  const baseURL = (options.env.OPENAI_BASE_URL ?? "").trim().split("#")[0];
   const client = new OpenAI({
     apiKey,
     baseURL: baseURL.length > 0 ? baseURL : OPENAI_BASE_URL,
+    // The SDK lets OPENAI_CUSTOM_HEADERS in process.env replace the key it was given.
+    defaultHeaders: { Authorization: `Bearer ${apiKey}` },
     timeout: API_TIMEOUT_MS,
     logger: sdkLoggerFor(options.env),
     ...(options.fetch ? { fetch: options.fetch } : {}),
   });
   return async (schema, prompt) => {
     // The raw body: the SDK's own reading of it throws on a malformed answer before we can look.
-    const response = await request(model, () =>
-      client.responses
+    const body = await request(model, async () => {
+      const response = await client.responses
         .create({
           model,
           instructions: prompt.system,
@@ -86,10 +90,11 @@ export const createOpenAiGenerator = (model: string, options: OpenAiOptions): Ge
           ...reasoningFor(options.env),
           text: { format: zodTextFormat(schema, FORMAT_NAME) },
         })
-        .asResponse(),
-    );
+        .asResponse();
+      return await response.text();
+    });
     // Parsed here rather than by the SDK, so a malformed answer is reported as one, not as a failed call.
-    const answer = parseWholeAnswer(schema, answerText(await bodyOf(response)));
+    const answer = parseWholeAnswer(schema, answerText(jsonOf(body)));
     if (!answer.ok) throw new Error(UNREADABLE_ANSWER_MESSAGE);
     return answer.value;
   };

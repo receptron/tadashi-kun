@@ -50,12 +50,12 @@ const unfinishedReason = (response: ResponseShape, messages: Item[]): string | n
   return unfinished?.status ?? null;
 };
 
-// A model may send commentary before its final answer; only the answer is read. Messages from
-// servers that do not mark a phase are all read.
-const answerMessages = (messages: Item[]): Item[] => {
-  const finals = messages.filter((message) => message.phase === "final_answer");
-  return finals.length > 0 ? finals : messages.filter((message) => !message.phase);
-};
+// A model may send commentary before its final answer; once any message is marked, only the
+// final answer is read. Messages from servers that mark no phase are all read.
+const answerMessages = (messages: Item[]): Item[] =>
+  messages.some((message) => message.phase)
+    ? messages.filter((message) => message.phase === "final_answer")
+    : messages;
 
 export const readOpenAiResponse = (raw: unknown): OpenAiReading => {
   const parsed = responseSchema.safeParse(raw);
@@ -65,8 +65,11 @@ export const readOpenAiResponse = (raw: unknown): OpenAiReading => {
   if (refusal !== null) return { kind: "refused", refusal };
   const unfinished = unfinishedReason(parsed.data, messages);
   if (unfinished !== null) return { kind: "unfinished", reason: unfinished };
-  const texts = partsOf(answerMessages(messages), "output_text").map((part) => part.text);
-  // A piece with no text is a broken answer, not an empty piece of one.
-  if (texts.some((text) => text === undefined)) return { kind: "unreadable" };
+  const answers = answerMessages(messages);
+  const texts = partsOf(answers, "output_text").map((part) => part.text);
+  // A message or a piece with nothing in it is a broken answer, not an empty piece of one.
+  const broken =
+    answers.some((message) => !message.content) || texts.some((text) => text === undefined);
+  if (broken) return { kind: "unreadable" };
   return { kind: "answer", text: texts.join("") };
 };
