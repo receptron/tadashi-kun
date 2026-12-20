@@ -230,8 +230,8 @@ describe("carryOver: when nothing can be placed", () => {
   });
 
   it("reads everything again when unchanged lines swapped places", () => {
-    const before = "第1条 申請する。\n第2条 精算する。\n第3条 報告する。";
-    const after = "第1条 精算する。\n第2条 申請する。\n第3条 届け出る。";
+    const before = "前文。\n申請する。\n精算する。\n報告する。";
+    const after = "前文。\n精算する。\n申請する。\n届け出る。";
     assert.match(reasonOf(savedFor(before), after), /並び順/);
   });
 

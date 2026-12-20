@@ -1,4 +1,4 @@
-import { renumberedConsistently } from "./renumbering.js";
+import { articleMentions, articleOfLabel, lineMentions, lineOfLabel } from "./lineMentions.js";
 import { renderedLine, splitArticles, type Article } from "./articles.js";
 import { lineDependencies, type Span } from "./lineDependencies.js";
 import { lineDigest, lineMarks } from "./lineMarks.js";
@@ -38,17 +38,15 @@ type Pairing = {
 
 class Refusal extends Error {}
 
-// An item's mark (①, 1.) is written in the text but kept in the label, so it is compared too;
-// the line number after it, and 第N条, are left out so renumbering still pairs.
+// An item's mark (①, 1.) and a 第N条 are written in the text, so they are compared too; only the
+// line number, which is not written, is left out. Text alone cannot tell renumbering from an edited
+// number (「第6条 違反者には」 → 「第5条 違反者には」), so a line whose 第N条 changed is read again.
 const ITEM_LABEL = /^(.*)（[0-9]+行目）$/;
-// Inside a running sentence, or run into its own sentence, a 第N条 is text, so it is compared too.
 const pairKeys = (marks: readonly LineMark[]): string[] =>
-  marks.map((mark, index) => {
+  marks.map((mark) => {
     const item = ITEM_LABEL.exec(mark.label)?.[1] ?? "";
-    const inSentence = index > 0 && marks[index - 1]?.continues === true;
-    const inText = inSentence || mark.numberInText === true;
-    const heading = inText && mark.label.startsWith("第") ? mark.label : "";
-    return `${item}\u0000${heading}\u0000${mark.digest}`;
+    const article = mark.label.startsWith("第") ? mark.label : "";
+    return `${item}\u0000${article}\u0000${mark.digest}`;
   });
 
 const countOf = (keys: readonly string[]): Map<string, number> =>
@@ -64,7 +62,7 @@ const pairLines = (lines: Lines): Map<number, number> => {
   const pairs = oldKeys.flatMap((key, index): [number, number][] =>
     oldCounts.get(key) === 1 && newCounts.get(key) === 1 ? [[index, newIndex.get(key) ?? -1]] : [],
   );
-  return renumberedConsistently(lines, new Map(pairs));
+  return new Map(pairs);
 };
 
 const unpairedNew = (pairing: Pairing): number[] =>
@@ -220,43 +218,75 @@ const keptRule = (pairing: Pairing, rule: Rule): Rule | null => {
   return kept;
 };
 
-// A question can carry 「（2つ目の第1条）」 to tell same-numbered lines apart; it follows the new number.
-const SAME_LABEL_NOTE = /（([0-9]+)つ目の([^）]+)）/g;
-const renumberedNote = (answer: Answer, articles: readonly string[]): string => {
-  const renamed = new Map(answer.articles.map((label, index) => [label, articles[index] ?? label]));
-  return answer.question.replace(
-    SAME_LABEL_NOTE,
-    (note, nth: string, label: string) => `（${nth}つ目の${renamed.get(label) ?? label}）`,
-  );
-};
+// A question can carry 「（2つ目の第1条）」 to tell same-numbered lines apart; it is not the person's words.
+const SAME_LABEL_NOTE = /（[0-9]+つ目の[^）]+）/g;
 
 // A person's words naming a line whose number moved (「第3条は第1条の例外ですか」) are not rewritten;
-// the answer is asked again instead. A number the old text did not have names something outside it.
-const MENTION =
-  /第[0-9０-９〇一二三四五六七八九十百千]+条(?:の[0-9０-９一二三四五六七八九十]+)?|[0-9０-９]+行目/g;
+// the answer is asked again instead. A 第N条 the old text did not have names something outside it.
+type MentionIndex = {
+  byArticle: Map<string, number[]>;
+  byLine: Map<number, number[]>;
+  linesShifted: boolean;
+};
+const mentionIndexes = new WeakMap<Pairing, MentionIndex>();
 
-const LINE_NUMBER = /([0-9]+行目)）?$/;
+const groupBy = <K>(
+  marks: readonly LineMark[],
+  key: (mark: LineMark) => K | null,
+): Map<K, number[]> =>
+  marks.reduce((groups, mark, index) => {
+    const found = key(mark);
+    return found === null ? groups : groups.set(found, [...(groups.get(found) ?? []), index]);
+  }, new Map<K, number[]>());
 
-// 「2行目」 also names an item line labelled 「①（2行目）」, so it is looked up by its line number.
-const movedLineNumber = (pairing: Pairing, mention: string): boolean =>
-  pairing.lines.old.some((mark, index) => {
-    if (LINE_NUMBER.exec(mark.label)?.[1] !== mention) return false;
-    const next = pairing.oldToNew.get(index);
-    const label = next === undefined ? "" : (pairing.lines.current[next]?.label ?? "");
-    return LINE_NUMBER.exec(label)?.[1] !== mention;
+const linesShifted = (pairing: Pairing): boolean =>
+  pairing.lines.old.length !== pairing.lines.current.length ||
+  [...pairing.oldToNew].some(
+    ([from, to]) =>
+      lineOfLabel(pairing.lines.old[from]?.label ?? "") !==
+      lineOfLabel(pairing.lines.current[to]?.label ?? ""),
+  );
+
+const mentionIndex = (pairing: Pairing): MentionIndex => {
+  const known = mentionIndexes.get(pairing);
+  if (known !== undefined) return known;
+  const built = {
+    byArticle: groupBy(pairing.lines.old, (mark) => articleOfLabel(mark.label)),
+    byLine: groupBy(pairing.lines.old, (mark) => lineOfLabel(mark.label)),
+    linesShifted: linesShifted(pairing),
+  };
+  mentionIndexes.set(pairing, built);
+  return built;
+};
+
+const pairedLabel = (pairing: Pairing, oldIndex: number): string | null => {
+  const next = pairing.oldToNew.get(oldIndex);
+  return next === undefined ? null : (pairing.lines.current[next]?.label ?? null);
+};
+
+const movedArticle = (pairing: Pairing, mention: string): boolean =>
+  (mentionIndex(pairing).byArticle.get(mention) ?? []).some((index) => {
+    const label = pairedLabel(pairing, index);
+    return label === null || articleOfLabel(label) !== mention;
   });
 
-const movedArticle = (pairing: Pairing, mention: string): boolean => {
-  const olds = oldIndexesOf(pairing, mention);
-  return olds.length > 0 && newLabelFor(pairing, olds) !== mention;
+// A line number no label carries (the line of a 第N条, say) cannot be followed, so it counts as moved
+// whenever lines moved at all.
+const movedLine = (pairing: Pairing, line: number): boolean => {
+  const olds = mentionIndex(pairing).byLine.get(line);
+  if (olds === undefined) return mentionIndex(pairing).linesShifted;
+  return olds.some((index) => {
+    const label = pairedLabel(pairing, index);
+    return label === null || lineOfLabel(label) !== line;
+  });
 };
 
 const namesMovedLine = (pairing: Pairing, answer: Answer): boolean =>
-  [answer.question.replace(SAME_LABEL_NOTE, ""), answer.answer]
-    .flatMap((text) => [...text.matchAll(MENTION)].map((found) => found[0]))
-    .some((mention) =>
-      mention.endsWith("行目") ? movedLineNumber(pairing, mention) : movedArticle(pairing, mention),
-    );
+  [answer.question.replace(SAME_LABEL_NOTE, ""), answer.answer].some(
+    (text) =>
+      articleMentions(text).some((mention) => movedArticle(pairing, mention)) ||
+      lineMentions(text).some((line) => movedLine(pairing, line)),
+  );
 
 const answerLines = (pairing: Pairing, answer: Answer): number[] =>
   answer.articles.flatMap((label) => {
@@ -274,7 +304,7 @@ const keptAnswer = (pairing: Pairing, answer: Answer): Answer | null => {
   );
   const intact = lines.every((index) => isKept(pairing, index)) && !namesMovedLine(pairing, answer);
   if (intact && articles.every((label): label is string => label !== null))
-    return { ...answer, articles, question: renumberedNote(answer, articles) };
+    return { ...answer, articles };
   redoOld(pairing, lines);
   return null;
 };

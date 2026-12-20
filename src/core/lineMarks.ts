@@ -1,4 +1,4 @@
-import { startsPlainly, type Article } from "./articles.js";
+import type { Article } from "./articles.js";
 import { shortDigest } from "./sourceChange.js";
 import type { LineMark } from "./state.js";
 
@@ -15,7 +15,7 @@ const CLOSER_OF = new Map(
 const LIST_MARK_BEFORE = /(?:^|[\s\u3000、。，,：:；;「『])[0-9０-９]{1,2}$/;
 
 // Only a number after a word that names numbered things (「別表 1）を」), then a particle, closes there.
-const NAMED_NUMBER_BEFORE = /(?:表|図|様式|号|項|条|章|節|欄)[\s\u3000]*[0-9０-９]{1,2}$/;
+const NAMED_NUMBER_BEFORE = /(?:表|図|様式|号|(?<!事)項|条|章|節|欄)[\s\u3000]*[0-9０-９]{1,2}$/;
 const CLOSE_FOLLOWED_BY = /^[をにのはがとでへもや、。，,]/;
 
 const isListMark = (chars: readonly string[], index: number): boolean => {
@@ -77,25 +77,6 @@ export const lineDigest = (text: string): string => shortDigest(text.trim());
 
 const DEFINES: Pick<LineMark, "defines"> = { defines: true };
 const CONTINUES: Pick<LineMark, "continues"> = { continues: true };
-const NUMBER_IN_TEXT: Pick<LineMark, "numberInText"> = { numberInText: true };
-
-// A number or a title alone on its line, followed by a line that runs on (「第6条」「に違反した者」),
-// is part of that sentence too.
-const BARE_HEADING = /^(?:[（(][^（）()]*[）)])?$/;
-const LINE_NUMBER_LABEL = /^[0-9]+行目$/;
-
-const runsIntoNext = (article: Article, next: Article | undefined): boolean =>
-  article.label.startsWith("第") &&
-  BARE_HEADING.test(article.text.trim()) &&
-  next !== undefined &&
-  LINE_NUMBER_LABEL.test(next.label) &&
-  !startsPlainly(next.text.trim());
-
-const numberInText = (articles: readonly Article[], index: number): boolean => {
-  const article = articles[index];
-  if (article === undefined) return false;
-  return article.numberInText === true || runsIntoNext(article, articles[index + 1]);
-};
 
 export const lineMarks = (articles: readonly Article[]): LineMark[] => {
   const continues = continuesFlags(articles);
@@ -105,6 +86,5 @@ export const lineMarks = (articles: readonly Article[]): LineMark[] => {
     digest: lineDigest(article.text),
     ...(defines[index] === true ? DEFINES : {}),
     ...(continues[index] === true ? CONTINUES : {}),
-    ...(numberInText(articles, index) ? NUMBER_IN_TEXT : {}),
   }));
 };

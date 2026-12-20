@@ -188,7 +188,7 @@ describe("carryOver: lines a rule may have come from", () => {
   });
 
   it("treats two lines with the same text as changed, since they cannot be told apart", () => {
-    const text = "第1条 申請する。\n第2条 申請する。\n第3条 精算する。";
+    const text = "前文。\n申請する。\n申請する。\n第3条 精算する。";
     const work = saved(text, {
       answers: [answer("q1", ["第3条"])],
       formalization: {
@@ -201,7 +201,7 @@ describe("carryOver: lines a rule may have come from", () => {
     const carried = carriedOrFail(work, `${text}\n第4条 返す。`);
     assert.deepEqual(
       carried.redo.map((article) => article.label),
-      ["第1条", "第2条", "第4条"],
+      ["2行目", "3行目", "第4条"],
     );
     assert.deepEqual(
       carried.formalization.rules.map((rule) => rule.id),
