@@ -209,3 +209,55 @@ describe("carryOver: notes that name a line", () => {
     ]);
   });
 });
+
+describe("carryOver: other quotation marks and inline list marks", () => {
+  it("follows “” and ｢｣ like 「」 across lines", () => {
+    ["“”", "｢｣"].forEach(([open, close]) => {
+      const before = `第1条 申請欄に${open}承認済み。\n第2条${close}と記した者に支給する。\n第4条 署名する。\n第5条 届け出る。`;
+      const after = before.replace("第2条", "第3条").replace("\n第4条 署名する。", "");
+      assert.deepEqual(redoOf(before, after), ["第1条", "第3条"], open);
+    });
+  });
+
+  it("reads everything again when a definition inside “” changes", () => {
+    const before =
+      "第1条 “対象者”とは、“申請する。\n第2条 区分甲”と記した者をいう。\n第3条 対象者に支給する。";
+    assert.equal(redoOf(before, before.replace("区分甲", "区分乙")), null);
+  });
+
+  it("does not let an inline 1） close an open （", () => {
+    const defining =
+      "第1条 「対象者」とは、社員（除外対象は 1）休職者。\n2）顧問。）とする。\n第2条 対象者に支給する。\n第3条 署名する。";
+    assert.equal(redoOf(defining, defining.replace("顧問", "役員")), null);
+    const plain = "第1条 社員（除外対象は 1）休職者。\n2）顧問。）に支給する。\n第2条 署名する。";
+    assert.deepEqual(redoOf(plain, plain.replace("顧問", "役員")), ["第1条", "2）（2行目）"]);
+  });
+
+  it("still closes （ after a number written inside it", () => {
+    const before = "第1条 社員（別表1）に支給する。\n第2条 署名する。";
+    assert.deepEqual(redoOf(before, before.replace("社員", "職員")), ["第1条"]);
+  });
+});
+
+describe("carryOver: notes on a parenthesized item", () => {
+  const limitedTo = (text: string, limitations: string[], edited: string): string[] | null => {
+    const work = savedFor(text);
+    const formalization = work.formalization ?? assert.fail();
+    const result = carryOver(
+      { ...work, formalization: { ...formalization, limitations } },
+      splitArticles(edited),
+    );
+    return result.ok ? result.carried.formalization.limitations : null;
+  };
+
+  ["(1)", "（1）"].forEach((mark) => {
+    it(`renumbers a note on ${mark} and drops it when the line goes`, () => {
+      const text = `第1条 申請する。\n${mark} 届け出る。\n第2条 精算する。`;
+      const notes = [`${mark}（2行目）の期限は未処理`];
+      assert.deepEqual(limitedTo(text, notes, `前文。\n${text}`), [
+        `${mark}（3行目）の期限は未処理`,
+      ]);
+      assert.deepEqual(limitedTo(text, notes, text.replace(`\n${mark} 届け出る。`, "")), []);
+    });
+  });
+});

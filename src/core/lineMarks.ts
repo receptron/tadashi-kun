@@ -6,26 +6,34 @@ import type { LineMark } from "./state.js";
 // purpose: some safe edits are refused rather than one definition missed.
 const DEFINING_WORD = /とは|いう|いいます|以下|同じ|定義|称する|指す/;
 const CLOSER_OF = new Map(
-  [..."（(「『【［[〔｛{〈《"].map((opener, index) => [
+  [..."（(「『【［[〔｛{〈《“｢〝"].map((opener, index) => [
     opener,
-    [..."）)」』】］]〕｝}〉》"][index],
+    [..."）)」』】］]〕｝}〉》”｣〟"][index],
   ]),
 );
+// 「1）」 after a space, a mark or the start of the text numbers a list item and closes nothing.
+const LIST_MARK_BEFORE = /(?:^|[\s\u3000、。，,：:；;「『])[0-9０-９]{1,2}$/;
+
+const isListMark = (chars: readonly string[], index: number): boolean =>
+  (chars[index] === "）" || chars[index] === ")") &&
+  LIST_MARK_BEFORE.test(chars.slice(0, index).join(""));
 
 export const isDefinition = (text: string): boolean => DEFINING_WORD.test(text);
 
 // Brackets are followed in order and by kind: a closer only closes the bracket it matches, so a
-// list mark like 1） never closes an open 「.
-const openAfter = (open: readonly string[], text: string): string[] =>
-  [...text].reduce(
-    (stack, char) => {
+// list mark like 1） never closes an open 「 or （.
+const openAfter = (open: readonly string[], text: string): string[] => {
+  const chars = [...text];
+  return chars.reduce(
+    (stack, char, index) => {
       const closer = CLOSER_OF.get(char);
       if (closer !== undefined) stack.push(closer);
-      else if (char === stack[stack.length - 1]) stack.pop();
+      else if (char === stack[stack.length - 1] && !isListMark(chars, index)) stack.pop();
       return stack;
     },
     [...open],
   );
+};
 
 // A sentence ends only on a line ending in 。 with every bracket opened so far closed again;
 // a 。 inside brackets, or one followed by a closing bracket, does not end it.

@@ -1,3 +1,4 @@
+import { anchoredToAsked } from "../core/freshAnswers.js";
 import { splitArticles, type Article } from "../core/articles.js";
 import type { Carried } from "../core/carryOver.js";
 import { lineMarks } from "../core/lineMarks.js";
@@ -407,7 +408,11 @@ const askAboutChanged = async (
   const tasks = changedTasks(redo, detectCandidatesByArticle(redo, deps.tokenize), kind);
   const collected = await collectByModel(emptyState(""), tasks, generate, deps);
   announceCount(collected, deps.io);
-  return (await askRemaining(collected, deps)).answers;
+  const answers = (await askRemaining(collected, deps)).answers;
+  return anchoredToAsked(
+    answers,
+    redo.map((article) => article.label),
+  );
 };
 
 const QUESTION_NUMBER = /^q([0-9]+)$/;

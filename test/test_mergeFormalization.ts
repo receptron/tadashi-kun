@@ -86,6 +86,19 @@ describe("sectionProblems", () => {
     assert.deepEqual(sectionProblems(first, second()), []);
   });
 
+  it("treats a description that differs only by surrounding spaces as the same", () => {
+    const spaced = second({
+      predicates: [
+        { id: "Apply", label: " P " },
+        { id: "R", label: "R" },
+      ],
+    });
+    assert.match(
+      sectionProblems(first, spaced).join("\n"),
+      /述語「Apply」（ P ）は、先の区切りの「P」/,
+    );
+  });
+
   it("checks the first section on its own", () => {
     assert.deepEqual(sectionProblems(null, first), []);
     assert.match(sectionProblems(null, second()).join("\n"), /述語「P」が predicates にありません/);

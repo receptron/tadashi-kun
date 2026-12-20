@@ -342,7 +342,7 @@ const settle = (pairing: Pairing, saved: SavedWork, formalization: Formalization
 const LIMITATION_LABEL = /^\s*([^:：\s]+)\s*[:：]/;
 // The same numbers splitArticles gives a line: 第N条 (with の N), N行目, or an item's 1.（N行目）.
 const LINE_HEAD =
-  "第[0-9０-９〇一二三四五六七八九十百千]+条(?:の[0-9０-９一二三四五六七八九十]+)?|[0-9０-９]+行目|[^\\s（(]+?（[0-9０-９]+行目）";
+  "第[0-9０-９〇一二三四五六七八九十百千]+条(?:の[0-9０-９一二三四五六七八九十]+)?|[0-9０-９]+行目|(?:[(（][0-9０-９]+[)）]|[^\\s（(]+?)（[0-9０-９]+行目）";
 const LIMITATION_ARTICLE = new RegExp(`^\\s*(${LINE_HEAD})`);
 const LINE_LABEL = new RegExp(`^(?:${LINE_HEAD})$`);
 

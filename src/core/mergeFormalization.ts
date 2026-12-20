@@ -35,7 +35,7 @@ const relabeled = (known: Formalization, next: Formalization): string[] =>
 const renamed = (known: Formalization, next: Formalization): string[] =>
   next.predicates.flatMap((predicate) => {
     const earlier = known.predicates.find(
-      (k) => k.label === predicate.label && k.id !== predicate.id,
+      (k) => k.label.trim() === predicate.label.trim() && k.id !== predicate.id,
     );
     return earlier === undefined
       ? []
