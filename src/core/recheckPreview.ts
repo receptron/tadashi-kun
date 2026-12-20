@@ -3,7 +3,9 @@ import type { Carried } from "./carryOver.js";
 const removedLine = (carried: Carried): string[] =>
   carried.removed.length === 0
     ? []
-    : [`前の文章にあって今は無い行（書き換えた行も含みます）: ${carried.removed.join("、")}`];
+    : [
+        `前の文章の行のうち、今の行と一つに対応づけられなかった行（消した行・書き換えた行と、同じ文が重なっていて決められない行を含みます）: ${carried.removed.join("、")}`,
+      ];
 
 const sentLine = (carried: Carried): string =>
   carried.redo.length === 0

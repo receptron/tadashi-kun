@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { linkSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  linkSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { splitArticles } from "../src/core/articles.js";
@@ -166,6 +174,39 @@ describe("check on a changed text", SHEBANG_SKIP, () => {
   });
 });
 
+const runAnswering = (dir: string, input: string, ...args: string[]) =>
+  spawnSync(process.execPath, ["--import", "tsx", cli, ...args], {
+    encoding: "utf8",
+    input,
+    env: envWith(answeringClaude(dir)),
+  });
+
+describe("check on a changed text, asked at the terminal", SHEBANG_SKIP, () => {
+  it("asks again before sending, and sends nothing when that is declined", () => {
+    inTempDir((dir) => {
+      const { source, state } = prepare(dir);
+      const before = readFileSync(state, "utf8");
+      const result = runAnswering(dir, "y\nn\n", "check", source, "--llm", "claude", "--no-lean");
+      assert.equal(result.status, 2, result.stdout);
+      assert.match(result.stdout, /この条文を言語モデルに送って進めますか/);
+      assert.equal(existsSync(path.join(dir, "prompts.txt")), false);
+      assert.equal(readFileSync(state, "utf8"), before);
+    });
+  });
+
+  it("falls back to asking before discarding when the recheck is declined", () => {
+    inTempDir((dir) => {
+      const { source, state } = prepare(dir);
+      const before = readFileSync(state, "utf8");
+      const result = runAnswering(dir, "n\nn\n", "check", source, "--llm", "claude", "--no-lean");
+      assert.equal(result.status, 2, result.stdout);
+      assert.match(result.stdout + result.stderr, /を捨てて質問からやり直しますか/);
+      assert.equal(existsSync(path.join(dir, "prompts.txt")), false);
+      assert.equal(readFileSync(state, "utf8"), before);
+    });
+  });
+});
+
 describe("check on a changed text, beyond the model", SHEBANG_SKIP, () => {
   it("with only a line removed rechecks without the model", () => {
     inTempDir((dir) => {
@@ -175,7 +216,7 @@ describe("check on a changed text, beyond the model", SHEBANG_SKIP, () => {
       assert.equal(result.status, 0, result.stderr);
       assert.match(
         result.stdout,
-        /確かめ直すのは次の 0 行です[\s\S]*今は無い行（書き換えた行も含みます）: 第1条[\s\S]*何も送りません/,
+        /確かめ直すのは次の 0 行です[\s\S]*今の行と一つに対応づけられなかった行（[^）]*）: 第1条[\s\S]*何も送りません/,
       );
       const saved = stateSchema.parse(JSON.parse(readFileSync(state, "utf8")));
       assert.deepEqual(
