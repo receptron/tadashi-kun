@@ -67,6 +67,11 @@ describe("readOpenAiResponse, when there is no usable answer", () => {
       [response([], { status: "failed" }), "failed"],
       [response([message([text("{}")], { status: "in_progress" })]), "in_progress"],
       [{ output: [message([text("{}")], { status: "incomplete" })] }, "incomplete"],
+      [
+        { incomplete_details: { reason: "max_output_tokens" }, output: [message([text("{}")])] },
+        "max_output_tokens",
+      ],
+      [{ incomplete_details: {}, output: [message([text("{}")])] }, "incomplete"],
     ];
     cases.forEach(([raw, reason]) =>
       assert.deepEqual(readOpenAiResponse(raw), { kind: "unfinished", reason }),
@@ -85,6 +90,10 @@ describe("readOpenAiResponse, when there is no usable answer", () => {
       { output: [{ type: 1 }] },
     ].forEach((raw) =>
       assert.deepEqual(readOpenAiResponse(raw), { kind: "unreadable" }, JSON.stringify(raw)),
+    );
+    assert.deepEqual(
+      readOpenAiResponse(response([message([{ type: "output_text" }, text("{}")])])),
+      { kind: "unreadable" },
     );
     assert.deepEqual(readOpenAiResponse({ output: [{ type: "message" }] }), {
       kind: "answer",

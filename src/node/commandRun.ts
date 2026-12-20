@@ -16,15 +16,24 @@ export type CommandOutcome = { ok: true; stdout: string } | { ok: false; failure
 // a process it started can keep the pipes open, and then "close" never comes.
 const KILL_GRACE_MS = 5 * 1000;
 
-const afterTimeout = (signal: AbortSignal, kill: () => void, giveUp: () => void): void => {
-  signal.addEventListener(
-    "abort",
-    () => {
-      setTimeout(kill, KILL_GRACE_MS).unref();
-      setTimeout(giveUp, 2 * KILL_GRACE_MS).unref();
-    },
-    { once: true },
-  );
+// Returns what undoes it, so a finished command keeps nothing alive for the rest of the timeout.
+export const afterTimeout = (
+  signal: AbortSignal,
+  kill: () => void,
+  giveUp: () => void,
+): (() => void) => {
+  const timers: NodeJS.Timeout[] = [];
+  const onAbort = (): void => {
+    timers.push(
+      setTimeout(kill, KILL_GRACE_MS).unref(),
+      setTimeout(giveUp, 2 * KILL_GRACE_MS).unref(),
+    );
+  };
+  signal.addEventListener("abort", onAbort, { once: true });
+  return () => {
+    signal.removeEventListener("abort", onAbort);
+    timers.forEach((timer) => clearTimeout(timer));
+  };
 };
 
 export const runCommand = (run: CommandRun): Promise<CommandOutcome> =>
@@ -40,7 +49,7 @@ export const runCommand = (run: CommandRun): Promise<CommandOutcome> =>
       [child.stdin, child.stdout, child.stderr].forEach((stream) => stream.destroy());
       resolve(timedOut);
     };
-    afterTimeout(signal, () => child.kill("SIGKILL"), letGo);
+    const forget = afterTimeout(signal, () => child.kill("SIGKILL"), letGo);
     const stdout: string[] = [];
     const stderr: string[] = [];
     // Decoded as a stream, so a character split between two chunks stays whole.
@@ -52,10 +61,13 @@ export const runCommand = (run: CommandRun): Promise<CommandOutcome> =>
     child.stdin.on("error", () => undefined);
     // After a timeout the process may still be running, so only "close" settles a started one.
     child.on("error", (error) => {
-      if (child.pid === undefined)
+      if (child.pid === undefined) {
+        forget();
         resolve({ ok: false, failure: { kind: "not-started", detail: error.message } });
+      }
     });
     child.on("close", (code) => {
+      forget();
       if (signal.aborted) resolve(timedOut);
       else if (code === 0) resolve({ ok: true, stdout: stdout.join("") });
       else resolve({ ok: false, failure: { kind: "exit", code, stderr: stderr.join("") } });

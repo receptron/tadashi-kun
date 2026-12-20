@@ -40,10 +40,12 @@ const refusalOf = (messages: Item[]): string | null => {
   return refusals.length > 0 ? refusals.join(" ") : null;
 };
 
-// The response and each message carry their own status; an answer is whole only when all say so.
+// The response and each message carry their own status, and a server may leave the overall one
+// out yet still say why it stopped; an answer is whole only when none of them says otherwise.
 const unfinishedReason = (response: ResponseShape, messages: Item[]): string | null => {
   if (response.status && response.status !== "completed")
     return response.incomplete_details?.reason ?? response.status;
+  if (response.incomplete_details) return response.incomplete_details.reason ?? "incomplete";
   const unfinished = messages.find((message) => message.status && message.status !== "completed");
   return unfinished?.status ?? null;
 };
@@ -63,8 +65,8 @@ export const readOpenAiResponse = (raw: unknown): OpenAiReading => {
   if (refusal !== null) return { kind: "refused", refusal };
   const unfinished = unfinishedReason(parsed.data, messages);
   if (unfinished !== null) return { kind: "unfinished", reason: unfinished };
-  const text = partsOf(answerMessages(messages), "output_text")
-    .map((part) => part.text ?? "")
-    .join("");
-  return { kind: "answer", text };
+  const texts = partsOf(answerMessages(messages), "output_text").map((part) => part.text);
+  // A piece with no text is a broken answer, not an empty piece of one.
+  if (texts.some((text) => text === undefined)) return { kind: "unreadable" };
+  return { kind: "answer", text: texts.join("") };
 };

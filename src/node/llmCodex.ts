@@ -10,6 +10,7 @@ import type { Prompt } from "../core/prompts.js";
 import { sentences } from "../core/sentences.js";
 import { answerWithRetry, commandPrompt } from "./commandAnswer.js";
 import { runCommand } from "./commandRun.js";
+import { removeOnExit } from "./exitCleanup.js";
 import type { GenerateJson } from "./llm.js";
 
 export const CODEX_ADVICE =
@@ -86,6 +87,7 @@ export const createCodexGenerator =
   (model: string | null): GenerateJson =>
   async (schema, prompt) => {
     const folder = await mkdtemp(path.join(tmpdir(), "tadashi-codex-"));
+    const release = removeOnExit(folder);
     try {
       // OpenAI's strict form of the schema, which is what --output-schema expects.
       const strict = zodTextFormat(schema, "answer").schema;
@@ -97,5 +99,6 @@ export const createCodexGenerator =
     } finally {
       // A failed removal must not replace the answer or the error that came before it.
       await rm(folder, { recursive: true, force: true }).catch(() => undefined);
+      release();
     }
   };

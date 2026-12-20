@@ -22,6 +22,15 @@ const refusedMessage = (refusal: string): string =>
 const cutShortMessage = (reason: string): string =>
   sentences(`言語モデルの答えが途中で終わりました（${reason}）`, RETRY_ADVICE);
 
+const bodyOf = async (response: globalThis.Response): Promise<unknown> => {
+  try {
+    const body: unknown = await response.json();
+    return body;
+  } catch {
+    return null;
+  }
+};
+
 const answerText = (raw: unknown): string => {
   const reading = readOpenAiResponse(raw);
   if (reading.kind === "refused") throw new Error(refusedMessage(reading.refusal));
@@ -66,18 +75,21 @@ export const createOpenAiGenerator = (model: string, options: OpenAiOptions): Ge
     ...(options.fetch ? { fetch: options.fetch } : {}),
   });
   return async (schema, prompt) => {
+    // The raw body: the SDK's own reading of it throws on a malformed answer before we can look.
     const response = await request(model, () =>
-      client.responses.create({
-        model,
-        instructions: prompt.system,
-        input: prompt.user,
-        max_output_tokens: MAX_OUTPUT_TOKENS,
-        ...reasoningFor(options.env),
-        text: { format: zodTextFormat(schema, FORMAT_NAME) },
-      }),
+      client.responses
+        .create({
+          model,
+          instructions: prompt.system,
+          input: prompt.user,
+          max_output_tokens: MAX_OUTPUT_TOKENS,
+          ...reasoningFor(options.env),
+          text: { format: zodTextFormat(schema, FORMAT_NAME) },
+        })
+        .asResponse(),
     );
     // Parsed here rather than by the SDK, so a malformed answer is reported as one, not as a failed call.
-    const answer = parseWholeAnswer(schema, answerText(response));
+    const answer = parseWholeAnswer(schema, answerText(await bodyOf(response)));
     if (!answer.ok) throw new Error(UNREADABLE_ANSWER_MESSAGE);
     return answer.value;
   };

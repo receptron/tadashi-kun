@@ -123,12 +123,23 @@ describe("createOpenAiGenerator, when the answer is not usable", () => {
       ),
     );
     await Promise.all(
-      [responseBody([]), {}, { output: null }].map((reply) =>
-        assert.rejects(generate(reply).run, { message: UNREADABLE_ANSWER_MESSAGE }),
-      ),
+      [
+        responseBody([]),
+        {},
+        { output: null },
+        { object: "response", output: [{ type: "message" }] },
+        { object: "response", output: [null] },
+        {
+          incomplete_details: null,
+          object: "response",
+          output: [{ type: "message", content: [{ type: "output_text" }] }],
+        },
+      ].map((reply) => assert.rejects(generate(reply).run, { message: UNREADABLE_ANSWER_MESSAGE })),
     );
   });
+});
 
+describe("createOpenAiGenerator, when the answer did not finish", () => {
   it("does not take a message that did not finish, even when its text fits", async () => {
     const unfinished = { ...message([{ type: "output_text", text: GOOD, annotations: [] }]) };
     await Promise.all(
