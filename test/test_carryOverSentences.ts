@@ -1,32 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { splitArticles, type Article } from "../src/core/articles.js";
+import { splitArticles } from "../src/core/articles.js";
 import { carryOver, type SavedWork } from "../src/core/carryOver.js";
 import { unformalizedArticles } from "../src/core/coverage.js";
-import { lineMarks } from "../src/core/lineMarks.js";
-import type { Formalization, Rule } from "../src/core/schema.js";
-import { lit } from "./helpers.js";
-
-const ruleOf = (article: Article, index: number): Rule => ({
-  id: `rule${index + 1}`,
-  article: article.label,
-  source: `${article.label} ${article.text}`,
-  when: [],
-  then: { kind: "all", literals: [lit(`P${index + 1}`)] },
-});
-
-// One rule per line, its source written with the line's number, and no answers.
-const savedFor = (text: string): SavedWork => {
-  const articles = splitArticles(text);
-  const formalization: Formalization = {
-    entity: "社員",
-    predicates: articles.map((_, index) => ({ id: `P${index + 1}`, label: `性質${index + 1}` })),
-    rules: articles.map(ruleOf),
-    assumptions: [],
-    limitations: [],
-  };
-  return { lines: lineMarks(articles), answers: [], formalization };
-};
+import type { Rule } from "../src/core/schema.js";
+import { savedFor } from "./savedWork.js";
 
 const redoOf = (before: string, after: string): string[] | null => {
   const result = carryOver(savedFor(before), splitArticles(after));
@@ -519,36 +497,5 @@ describe("carryOver: notes starting with a number followed by の", () => {
     );
     assert.ok(result.ok, result.ok ? "" : result.reason);
     assert.deepEqual(result.carried.formalization.limitations, limitations.slice(0, 3));
-  });
-});
-
-describe("carryOver: an answer naming an article that spans several lines", () => {
-  const text =
-    "第1条 書面を用いる。\n第2条 申請には承認を要する。\n２ 申請は部長が承認する。\n第3条 変更にも承認を要する。\n第4条 署名する。";
-  const keptWith = (said: string, after: string): number | null => {
-    const work = {
-      ...savedFor(text),
-      answers: [{ questionId: "q1", articles: ["第3条"], question: "承認者は？", answer: said }],
-    };
-    const result = carryOver(work, splitArticles(after));
-    return result.ok ? result.carried.answers.length : null;
-  };
-
-  it("asks again when a paragraph of the named article is edited, added or removed", () => {
-    const edited = text.replace("部長", "課長");
-    const added = text.replace("\n第3条", "\n３ 急ぐときは課長が承認する。\n第3条");
-    const removed = text.replace("\n２ 申請は部長が承認する。", "");
-    [edited, added, removed].forEach((after) =>
-      assert.equal(keptWith("第2条と同じ", after), 0, after),
-    );
-  });
-
-  it("keeps the answer while the named article, paragraphs included, is whole", () => {
-    const elsewhere = text.replace("書面を用いる", "電子でもよい");
-    assert.equal(keptWith("第2条と同じ", elsewhere), 1);
-    assert.equal(keptWith("第2条第2項と同じ", elsewhere), 1);
-    assert.equal(keptWith("第2条第2項と同じ", text.replace("部長", "課長")), 0);
-    assert.equal(keptWith("前条と同じ", elsewhere), 0);
-    assert.equal(keptWith("条件は同じ", elsewhere), 1);
   });
 });

@@ -4,6 +4,7 @@ import {
   lineMentions,
   lineOfLabel,
   unreadableReference,
+  withoutExcerpts,
 } from "./lineMentions.js";
 import { renderedLine, splitArticles, type Article } from "./articles.js";
 import { lineDependencies, type Span } from "./lineDependencies.js";
@@ -288,6 +289,14 @@ const keptInPlace = (pairing: Pairing, oldIndex: number, sameLabel: (label: stri
   return isKept(pairing, oldIndex) && label !== undefined && sameLabel(label);
 };
 
+// A wrapped line can begin with 第N条 (「…手続は、」「第1条に準ずる。」): the sentence before it is still
+// open and the text after the number goes on with a particle. Such a 第N条 is no clear end of an article.
+const GOES_ON = /^[にのをでとがはもへ、。]/;
+
+const wrappedInto = (pairing: Pairing, last: number, next: number): boolean =>
+  pairing.lines.old[last]?.continues === true &&
+  GOES_ON.test(pairing.lines.articles[next]?.text ?? "");
+
 // The heading keeps its number, every line is kept in the same order, and nothing joins the article.
 const spanStays = (pairing: Pairing, span: readonly number[], article: string): boolean => {
   const [heading = -1] = span;
@@ -296,8 +305,10 @@ const spanStays = (pairing: Pairing, span: readonly number[], article: string): 
   const inOrder = span.every(
     (index, offset) => isKept(pairing, index) && pairing.oldToNew.get(index) === start + offset,
   );
-  const next = pairing.lines.current[start + span.length];
-  return inOrder && (next === undefined || isArticleLine(next));
+  const end = start + span.length;
+  const next = pairing.lines.current[end];
+  if (next === undefined) return inOrder;
+  return inOrder && isArticleLine(next) && !wrappedInto(pairing, span[span.length - 1] ?? -1, end);
 };
 
 const articleStays = (pairing: Pairing, candidates: readonly string[]): boolean =>
@@ -315,13 +326,31 @@ const lineStays = (pairing: Pairing, line: number): boolean => {
   );
 };
 
-const namesMovedLine = (pairing: Pairing, answer: Answer): boolean =>
-  [answer.question.replace(SAME_LABEL_NOTE, ""), answer.answer].some(
-    (text) =>
-      unreadableReference(text) ||
-      !articleMentions(text).every((candidates) => articleStays(pairing, candidates)) ||
-      !lineMentions(text).every((line) => lineStays(pairing, line)),
-  );
+// A quotation may leave out a parenthetical or spaces; what is left must still be the line's own words.
+const ASIDES = /（[^（）]*）|\([^()]*\)|[\s\u3000]/g;
+const bare = (text: string): string => text.replace(ASIDES, "");
+
+const excerptOf = (pairing: Pairing, oldLines: readonly number[]) => {
+  const texts = oldLines.flatMap((index) => {
+    const next = pairing.oldToNew.get(index);
+    const line = next === undefined ? undefined : pairing.lines.articles[next];
+    return line === undefined ? [] : [bare(line.text)];
+  });
+  return (quoted: string): boolean => {
+    const words = bare(quoted);
+    return words !== "" && texts.some((text) => text.includes(words));
+  };
+};
+
+const namesMovedLine = (pairing: Pairing, answer: Answer, oldLines: readonly number[]): boolean =>
+  [answer.question.replace(SAME_LABEL_NOTE, ""), answer.answer]
+    .map((text) => withoutExcerpts(text, excerptOf(pairing, oldLines)))
+    .some(
+      (text) =>
+        unreadableReference(text) ||
+        !articleMentions(text).every((candidates) => articleStays(pairing, candidates)) ||
+        !lineMentions(text).every((line) => lineStays(pairing, line)),
+    );
 
 const answerLines = (pairing: Pairing, answer: Answer): number[] =>
   answer.articles.flatMap((label) => {
@@ -337,7 +366,8 @@ const keptAnswer = (pairing: Pairing, answer: Answer): Answer | null => {
   const articles = answer.articles.map((label) =>
     newLabelFor(pairing, oldIndexesOf(pairing, label)),
   );
-  const intact = lines.every((index) => isKept(pairing, index)) && !namesMovedLine(pairing, answer);
+  const intact =
+    lines.every((index) => isKept(pairing, index)) && !namesMovedLine(pairing, answer, lines);
   if (intact && articles.every((label): label is string => label !== null))
     return { ...answer, articles };
   redoOld(pairing, lines);

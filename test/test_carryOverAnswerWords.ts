@@ -1,0 +1,101 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { splitArticles } from "../src/core/articles.js";
+import { carryOver } from "../src/core/carryOver.js";
+import { savedFor } from "./savedWork.js";
+
+// How many saved answers survive an edit, with one answer on the line labelled `on`.
+const keptAfter = (
+  before: string,
+  after: string,
+  on: string,
+  said: string,
+  asked = "承認者は？",
+) => {
+  const work = {
+    ...savedFor(before),
+    answers: [{ questionId: "q1", articles: [on], question: asked, answer: said }],
+  };
+  const result = carryOver(work, splitArticles(after));
+  return result.ok ? result.carried.answers.length : null;
+};
+
+describe("carryOver: an answer naming an article that spans several lines", () => {
+  const text =
+    "第1条 書面を用いる。\n第2条 申請には承認を要する。\n２ 申請は部長が承認する。\n第3条 変更にも承認を要する。\n第4条 署名する。";
+  const keptWith = (said: string, after: string) => keptAfter(text, after, "第3条", said);
+
+  it("asks again when a paragraph of the named article is edited, added or removed", () => {
+    const edited = text.replace("部長", "課長");
+    const added = text.replace("\n第3条", "\n３ 急ぐときは課長が承認する。\n第3条");
+    const removed = text.replace("\n２ 申請は部長が承認する。", "");
+    [edited, added, removed].forEach((after) =>
+      assert.equal(keptWith("第2条と同じ", after), 0, after),
+    );
+  });
+
+  it("keeps the answer while the named article, paragraphs included, is whole", () => {
+    const elsewhere = text.replace("書面を用いる", "電子でもよい");
+    assert.equal(keptWith("第2条と同じ", elsewhere), 1);
+    assert.equal(keptWith("第2条第2項と同じ", elsewhere), 1);
+    assert.equal(keptWith("第2条第2項と同じ", text.replace("部長", "課長")), 0);
+    assert.equal(keptWith("前条と同じ", elsewhere), 0);
+    assert.equal(keptWith("条件は同じ", elsewhere), 1);
+  });
+});
+
+describe("carryOver: an article whose end is a wrapped line", () => {
+  const text =
+    "第1条 申請は書面で行う。\n第2条 更新の手続は、\n第1条に準ずる。\n２ 更新は部長の承認を要する。\n第3条 変更にも承認を要する。\n第4条 署名する。";
+
+  it("asks again when the wrapped article's paragraph changes", () => {
+    const after = text.replace("部長", "課長");
+    assert.equal(keptAfter(text, after, "第3条", "第2条第2項と同じ"), 0);
+  });
+
+  it("still trusts an article that ends before a real heading", () => {
+    const plain =
+      "第1条 書面で行う。\n（承認）\n第2条 部長が承認する\n（変更）\n第3条 変更にも承認を要する。";
+    const after = plain.replace("書面", "電子");
+    assert.equal(keptAfter(plain, after, "第3条", "第2条と同じ"), 1);
+  });
+});
+
+describe("carryOver: quotations in an answer", () => {
+  const text =
+    "第1条 書面で行う。\n第2条 新規申請には部長の承認を要する。\n第3条 更新申請にも承認を要する。\n第4条 課長は更新申請を承認してはならない。";
+  const edited = text.replace("部長", "課長");
+
+  it("reads a person's quoted words like the rest of the answer", () => {
+    assert.equal(keptAfter(text, edited, "第3条", "「前条と同じ」としてください。"), 0);
+  });
+
+  it("skips a quotation of the answer's own line, asides and spaces left out", () => {
+    const own =
+      "第1条 書面を用いる。\n第2条 前条（電子を含む）の 書面で行う。\n第3条 署名する。\n第4条 保存する。";
+    const after = own.replace("保存", "廃棄");
+    assert.equal(keptAfter(own, after, "第2条", "はい", "「前条の書面で行う」とは？"), 1);
+    assert.equal(keptAfter(own, after, "第2条", "はい", "「前条と同じ書面」とは？"), 0);
+  });
+});
+
+describe("carryOver: references in an answer that cannot be followed to one line", () => {
+  const text =
+    "第1条 書面で行う。\n第2条 申請を受け付ける。\n第3条 部長が承認する。\n第4条 手続を定める。";
+  const edited = text.replace("受け付ける", "審査する");
+
+  it("asks again for a range and for a paragraph named in another sentence", () => {
+    [
+      "第1条第2項から第3条までと同じ",
+      "第1条の2から第3条までと同じ",
+      "第1条は書式だけです。承認者は第2項に合わせます。",
+    ].forEach((said) => assert.equal(keptAfter(text, edited, "第4条", said), 0, said));
+  });
+
+  it("keeps a numbered day or class that names no line", () => {
+    const elsewhere = text.replace("書面", "電子");
+    ["翌月の第1営業日までです。", "第2種会員だけです。"].forEach((said) =>
+      assert.equal(keptAfter(text, elsewhere, "第3条", said), 1, said),
+    );
+  });
+});

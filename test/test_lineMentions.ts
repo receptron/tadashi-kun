@@ -6,6 +6,7 @@ import {
   lineMentions,
   lineOfLabel,
   unreadableReference,
+  withoutExcerpts,
 } from "../src/core/lineMentions.js";
 
 describe("articleMentions", () => {
@@ -93,6 +94,10 @@ describe("unreadableReference", () => {
       "第2項の（第1号）",
       "第8条の5条による",
       "「前項」と同じく前条による",
+      "第1条第2項から第3条まで",
+      "第16条2項の「前項に違反する事実」には",
+      "第1条の2～第3条",
+      "第1条は書式だけ。承認者は第2項に合わせる。",
     ].forEach((text) => assert.equal(unreadableReference(text), true, text));
   });
 
@@ -108,10 +113,33 @@ describe("unreadableReference", () => {
       "3行目と同じ",
       "民法第709条による",
       "第2条第2項と同じ",
-      "第16条2項の「前項に違反する事実」には",
       "第8条第2項第1号による",
       "第8条第2項の守るべき事項の1つ目（第1号）",
-      "「前条に定める手続」の期限は？",
+      "翌月の第1営業日まで",
+      "第2種会員だけ",
     ].forEach((text) => assert.equal(unreadableReference(text), false, text));
+  });
+});
+
+describe("withoutExcerpts", () => {
+  const isExcerpt = (quoted: string): boolean => quoted === "前項に違反する事実";
+
+  it("removes only the quotations the predicate accepts", () => {
+    assert.equal(
+      withoutExcerpts("「前項に違反する事実」とは「前条と同じ」か", isExcerpt),
+      "とは「前条と同じ」か",
+    );
+    assert.equal(withoutExcerpts("『前項に違反する事実』の例", isExcerpt), "の例");
+  });
+
+  it("keeps empty quotations and text with no quotation", () => {
+    assert.equal(
+      withoutExcerpts("「」と前条", () => true),
+      "「」と前条",
+    );
+    assert.equal(
+      withoutExcerpts("前条と同じ", () => true),
+      "前条と同じ",
+    );
   });
 });

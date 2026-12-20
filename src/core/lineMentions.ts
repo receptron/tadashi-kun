@@ -31,23 +31,36 @@ export const articleMentions = (text: string): string[][] =>
 
 // What is left once readable mentions are taken out and still names a line: 前条・本項・同号, a number
 // without 第 (「5条」), a 第N not closed by 条 (「第2項」「第2、3条」), or a range whose inside is unnamed.
-// Text quoted in 「」 is the document's own, whose references the redo spread already follows.
-const QUOTED = /「[^「」]*」|『[^『』]*』/g;
 const RELATIVE = /[前次同本当該各][\s\u3000]*[条項号]/;
-const BARE_NUMBER = new RegExp(`${NUMERAL}${SPACE}[条項号]|第${SPACE}${DIGIT}`);
-const RANGE = new RegExp(`条${SPACE}(?:から|乃至|ないし|[～〜―-])${SPACE}第`);
-
-// 「第1号」 alone after a named article is read as that article's, which the mention covers whole.
+// A dangling 第N names a line only with a unit or in a list (「第2項」「第2、3条」), not 「第1営業日」.
+const BARE_NUMBER = new RegExp(
+  `${NUMERAL}${SPACE}[条項号]|第${SPACE}${NUMERAL}${SPACE}(?:[条項号、，,・]|及び|又は|若しくは)`,
+);
+const RANGE_AFTER_MENTION = new RegExp(`\u0000${SPACE}(?:から|乃至|ないし|[～〜―-])`);
+// 「第1号」 alone in a sentence that names an article is read as that article's, covered whole.
 const PART_ALONE = new RegExp(`第${SPACE}${NUMERAL}${SPACE}[項号]`, "g");
+const SENTENCES = /(?<=。)/;
 
-export const unreadableReference = (text: string): boolean => {
-  const unquoted = text.replace(QUOTED, "");
-  if (RANGE.test(unquoted)) return true;
-  const named = articleMentions(unquoted).length > 0;
-  const rest = unquoted.replace(ARTICLE_MENTION, "").replace(LINE_MENTION, "");
-  const unnamed = named ? rest.replace(PART_ALONE, "") : rest;
+const unreadableSentence = (sentence: string): boolean => {
+  const marked = sentence.replace(ARTICLE_MENTION, "\u0000");
+  if (RANGE_AFTER_MENTION.test(marked)) return true;
+  const rest = marked.replace(LINE_MENTION, "");
+  const unnamed = marked === sentence ? rest : rest.replace(PART_ALONE, "");
   return RELATIVE.test(unnamed) || BARE_NUMBER.test(unnamed);
 };
+
+export const unreadableReference = (text: string): boolean =>
+  text.split(SENTENCES).some(unreadableSentence);
+
+// Text quoted from the lines an answer is about is the document's own, whose references the redo
+// spread already follows; any other quotation is the person's words and is read like the rest.
+const QUOTED = /「([^「」]*)」|『([^『』]*)』/g;
+
+export const withoutExcerpts = (text: string, isExcerpt: (quoted: string) => boolean): string =>
+  text.replace(QUOTED, (quote, inBrackets?: string, inDouble?: string) => {
+    const inner = inBrackets ?? inDouble ?? "";
+    return inner !== "" && isExcerpt(inner) ? "" : quote;
+  });
 
 export const lineMentions = (text: string): number[] =>
   [...text.matchAll(LINE_MENTION)].map((found) => articleNumber(found[1] ?? ""));
