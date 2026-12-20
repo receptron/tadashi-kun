@@ -1,5 +1,25 @@
 # ChangeLog
 
+## 1.1.0 (2026-12-20)
+
+npm: [`tadashi-kun@1.1.0`](https://www.npmjs.com/package/tadashi-kun/v/1.1.0)
+
+### Highlights
+
+- **Recheck only what changed** (#102): when a document changes after its answers and formulas were saved, `check` can recheck just the changed lines and the lines tied to them. It keeps every other answer and formula, and still searches for contradictions and runs Lean over the whole document. The saved file now records a fingerprint per line (`lines`), not a copy of the text. When a change cannot be handled this way, for example a line that defines a term was edited, `check` says why and redoes everything as before. Nothing is saved until the whole recheck succeeds.
+- **Running in CI** (#102): with `--no-llm`, `check` stops with exit code 2, leaving the saved file untouched, when the document has changed lines that were never rechecked. A run that only deleted lines and has nothing else to recheck finishes without a language model. The reference page has GitHub Actions samples: an offline check on every pull request, and a full recheck on `main` and on a schedule, because an incremental check can miss effects on unchanged lines.
+
+### All changes since 1.0.0
+
+#### Features
+- #102 `check` rechecks only the changed lines and the lines tied to them, with CI samples and a full-recheck procedure in the docs (closes #101).
+
+#### Fixes
+- #104 Keep the entity name and example-situation descriptions inside their Lean comments when they contain line breaks (closes #103).
+
+#### Docs
+- #100 ChangeLog entry for 1.0.0.
+
 ## 1.0.0 (2026-12-20)
 
 npm: [`tadashi-kun@1.0.0`](https://www.npmjs.com/package/tadashi-kun/v/1.0.0)
