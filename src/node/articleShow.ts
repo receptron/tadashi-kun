@@ -2,7 +2,11 @@ import { articleListLines } from "../core/articleList.js";
 import type { Article } from "../core/articles.js";
 import { secretsIn, sentUnhiddenNotice } from "../core/secrets.js";
 
-export const shownArticleLines = (articles: Article[], mayAsk: boolean): string[] => {
-  const lines = articleListLines(articles, mayAsk);
-  return [...lines, ...sentUnhiddenNotice(lines, secretsIn(process.env))];
-};
+// Every list shown before sending: the hidden parts are sent as written.
+export const withSentNotice = (lines: string[]): string[] => [
+  ...lines,
+  ...sentUnhiddenNotice(lines, secretsIn(process.env)),
+];
+
+export const shownArticleLines = (articles: Article[], mayAsk: boolean): string[] =>
+  withSentNotice(articleListLines(articles, mayAsk));

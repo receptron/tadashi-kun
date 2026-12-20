@@ -1,8 +1,21 @@
 // A command started in another folder looks a relative PATH entry up from there, not from where the
 // user stood when it was found. Only relative entries (and an empty one, meaning that folder) are
-// made absolute; an absolute or quoted entry is passed on exactly as the check saw it.
+// made absolute. A PATH with a quote is passed on whole: a quoted entry may hold the delimiter.
 const isRelativeEntry = (entry: string, isAbsolute: (entry: string) => boolean): boolean =>
-  !entry.startsWith('"') && !isAbsolute(entry);
+  !isAbsolute(entry);
+
+const searchPathFrom = (
+  value: string,
+  delimiter: string,
+  isAbsolute: (entry: string) => boolean,
+  resolve: (entry: string) => string,
+): string =>
+  value.includes('"')
+    ? value
+    : value
+        .split(delimiter)
+        .map((entry) => (isRelativeEntry(entry, isAbsolute) ? resolve(entry) : entry))
+        .join(delimiter);
 
 export const withAbsoluteSearchPath = (
   env: Record<string, string | undefined>,
@@ -14,10 +27,7 @@ export const withAbsoluteSearchPath = (
     Object.entries(env).map(([name, value]) => [
       name,
       name.toUpperCase() === "PATH" && value !== undefined
-        ? value
-            .split(delimiter)
-            .map((entry) => (isRelativeEntry(entry, isAbsolute) ? resolve(entry) : entry))
-            .join(delimiter)
+        ? searchPathFrom(value, delimiter, isAbsolute, resolve)
         : value,
     ]),
   );

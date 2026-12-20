@@ -33,7 +33,7 @@ import { doctorReport, type LeanFound } from "../core/doctor.js";
 import { splitArticles } from "../core/articles.js";
 import { NOTHING_SENT_MESSAGE, visibleText, SEND_ARTICLES_QUESTION } from "../core/articleList.js";
 import { locateLean } from "./lean.js";
-import { shownArticleLines } from "./articleShow.js";
+import { shownArticleLines, withSentNotice } from "./articleShow.js";
 import { createLeanRunner, refuseLeanOutClash } from "./leanRunner.js";
 import { readDocument, UnreadableDocument } from "./readDocument.js";
 import { siblingSourcePath } from "./sourcePath.js";
@@ -434,7 +434,7 @@ const chooseRecheck = async (
     );
     return null;
   }
-  recheckLines(result.carried).forEach((line) => run.io.print(visibleText(line)));
+  withSentNotice(recheckLines(result.carried)).forEach((line) => run.io.print(visibleText(line)));
   const asked = "変わった条文だけを確かめ直しますか？（いいえなら、全部やり直すか確かめます）";
   return (await run.io.confirm(asked)) ? result.carried : null;
 };

@@ -9,6 +9,18 @@ const posix = (env: Record<string, string | undefined>, delimiter = ":") =>
   );
 
 describe("withAbsoluteSearchPath", () => {
+  it("leaves every entry of a quoted PATH as it is", () => {
+    ['"C:\\Program Files\\A;B";rel', '"tools bin";C:\\other'].forEach((value) => {
+      const env = { Path: value };
+      assert.deepEqual(
+        withAbsoluteSearchPath(env, ";", path.win32.isAbsolute, (entry) =>
+          path.win32.resolve("C:\\work", entry),
+        ),
+        env,
+      );
+    });
+  });
+
   it("makes relative and empty entries absolute against where the command was found", () => {
     assert.deepEqual(posix({ PATH: "bin::../x", HOME: "h" }), {
       PATH: "/work/bin:/work:/x",
@@ -22,12 +34,12 @@ describe("withAbsoluteSearchPath", () => {
     });
   });
 
-  it("passes a quoted Windows entry on untouched", () => {
+  it("passes a PATH holding a quote on whole, as a quoted entry may hold the delimiter", () => {
     const env = { Path: '"C:\\Program Files\\Codex";C:\\bin;rel' };
     const shown = withAbsoluteSearchPath(env, ";", path.win32.isAbsolute, (entry) =>
       path.win32.resolve("C:\\work", entry),
     );
-    assert.deepEqual(shown, { Path: '"C:\\Program Files\\Codex";C:\\bin;C:\\work\\rel' });
+    assert.deepEqual(shown, env);
   });
 
   it("finds the variable however it is spelled, and leaves every other one alone", () => {

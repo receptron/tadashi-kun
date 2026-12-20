@@ -118,7 +118,7 @@ export const hideSecrets = (text: string, secrets: string[]): string => {
   }
 };
 
-export const SENT_UNHIDDEN_NOTICE = `${SECRET_MARK}の部分は画面に出さないために伏せただけで、言語モデルには原文のまま送ります`;
+export const SENT_UNHIDDEN_NOTICE = `${SECRET_MARK}の部分は画面に出さないために伏せただけです。言語モデルに送るときは、原文のまま送ります`;
 
 // What is shown before sending is hidden on the way out; the reader must know what is sent differs.
 export const sentUnhiddenNotice = (lines: string[], secrets: string[]): string[] =>
