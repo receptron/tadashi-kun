@@ -2,7 +2,8 @@ import { articleNumber } from "./lineDependencies.js";
 
 // Numbers written in a person's words, read the way labels are: 「第２条」「第 二 条」 are 第2条,
 // 「２ 行目」 is line 2.
-const NUMERAL = "[0-9０-９〇一二三四五六七八九十百千]+";
+const DIGIT = "[0-9０-９〇一二三四五六七八九十百千]";
+const NUMERAL = `${DIGIT}+(?!${DIGIT})`;
 const SPACE = "[\\s\\u3000]*";
 const ARTICLE_MENTION = new RegExp(
   `第${SPACE}(${NUMERAL})${SPACE}条(?:${SPACE}の${SPACE}(${NUMERAL})(?!${SPACE}[条項号]))?`,
@@ -17,8 +18,13 @@ const canonicalArticle = (number: string, branch: string | undefined): string =>
     ? `第${articleNumber(number)}条`
     : `第${articleNumber(number)}条の${articleNumber(branch)}`;
 
-export const articleMentions = (text: string): string[] =>
-  [...text.matchAll(ARTICLE_MENTION)].map((found) => canonicalArticle(found[1] ?? "", found[2]));
+// Each mention as the labels it may name: 「第2条の3」 is article 2-3, or article 2 and then words
+// (「第2条の3日以内」), so both are given.
+export const articleMentions = (text: string): string[][] =>
+  [...text.matchAll(ARTICLE_MENTION)].map((found) => {
+    const base = canonicalArticle(found[1] ?? "", undefined);
+    return found[2] === undefined ? [base] : [canonicalArticle(found[1] ?? "", found[2]), base];
+  });
 
 export const lineMentions = (text: string): number[] =>
   [...text.matchAll(LINE_MENTION)].map((found) => articleNumber(found[1] ?? ""));

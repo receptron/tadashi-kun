@@ -10,6 +10,7 @@ const KANJI_DIGITS = "〇一二三四五六七八九";
 const FULL_WIDTH_ZERO = 0xff10;
 const TEN = 10;
 const HUNDRED = 100;
+const THOUSAND = 1000;
 
 const PREVIOUS_LINE = /^(?:ただし|但し|なお|この場合)|前項|前号|同項|同号|[☑☐☒■□✓✔]/;
 const EARLIER_IN_ARTICLE = new RegExp(`前各項|前各号|同条|前${NUMBER}項`);
@@ -23,6 +24,7 @@ type Kanji = { total: number; digit: number };
 const addKanji = ({ total, digit }: Kanji, char: string): Kanji => {
   if (char === "十") return { total: total + (digit || 1) * TEN, digit: 0 };
   if (char === "百") return { total: total + (digit || 1) * HUNDRED, digit: 0 };
+  if (char === "千") return { total: total + (digit || 1) * THOUSAND, digit: 0 };
   return { total, digit: KANJI_DIGITS.indexOf(char) };
 };
 

@@ -443,7 +443,7 @@ describe("carryOver: an answer naming an item by its line number", () => {
     assert.deepEqual(keptAfter("期限は？", "２ 行目の翌日"), []);
   });
 
-  it("asks again when a line number names a 第N条 line and lines moved", () => {
+  it("asks again whenever a line number names a 第N条 line, which cannot be followed", () => {
     const numbered = "前文。\n第6条 届け出る。\n第9条 署名する。";
     const work = {
       ...savedFor(numbered),
@@ -454,12 +454,70 @@ describe("carryOver: an answer naming an item by its line number", () => {
     const moved = carryOver(work, splitArticles(numbered.replace("前文。\n", "")));
     assert.deepEqual(moved.ok ? moved.carried.answers : null, []);
     const still = carryOver(work, splitArticles(numbered.replace("前文", "まえがき")));
-    assert.deepEqual(still.ok ? still.carried.answers.length : null, 1);
+    assert.deepEqual(still.ok ? still.carried.answers.length : null, 0);
   });
 
   it("keeps the answer when the item did not move", () => {
     const edited = before.replace("前文", "まえがき");
     assert.deepEqual(keptAfter("①（2行目）の期限は？", "翌日", edited), [["第9条"]]);
     assert.deepEqual(keptAfter("期限は？", "2行目の翌日", edited), [["第9条"]]);
+  });
+});
+
+describe("carryOver: an answer kept only while every line its words may name stays", () => {
+  const answerOn = (text: string, label: string, said: string) => ({
+    ...savedFor(text),
+    answers: [{ questionId: "q1", articles: [label], question: "同じですか？", answer: said }],
+  });
+  const keptAnswers = (work: SavedWork, after: string): number | null => {
+    const result = carryOver(work, splitArticles(after));
+    return result.ok ? result.carried.answers.length : null;
+  };
+
+  it("asks again when a number followed by の names an article that is gone", () => {
+    const text = "第1条 申請する。\n第2条 3日以内に届け出る。\n第3条 精算する。\n第4条 報告する。";
+    const after = text.replace("\n第2条 3日以内に届け出る。", "");
+    assert.equal(keptAnswers(answerOn(text, "第4条", "第2条の3日以内と同じ"), after), 0);
+    assert.equal(keptAnswers(answerOn(text, "第4条", "第2条の一部と同じ"), after), 0);
+    assert.equal(keptAnswers(answerOn(text, "第4条", "第1条の一部と同じ"), after), 1);
+  });
+
+  it("asks again when the sentence the words name is read again through a wrapped line", () => {
+    const text =
+      "第1条 申請する。\n第2条 申請後、\n3日以内に届け出る。\n第3条 精算する。\n第4条 報告する。";
+    const after = text.replace("3日以内", "7日以内");
+    assert.equal(keptAnswers(answerOn(text, "第4条", "第2条と同じ"), after), 0);
+    assert.equal(keptAnswers(answerOn(text, "第4条", "第3条と同じ"), after), 1);
+  });
+
+  it("asks again when a line number names a 第N条 line, even when as many lines were added as removed", () => {
+    const text =
+      "第1条 申請する。\n第2条 届け出る。\n第3条 精算する。\n第4条 報告する。\n第5条 署名する。";
+    const after = text
+      .replace("\n第2条", "\n第1条の2 書面による。\n第2条")
+      .replace("\n第3条 精算する。", "");
+    assert.equal(keptAnswers(answerOn(text, "第4条", "2行目と同じ"), after), 0);
+    assert.equal(keptAnswers(answerOn(text, "第4条", "第5条と同じ"), after), 1);
+  });
+});
+
+describe("carryOver: notes starting with a number followed by の", () => {
+  it("keeps a note on an unchanged article whatever follows its number", () => {
+    const text = "第1条 申請する。\n第2条 届け出る。\n第3条 精算する。\n第5条の2 署名する。";
+    const work = savedFor(text);
+    const formalization = work.formalization ?? assert.fail();
+    const limitations = [
+      "第2条の金額は未処理",
+      "第2条の一部は対象外",
+      "第2条の3万円の上限は未処理",
+      "第5条の2：押印は省略",
+    ];
+    const after = text.replace("精算する", "清算する").replace("\n第5条の2 署名する。", "");
+    const result = carryOver(
+      { ...work, formalization: { ...formalization, limitations } },
+      splitArticles(after),
+    );
+    assert.ok(result.ok, result.ok ? "" : result.reason);
+    assert.deepEqual(result.carried.formalization.limitations, limitations.slice(0, 3));
   });
 });
