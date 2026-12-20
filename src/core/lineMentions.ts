@@ -7,7 +7,7 @@ const NUMERAL = `${DIGIT}+(?!${DIGIT})`;
 const SPACE = "[\\s\\u3000]*";
 // A paragraph or item after the article (「第16条2項」「第8条第2項第1号」) is part of the mention: the
 // mention names the whole article, so its paragraphs are covered.
-const PART = `(?:${SPACE}第?${SPACE}${NUMERAL}${SPACE}[項号])*`;
+const PART = `(?:${SPACE}の?${SPACE}第?${SPACE}${NUMERAL}${SPACE}[項号])*`;
 const ARTICLE_MENTION = new RegExp(
   `第${SPACE}(${NUMERAL})${SPACE}条(?:${SPACE}の${SPACE}(${NUMERAL})(?!${SPACE}[条項号]))?${PART}`,
   "g",
@@ -31,7 +31,8 @@ export const articleMentions = (text: string): string[][] =>
 
 // What is left once readable mentions are taken out and still names a line: 前条・本項・同号, a number
 // without 第 (「5条」), a 第N not closed by 条 (「第2項」「第2、3条」), or a range whose inside is unnamed.
-const RELATIVE = /[前次同本当該各][\s\u3000]*[条項号]/;
+// 「同条件」「各項目」「本条例」 are words of their own, not references.
+const RELATIVE = /[前次同本当該各][\s\u3000]*[条項号](?![件例約目令])/;
 // A dangling 第N names a line only with a unit or in a list (「第2項」「第2、3条」), not 「第1営業日」.
 const BARE_NUMBER = new RegExp(
   `${NUMERAL}${SPACE}[条項号]|第${SPACE}${NUMERAL}${SPACE}(?:[条項号、，,・]|及び|又は|若しくは)`,

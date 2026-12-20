@@ -53,6 +53,21 @@ describe("carryOver: an article whose end is a wrapped line", () => {
     assert.equal(keptAfter(text, after, "第3条", "第2条第2項と同じ"), 0);
   });
 
+  it("asks again when the wrapped line names a paragraph or the line before ends in 、", () => {
+    const withParagraph = text
+      .replace("第1条 申請は書面で行う。", "第1条 申請は書面で行う。\n２ 代理を認める。")
+      .replace("更新の手続は、", "更新の手続については")
+      .replace("第1条に準ずる。", "第1条第2項に準ずる。");
+    const plain = text.replace("第1条に準ずる。", "第1条 申請者が定める。");
+    [withParagraph, plain].forEach((before) =>
+      assert.equal(
+        keptAfter(before, before.replace("部長", "課長"), "第3条", "第2条第2項と同じ"),
+        0,
+        before,
+      ),
+    );
+  });
+
   it("still trusts an article that ends before a real heading", () => {
     const plain =
       "第1条 書面で行う。\n（承認）\n第2条 部長が承認する\n（変更）\n第3条 変更にも承認を要する。";
@@ -76,6 +91,16 @@ describe("carryOver: quotations in an answer", () => {
     const after = own.replace("保存", "廃棄");
     assert.equal(keptAfter(own, after, "第2条", "はい", "「前条の書面で行う」とは？"), 1);
     assert.equal(keptAfter(own, after, "第2条", "はい", "「前条と同じ書面」とは？"), 0);
+    assert.equal(keptAfter(own, after, "第2条", "はい", "「前条（電子を含む）の書面」とは？"), 1);
+  });
+
+  it("reads an aside the person added to a quotation as their words", () => {
+    const rule =
+      "第1条 書面を用いる。\n第2条 新規申請は部長が承認する。\n第3条 更新には承認を要する。\n第4条 課長は更新を承認してはならない。";
+    const after = rule.replace("部長", "課長");
+    ["「承認（第2条と同じ）」としてください", "「承認(第2条と同じ)」としてください"].forEach(
+      (said) => assert.equal(keptAfter(rule, after, "第3条", said), 0, said),
+    );
   });
 });
 
@@ -90,6 +115,19 @@ describe("carryOver: references in an answer that cannot be followed to one line
       "第1条の2から第3条までと同じ",
       "第1条は書式だけです。承認者は第2項に合わせます。",
     ].forEach((said) => assert.equal(keptAfter(text, edited, "第4条", said), 0, said));
+  });
+
+  it("keeps words that only look like a relative reference", () => {
+    const deleted = text.replace("\n第4条 手続を定める。", "");
+    [
+      "契約社員も正社員と同条件ですか？",
+      "各項目の記入は必須ですか？",
+      "本条例に従います。",
+      "第2条の2項の期限は？",
+    ].forEach((asked) => assert.equal(keptAfter(text, deleted, "第2条", "はい", asked), 1, asked));
+    ["同条の期限は？", "各項の記入は必須ですか？"].forEach((asked) =>
+      assert.equal(keptAfter(text, deleted, "第2条", "はい", asked), 0, asked),
+    );
   });
 
   it("keeps a numbered day or class that names no line", () => {

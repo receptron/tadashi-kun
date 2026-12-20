@@ -26,6 +26,7 @@ describe("articleMentions", () => {
 
   it("reads a paragraph or item after the article as part of the article", () => {
     assert.deepEqual(articleMentions("第16条2項と第8条 第2項 第1号"), [["第16条"], ["第8条"]]);
+    assert.deepEqual(articleMentions("第2条の2項"), [["第2条"]]);
   });
 
   it("reads a paragraph or item number after の as words, whole numerals only", () => {

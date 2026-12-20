@@ -291,11 +291,16 @@ const keptInPlace = (pairing: Pairing, oldIndex: number, sameLabel: (label: stri
 
 // A wrapped line can begin with 第N条 (「…手続は、」「第1条に準ずる。」): the sentence before it is still
 // open and the text after the number goes on with a particle. Such a 第N条 is no clear end of an article.
-const GOES_ON = /^[にのをでとがはもへ、。]/;
+// The particle may come after a paragraph or item number (「第1条第2項に準ずる。」); a line ending in 、
+// before it is wrapped whatever follows.
+const GOES_ON =
+  /^(?:[\s\u3000]*の?[\s\u3000]*第?[\s\u3000]*[0-9０-９一二三四五六七八九十]+[\s\u3000]*[項号])*[にのをでとがはもへ、。]/;
+const OPEN_CLAUSE = /[、，,][\s\u3000]*$/;
 
 const wrappedInto = (pairing: Pairing, last: number, next: number): boolean =>
   pairing.lines.old[last]?.continues === true &&
-  GOES_ON.test(pairing.lines.articles[next]?.text ?? "");
+  (OPEN_CLAUSE.test(pairing.lines.articles[next - 1]?.text ?? "") ||
+    GOES_ON.test(pairing.lines.articles[next]?.text ?? ""));
 
 // The heading keeps its number, every line is kept in the same order, and nothing joins the article.
 const spanStays = (pairing: Pairing, span: readonly number[], article: string): boolean => {
@@ -328,17 +333,27 @@ const lineStays = (pairing: Pairing, line: number): boolean => {
 
 // A quotation may leave out a parenthetical or spaces; what is left must still be the line's own words.
 const ASIDES = /（[^（）]*）|\([^()]*\)|[\s\u3000]/g;
+const ASIDE = /（[^（）]*）|\([^()]*\)/g;
 const bare = (text: string): string => text.replace(ASIDES, "");
+const unspaced = (text: string): string => text.replace(/[\s\u3000]/g, "");
 
 const excerptOf = (pairing: Pairing, oldLines: readonly number[]) => {
   const texts = oldLines.flatMap((index) => {
     const next = pairing.oldToNew.get(index);
     const line = next === undefined ? undefined : pairing.lines.articles[next];
-    return line === undefined ? [] : [bare(line.text)];
+    return line === undefined ? [] : [line.text];
   });
+  // An aside may be left out of a quotation, but an aside in it must be the line's own.
   return (quoted: string): boolean => {
     const words = bare(quoted);
-    return words !== "" && texts.some((text) => text.includes(words));
+    const asides = (quoted.match(ASIDE) ?? []).map(unspaced);
+    return (
+      words !== "" &&
+      texts.some(
+        (text) =>
+          bare(text).includes(words) && asides.every((aside) => unspaced(text).includes(aside)),
+      )
+    );
   };
 };
 
