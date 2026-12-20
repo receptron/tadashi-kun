@@ -12,18 +12,34 @@ export type CommandRun = {
 
 export type CommandOutcome = { ok: true; stdout: string } | { ok: false; failure: CommandFailure };
 
-// A command that ignores the stop request is killed after this.
+// A command that ignores the stop request is killed after this, and given up on after twice this:
+// a process it started can keep the pipes open, and then "close" never comes.
 const KILL_GRACE_MS = 5 * 1000;
 
-const killLater = (signal: AbortSignal, kill: () => void): void => {
-  signal.addEventListener("abort", () => setTimeout(kill, KILL_GRACE_MS).unref(), { once: true });
+const afterTimeout = (signal: AbortSignal, kill: () => void, giveUp: () => void): void => {
+  signal.addEventListener(
+    "abort",
+    () => {
+      setTimeout(kill, KILL_GRACE_MS).unref();
+      setTimeout(giveUp, 2 * KILL_GRACE_MS).unref();
+    },
+    { once: true },
+  );
 };
 
 export const runCommand = (run: CommandRun): Promise<CommandOutcome> =>
   new Promise((resolve) => {
     const signal = AbortSignal.timeout(run.timeout_ms);
     const child = spawn(run.command, run.args, { cwd: run.cwd, shell: run.shell, signal });
-    killLater(signal, () => child.kill("SIGKILL"));
+    const timedOut: CommandOutcome = {
+      ok: false,
+      failure: { kind: "timed-out", timeout_ms: run.timeout_ms },
+    };
+    afterTimeout(
+      signal,
+      () => child.kill("SIGKILL"),
+      () => resolve(timedOut),
+    );
     const stdout: string[] = [];
     const stderr: string[] = [];
     child.stdout.on("data", (chunk: Buffer) => stdout.push(chunk.toString("utf8")));
@@ -36,8 +52,7 @@ export const runCommand = (run: CommandRun): Promise<CommandOutcome> =>
         resolve({ ok: false, failure: { kind: "not-started", detail: error.message } });
     });
     child.on("close", (code) => {
-      if (signal.aborted)
-        resolve({ ok: false, failure: { kind: "timed-out", timeout_ms: run.timeout_ms } });
+      if (signal.aborted) resolve(timedOut);
       else if (code === 0) resolve({ ok: true, stdout: stdout.join("") });
       else resolve({ ok: false, failure: { kind: "exit", code, stderr: stderr.join("") } });
     });

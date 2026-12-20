@@ -8,6 +8,7 @@ import { runCommand, type CommandRun } from "../src/node/commandRun.js";
 
 const SHORT_MS = 300;
 const LONG_MS = 60 * 1000;
+const GIVE_UP_LIMIT_MS = 20 * 1000;
 // Larger than a pipe buffer, so writing it fails when nobody reads.
 const LARGE_INPUT = "a".repeat(4 * 1024 * 1024);
 
@@ -78,6 +79,34 @@ describe("runCommand", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+});
+
+describe("runCommand, when a process it started outlives it", () => {
+  // Well past the runner's own give-up time, well short of the grandchild's life.
+  it(
+    "still gives up after a timeout, though the pipes never close",
+    { timeout: GIVE_UP_LIMIT_MS },
+    async () => {
+      const dir = mkdtempSync(path.join(os.tmpdir(), "tadashi-run-"));
+      const pidFile = path.join(dir, "grandchild");
+      try {
+        const grandchild = `require("child_process").spawn(process.execPath,["-e","setTimeout(()=>{},${LONG_MS})"],{stdio:"inherit"})`;
+        const script = `const g=${grandchild};require("fs").writeFileSync(${JSON.stringify(pidFile)},String(g.pid));setTimeout(()=>{},${LONG_MS})`;
+        const outcome = await node(script, { timeout_ms: SHORT_MS });
+        assert.deepEqual(outcome, {
+          ok: false,
+          failure: { kind: "timed-out", timeout_ms: SHORT_MS },
+        });
+      } finally {
+        try {
+          process.kill(Number(readFileSync(pidFile, "utf8")), "SIGKILL");
+        } catch {
+          // Already gone, or never started.
+        }
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
 });
 
 describe("commandFailureText", () => {
