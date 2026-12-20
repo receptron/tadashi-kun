@@ -521,7 +521,7 @@ jobs:
 ### 言語モデルの欄
 
 - 調べるときに実際に使うもの（Claude の API・Claude Code・OpenAI の API・Codex のどれか）が出ます。調べるときに `--llm` を付けるなら、`tadashi-kun doctor --llm api` のように同じものを付けると、そのとおりに確かめます。
-- Claude の API は、ANTHROPIC_API_KEY か ANTHROPIC_AUTH_TOKEN が設定されているかを見るだけで、本当に通るかまでは試しません。OpenAI の API も、OPENAI_API_KEY が設定されているかを見るだけです。
+- Claude の API は、ANTHROPIC_API_KEY か ANTHROPIC_AUTH_TOKEN が設定されているかを見るだけで、本当に通るかまでは試しません。OpenAI の API も、OPENAI_API_KEY が設定されているかと、`OPENAI_BASE_URL` を接続先として使えるか（http:// か https:// で始まり、利用者名やパスワードを含まないか）を見るだけです。
 - OpenAI の API を使うときに `OPENAI_BASE_URL` を設定していれば、その接続先も出します。出すのは宛先と道筋だけで、URL に含めた利用者名・パスワード・`?` より後ろは出しません。
 - `--llm openai` を付けて OPENAI_API_KEY が無いときは × です（OpenAI の API は、ほかの場所の認証情報を探さないためです）。
 - どちらも無いまま `--llm api` を付けたときは、`ant auth login` で入った認証情報があるかを確かめられないので「？」になります（× ではないので 0）。

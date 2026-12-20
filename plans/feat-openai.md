@@ -22,13 +22,20 @@ issue: #106
 - `src/core/apiFailure.ts`
   - 失敗の文を、Anthropic と OpenAI で分ける（見出しの「Claude API」と、認証情報・接続先の助言）。
 - `src/node/llmOpenAi.ts`
-  - `client.responses.parse` と `zodTextFormat`（`openai/helpers/zod`）。指示は `instructions`、本文は `input`。
-  - 拒否は応答の中の `refusal` で見る。決まった形として読めないとき（`output_parsed` が無い）は、今の Claude と同じ文を出す。
-  - SDK の記録は、今の Claude と同じく、制御文字を見える形にしてから出す。
+  - `client.responses.create` に `zodTextFormat`（`openai/helpers/zod`）の形を付けて送り、本文は生のまま受け取る（SDK の `parse` は形の合わない答えで先に例外を出し、理由を見られないため）。指示は `instructions`、本文は `input`。
+  - 応答の読み取りは `src/core/openAiResponse.ts` の純粋関数にする（拒否・失敗・途中で切れた・読めない・答え）。答えは全体が一つの JSON であることを求める（`parseWholeAnswer`）。
+  - 本文を読み終えるまでを覆う自前の期限を持つ。接続先は `src/core/openAiBaseUrl.ts` で判定し、http(s) で利用者名・パスワードを含まないものだけを使う。
+  - 渡された env を設定として使い、`process.env` にあるカスタムヘッダー・organization・project は送らない（`src/core/openAiHeaders.ts`）。
+- 端末に出す文
+  - SDK のログ行は、メッセージ本文だけを出し、中の URL は宛先と道筋までに切る（`src/core/sdkLogLine.ts`）。
+  - 端末に出す文からは、鍵・URL の利用者名とクエリ・カスタムヘッダーの値を、書き方（パーセント符号化など）によらず伏せる（`src/core/secrets.ts`）。伏せるのは画面だけで、送る条文は原文のまま。そのときは一覧のあとにそう出す。
+  - 文字列を探して伏せるやり方には限りがあり、残りは #108 に回した。
 - `src/node/llmCodex.ts`
   - `codex exec` に、指示を標準入力で渡す。`--output-schema` にスキーマ、`-o` に最後の答えのファイルを指す。
   - `--sandbox read-only`・`--ephemeral`・`--skip-git-repo-check`、作業場所は空の一時ディレクトリ（`-C`）。今いるディレクトリのファイルを読ませないため。
-  - 答えが形に合わないときは、理由を添えて一度だけ聞き直す（今の `claude -p` と同じ）。
+  - 答えが形に合わないときは、理由を添えて一度だけ聞き直す（今の `claude -p` と同じ）。聞き直しの文と実行は claude と共通にする（`src/node/commandAnswer.ts`・`src/node/commandRun.ts`）。
+  - 一時ディレクトリは、正常終了・失敗・Ctrl+C・SIGTERM のどれでも消す（`src/node/exitCleanup.ts`）。ただし君が終わるときに動いているコマンドは止める。
+  - 作業場所を移すので、`PATH` の相対の項目は元の場所から見た絶対パスにして渡す（`src/core/searchPath.ts`）。
 - `src/node/llm.ts`: `createGenerator` が四つを選ぶ。
 - `src/core/doctor.ts`・`src/node/cli.ts`: 選び方・説明・エラーの文を直す。
 
