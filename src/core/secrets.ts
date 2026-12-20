@@ -9,6 +9,10 @@ const URL_VARIABLES = ["ANTHROPIC_BASE_URL", "OPENAI_BASE_URL"];
 // "name=value" pair and the "user:password@" part around it are hidden whatever their length.
 const MIN_LONE_PART_LENGTH = 4;
 
+// Real keys and tokens are far longer; a shorter value would hide ordinary text ("x" in a path)
+// and protects nothing, since it cannot be a working credential.
+const MIN_CREDENTIAL_LENGTH = 8;
+
 export const SECRET_MARK = "（伏せました）";
 
 const decoded = (part: string): string => {
@@ -59,7 +63,9 @@ const urlSecrets = (value: string): string[] => {
 export const secretsIn = (env: Record<string, string | undefined>): string[] => [
   ...new Set(
     [
-      ...CREDENTIAL_VARIABLES.map((name) => (env[name] ?? "").trim()),
+      ...CREDENTIAL_VARIABLES.map((name) => (env[name] ?? "").trim()).filter(
+        (value) => value.length >= MIN_CREDENTIAL_LENGTH,
+      ),
       ...URL_VARIABLES.flatMap((name) => urlSecrets((env[name] ?? "").trim())),
     ].filter((secret) => secret.length > 0),
   ),

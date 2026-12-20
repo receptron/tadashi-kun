@@ -31,8 +31,11 @@ describe("secretsIn", () => {
     assert.ok(secretsIn({ OPENAI_BASE_URL: "http://h.example/v1?k=a b" }).includes("k=a b"));
   });
 
-  it("takes a credential of any length", () => {
-    assert.deepEqual(secretsIn({ ANTHROPIC_API_KEY: "abc" }), ["abc"]);
+  it("takes a credential long enough to be a key, and leaves a stand-in like x alone", () => {
+    assert.deepEqual(secretsIn({ ANTHROPIC_API_KEY: "abcdefgh" }), ["abcdefgh"]);
+    ["x", "abc", "abcdefg"].forEach((value) =>
+      assert.deepEqual(secretsIn({ ANTHROPIC_API_KEY: value }), [], value),
+    );
   });
 
   it("ignores what is empty or not a URL, and a base URL with nothing secret in it", () => {
