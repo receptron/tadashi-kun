@@ -90,6 +90,18 @@ describe("carryOver: lines that lean on other lines", () => {
     assert.deepEqual(redoLabels(carriedOrFail(savedFor(before), after)), ["第1条", "2行目"]);
   });
 
+  it("reads a line naming 第N条 again when a line at the end of that article was removed", () => {
+    const before = "第1条 第2条の場合は除く。\n第2条 申請する。\n届け出る。\n第3条 精算する。";
+    const after = "第1条 第2条の場合は除く。\n第2条 申請する。\n第3条 精算する。";
+    assert.deepEqual(redoLabels(carriedOrFail(savedFor(before), after)), ["第1条", "第2条"]);
+  });
+
+  it("reads a kept line again when a new line takes the same label", () => {
+    const before = "第1条 申請する。\n第2条 精算する。";
+    const after = "第1条 申請する。\n第1条 届け出る。\n第2条 精算する。";
+    assert.deepEqual(redoLabels(carriedOrFail(savedFor(before), after)), ["第1条", "第1条"]);
+  });
+
   it("leaves lines that point nowhere near the change alone", () => {
     const before = "第1条 申請する。\n第2条 前条の申請は書面で行う。\n第3条 精算する。";
     const after = before.replace("精算する", "清算する");
@@ -114,6 +126,21 @@ describe("carryOver: rules and answers spanning lines", () => {
       ["rule2"],
     );
     assert.deepEqual(redoLabels(carried), ["第1条"]);
+  });
+
+  it("drops a rule when part of its source cannot be found among the lines", () => {
+    const before = "第1条 申請する。\n第2条 精算する。";
+    const work = savedFor(before, []);
+    const formalization: Formalization = {
+      ...(work.formalization ?? assert.fail()),
+      rules: [
+        ruleOf({ label: "第1条", text: "申請する。\n国内は除く。" }, 0),
+        ruleOf({ label: "第2条", text: "精算する。" }, 1),
+      ],
+    };
+    const carried = carriedOrFail({ ...work, formalization }, before.replace("精算", "清算"));
+    assert.deepEqual(carried.formalization.rules, []);
+    assert.deepEqual(redoLabels(carried), ["第1条", "第2条"]);
   });
 
   it("never keeps a rule for a line that is read again", () => {

@@ -1,9 +1,9 @@
-import { lineMarks } from "../src/core/lineMarks.js";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import type { z } from "zod";
+import { lineMarks } from "../src/core/lineMarks.js";
 import type { Prompt } from "../src/core/prompts.js";
 import type { Formalization } from "../src/core/schema.js";
 import { sourceDigest } from "../src/core/sourceChange.js";
@@ -201,6 +201,14 @@ describe("formalizeStep correcting one section of a long document", () => {
 });
 
 describe("formalizeStep stopping partway through a long document", () => {
+  it("leaves line marks out of a half-done reading, so it is never reused line by line", async () => {
+    const { saved, save } = recorder();
+    const generate = formalizeGenerate([], { failIn: "2" });
+    const earlier = { ...longState(), lines: lineMarks(splitArticles("第1条 前の文。")) };
+    await assert.rejects(formalizeStep(longText, earlier, deps({ save, generate })));
+    assert.equal(saved[0]?.lines, undefined);
+  });
+
   it("says which section it stopped in and keeps the sections before it", async () => {
     const { saved, save } = recorder();
     const generate = formalizeGenerate([], { failIn: "2" });
