@@ -82,7 +82,7 @@ const newReading: Formalization = {
   limitations: [],
 };
 
-const recheckAfterEdit = async () => {
+const recheckAfterEdit = async (asked = questions) => {
   const prompts: Prompt[] = [];
   const saves: State[] = [];
   const state = savedState();
@@ -92,7 +92,7 @@ const recheckAfterEdit = async () => {
     carriedFor(state, AFTER),
     deps({
       io: fakeIo(),
-      generate: fakeGenerate({ questions, formalizations: [newReading] }, prompts),
+      generate: fakeGenerate({ questions: asked, formalizations: [newReading] }, prompts),
       save: async (saved) => {
         saves.push(saved);
       },
@@ -102,6 +102,19 @@ const recheckAfterEdit = async () => {
 };
 
 describe("recheckStep", () => {
+  it("keeps a new answer on the changed lines when the model names a kept one", async () => {
+    const misnumbered = {
+      ...questions,
+      questions: questions.questions.map((question) => ({ ...question, articles: ["第2条"] })),
+    };
+    const { result } = await recheckAfterEdit(misnumbered);
+    const fresh = result.answers.filter((answer) => answer.question.includes("いつまでに"));
+    assert.deepEqual(
+      fresh.map((answer) => answer.articles),
+      [["第1条"]],
+    );
+  });
+
   it("sends only the changed lines and keeps the rest of the saved work", async () => {
     const { prompts, saves, result } = await recheckAfterEdit();
     assert.equal(prompts.length, 2);
