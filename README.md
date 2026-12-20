@@ -68,7 +68,7 @@ Lean 4 は [elan](https://lean-lang.org/install/) で入れます（Mathlib は�
 | `claude` | Claude Code の `claude -p` | `claude` コマンドが使えること |
 | `auto` | `ANTHROPIC_API_KEY` か `ANTHROPIC_AUTH_TOKEN` があれば `api`、なければ `claude`（`ant auth login` だけでは `api` を選ばない） | — |
 
-`--no-llm` を付けると言語モデルを使いません。`ask` は辞書で拾った質問をそのまま出します。`formalize` と `check` は言語モデルが要ります（`check` は、保存したときから文章が変わっていなければ、または行を消しただけで、ほかに確かめ直す行がなければ、言語モデルなしで調べられます）。
+`--no-llm` を付けると言語モデルを使いません。`ask` は辞書で拾った質問をそのまま出します。`formalize` と `check` は言語モデルが要ります（`check` は、作り終えた論理式が保存されていて、保存したときから文章が変わっていないか、行を消しただけでほかに確かめ直す行がなければ、言語モデルなしで調べられます）。
 
 ## 使い方
 
