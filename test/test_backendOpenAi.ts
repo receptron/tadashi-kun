@@ -1,0 +1,129 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { chooseBackend, type BackendRequest, type CommandCheck } from "../src/core/backend.js";
+import { doctorReport, shownBaseUrl, type Prerequisites } from "../src/core/doctor.js";
+
+const present =
+  (...commands: string[]): CommandCheck =>
+  (command) =>
+    commands.includes(command);
+
+// Records which commands were asked about, since asking runs them.
+const watching = (...commands: string[]) => {
+  const asked: string[] = [];
+  const check: CommandCheck = (command) => {
+    asked.push(command);
+    return commands.includes(command);
+  };
+  return { asked, check };
+};
+
+const ANTHROPIC = { ANTHROPIC_API_KEY: "k" };
+const OPENAI = { OPENAI_API_KEY: "o" };
+
+describe("chooseBackend with OpenAI", () => {
+  it("takes OpenAI under auto only when no Claude is found", () => {
+    const cases: [Record<string, string>, string[], string][] = [
+      [{ ...ANTHROPIC, ...OPENAI }, ["claude", "codex"], "api"],
+      [OPENAI, ["claude", "codex"], "claude"],
+      [OPENAI, ["codex"], "openai"],
+      [{}, ["codex"], "codex"],
+      [{ OPENAI_API_KEY: " \t" }, ["codex"], "codex"],
+    ];
+    cases.forEach(([env, commands, backend]) =>
+      assert.deepEqual(chooseBackend("auto", env, present(...commands)), { ok: true, backend }),
+    );
+  });
+
+  it("does not run codex while a Claude is available", () => {
+    [
+      { env: ANTHROPIC, commands: ["claude", "codex"] },
+      { env: {}, commands: ["claude", "codex"] },
+      { env: OPENAI, commands: ["codex"] },
+    ].forEach(({ env, commands }) => {
+      const { asked, check } = watching(...commands);
+      chooseBackend("auto", env, check);
+      assert.equal(asked.includes("codex"), false, JSON.stringify({ env, asked }));
+    });
+  });
+
+  it("runs no command for a choice that needs none", () => {
+    (["api", "openai"] satisfies BackendRequest[]).forEach((request) => {
+      const { asked, check } = watching("claude", "codex");
+      chooseBackend(request, OPENAI, check);
+      assert.deepEqual(asked, [], request);
+    });
+  });
+
+  it("asks for the key when openai is chosen without one", () => {
+    ["", " "].forEach((key) => {
+      const choice = chooseBackend("openai", { OPENAI_API_KEY: key }, present());
+      assert.equal(choice.ok, false);
+      assert.match(choice.ok ? "" : choice.message, /^OPENAI_API_KEY が設定されていません/);
+    });
+    assert.deepEqual(chooseBackend("openai", OPENAI, present()), { ok: true, backend: "openai" });
+  });
+
+  it("points to the API when codex is chosen but missing", () => {
+    const choice = chooseBackend("codex", OPENAI, present("claude"));
+    assert.equal(choice.ok, false);
+    assert.match(choice.ok ? "" : choice.message, /codex コマンドが見つかりません.*--llm openai/);
+    assert.deepEqual(chooseBackend("codex", {}, present("codex")), { ok: true, backend: "codex" });
+  });
+});
+
+const NOTHING: Prerequisites = {
+  nodeVersion: "24.1.0",
+  lean: { found: false },
+  request: "auto",
+  env: {},
+  commands: present(),
+};
+
+const modelLines = (change: Partial<Prerequisites>): string[] => {
+  const lines = doctorReport({ ...NOTHING, ...change }).text.split("\n");
+  const start = lines.findIndex((line) => line.endsWith(" 言語モデル"));
+  return lines.slice(start, start + 3);
+};
+
+describe("doctor with OpenAI", () => {
+  it("names the OpenAI API and Codex", () => {
+    assert.match(modelLines({ env: OPENAI }).join("\n"), /○ 言語モデル\n\s+OpenAI の API/);
+    assert.match(
+      modelLines({ commands: present("codex") }).join("\n"),
+      /○ 言語モデル\n\s+Codex（codex コマンド）を使います/,
+    );
+  });
+
+  it("shows where OPENAI_BASE_URL points, without the key or a password", () => {
+    const secret = "sk-proj-do-not-print";
+    const text = modelLines({
+      env: { OPENAI_API_KEY: secret, OPENAI_BASE_URL: "http://user:pa55@localhost:8080/v1?k=x" },
+    }).join("\n");
+    assert.match(text, /接続先: http:\/\/localhost:8080\/v1（OPENAI_BASE_URL）/);
+    ["user", "pa55", secret, "k=x"].forEach((part) => assert.ok(!text.includes(part), part));
+  });
+
+  it("says nothing about a base URL when Claude is used", () => {
+    const text = modelLines({ env: { ...ANTHROPIC, OPENAI_BASE_URL: "http://x" } }).join("\n");
+    assert.ok(!text.includes("接続先"), text);
+  });
+
+  it("marks a missing key as missing", () => {
+    assert.match(modelLines({ request: "openai" }).join("\n"), /× 言語モデル\n\s+OPENAI_API_KEY/);
+  });
+});
+
+describe("shownBaseUrl", () => {
+  it("keeps only where the URL points", () => {
+    assert.equal(shownBaseUrl("https://api.example.com/v1"), "https://api.example.com/v1");
+    assert.equal(shownBaseUrl("https://a:b@h.example/p#f"), "https://h.example/p");
+    assert.equal(shownBaseUrl("http://localhost:11434/v1/"), "http://localhost:11434/v1/");
+  });
+
+  it("does not echo what it cannot read", () => {
+    ["not a url", "", "sk-proj-secret"].forEach((value) =>
+      assert.equal(shownBaseUrl(value), "（URL として読めません）"),
+    );
+  });
+});

@@ -41,7 +41,7 @@ import { createLeanRunner, refuseLeanOutClash } from "./leanRunner.js";
 import { readDocument, UnreadableDocument } from "./readDocument.js";
 import { siblingSourcePath } from "./sourcePath.js";
 import { replaceFile } from "./stateFile.js";
-import { createGenerator, isClaudeAvailable, type GenerateJson } from "./llm.js";
+import { createGenerator, isCommandAvailable, type GenerateJson } from "./llm.js";
 import { askedBeforeFirstSend, isSendDeclined } from "./sendGate.js";
 import { textToRestore } from "../core/declineRestore.js";
 import {
@@ -78,8 +78,9 @@ const USAGE = `使い方: tadashi-kun <コマンド> <ファイル> [オプシ�
   verify <文章>       保存した論理式で矛盾を探し、Lean で確かめる（言語モデルは使わない）
 
 オプション:
-  --llm auto|api|claude   使う言語モデル（既定: auto）
-  --model <名前>          モデル名（api の既定: claude-opus-5-5）
+  --llm auto|api|claude|openai|codex
+                          使う言語モデル（既定: auto。api と claude は Claude、openai と codex は OpenAI）
+  --model <名前>          モデル名（api の既定: claude-opus-5-5、openai の既定: gpt-6.3-astra）
   --no-llm                言語モデルを使わない（ask は辞書の質問をそのまま出す。言語モデルで作り終えた質問の途中なら、その続きを聞く）
   --lean <パス>           lean コマンドの場所
   --no-lean               Lean での確認を省く
@@ -203,12 +204,10 @@ const createLlm = (values: Options): GenerateJson | null => {
   if (values["no-llm"]) return null;
   const request = values.llm ?? "auto";
   if (!isBackendRequest(request))
-    throw new Error(`--llm には auto、api、claude のどれかを指定してください（指定: ${request}）`);
-  const choice = chooseBackend(
-    request,
-    process.env,
-    request === "api" ? false : isClaudeAvailable(),
-  );
+    throw new Error(
+      `--llm には auto、api、claude、openai、codex のどれかを指定してください（指定: ${request}）`,
+    );
+  const choice = chooseBackend(request, process.env, (command) => isCommandAvailable(command));
   if (!choice.ok) throw new Error(choice.message);
   return createGenerator(choice.backend, values.model ?? null);
 };
@@ -526,7 +525,7 @@ const runRewrite = async (paths: Paths, values: Options, io: Io): Promise<number
   }
 };
 
-const DOCTOR_USAGE = `使い方: tadashi-kun doctor [--llm auto|api|claude] [--lean <パス>]
+const DOCTOR_USAGE = `使い方: tadashi-kun doctor [--llm auto|api|claude|openai|codex] [--lean <パス>]
 
 使う前に要るもの（Node.js・言語モデル・Lean）がそろっているかを確かめる。ファイルは要らない。
 --llm と --lean は、調べるときと同じように選んで確かめる。ほかのオプションは使わない。
@@ -548,7 +547,7 @@ const runDoctor = (values: Options, extra: string[]): number => {
     lean: leanFor(values.lean),
     request: values.llm,
     env: process.env,
-    claudeAvailable: values.llm === "api" ? false : isClaudeAvailable(),
+    commands: (command) => isCommandAvailable(command),
   });
   writeOut(`${report.text}\n`);
   return report.ready ? 0 : 2;

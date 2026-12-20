@@ -1,5 +1,4 @@
 import { spawn } from "node:child_process";
-import { format } from "node:util";
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
@@ -11,7 +10,10 @@ import { apiFailureMessage, RETRY_ADVICE, UNREADABLE_ANSWER_MESSAGE } from "../c
 import { sentences } from "../core/sentences.js";
 import { classifyApiError } from "./apiErrors.js";
 import { runQuietly } from "./quietRun.js";
-import { writeError } from "./terminalWrite.js";
+import { SDK_LOGGER } from "./sdkLogger.js";
+import { answerWithRetry, commandPrompt } from "./commandAnswer.js";
+import { createCodexGenerator } from "./llmCodex.js";
+import { createOpenAiGenerator, DEFAULT_OPENAI_MODEL } from "./llmOpenAi.js";
 
 const REFUSAL_MESSAGE = `言語モデルが回答を断りました。${RETRY_ADVICE}`;
 const detailOf = (stderr: string[]): string => {
@@ -57,12 +59,6 @@ const parseRequest = <Schema extends z.ZodType>(model: string, schema: Schema, p
     output_config: { effort: "high", format: betaZodOutputFormat(schema) },
   }) satisfies MessageCreateParamsNonStreaming;
 
-// The SDK logs to the console by default, which would pass control characters to the terminal.
-const logEscaped = (message: string, ...rest: unknown[]): void => {
-  writeError(`${format(message, ...rest)}\n`);
-};
-const SDK_LOGGER = { error: logEscaped, warn: logEscaped, info: logEscaped, debug: logEscaped };
-
 export const createApiGenerator = (model: string): GenerateJson => {
   const client = new Anthropic({ timeout: API_TIMEOUT_MS, logger: SDK_LOGGER });
   return async (schema, prompt) => {
@@ -75,23 +71,6 @@ export const createApiGenerator = (model: string): GenerateJson => {
     return response.parsed_output;
   };
 };
-
-const claudePrompt = (schema: z.ZodType, prompt: Prompt, previousError: string | null): string =>
-  [
-    prompt.system,
-    "",
-    prompt.user,
-    "",
-    "## 返し方",
-    "次の JSON スキーマに合う JSON だけを返してください。説明の文やコードの囲みは要りません。",
-    JSON.stringify(z.toJSONSchema(schema)),
-    ...(previousError
-      ? [
-          "",
-          `前回の答えは次の理由で受け付けられませんでした。直して返してください: ${previousError}`,
-        ]
-      : []),
-  ].join("\n");
 
 const claudeFailure = (what: string): Error =>
   new Error(sentences(`claude コマンド${what}`, CLAUDE_CODE_ADVICE));
@@ -116,35 +95,48 @@ const runClaude = (input: string, model: string | null): Promise<string> =>
     child.stdin.end(input);
   });
 
-const MAX_CLAUDE_ATTEMPTS = 2;
-
 export const createClaudeGenerator =
   (model: string | null): GenerateJson =>
-  async (schema, prompt) => {
-    const attempt = async (
-      remaining: number,
-      previousError: string | null,
-    ): Promise<z.infer<typeof schema>> => {
-      const stdout = await runClaude(claudePrompt(schema, prompt, previousError), model);
-      const result = parseClaudeOutput(schema, stdout);
-      if (result.ok) return result.value;
-      if (remaining <= 1)
-        throw new Error(
+  async (schema, prompt) =>
+    answerWithRetry(
+      async (previousError) =>
+        parseClaudeOutput(
+          schema,
+          await runClaude(commandPrompt(schema, prompt, previousError), model),
+        ),
+      (error) =>
+        new Error(
           sentences(
-            `claude コマンドの答えを決まった形として読めませんでした: ${result.error}`,
+            `claude コマンドの答えを決まった形として読めませんでした: ${error}`,
             RETRY_ADVICE,
           ),
-        );
-      return attempt(remaining - 1, result.error);
-    };
-    return attempt(MAX_CLAUDE_ATTEMPTS, null);
-  };
+        ),
+    );
 
 // A claude that does not answer --version in this time is treated as missing.
 const CLAUDE_VERSION_TIMEOUT_MS = 30 * 1000;
 
-export const isClaudeAvailable = (timeout_ms = CLAUDE_VERSION_TIMEOUT_MS): boolean =>
-  runQuietly("claude", ["--version"], { shell: IS_WINDOWS, timeout_ms, keepOutput: false }).ok;
+export const isCommandAvailable = (
+  command: "claude" | "codex",
+  timeout_ms = CLAUDE_VERSION_TIMEOUT_MS,
+): boolean =>
+  runQuietly(command, ["--version"], { shell: IS_WINDOWS, timeout_ms, keepOutput: false }).ok;
 
-export const createGenerator = (backend: BackendName, model: string | null): GenerateJson =>
-  backend === "api" ? createApiGenerator(model ?? DEFAULT_MODEL) : createClaudeGenerator(model);
+export const isClaudeAvailable = (timeout_ms = CLAUDE_VERSION_TIMEOUT_MS): boolean =>
+  isCommandAvailable("claude", timeout_ms);
+
+const GENERATORS: Record<
+  BackendName,
+  (model: string | null, env: Record<string, string | undefined>) => GenerateJson
+> = {
+  api: (model) => createApiGenerator(model ?? DEFAULT_MODEL),
+  claude: (model) => createClaudeGenerator(model),
+  openai: (model, env) => createOpenAiGenerator(model ?? DEFAULT_OPENAI_MODEL, { env }),
+  codex: (model) => createCodexGenerator(model),
+};
+
+export const createGenerator = (
+  backend: BackendName,
+  model: string | null,
+  env: Record<string, string | undefined> = process.env,
+): GenerateJson => GENERATORS[backend](model, env);

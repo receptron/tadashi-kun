@@ -1,57 +1,72 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { z } from "zod";
-import { chooseBackend, extractJsonText, isBackendRequest } from "../src/core/backend.js";
+import {
+  chooseBackend,
+  extractJsonText,
+  isBackendRequest,
+  type CommandCheck,
+} from "../src/core/backend.js";
 import { parseClaudeOutput } from "../src/core/claudeOutput.js";
+
+const present =
+  (...commands: string[]): CommandCheck =>
+  (command) =>
+    commands.includes(command);
 
 describe("chooseBackend", () => {
   it("uses what was asked for", () => {
-    assert.deepEqual(chooseBackend("api", {}, false), { ok: true, backend: "api" });
-    assert.deepEqual(chooseBackend("claude", {}, true), { ok: true, backend: "claude" });
-    assert.equal(chooseBackend("claude", {}, false).ok, false);
+    assert.deepEqual(chooseBackend("api", {}, present()), { ok: true, backend: "api" });
+    assert.deepEqual(chooseBackend("claude", {}, present("claude")), {
+      ok: true,
+      backend: "claude",
+    });
+    assert.equal(chooseBackend("claude", {}, present()).ok, false);
   });
 
   it("prefers the API when a credential is set, then the claude command", () => {
-    assert.deepEqual(chooseBackend("auto", { ANTHROPIC_API_KEY: "k" }, true), {
+    assert.deepEqual(chooseBackend("auto", { ANTHROPIC_API_KEY: "k" }, present("claude")), {
       ok: true,
       backend: "api",
     });
-    assert.deepEqual(chooseBackend("auto", { ANTHROPIC_AUTH_TOKEN: "t" }, false), {
+    assert.deepEqual(chooseBackend("auto", { ANTHROPIC_AUTH_TOKEN: "t" }, present()), {
       ok: true,
       backend: "api",
     });
-    assert.deepEqual(chooseBackend("auto", { ANTHROPIC_API_KEY: "" }, true), {
+    assert.deepEqual(chooseBackend("auto", { ANTHROPIC_API_KEY: "" }, present("claude")), {
       ok: true,
       backend: "claude",
     });
     ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"].forEach((name) =>
-      assert.deepEqual(chooseBackend("auto", { [name]: " \t\n" }, true), {
+      assert.deepEqual(chooseBackend("auto", { [name]: " \t\n" }, present("claude")), {
         ok: true,
         backend: "claude",
       }),
     );
-    assert.equal(chooseBackend("auto", {}, false).ok, false);
+    assert.equal(chooseBackend("auto", {}, present()).ok, false);
   });
 
   it("says, when nothing is found, only what makes the default choice work", () => {
-    const choice = chooseBackend("auto", {}, false);
+    const choice = chooseBackend("auto", {}, present());
     assert.equal(choice.ok, false);
     const message = choice.ok ? "" : choice.message;
-    ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "Claude Code", "--llm api"].forEach((part) =>
-      assert.ok(message.includes(part), part),
-    );
+    [
+      "ANTHROPIC_API_KEY",
+      "ANTHROPIC_AUTH_TOKEN",
+      "Claude Code",
+      "--llm api",
+      "OPENAI_API_KEY",
+      "Codex",
+    ].forEach((part) => assert.ok(message.includes(part), part));
     // A saved login is not read by the default choice, and --no-llm cannot check a new document.
     assert.ok(!/ant auth login か|--no-llm/.test(message), message);
   });
 
-  it("recognizes only the three requests", () => {
-    assert.deepEqual(["auto", "api", "claude", "openai", ""].map(isBackendRequest), [
-      true,
-      true,
-      true,
-      false,
-      false,
-    ]);
+  it("recognizes only the five requests", () => {
+    assert.deepEqual(
+      ["auto", "api", "claude", "openai", "codex", "", "gpt", "Claude"].map(isBackendRequest),
+      [true, true, true, true, true, false, false, false],
+    );
   });
 });
 

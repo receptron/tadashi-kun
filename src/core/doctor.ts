@@ -1,5 +1,11 @@
 import { sentences } from "./sentences.js";
-import { chooseBackend, hasApiCredential, type BackendRequest } from "./backend.js";
+import {
+  chooseBackend,
+  hasApiCredential,
+  type BackendName,
+  type BackendRequest,
+  type CommandCheck,
+} from "./backend.js";
 
 // Kept in step with "engines" in package.json; a test compares the two.
 export const MIN_NODE_MAJOR = 24;
@@ -12,7 +18,7 @@ export type Prerequisites = {
   lean: LeanFound;
   request: BackendRequest;
   env: Record<string, string | undefined>;
-  claudeAvailable: boolean;
+  commands: CommandCheck;
 };
 
 // "unchecked": usable as far as doctor can tell, but the part that decides it is not looked at.
@@ -43,9 +49,27 @@ const nodeItem = (version: string): Item => {
   };
 };
 
-const BACKEND_NAMES = {
+const BACKEND_NAMES: Record<BackendName, string> = {
   api: "Claude の API（認証情報を見つけただけで、通るかまでは試していません）",
   claude: "Claude Code（claude コマンド）",
+  openai: "OpenAI の API（キーを見つけただけで、通るかまでは試していません）",
+  codex: "Codex（codex コマンド）",
+};
+
+// A base URL may carry a user name and password; only where it points is shown.
+export const shownBaseUrl = (value: string): string => {
+  if (!URL.canParse(value)) return "（URL として読めません）";
+  const url = new URL(value);
+  url.username = "";
+  url.password = "";
+  return `${url.origin}${url.pathname}`;
+};
+
+const baseUrlLines = (backend: BackendName, env: Record<string, string | undefined>): string[] => {
+  const baseUrl = (env.OPENAI_BASE_URL ?? "").trim();
+  return backend === "openai" && baseUrl.length > 0
+    ? [`接続先: ${shownBaseUrl(baseUrl)}（OPENAI_BASE_URL）`]
+    : [];
 };
 
 // The SDK also finds credentials doctor does not open (what `ant auth login` saved, a profile).
@@ -60,15 +84,15 @@ const NO_MODEL_LINES = [
 ];
 
 const modelItem = (prerequisites: Prerequisites): Item => {
-  const { request, env, claudeAvailable } = prerequisites;
-  const choice = chooseBackend(request, env, claudeAvailable);
+  const { request, env, commands } = prerequisites;
+  const choice = chooseBackend(request, env, commands);
   if (choice.ok && choice.backend === "api" && !hasApiCredential(env))
     return { name: "言語モデル", status: "unchecked", lines: API_UNCHECKED_LINES };
   if (choice.ok)
     return {
       name: "言語モデル",
       status: "ok",
-      lines: [`${BACKEND_NAMES[choice.backend]}を使います`],
+      lines: [`${BACKEND_NAMES[choice.backend]}を使います`, ...baseUrlLines(choice.backend, env)],
     };
   return { name: "言語モデル", status: "missing", lines: [choice.message, ...NO_MODEL_LINES] };
 };

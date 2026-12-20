@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
+import type { CommandCheck } from "../src/core/backend.js";
 import {
   doctorReport,
   leanVersionLine,
@@ -8,12 +9,17 @@ import {
   type Prerequisites,
 } from "../src/core/doctor.js";
 
+const present =
+  (...commands: string[]): CommandCheck =>
+  (command) =>
+    commands.includes(command);
+
 const ALL_THERE: Prerequisites = {
   nodeVersion: "24.1.0",
   lean: { found: true, path: "/home/a/.elan/bin/lean", answer: "Lean (version 4.37.0, Release)" },
   request: "auto",
   env: { ANTHROPIC_API_KEY: "key" },
-  claudeAvailable: true,
+  commands: present("claude"),
 };
 
 const report = (change: Partial<Prerequisites>) => doctorReport({ ...ALL_THERE, ...change });
@@ -57,17 +63,17 @@ describe("doctorReport", () => {
     assert.match(uses({ env: {} }), /^Claude Code/);
     assert.match(uses({ env: { ANTHROPIC_API_KEY: "" } }), /^Claude Code/);
     assert.match(
-      uses({ env: { ANTHROPIC_AUTH_TOKEN: "t" }, claudeAvailable: false }),
+      uses({ env: { ANTHROPIC_AUTH_TOKEN: "t" }, commands: present() }),
       /^Claude の API/,
     );
     assert.match(uses({ request: "claude" }), /^Claude Code/);
-    assert.match(uses({ request: "api", claudeAvailable: false }), /^Claude の API/);
+    assert.match(uses({ request: "api", commands: present() }), /^Claude の API/);
   });
 });
 
 describe("doctorReport on the language model", () => {
   it("marks the API as unchecked when --llm api has no credential variable", () => {
-    const { ready, text } = report({ request: "api", env: {}, claudeAvailable: false });
+    const { ready, text } = report({ request: "api", env: {}, commands: present() });
     assert.equal(ready, true);
     assert.equal(
       text.split("\n")[0],
@@ -103,8 +109,8 @@ describe("doctorReport on the language model", () => {
 
   it("is not ready without a language model, and says what still works", () => {
     [
-      { env: {}, claudeAvailable: false },
-      { request: "claude" as const, env: { ANTHROPIC_API_KEY: "key" }, claudeAvailable: false },
+      { env: {}, commands: present() },
+      { request: "claude" as const, env: { ANTHROPIC_API_KEY: "key" }, commands: present() },
     ].forEach((change) => {
       const { ready, text } = report(change);
       assert.equal(ready, false, JSON.stringify(change));
@@ -123,7 +129,7 @@ describe("doctorReport on the language model", () => {
   });
 
   it("puts the reason the model was not chosen first", () => {
-    const { text } = report({ env: {}, claudeAvailable: false });
+    const { text } = report({ env: {}, commands: present() });
     assert.match(item(text, "言語モデル")[1] ?? "", /^言語モデルが使えません。.*--llm api/);
   });
 });
