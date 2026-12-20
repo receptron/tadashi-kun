@@ -92,6 +92,11 @@ describe("carryOver: item marks and brackets", () => {
     assert.deepEqual(redoOf(before, after), ["第1条", "②（2行目）"]);
   });
 
+  it("treats a change to an item mark alone as a changed line, not a reordering", () => {
+    const before = "第1条 区分\n①の者に支給する。\n第2条 届け出る。";
+    assert.deepEqual(redoOf(before, before.replace("①", "②")), ["第1条", "②（2行目）"]);
+  });
+
   it("reads everything again when an item mark changes inside a definition", () => {
     const before =
       "第1条 「受給者」とは、区分\n①の社員をいう。\n第2条 届け出る。\n第3条 申請する。";
