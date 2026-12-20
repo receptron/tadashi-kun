@@ -85,6 +85,8 @@ tadashi-kun rewrite <文章>      答えと矛盾をもとに書き直し案を�
   --yes                   質問に最初の候補で答え、確認を「はい」にする（保存済みのものを捨てる場面では止まる）
 ```
 
+文章を直してから `check` すると、変わった条文だけを確かめ直します（言葉を定める条文を変えたときなどは、全部やり直します）。規程と答えのファイル（`.tadashi.json`）を git で一緒に管理すれば、CI で調べられます。手順とサンプルは [CI で調べる](https://github.com/receptron/tadashi-kun/blob/main/docs/reference.md#ci-で調べる) にあります。
+
 終了値:
 
 | 終了値 | 意味 |
