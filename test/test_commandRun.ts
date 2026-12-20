@@ -154,7 +154,8 @@ describe("runCommand, when a process it started outlives it", () => {
 });
 
 describe("afterTimeout", () => {
-  it("does nothing on a timeout once undone", () => {
+  it("does nothing on a timeout once undone, however long after", (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
     const controller = new AbortController();
     const called: string[] = [];
     const forget = afterTimeout(
@@ -164,7 +165,38 @@ describe("afterTimeout", () => {
     );
     forget();
     controller.abort();
+    t.mock.timers.tick(LONG_MS);
     assert.deepEqual(called, []);
+  });
+
+  it("kills nothing when the command ends between the timeout and the kill", (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const controller = new AbortController();
+    const called: string[] = [];
+    const forget = afterTimeout(
+      controller.signal,
+      () => called.push("kill"),
+      () => called.push("give up"),
+    );
+    controller.abort();
+    t.mock.timers.tick(1);
+    forget();
+    t.mock.timers.tick(LONG_MS);
+    assert.deepEqual(called, []);
+  });
+
+  it("kills and then gives up when the timeout comes first", (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const controller = new AbortController();
+    const called: string[] = [];
+    afterTimeout(
+      controller.signal,
+      () => called.push("kill"),
+      () => called.push("give up"),
+    );
+    controller.abort();
+    t.mock.timers.tick(LONG_MS);
+    assert.deepEqual(called, ["kill", "give up"]);
   });
 });
 
