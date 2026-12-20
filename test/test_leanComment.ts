@@ -51,6 +51,7 @@ describe("generateLean with prose that holds line breaks", () => {
         .filter((line) => line.trimStart().startsWith("#eval"));
       assert.deepEqual(escaped, []);
       assert.match(source, /#eval 1/);
+      if (conflicting) assert.match(source, /-- 例 #eval 2/);
     });
   });
 });
