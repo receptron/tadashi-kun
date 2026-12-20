@@ -174,24 +174,3 @@ describe("createGenerator", () => {
     );
   });
 });
-
-describe("createCodexGenerator, found through a relative PATH entry", SHEBANG_SKIP, () => {
-  it("runs the same codex it found, though it runs in another folder", async () => {
-    const dir = mkdtempSync(path.join(os.tmpdir(), "tadashi-codex-test-"));
-    const before = { cwd: process.cwd(), path: process.env.PATH };
-    fakeCodex(dir, [GOOD]);
-    process.chdir(dir);
-    process.env.PATH = `bin${path.delimiter}${before.path ?? ""}`;
-    try {
-      assert.deepEqual(await createGenerator("codex", "m-2")(schema, PROMPT), {
-        answer: 7,
-        note: "ok",
-      });
-      assert.equal(callsIn(dir).length, 1);
-    } finally {
-      process.chdir(before.cwd);
-      process.env.PATH = before.path;
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-});

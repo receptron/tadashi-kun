@@ -35,7 +35,7 @@ issue: #106
   - `--sandbox read-only`・`--ephemeral`・`--skip-git-repo-check`、作業場所は空の一時ディレクトリ（`-C`）。今いるディレクトリのファイルを読ませないため。
   - 答えが形に合わないときは、理由を添えて一度だけ聞き直す（今の `claude -p` と同じ）。聞き直しの文と実行は claude と共通にする（`src/node/commandAnswer.ts`・`src/node/commandRun.ts`）。
   - 一時ディレクトリは、正常終了・失敗・Ctrl+C・SIGTERM のどれでも消す（`src/node/exitCleanup.ts`）。ただし君が終わるときに動いているコマンドは止める。
-  - 作業場所を移すので、`PATH` の相対の項目は元の場所から見た絶対パスにして渡す（`src/core/searchPath.ts`）。
+  - 作業場所を移すため、`PATH` に相対の項目があると、確かめた codex と動かす codex が違うことがある。`PATH` を書き換える直しは三度続けて新しい穴が見つかったので入れず、#108 に回した。
 - `src/node/llm.ts`: `createGenerator` が四つを選ぶ。
 - `src/core/doctor.ts`・`src/node/cli.ts`: 選び方・説明・エラーの文を直す。
 
