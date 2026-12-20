@@ -82,7 +82,7 @@ describe("splitSentences", () => {
 describe("splitArticles: a number that runs into its sentence", () => {
   it("marks 第N条 followed directly by words, and not a heading", () => {
     const read = splitArticles(
-      "第5条に違反した者を違反者という。\n第5条 本文。\n第6条（目的）本文。\n第7条\n第8条の規定による。",
+      "第5条に違反した者を違反者という。\n第5条 本文。\n第6条（目的）本文。\n第7条\n第8条の規定による。\n第9条 及び第10条による。",
     );
     assert.deepEqual(
       read.map((article) => [article.label, article.numberInText === true]),
@@ -92,6 +92,7 @@ describe("splitArticles: a number that runs into its sentence", () => {
         ["第6条", false],
         ["第7条", false],
         ["第8条", true],
+        ["第9条", true],
       ],
     );
   });

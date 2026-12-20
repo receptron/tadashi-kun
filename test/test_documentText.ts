@@ -337,10 +337,10 @@ describe("splitArticles with spaced article numbers", () => {
     assert.deepEqual(splitArticles("第 1 条 の 2 本文\n第 1 条の 3 本文\n第1条の4本文"), [
       { label: "第1条の2", text: "本文" },
       { label: "第1条の3", text: "本文" },
-      { label: "第1条の4", text: "本文" },
+      { label: "第1条の4", text: "本文", numberInText: true },
     ]);
     assert.deepEqual(splitArticles("第1条 の一部を適用する。"), [
-      { label: "第1条", text: "の一部を適用する。" },
+      { label: "第1条", text: "の一部を適用する。", numberInText: true },
     ]);
   });
 });

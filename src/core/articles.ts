@@ -8,8 +8,9 @@ const ARTICLE_HEAD =
   /^(第[\s\u3000]*[0-9０-９一二三四五六七八九十百千]+[\s\u3000]*条(?:の[0-9０-９一二三四五六七八九十]+|[\s\u3000]*の[\s\u3000]*[0-9０-９一二三四五六七八九十]+(?=[\s\u3000]|$))?)[\s\u3000]*(.*)$/;
 
 const LINE_LABEL = /^[0-9]+行目$/;
-// A heading number is followed by a space, a bracketed title, or nothing.
-const HEADING_END = /^(?:$|[\s\u3000（(])/;
+// A heading number is followed by a bracketed title, nothing, or a space and then words that can
+// open a sentence; a particle or a conjunction after it (「第1条 の一部」「第5条 及び」) is running text.
+const HEADING_END = /^(?:$|[（(]|[\s\u3000]+(?![のにをはがとでへもや、，,。及又並若]))/;
 // 「1.」「1)」「(1)」「①」; 「1.5倍」 is a number, not an item.
 const ITEM_HEAD =
   /^((?:[0-9０-９]+(?:[.．](?![0-9０-９])|[)）])|[(（][0-9０-９]+[)）]|[\u2460-\u2473]))[\s\u3000]*(.+)$/;
