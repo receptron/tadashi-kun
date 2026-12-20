@@ -77,6 +77,13 @@ const selfContradictory = (formalization: Formalization): string[] =>
     )
     .map((assumption) => assumption.id);
 
+// Two names for one description get separate truth values, which hides every conflict between them.
+export const sameDescriptions = (formalization: Formalization): string[] =>
+  findDuplicates(formalization.predicates.map((predicate) => predicate.label.trim())).map(
+    (label) =>
+      `述語の説明「${label}」が二つの名前に付いています。同じ性質なら一つの名前にまとめ、違う性質なら説明を分けてください`,
+  );
+
 export const validateFormalization = (formalization: Formalization): string[] => {
   const ids = allIds(formalization);
   const predicateIds = new Set(formalization.predicates.map((predicate) => predicate.id));

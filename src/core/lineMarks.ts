@@ -14,9 +14,13 @@ const CLOSER_OF = new Map(
 // 「1）」 after a space, a mark or the start of the text numbers a list item and closes nothing.
 const LIST_MARK_BEFORE = /(?:^|[\s\u3000、。，,：:；;「『])[0-9０-９]{1,2}$/;
 
+// A particle right after it (「別表 1）を」) shows the bracket really closes there.
+const CLOSE_FOLLOWED_BY = /^[をにのはがとでへもや、。，,]/;
+
 const isListMark = (chars: readonly string[], index: number): boolean =>
   (chars[index] === "）" || chars[index] === ")") &&
-  LIST_MARK_BEFORE.test(chars.slice(0, index).join(""));
+  LIST_MARK_BEFORE.test(chars.slice(0, index).join("")) &&
+  !CLOSE_FOLLOWED_BY.test(chars[index + 1] ?? "");
 
 export const isDefinition = (text: string): boolean => DEFINING_WORD.test(text);
 
@@ -70,6 +74,7 @@ export const lineDigest = (text: string): string => shortDigest(text.trim());
 
 const DEFINES: Pick<LineMark, "defines"> = { defines: true };
 const CONTINUES: Pick<LineMark, "continues"> = { continues: true };
+const NUMBER_IN_TEXT: Pick<LineMark, "numberInText"> = { numberInText: true };
 
 export const lineMarks = (articles: readonly Article[]): LineMark[] => {
   const continues = continuesFlags(articles);
@@ -79,5 +84,6 @@ export const lineMarks = (articles: readonly Article[]): LineMark[] => {
     digest: lineDigest(article.text),
     ...(defines[index] === true ? DEFINES : {}),
     ...(continues[index] === true ? CONTINUES : {}),
+    ...(article.numberInText === true ? NUMBER_IN_TEXT : {}),
   }));
 };

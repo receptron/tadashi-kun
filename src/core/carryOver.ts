@@ -40,12 +40,13 @@ class Refusal extends Error {}
 // An item's mark (①, 1.) is written in the text but kept in the label, so it is compared too;
 // the line number after it, and 第N条, are left out so renumbering still pairs.
 const ITEM_LABEL = /^(.*)（[0-9]+行目）$/;
-// Inside a running sentence a 第N条 is text, not a heading, so it is compared as well.
+// Inside a running sentence, or run into its own sentence, a 第N条 is text, so it is compared too.
 const pairKeys = (marks: readonly LineMark[]): string[] =>
   marks.map((mark, index) => {
     const item = ITEM_LABEL.exec(mark.label)?.[1] ?? "";
     const inSentence = index > 0 && marks[index - 1]?.continues === true;
-    const heading = inSentence && mark.label.startsWith("第") ? mark.label : "";
+    const inText = inSentence || mark.numberInText === true;
+    const heading = inText && mark.label.startsWith("第") ? mark.label : "";
     return `${item}\u0000${heading}\u0000${mark.digest}`;
   });
 

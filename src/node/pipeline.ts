@@ -10,7 +10,7 @@ import { describeAnalysis, describeFormalization } from "../core/explain.js";
 import { generateLean, type LeanSkip } from "../core/lean.js";
 import { judgeLeanRun, type LeanRun, type LeanVerdict } from "../core/leanOutput.js";
 import { LEAN_RUNNING_MESSAGE, resultSummary, type LeanOutcome } from "../core/resultSummary.js";
-import { mergeFormalizations, sectionProblems } from "../core/mergeFormalization.js";
+import { mergeFormalizations, rulesOutside, sectionProblems } from "../core/mergeFormalization.js";
 import {
   answersForSections,
   buildFormalizePrompt,
@@ -35,7 +35,7 @@ import {
   type Question,
   type State,
 } from "../core/state.js";
-import { validateFormalization } from "../core/validate.js";
+import { sameDescriptions, validateFormalization } from "../core/validate.js";
 import type { GenerateJson } from "./llm.js";
 
 export const MAX_REVISIONS = 3;
@@ -134,11 +134,13 @@ const readSection = async (
     section.kind,
     section.position,
   );
-  const found = (
+  const read = (
     await stopsIn(section, "質問を作る", deps.save !== undefined, () =>
       generate(questionListSchema, prompt),
     )
   ).questions;
+  const found =
+    section.position.changedOnly === true ? anchoredToAsked(read, labelsOf(section)) : read;
   // One request keeps the model's own ids, as before; several are numbered across the document.
   const numbered = total > 1 ? renumberQuestions(found, progress.questions.length) : found;
   const questions = [...progress.questions, ...numbered];
@@ -254,9 +256,15 @@ const formalizeRound = async (
   return formalizeRound(attempt, deps, generate, [...feedback, correction], round + 1);
 };
 
+const labelsOf = (section: SectionTask): string[] =>
+  section.articles.map((article) => article.label);
+
 const wholeAttempt = (articles: Article[], answers: Answer[], io: Io): Attempt => ({
   request: (feedback) => buildFormalizePrompt(articles, answers, feedback),
-  problems: validateFormalization,
+  problems: (formalization) => [
+    ...validateFormalization(formalization),
+    ...sameDescriptions(formalization),
+  ],
   show: (formalization) => printFormalization(articles, formalization, io),
 });
 
@@ -273,7 +281,12 @@ const sectionAttempt = (
       kind: section.kind,
       known,
     }),
-  problems: (formalization) => sectionProblems(known, formalization),
+  problems: (formalization) => [
+    ...sectionProblems(known, formalization),
+    ...(section.position.changedOnly === true
+      ? rulesOutside(labelsOf(section), formalization)
+      : []),
+  ],
   show: (formalization) =>
     printFormalization(
       section.articles,
@@ -408,11 +421,7 @@ const askAboutChanged = async (
   const tasks = changedTasks(redo, detectCandidatesByArticle(redo, deps.tokenize), kind);
   const collected = await collectByModel(emptyState(""), tasks, generate, deps);
   announceCount(collected, deps.io);
-  const answers = (await askRemaining(collected, deps)).answers;
-  return anchoredToAsked(
-    answers,
-    redo.map((article) => article.label),
-  );
+  return (await askRemaining(collected, deps)).answers;
 };
 
 const QUESTION_NUMBER = /^q([0-9]+)$/;

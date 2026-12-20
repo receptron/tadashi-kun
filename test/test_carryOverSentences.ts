@@ -261,3 +261,29 @@ describe("carryOver: notes on a parenthesized item", () => {
     });
   });
 });
+
+describe("carryOver: a number at the start of a sentence", () => {
+  it("reads everything again when a defining sentence's own number changes", () => {
+    const before = [
+      "第5条に違反した者を「違反者」という。",
+      "違反者には支給する。",
+      "規約第六条に違反した者には支給しない。",
+      "第9条 署名する。",
+      "第10条 届け出る。",
+    ].join("\n");
+    const after = before.replace("第5条に", "第6条に").replace("\n第10条 届け出る。", "");
+    assert.equal(redoOf(before, after), null);
+  });
+
+  it("reads the line again when its number is part of the sentence", () => {
+    const before = "第5条に違反した者には支給しない。\n第9条 署名する。\n第10条 届け出る。";
+    const after = before.replace("第5条に", "第6条に").replace("\n第10条 届け出る。", "");
+    assert.deepEqual(redoOf(before, after), ["第6条"]);
+  });
+
+  it("closes a bracket after a spaced number followed by a particle", () => {
+    const before =
+      "第1条 旅費（別表 1）を支給する。\n第2条 「社員」とは正社員をいう。\n第3条 署名する。";
+    assert.deepEqual(redoOf(before, before.replace("署名する", "押印する")), ["第3条"]);
+  });
+});

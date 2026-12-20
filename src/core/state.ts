@@ -49,6 +49,10 @@ export const lineMarkSchema = z.object({
     .optional()
     .describe("言葉を定めたり範囲を決めたりする言い方（とは・いう・以下 など）を含む行なら true"),
   continues: z.literal(true).optional().describe("文が「。」で終わらず、次の行へ続くなら true"),
+  numberInText: z
+    .literal(true)
+    .optional()
+    .describe("行の初めの「第N条」が見出しではなく文の一部（「第5条に違反した者」）なら true"),
 });
 
 export const stateSchema = z.object({

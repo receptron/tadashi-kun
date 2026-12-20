@@ -82,7 +82,7 @@ const newReading: Formalization = {
   limitations: [],
 };
 
-const recheckAfterEdit = async (asked = questions) => {
+const recheckAfterEdit = async (asked = questions, readings = [newReading]) => {
   const prompts: Prompt[] = [];
   const saves: State[] = [];
   const state = savedState();
@@ -92,7 +92,7 @@ const recheckAfterEdit = async (asked = questions) => {
     carriedFor(state, AFTER),
     deps({
       io: fakeIo(),
-      generate: fakeGenerate({ questions: asked, formalizations: [newReading] }, prompts),
+      generate: fakeGenerate({ questions: asked, formalizations: readings }, prompts),
       save: async (saved) => {
         saves.push(saved);
       },
@@ -169,6 +169,21 @@ describe("recheckStep: labels on new answers", () => {
     assert.deepEqual(
       fresh.map((answer) => answer.articles),
       [["第1条"]],
+    );
+  });
+
+  it("asks again when a new rule names a line outside the changed ones", async () => {
+    const misplaced = {
+      ...newReading,
+      rules: newReading.rules.map((reading) => ({ ...reading, article: "第2条" })),
+    };
+    const { prompts, result } = await recheckAfterEdit(questions, [misplaced, newReading]);
+    assert.match(prompts[2]?.user ?? "", /規則「rule1b」の条文「第2条」は、この区切りにありません/);
+    assert.deepEqual(
+      result.formalization?.rules
+        .filter((kept) => kept.id === "rule1b")
+        .map((kept) => kept.article),
+      ["第1条"],
     );
   });
 });
