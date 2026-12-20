@@ -59,7 +59,10 @@ describe("carryOver: an article whose end is a wrapped line", () => {
       .replace("更新の手続は、", "更新の手続については")
       .replace("第1条に準ずる。", "第1条第2項に準ずる。");
     const plain = text.replace("第1条に準ずる。", "第1条 申請者が定める。");
-    [withParagraph, plain].forEach((before) =>
+    const spaced = [" ", "\u3000"].map((space) =>
+      withParagraph.replace("第1条第2項に準ずる。", `第1条第2項${space}に準ずる。`),
+    );
+    [withParagraph, plain, ...spaced].forEach((before) =>
       assert.equal(
         keptAfter(before, before.replace("部長", "課長"), "第3条", "第2条第2項と同じ"),
         0,
@@ -94,6 +97,15 @@ describe("carryOver: quotations in an answer", () => {
     assert.equal(keptAfter(own, after, "第2条", "はい", "「前条（電子を含む）の書面」とは？"), 1);
   });
 
+  it("skips a quotation that is an exact part of the line, its aside included", () => {
+    const own =
+      "第1条 書面を用いる。\n第2条 申請を受け付ける。\n第3条 更新には承認（前条の場合を除く。）を要する。\n第4条 保存する。";
+    const after = own.replace("\n第4条 保存する。", "");
+    ["「前条の場合を除く。」の範囲は？", "「（前条の場合を除く。）」の範囲は？"].forEach((asked) =>
+      assert.equal(keptAfter(own, after, "第3条", "はい", asked), 1, asked),
+    );
+  });
+
   it("reads an aside the person added to a quotation as their words", () => {
     const rule =
       "第1条 書面を用いる。\n第2条 新規申請は部長が承認する。\n第3条 更新には承認を要する。\n第4条 課長は更新を承認してはならない。";
@@ -121,7 +133,10 @@ describe("carryOver: references in an answer that cannot be followed to one line
     const deleted = text.replace("\n第4条 手続を定める。", "");
     [
       "契約社員も正社員と同条件ですか？",
+      "同一条件ですか？",
       "各項目の記入は必須ですか？",
+      "一項目でも未記入なら不可ですか？",
+      "全3項目が必須ですか？",
       "本条例に従います。",
       "第2条の2項の期限は？",
     ].forEach((asked) => assert.equal(keptAfter(text, deleted, "第2条", "はい", asked), 1, asked));

@@ -294,7 +294,7 @@ const keptInPlace = (pairing: Pairing, oldIndex: number, sameLabel: (label: stri
 // The particle may come after a paragraph or item number (「第1条第2項に準ずる。」); a line ending in 、
 // before it is wrapped whatever follows.
 const GOES_ON =
-  /^(?:[\s\u3000]*の?[\s\u3000]*第?[\s\u3000]*[0-9０-９一二三四五六七八九十]+[\s\u3000]*[項号])*[にのをでとがはもへ、。]/;
+  /^(?:[\s\u3000]*の?[\s\u3000]*第?[\s\u3000]*[0-9０-９一二三四五六七八九十]+[\s\u3000]*[項号])*[\s\u3000]*[にのをでとがはもへ、。]/;
 const OPEN_CLAUSE = /[、，,][\s\u3000]*$/;
 
 const wrappedInto = (pairing: Pairing, last: number, next: number): boolean =>
@@ -347,6 +347,8 @@ const excerptOf = (pairing: Pairing, oldLines: readonly number[]) => {
   return (quoted: string): boolean => {
     const words = bare(quoted);
     const asides = (quoted.match(ASIDE) ?? []).map(unspaced);
+    const exact = unspaced(quoted);
+    if (exact !== "" && texts.some((text) => unspaced(text).includes(exact))) return true;
     return (
       words !== "" &&
       texts.some(

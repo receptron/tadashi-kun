@@ -117,6 +117,9 @@ describe("unreadableReference", () => {
       "第8条第2項第1号による",
       "第8条第2項の守るべき事項の1つ目（第1号）",
       "翌月の第1営業日まで",
+      "同一条件で",
+      "全3項目が必須",
+      "第3項目まで記入",
       "第2種会員だけ",
     ].forEach((text) => assert.equal(unreadableReference(text), false, text));
   });

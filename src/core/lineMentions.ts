@@ -31,11 +31,12 @@ export const articleMentions = (text: string): string[][] =>
 
 // What is left once readable mentions are taken out and still names a line: 前条・本項・同号, a number
 // without 第 (「5条」), a 第N not closed by 条 (「第2項」「第2、3条」), or a range whose inside is unnamed.
-// 「同条件」「各項目」「本条例」 are words of their own, not references.
-const RELATIVE = /[前次同本当該各][\s\u3000]*[条項号](?![件例約目令])/;
+// 「同条件」「全3項目」「本条例」 are words of their own, not references.
+const NOT_A_UNIT = "(?![件例約目令])";
+const RELATIVE = new RegExp(`[前次同本当該各]${SPACE}[条項号]${NOT_A_UNIT}`);
 // A dangling 第N names a line only with a unit or in a list (「第2項」「第2、3条」), not 「第1営業日」.
 const BARE_NUMBER = new RegExp(
-  `${NUMERAL}${SPACE}[条項号]|第${SPACE}${NUMERAL}${SPACE}(?:[条項号、，,・]|及び|又は|若しくは)`,
+  `${NUMERAL}${SPACE}[条項号]${NOT_A_UNIT}|第${SPACE}${NUMERAL}${SPACE}(?:[条項号]${NOT_A_UNIT}|[、，,・]|及び|又は|若しくは)`,
 );
 const RANGE_AFTER_MENTION = new RegExp(`\u0000${SPACE}(?:から|乃至|ないし|[～〜―-])`);
 // 「第1号」 alone in a sentence that names an article is read as that article's, covered whole.
