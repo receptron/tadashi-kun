@@ -36,7 +36,7 @@ const withProse = (conflicting: boolean): Formalization => ({
     },
   ],
   assumptions: [
-    { id: "s1", description: `例${BREAKS.join("#eval 2")}`, literals: [lit("A", !conflicting)] },
+    { id: "s1", description: `例${BREAKS.join("#eval 2")}`, literals: [lit("A", conflicting)] },
   ],
   limitations: [],
 });
