@@ -168,7 +168,10 @@ describe("carryOver: rules whose source is unclear", () => {
       );
       assert.equal(result.ok, false);
     });
-    const blank = { ...formalization, rules: [{ ...formalization.rules[1]!, source: "" }] };
+    const blank = {
+      ...formalization,
+      rules: formalization.rules.map((rule) => ({ ...rule, source: "" })),
+    };
     assert.equal(
       carryOver({ ...work, formalization: blank }, splitArticles(before.replace("乙", "丁"))).ok,
       false,
