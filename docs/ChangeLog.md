@@ -1,5 +1,25 @@
 # ChangeLog
 
+## 1.2.0 (2026-12-21)
+
+npm: [`tadashi-kun@1.2.0`](https://www.npmjs.com/package/tadashi-kun/v/1.2.0)
+
+### Highlights
+
+- **OpenAI as a language model** (#107, closes #106): `--llm openai` sends requests to the OpenAI Responses API with a JSON Schema for the answer. The default model is `gpt-6.3-astra` (change it with `--model`), and `OPENAI_BASE_URL` points it at a compatible endpoint. `OPENAI_ORG_ID`, `OPENAI_PROJECT_ID` and `OPENAI_CUSTOM_HEADERS` are honoured.
+- **Codex as a language model** (#107): `--llm codex` runs `codex exec` inside an empty temporary folder with `--sandbox read-only` and `--ephemeral`, and removes the folder afterwards, including on Ctrl-C. Codex can still run commands that read files elsewhere, so use `--llm api` or `--llm openai` for documents you do not trust.
+- **Automatic choice keeps Claude first** (#107): without `--llm`, tadashi-kun now looks for an Anthropic credential, then the `claude` command, then `OPENAI_API_KEY`, then the `codex` command. Setups that used Claude before keep using Claude. `doctor` reports which one will be used, and also checks `OPENAI_BASE_URL`.
+- **Secrets kept off the screen** (#107): API keys, tokens, credentials in URLs and custom header values are masked wherever tadashi-kun prints text it read, and SDK debug log lines show only the message with URLs cut to origin and path. When text shown on screen had something masked, a note says the language model still receives the original.
+- **Shared command runner** (#107): `claude` and `codex` run through one runner with a timeout, a forced stop after a grace period, and a stop of the child when tadashi-kun exits.
+
+### All changes since 1.1.0
+
+#### Features
+- #107 OpenAI (`--llm openai`) and Codex (`--llm codex`) as language models, with the automatic choice keeping Claude first, secrets masked on screen, and one command runner for `claude` and `codex` (closes #106). Deferred follow-ups are in #108.
+
+#### Docs
+- #105 ChangeLog entry for 1.1.0.
+
 ## 1.1.0 (2026-12-20)
 
 npm: [`tadashi-kun@1.1.0`](https://www.npmjs.com/package/tadashi-kun/v/1.1.0)
