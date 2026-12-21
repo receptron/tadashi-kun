@@ -1,5 +1,6 @@
 import path from "node:path";
-import { articleListLines, visibleText } from "../core/articleList.js";
+import { visibleText } from "../core/articleList.js";
+import { shownArticleLines } from "./articleShow.js";
 import { splitArticles } from "../core/articles.js";
 import { applyRewrite, rewriteSchema, type Rewrite } from "../core/rewrite.js";
 import {
@@ -61,7 +62,7 @@ const proposeRewrite = async (source: RewriteSource, state: State, deps: Rewrite
   if (formalization === null) throw new Error(INVALID_FORMULA);
   const analysis = analyze(formalization);
   const articles = splitArticles(source.text);
-  articleListLines(articles, !deps.yes).forEach((line) => deps.io.print(line));
+  shownArticleLines(articles, !deps.yes).forEach((line) => deps.io.print(line));
   deps.io.print(SENT_TOO);
   const prompt = buildRewritePrompt(articles, state.answers, formalization, analysis);
   const reply = await deps.generate(rewriteSchema, prompt);

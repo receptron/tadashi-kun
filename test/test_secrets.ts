@@ -1,0 +1,293 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  hideSecrets,
+  SECRET_MARK,
+  secretsIn,
+  SENT_UNHIDDEN_NOTICE,
+  sentUnhiddenNotice,
+} from "../src/core/secrets.js";
+import { shownArticleLines } from "../src/node/articleShow.js";
+import { sdkLoggerFor } from "../src/node/sdkLogger.js";
+import { writeError, writeOut } from "../src/node/terminalWrite.js";
+
+describe("secretsIn", () => {
+  it("collects every credential the CLI may be given", () => {
+    const env = {
+      ANTHROPIC_API_KEY: "sk-ant-one",
+      ANTHROPIC_AUTH_TOKEN: "token-two",
+      CLAUDE_CODE_OAUTH_TOKEN: "oauth-three",
+      OPENAI_API_KEY: " sk-proj-four ",
+    };
+    assert.deepEqual(secretsIn(env), ["sk-ant-one", "token-two", "oauth-three", "sk-proj-four"]);
+  });
+
+  it("takes the user name, password and query of a base URL, not where it points", () => {
+    const secrets = secretsIn({
+      OPENAI_BASE_URL: "https://us%40er:pa%2055@host.example/v1?key=abcd#frag",
+    });
+    assert.deepEqual(secrets, ["us@er:pa 55@", "us@er", "pa 55", "key=abcd", "abcd"]);
+    ["host.example", "/v1", "frag"].forEach((part) =>
+      assert.ok(!secrets.some((secret) => secret.includes(part)), part),
+    );
+  });
+});
+
+describe("secretsIn, from what the SDKs read beside the keys", () => {
+  it("takes the Codex key, and a bearer token alone as well as with its scheme", () => {
+    assert.deepEqual(secretsIn({ CODEX_API_KEY: "codex-key-1" }), ["codex-key-1"]);
+    assert.equal(
+      hideSecrets(
+        "dummy-ambient-key",
+        secretsIn({ ANTHROPIC_CUSTOM_HEADERS: "Authorization: Bearer dummy-ambient-key" }),
+      ),
+      SECRET_MARK,
+    );
+  });
+
+  it("hides the whole text, and throws nothing, when a secret is too long to look for", () => {
+    const huge = "Q".repeat(8192);
+    assert.equal(hideSecrets(`hello ${huge}`, [huge]), SECRET_MARK);
+    assert.equal(
+      hideSecrets("hello", secretsIn({ OPENAI_CUSTOM_HEADERS: `X-Key: ${huge}` })),
+      SECRET_MARK,
+    );
+  });
+
+  it("takes custom header values long enough to be keys", () => {
+    assert.deepEqual(
+      secretsIn({
+        OPENAI_CUSTOM_HEADERS: "X-Gateway-Key: dummy-ambient-key\nX-Short: 1\nno colon",
+      }),
+      ["dummy-ambient-key"],
+    );
+    assert.deepEqual(secretsIn({ ANTHROPIC_CUSTOM_HEADERS: "Authorization: Bearer tok-12345" }), [
+      "Bearer tok-12345",
+      "tok-12345",
+    ]);
+  });
+
+  it("also takes the query as the URL parser reads it", () => {
+    assert.ok(
+      secretsIn({ OPENAI_BASE_URL: "https://h.example/v1?a=MY\nFAKEKEY" }).includes("a=MYFAKEKEY"),
+    );
+  });
+});
+
+describe("secretsIn, from a base URL's query", () => {
+  it("takes each query value decoded, whether it was written encoded or not", () => {
+    [
+      "http://h.example/v1?k=a b",
+      "http://h.example/v1?k=a%20b",
+      "http://h.example/v1?k=a+b",
+    ].forEach((url) => assert.ok(secretsIn({ OPENAI_BASE_URL: url }).includes("k=a b"), url));
+  });
+
+  it("takes a credential long enough to be a key, and leaves a stand-in like x alone", () => {
+    assert.deepEqual(secretsIn({ ANTHROPIC_API_KEY: "abcdefgh" }), ["abcdefgh"]);
+    ["x", "abc", "abcdefg"].forEach((value) =>
+      assert.deepEqual(secretsIn({ ANTHROPIC_API_KEY: value }), [], value),
+    );
+  });
+
+  it("ignores what is empty or not a URL, and a base URL with nothing secret in it", () => {
+    assert.deepEqual(
+      secretsIn({
+        OPENAI_API_KEY: "  ",
+        OPENAI_BASE_URL: "not a url",
+        ANTHROPIC_BASE_URL: "https://host.example/v1",
+        HOME: "/home/someone",
+      }),
+      [],
+    );
+    assert.deepEqual(secretsIn({}), []);
+  });
+
+  it("does not throw on a broken escape in a URL", () => {
+    assert.ok(secretsIn({ OPENAI_BASE_URL: "https://a%E0b:pw%ZZxy@h.example/" }).includes("a%E0b"));
+  });
+});
+
+describe("hideSecrets with the secrets of a base URL", () => {
+  const hiddenFrom = (url: string, text: string): string =>
+    hideSecrets(text, secretsIn({ OPENAI_BASE_URL: url }));
+
+  it("hides each query value however the text prints it", () => {
+    const url = "https://h.example/v1?version=2&k=FAKE%2FVALUE&token=xxyyzz";
+    const text = [
+      "post https://h.example/v1/responses?version=2&k=FAKE%2FVALUE&token=[REDACTED]",
+      "invalid parameter FAKE/VALUE",
+      "token xxyyzz",
+    ].join("\n");
+    const hidden = hiddenFrom(url, text);
+    ["FAKE%2FVALUE", "FAKE/VALUE", "xxyyzz", "version=2"].forEach((part) =>
+      assert.ok(!hidden.includes(part), `${part} in ${hidden}`),
+    );
+    assert.ok(hidden.includes("https://h.example/v1/responses?"), hidden);
+  });
+
+  it("hides a value in any encoding a printer may choose", () => {
+    const url = "https://h.example/v1?k=FAKE%20SECRET&t=FAKE~TILDE&u=%E8%A6%8F%E5%89%87xy";
+    [
+      "FAKE SECRET",
+      "FAKE+SECRET",
+      "FAKE%20SECRET",
+      "FAKE~TILDE",
+      "FAKE%7ETILDE",
+      "FAKE%7eTILDE",
+      "規則xy",
+      "%e8%a6%8f%e5%89%87xy",
+      "k%3DFAKE%20SECRET",
+    ].forEach((printed) =>
+      assert.equal(hiddenFrom(url, `[${printed}]`), `[${SECRET_MARK}]`, printed),
+    );
+  });
+
+  it("finds a key the SDK printed percent-encoded", () => {
+    const hidden = hideSecrets("key=sk%2Dproj%2Done", secretsIn({ OPENAI_API_KEY: "sk-proj-one" }));
+    assert.equal(hidden, `key=${SECRET_MARK}`);
+  });
+
+  it("leaves text that only looks close alone", () => {
+    const secrets = secretsIn({ OPENAI_BASE_URL: "https://h.example/v1?k=FAKE%20SECRET" });
+    ["FAKE_SECRET", "FAKESECRET", "FAKE%2520SECRET"].forEach((text) =>
+      assert.equal(hideSecrets(text, secrets), text, text),
+    );
+  });
+
+  it("hides a long bare query name, and leaves a short one and the text around it alone", () => {
+    assert.equal(hiddenFrom("https://h.example/v1?a", "--llm api   --lean"), "--llm api   --lean");
+    assert.equal(hiddenFrom("https://h.example/v1?tokenvalue", "?tokenvalue&"), `?${SECRET_MARK}&`);
+  });
+
+  it("hides a user name and password however short", () => {
+    const hidden = hiddenFrom("https://u:pw@host.example/", "to https://u:pw@host.example/ failed");
+    assert.equal(hidden, `to https://${SECRET_MARK}host.example/ failed`);
+  });
+
+  it("does not hide a short lone query value elsewhere in the text", () => {
+    assert.equal(hiddenFrom("https://h.example/?v=2", "exit 2"), "exit 2");
+  });
+});
+
+describe("hideSecrets", () => {
+  it("hides every copy of every secret", () => {
+    const text = "Incorrect API key provided: sk-FAKE-1234. Again sk-FAKE-1234 at /v1?k=QUERY";
+    const hidden = hideSecrets(text, ["sk-FAKE-1234", "k=QUERY"]);
+    assert.equal(
+      hidden,
+      `Incorrect API key provided: ${SECRET_MARK}. Again ${SECRET_MARK} at /v1?${SECRET_MARK}`,
+    );
+  });
+
+  it("hides the longer of two overlapping secrets whole", () => {
+    assert.equal(hideSecrets("x sk-abcdef y", ["abcd", "sk-abcdef"]), `x ${SECRET_MARK} y`);
+  });
+
+  it("leaves text without secrets as it was", () => {
+    ["", "普通のエラー", "sk-"].forEach((text) =>
+      assert.equal(hideSecrets(text, ["sk-secret"]), text),
+    );
+    assert.equal(hideSecrets("abc", []), "abc");
+  });
+});
+
+const capturingStderr = (body: () => void): string[] => {
+  const write = process.stderr.write;
+  const written: string[] = [];
+  process.stderr.write = (chunk: string | Uint8Array): boolean => {
+    written.push(String(chunk));
+    return true;
+  };
+  try {
+    body();
+  } finally {
+    process.stderr.write = write;
+  }
+  return written;
+};
+
+describe("writeError", () => {
+  it("hides the credentials in the environment from what it writes", () => {
+    const secret = "sk-proj-never-shown";
+    const before = process.env.OPENAI_API_KEY;
+    process.env.OPENAI_API_KEY = secret;
+    try {
+      const written = capturingStderr(() =>
+        writeError(`エラー: Incorrect API key provided: ${secret}\n`),
+      );
+      assert.deepEqual(written, [`エラー: Incorrect API key provided: ${SECRET_MARK}\n`]);
+    } finally {
+      if (before === undefined) delete process.env.OPENAI_API_KEY;
+      else process.env.OPENAI_API_KEY = before;
+    }
+  });
+});
+
+describe("writeOut", () => {
+  it("hides a key that comes back inside a model's answer", () => {
+    const secret = "sk-proj-in-an-answer";
+    const before = process.env.OPENAI_API_KEY;
+    const write = process.stdout.write;
+    const written: string[] = [];
+    process.env.OPENAI_API_KEY = secret;
+    process.stdout.write = (chunk: string | Uint8Array): boolean => {
+      written.push(String(chunk));
+      return true;
+    };
+    try {
+      writeOut(`→ ${secret}\n`);
+    } finally {
+      process.stdout.write = write;
+      if (before === undefined) delete process.env.OPENAI_API_KEY;
+      else process.env.OPENAI_API_KEY = before;
+    }
+    assert.deepEqual(written, [`→ ${SECRET_MARK}\n`]);
+  });
+});
+
+describe("sdkLoggerFor", () => {
+  it("writes the message alone, never the details passed beside it", () => {
+    const written = capturingStderr(() =>
+      sdkLoggerFor({}).debug("[log_1] sending request", {
+        headers: { "x-gateway-key": "dummy-ambient-key" },
+      }),
+    );
+    assert.deepEqual(written, ["[log_1] sending request\n"]);
+  });
+
+  it("keeps hiding what the client was made with after the env changes", () => {
+    const env: Record<string, string | undefined> = { OPENAI_API_KEY: "sk-only-given" };
+    const logger = sdkLoggerFor(env);
+    delete env.OPENAI_API_KEY;
+    const written = capturingStderr(() => logger.info("post https://h.example/sk-only-given/v1"));
+    assert.ok(!written[0]?.includes("sk-only-given"), written[0]);
+  });
+});
+
+describe("sentUnhiddenNotice", () => {
+  it("says hidden text is still sent as written, only when something was hidden", () => {
+    assert.deepEqual(sentUnhiddenNotice(["第1条 sk-FAKE-secret を使う"], ["sk-FAKE-secret"]), [
+      SENT_UNHIDDEN_NOTICE,
+    ]);
+    assert.deepEqual(sentUnhiddenNotice(["第1条 何もない"], ["sk-FAKE-secret"]), []);
+    assert.deepEqual(sentUnhiddenNotice([], ["sk-FAKE-secret"]), []);
+  });
+});
+
+describe("shownArticleLines", () => {
+  it("adds the notice when an article holds a secret from the environment", () => {
+    const before = process.env.CODEX_API_KEY;
+    process.env.CODEX_API_KEY = "codex-secret-in-text";
+    try {
+      const lines = shownArticleLines(
+        [{ label: "第1条", text: "codex-secret-in-text を使う" }],
+        true,
+      );
+      assert.equal(lines.at(-1), SENT_UNHIDDEN_NOTICE);
+    } finally {
+      if (before === undefined) delete process.env.CODEX_API_KEY;
+      else process.env.CODEX_API_KEY = before;
+    }
+  });
+});

@@ -14,6 +14,7 @@ import { describe, it } from "node:test";
 import { splitArticles } from "../src/core/articles.js";
 import { lineMarks } from "../src/core/lineMarks.js";
 import { sourceDigest } from "../src/core/sourceChange.js";
+import { SENT_UNHIDDEN_NOTICE } from "../src/core/secrets.js";
 import { STATE_VERSION, stateSchema } from "../src/core/state.js";
 import { envWith, inTempDir, SHEBANG_SKIP } from "./cliFakes.js";
 import { cli } from "./cliRun.js";
@@ -141,6 +142,25 @@ const conflictingReading = {
     },
   ],
 };
+
+describe("check on a changed text, with a secret in a changed line", SHEBANG_SKIP, () => {
+  it("says, before asking, that the hidden part is still sent as written", () => {
+    inTempDir((dir) => {
+      const { source } = prepare(dir);
+      const result = spawnSync(
+        process.execPath,
+        ["--import", "tsx", cli, "check", source, "--llm", "claude", "--no-lean", "--yes"],
+        {
+          encoding: "utf8",
+          env: { ...envWith(answeringClaude(dir, reading)), CODEX_API_KEY: "出張の後に届け出る" },
+        },
+      );
+      assert.equal(result.status, 0, result.stderr);
+      assert.ok(!result.stdout.includes("出張の後に届け出る"), result.stdout);
+      assert.ok(result.stdout.includes(SENT_UNHIDDEN_NOTICE), result.stdout);
+    });
+  });
+});
 
 describe("check on a changed text", SHEBANG_SKIP, () => {
   it("rechecks only the changed lines and keeps the rest", () => {
