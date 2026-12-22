@@ -40,61 +40,79 @@ const page = (ruby: Partial<PdfTextRun>, after: PdfTextRun[], first = base): Pdf
 const restOfLine = [lineBreak(124, 500), run("作業", 124, 500)];
 const nextLine = [lineBreak(20, 480), run("次の行", 20, 480)];
 
+const droppedCases: [string, PdfTextRun[], string][] = [
+  ["and joins the line it split", page({}, restOfLine), "開梱作業"],
+  ["and keeps one break before a new line", page({}, nextLine), "開梱\n次の行"],
+  ["written in katakana", page({ str: "コン" }, restOfLine), "開梱作業"],
+  ["at the end of the page, keeping its break", page({ hasEOL: true }, []), "開梱\n"],
+  [
+    "whose own break is all that splits two lines",
+    page({ hasEOL: true }, [run("次の行", 20, 480)]),
+    "開梱\n次の行",
+  ],
+  [
+    "whose own break is all that splits one line",
+    page({ hasEOL: true }, [run("作業", 124, 500)]),
+    "開梱作業",
+  ],
+  [
+    "adding no break where pdf.js reported none",
+    [base, reading, run("次の行", 20, 480)],
+    "開梱次の行",
+  ],
+  [
+    "and the base's own break when the line goes on",
+    page({}, restOfLine, { ...base, hasEOL: true }),
+    "開梱作業",
+  ],
+  [
+    "keeping one break when the base and the gap both carry one",
+    page({}, nextLine, { ...base, hasEOL: true }),
+    "開梱\n次の行",
+  ],
+  [
+    "split into fragments over one base",
+    [base, run("こ", 112, 511, RUBY), run("ん", 118, 511, RUBY), ...restOfLine],
+    "開梱作業",
+  ],
+  [
+    "keeping the break before text on the same baseline in another column",
+    page({}, [lineBreak(20, 500), run("別の段", 20, 500)]),
+    "開梱\n別の段",
+  ],
+  [
+    "keeping the base's own break when nothing else carries one",
+    [{ ...base, hasEOL: true }, reading, run("次の行", 20, 480)],
+    "開梱\n次の行",
+  ],
+  [
+    "keeping the break before the next line under the base",
+    page({}, [lineBreak(124, 480), run("次の行", 124, 480)]),
+    "開梱\n次の行",
+  ],
+  [
+    "keeping the break before sideways text on the base line",
+    page({}, [lineBreak(124, 500), { ...run("作業", 124, 500), upright: false }]),
+    "開梱\n作業",
+  ],
+  [
+    "over a character inside a longer run",
+    [run("荷造り及び開梱", 100, 500), run("こん", 172, 511, RUBY), run("に要する", 184, 500)],
+    "荷造り及び開梱に要する",
+  ],
+];
 describe("pageTextWithoutRuby drops furigana", () => {
-  const cases: [string, PdfTextRun[], string][] = [
-    ["and joins the line it split", page({}, restOfLine), "開梱作業"],
-    ["and keeps one break before a new line", page({}, nextLine), "開梱\n次の行"],
-    ["written in katakana", page({ str: "コン" }, restOfLine), "開梱作業"],
-    ["at the end of the page, keeping its break", page({ hasEOL: true }, []), "開梱\n"],
-    [
-      "whose own break is all that splits two lines",
-      page({ hasEOL: true }, [run("次の行", 20, 480)]),
-      "開梱\n次の行",
-    ],
-    [
-      "whose own break is all that splits one line",
-      page({ hasEOL: true }, [run("作業", 124, 500)]),
-      "開梱作業",
-    ],
-    [
-      "adding no break where pdf.js reported none",
-      [base, reading, run("次の行", 20, 480)],
-      "開梱次の行",
-    ],
-    [
-      "and the base's own break when the line goes on",
-      page({}, restOfLine, { ...base, hasEOL: true }),
-      "開梱作業",
-    ],
-    [
-      "keeping one break when the base and the gap both carry one",
-      page({}, nextLine, { ...base, hasEOL: true }),
-      "開梱\n次の行",
-    ],
-    [
-      "split into fragments over one base",
-      [base, run("こ", 112, 511, RUBY), run("ん", 118, 511, RUBY), ...restOfLine],
-      "開梱作業",
-    ],
-    [
-      "keeping the break before text on the same baseline in another column",
-      page({}, [lineBreak(20, 500), run("別の段", 20, 500)]),
-      "開梱\n別の段",
-    ],
-    [
-      "over a character inside a longer run",
-      [run("荷造り及び開梱", 100, 500), run("こん", 172, 511, RUBY), run("に要する", 184, 500)],
-      "荷造り及び開梱に要する",
-    ],
-  ];
-  cases.forEach(([name, runs, expected]) => {
+  droppedCases.forEach(([name, runs, expected]) => {
     it(name, () => assert.equal(pageTextWithoutRuby(runs), expected));
   });
 });
 
 describe("pageTextWithoutRuby keeps text that is not furigana", () => {
   const kept: [string, Partial<PdfTextRun>, PdfTextRun?][] = [
-    ["text as large as the line", { height: BODY, width: BODY * 2 }],
+    ["text as large as the line", { height: BODY, width: BODY * 2, x: 106 }],
+    ["text not much smaller than the line", { height: 10, width: 20, x: 108 }],
+    ["small kana running past the run's right end", { str: "こんぽうさぎ", x: 100, width: 36 }],
+    ["small kana running past the run's left end", { str: "こんぽうさぎ", x: 88, width: 36 }],
     ["small text that is not kana", { str: "注一" }],
     ["kana mixed with other characters", { str: "こん1" }],
     ["a lone prolonged sound mark", { str: "ー", width: RUBY }],
@@ -135,6 +153,7 @@ describe("isUpright", () => {
     ["right-to-left text", "rtl", [BODY, 0, 0, BODY, 1, 2], false],
     ["rotated text", "ltr", [0, BODY, -BODY, 0, 1, 2], false],
     ["skewed text", "ltr", [BODY, 0, 3, BODY, 1, 2], false],
+    ["sheared text", "ltr", [BODY, 3, 0, BODY, 1, 2], false],
     ["mirrored text", "ltr", [-BODY, 0, 0, BODY, 1, 2], false],
     ["a short transform", "ltr", [BODY, 0, 0, BODY], false],
     ["a position that is not a number", "ltr", [BODY, 0, 0, BODY, Number.NaN, 2], false],
