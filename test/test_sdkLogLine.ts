@@ -28,6 +28,11 @@ describe("sdkLogLine", () => {
     );
   });
 
+  it("cuts a query holding raw kana or an apostrophe whole", () => {
+    assert.equal(sdkLogLine("to https://h.example/?q=あ&sig=S x", []), "to https://h.example/ x");
+    assert.equal(sdkLogLine("to https://h.example/?q=it's&sig=S x", []), "to https://h.example/ x");
+  });
+
   it("shows a URL it cannot read as a placeholder", () => {
     assert.equal(sdkLogLine("to http://[bad]/x?k=SECRETQ done", []), "to （URL） done");
   });

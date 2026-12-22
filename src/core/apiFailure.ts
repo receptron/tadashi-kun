@@ -1,4 +1,5 @@
 import { sentences } from "./sentences.js";
+import { urlsCutToOriginAndPath } from "./urlsInText.js";
 
 export const RETRY_ADVICE = "もう一度実行してください";
 export const CONNECTION_ADVICE =
@@ -72,6 +73,8 @@ export const apiFailureMessage = (
 ): string => {
   if (failure.kind === "unreadable-answer") return UNREADABLE_ANSWER_MESSAGE;
   const status = failure.status === null ? "" : `（${failure.status}）`;
-  const failed = `${API_NAMES[provider]}（${model}）の呼び出しに失敗しました: ${HEADLINES[failure.kind]}${status}: ${failure.detail}`;
+  // Cut here, where the server's words end, so the advice joined after them is not read as part of a URL.
+  const detail = urlsCutToOriginAndPath(failure.detail);
+  const failed = `${API_NAMES[provider]}（${model}）の呼び出しに失敗しました: ${HEADLINES[failure.kind]}${status}: ${detail}`;
   return sentences(failed, adviceFor(failure.kind, provider));
 };
