@@ -19,7 +19,7 @@ const conflictHeadline = (analysis: Analysis): string => {
   const single = analysis.conflicts.filter(isSingleRuleConflict).length;
   const found = `結果: 式にした範囲で、矛盾が ${total} 件見つかりました`;
   if (single === 0) return `${found}。`;
-  const reason = "前提の場面が一つの条文だけで起こりえない、というものです";
+  const reason = "前提の場面が一つの式だけで起こりえない、というものです";
   if (single === total) return `${found}（${total === 1 ? "" : "どれも、"}${reason}）。`;
   return `${found}（うち ${single} 件は、${reason}）。`;
 };

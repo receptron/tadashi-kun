@@ -67,13 +67,22 @@ const describeUnneeded = (unneeded: Rule[]): string => {
 // One rule alone rules out the situation the assumption describes: nothing collides with it.
 export const isSingleRuleConflict = (conflict: Conflict): boolean => conflict.ruleIds.length === 1;
 
-const conflictHeading = (conflict: Conflict, number: number): string =>
-  isSingleRuleConflict(conflict)
-    ? `矛盾 ${number}: 前提「${conflict.assumption.description}」の場面は、次の条文があるため、起こりえません。`
-    : `矛盾 ${number}: 前提「${conflict.assumption.description}」のもとで、次の条文は同時に成り立ちません。`;
+const conflictHeading = (conflict: Conflict, number: number): string => {
+  const assumed = `前提「${conflict.assumption.description}」`;
+  if (conflict.ruleIds.length === 0)
+    return `矛盾 ${number}: ${assumed}は、それだけで成り立ちません（同じことが成り立ち、かつ成り立たないとしています）。`;
+  return isSingleRuleConflict(conflict)
+    ? `矛盾 ${number}: ${assumed}の場面は、次の式があるため、起こりえません。`
+    : `矛盾 ${number}: ${assumed}のもとで、次の条文は同時に成り立ちません。`;
+};
 
-const SINGLE_RULE_ADVICE =
-  "  ほかの条文とぶつかっているのではありません。この場面が実際に起こるなら、この条文が広すぎるか、質問への答えが意図と違います。起こらない場面なら、直すものはありません。";
+export const SINGLE_RULE_ADVICE =
+  "  この矛盾は、この式と前提だけで生じます。ほかの式とぶつかっているのではありません。この場面を規程で認めたいなら、前提・式・質問への答えが意図どおりかを確かめてください。意図して禁じているなら、この結果だけを理由に条文を直す必要はありません。";
+
+const conflictFooter = (conflict: Conflict, unneeded: Rule[]): string[] => {
+  if (conflict.ruleIds.length === 0) return [];
+  return isSingleRuleConflict(conflict) ? [SINGLE_RULE_ADVICE] : [describeUnneeded(unneeded)];
+};
 
 const describeConflicts = (formalization: Formalization, analysis: Analysis): string[] =>
   analysis.conflicts.flatMap((conflict, index) => {
@@ -82,7 +91,7 @@ const describeConflicts = (formalization: Formalization, analysis: Analysis): st
     return [
       conflictHeading(conflict, index + 1),
       ...rules.map((rule) => `  ${ruleName(rule)}: ${describeRule(formalization, rule)}`),
-      ...(isSingleRuleConflict(conflict) ? [SINGLE_RULE_ADVICE] : [describeUnneeded(unneeded)]),
+      ...conflictFooter(conflict, unneeded),
     ];
   });
 

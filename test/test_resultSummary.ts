@@ -33,7 +33,7 @@ describe("resultSummary", () => {
   it("counts the conflicts in the first line", () => {
     assert.equal(analyze(contradicting).conflicts.length, 2);
     assert.deepEqual(summaryOf(contradicting, null), [
-      "結果: 式にした範囲で、矛盾が 2 件見つかりました（うち 1 件は、前提の場面が一つの条文だけで起こりえない、というものです）。",
+      "結果: 式にした範囲で、矛盾が 2 件見つかりました（うち 1 件は、前提の場面が一つの式だけで起こりえない、というものです）。",
       LEAN_NOT_RUN_SUMMARY,
     ]);
   });
@@ -91,7 +91,7 @@ describe("resultSummary, conflicts one rule alone explains", () => {
     assert.deepEqual(analyze(single).conflicts[0].ruleIds, ["r1"]);
     assert.equal(
       summaryOf(single, null)[0],
-      "結果: 式にした範囲で、矛盾が 1 件見つかりました（前提の場面が一つの条文だけで起こりえない、というものです）。",
+      "結果: 式にした範囲で、矛盾が 1 件見つかりました（前提の場面が一つの式だけで起こりえない、というものです）。",
     );
     const twice = formalizationOf(
       ["A"],
@@ -100,7 +100,23 @@ describe("resultSummary, conflicts one rule alone explains", () => {
     );
     assert.equal(
       summaryOf(twice, null)[0],
-      "結果: 式にした範囲で、矛盾が 2 件見つかりました（どれも、前提の場面が一つの条文だけで起こりえない、というものです）。",
+      "結果: 式にした範囲で、矛盾が 2 件見つかりました（どれも、前提の場面が一つの式だけで起こりえない、というものです）。",
+    );
+  });
+
+  it("counts the single-rule ones among several", () => {
+    const mixed = formalizationOf(
+      ["A", "B"],
+      [rule("r1", [], "all", [lit("A", true)]), rule("r2", [lit("B")], "all", [lit("A")])],
+      [[lit("A")], [lit("A"), lit("B")], [lit("B")]],
+    );
+    assert.deepEqual(
+      analyze(mixed).conflicts.map((conflict) => conflict.ruleIds.length),
+      [1, 1, 2],
+    );
+    assert.equal(
+      summaryOf(mixed, null)[0],
+      "結果: 式にした範囲で、矛盾が 3 件見つかりました（うち 2 件は、前提の場面が一つの式だけで起こりえない、というものです）。",
     );
   });
 

@@ -143,6 +143,8 @@ describe("buildRewritePrompt", () => {
     const conflictText = describeAnalysis(conflicting, analyze(conflicting)).join("\n");
     assert.ok(prompt.user.endsWith(conflictText), prompt.user);
     assert.match(prompt.system, /どの条文の決まりを残し/);
+    assert.match(prompt.system, /式が一つだけの矛盾.*認める意図が読み取れるときだけ直します/);
+    assert.match(prompt.user, /\n見つかった矛盾:\n/);
   });
 
   it("carries and counts more than one conflict", () => {
