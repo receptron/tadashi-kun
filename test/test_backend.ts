@@ -93,6 +93,14 @@ describe("parseClaudeOutput", () => {
     });
   });
 
+  it("cuts the answer out of the prose around it, as the schema gives it back", () => {
+    const result = 'こたえです:\n```json\n{"answer": 42, "extra": 1}\n```';
+    assert.deepEqual(parseClaudeOutput(schema, JSON.stringify({ result })), {
+      ok: true,
+      value: { answer: 42 },
+    });
+  });
+
   it("explains each way the output can be wrong", () => {
     assert.equal(parseClaudeOutput(schema, "not json").ok, false);
     assert.equal(parseClaudeOutput(schema, JSON.stringify({ other: 1 })).ok, false);
