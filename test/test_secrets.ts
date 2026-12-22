@@ -108,6 +108,28 @@ describe("secretsIn, from a base URL's query", () => {
   });
 });
 
+describe("secretsIn, a query value holding a broken escape", () => {
+  it("hides the value as a server would echo it, with the good escapes read", () => {
+    const env = { OPENAI_BASE_URL: "https://h.example/v1?k=ab%ZZ%41SECRETVALUE" };
+    const echoed = new URL(env.OPENAI_BASE_URL).searchParams.get("k") ?? "";
+    assert.equal(echoed, "ab%ZZASECRETVALUE");
+    const shown = hideSecrets(`server said: ${echoed}`, secretsIn(env));
+    assert.ok(!shown.includes("SECRETVALUE"), shown);
+    assert.ok(shown.includes(SECRET_MARK), shown);
+  });
+});
+
+describe("secretsIn, keys the SDKs read beside the API keys", () => {
+  it("takes the admin key and both webhook secrets", () => {
+    const env = {
+      OPENAI_ADMIN_KEY: "sk-admin-one",
+      OPENAI_WEBHOOK_SECRET: "whsec-two-3",
+      ANTHROPIC_WEBHOOK_SIGNING_KEY: "whsign-three",
+    };
+    assert.deepEqual(secretsIn(env), ["sk-admin-one", "whsec-two-3", "whsign-three"]);
+  });
+});
+
 describe("hideSecrets with the secrets of a base URL", () => {
   const hiddenFrom = (url: string, text: string): string =>
     hideSecrets(text, secretsIn({ OPENAI_BASE_URL: url }));
@@ -157,6 +179,8 @@ describe("hideSecrets with the secrets of a base URL", () => {
 
   it("hides a long bare query name, and leaves a short one and the text around it alone", () => {
     assert.equal(hiddenFrom("https://h.example/v1?a", "--llm api   --lean"), "--llm api   --lean");
+    assert.equal(hiddenFrom("https://h.example/v1?v", "set v=1 and a=2"), "set v=1 and a=2");
+    assert.deepEqual(secretsIn({ OPENAI_BASE_URL: "https://h.example/v1?v" }), []);
     assert.equal(hiddenFrom("https://h.example/v1?tokenvalue", "?tokenvalue&"), `?${SECRET_MARK}&`);
   });
 
