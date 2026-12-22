@@ -24,9 +24,11 @@ const RUBY_RISE_MAX = 1.1;
 const CENTRE_TOLERANCE = 0.25;
 // Positions are in points; two runs this close share a line or an edge.
 const POSITION_TOLERANCE = 1;
-// pdf.js's own rule (compareWithLastPosition) for the text after the base, had there been no
-// reading: a new line only when the baseline moves more than the text height (half of it when the
-// text jumps back left), and a space when the gap passes its tracking-space minimum.
+// The splice aims at what pdf.js reads from the same page without the reading. Its rule
+// (compareWithLastPosition) for the text after the base: a new line only when the baseline moves
+// more than the text height (half of it when the text jumps back left), and a space when the gap
+// passes its tracking-space minimum. Its thresholds scale with the horizontal advance, which
+// equals the height only for square text, so only square text is judged.
 const PDFJS_SPACE_RATIO = 0.102;
 const PDFJS_BACKWARD_RATIO = -0.2;
 const PDFJS_BACKWARD_LINE_RATIO = 0.5;
@@ -36,6 +38,7 @@ const FRAGMENT_MATCH_RATIO = 0.1;
 // found by dividing the run evenly are only right when every character takes a full square.
 const MIN_FULL_WIDTH_ADVANCE = 0.95;
 const UPRIGHT_TRANSFORM_LENGTH = 6;
+const SQUARE_TOLERANCE = 0.01;
 const KANA_FRAGMENT = /^[\u3041-\u3096\u30a1-\u30fa\u30fc]+$/u;
 // Furigana starts with a kana letter; a lone 「ー」 is not a reading.
 const KANA_READING = /^[\u3041-\u3096\u30a1-\u30fa][\u3041-\u3096\u30a1-\u30fa\u30fc]*$/u;
@@ -45,7 +48,9 @@ const READ_CHARACTER = /^[\p{Script=Han}々〆]$/u;
 const FULL_WIDTH_TEXT =
   /^[\p{Script=Han}\p{Script=Hiragana}\u30a1-\u30ff々〆\u3000-\u303f\uff01-\uff60]+$/u;
 
-const isEmpty = (run: PdfTextRun): boolean => run.str.length === 0;
+// pdf.js adds spaces of its own, placed at the previous text, so they say nothing about where the
+// next text is.
+const isEmpty = (run: PdfTextRun): boolean => run.str.trim().length === 0;
 
 // A run that could be part of a reading of base, judged on its own.
 const fragmentOf = (run: PdfTextRun, base: PdfTextRun): boolean => {
@@ -139,7 +144,10 @@ const closeOpen = (runs: readonly PdfTextRun[], scan: Scan): RubyGroup[] => {
   const base = open === undefined ? undefined : runs[open.base];
   if (open === undefined || base === undefined) return scan.groups;
   const readings = open.readings.flatMap((index) => runs[index] ?? []);
-  if (readsBase(readings, base)) scan.groups.push(open);
+  // pdf.js starts a new line before real furigana, which jumps back left and well up; a mark that
+  // only looks raised against the base's first character does not get one.
+  const lineBreakBefore = runs.slice(open.base, open.readings[0]).some((run) => run.hasEOL);
+  if (lineBreakBefore && readsBase(readings, base)) scan.groups.push(open);
   return scan.groups;
 };
 
@@ -212,7 +220,7 @@ export const pageTextWithoutRuby = (runs: readonly PdfTextRun[]): string => {
 };
 
 // Only left-to-right text with an unrotated, unskewed, unreflected transform [a, 0, 0, d, x, y].
-export const isUpright = (direction: string, transform: readonly number[]): boolean => {
+export const isUprightSquare = (direction: string, transform: readonly number[]): boolean => {
   const [a, b, c, d, x, y] = transform;
   return (
     direction === "ltr" &&
@@ -221,6 +229,7 @@ export const isUpright = (direction: string, transform: readonly number[]): bool
     d !== undefined &&
     a > 0 &&
     d > 0 &&
+    Math.abs(a - d) <= SQUARE_TOLERANCE * d &&
     b === 0 &&
     c === 0 &&
     Number.isFinite(x) &&

@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { isUpright, pageTextWithoutRuby, type PdfTextRun } from "../src/core/pdfRuby.js";
+import { isUprightSquare, pageTextWithoutRuby, type PdfTextRun } from "../src/core/pdfRuby.js";
 import { scannedPageNumbersKept, type PageContent } from "../src/core/pdfText.js";
 import { readDocumentText } from "../src/node/readDocument.js";
 import { createRandom, seedFromEnv } from "./helpers.js";
@@ -39,6 +39,8 @@ const page = (ruby: Partial<PdfTextRun>, after: PdfTextRun[], first = base): Pdf
   { ...reading, ...ruby },
   ...after,
 ];
+// pdf.js reports a break before furigana: it jumps back left and well up.
+const gap = lineBreak(112, 511);
 const restOfLine = [lineBreak(124, 500), run("作業", 124, 500)];
 const nextLine = [lineBreak(20, 480), run("次の行", 20, 480)];
 
@@ -58,11 +60,6 @@ const droppedCases: [string, PdfTextRun[], string][] = [
     "開梱作業",
   ],
   [
-    "adding no break where pdf.js reported none",
-    [base, reading, run("次の行", 20, 480)],
-    "開梱次の行",
-  ],
-  [
     "and the base's own break when the line goes on",
     page({}, restOfLine, { ...base, hasEOL: true }),
     "開梱作業",
@@ -74,7 +71,7 @@ const droppedCases: [string, PdfTextRun[], string][] = [
   ],
   [
     "split into fragments over one base",
-    [base, run("こ", 112, 511, RUBY), run("ん", 118, 511, RUBY), ...restOfLine],
+    [base, gap, run("こ", 112, 511, RUBY), run("ん", 118, 511, RUBY), ...restOfLine],
     "開梱作業",
   ],
   [
@@ -99,7 +96,12 @@ const droppedCases: [string, PdfTextRun[], string][] = [
   ],
   [
     "over the last character of a longer run",
-    [run("荷造り及び開梱", 100, 500), run("こん", 172, 511, RUBY), run("に要する", 184, 500)],
+    [
+      run("荷造り及び開梱", 100, 500),
+      lineBreak(172, 511),
+      run("こん", 172, 511, RUBY),
+      run("に要する", 184, 500),
+    ],
     "荷造り及び開梱に要する",
   ],
   [
@@ -107,26 +109,30 @@ const droppedCases: [string, PdfTextRun[], string][] = [
     page({}, [lineBreak(350, 500), run("第二条", 350, 500)]),
     "開梱 第二条",
   ],
-  ["read over two characters", [base, run("かいこん", 100, 511, RUBY), ...restOfLine], "開梱作業"],
+  [
+    "read over two characters",
+    [base, gap, run("かいこん", 100, 511, RUBY), ...restOfLine],
+    "開梱作業",
+  ],
   [
     "but not small text right after it that is not kana",
-    [base, reading, run("注", 124, 511, RUBY)],
+    [base, gap, reading, run("注", 124, 511, RUBY)],
     "開梱注",
   ],
   [
     "but not kana on another baseline after it",
-    [base, reading, run("さ", 124, 513, RUBY)],
-    "開梱さ",
+    [base, gap, reading, run("さ", 124, 513, RUBY)],
+    "開梱\nさ",
   ],
-  ["but not kana overlapping it", [base, reading, run("さ", 120, 511, RUBY)], "開梱さ"],
+  ["but not kana overlapping it", [base, gap, reading, run("さ", 120, 511, RUBY)], "開梱\nさ"],
   [
     "but not a smaller mark beside the base after it",
-    [base, reading, run("ア", 125, 511, 4), ...restOfLine],
+    [base, gap, reading, run("ア", 125, 511, 4), ...restOfLine],
     "開梱ア\n作業",
   ],
   [
     "but not a mark of the same size beside the base after it",
-    [base, reading, run("ア", 124, 511, RUBY), ...restOfLine],
+    [base, gap, reading, run("ア", 124, 511, RUBY), ...restOfLine],
     "開梱ア\n作業",
   ],
   [
@@ -159,7 +165,7 @@ const droppedCases: [string, PdfTextRun[], string][] = [
     page({}, [lineBreak(124, 500), run(" ", 124, 500), run("別の段", 350, 500)]),
     "開梱 別の段",
   ],
-  ["but not kana after a gap", [base, reading, run("さ", 140, 511, RUBY)], "開梱 さ"],
+  ["but not kana after a gap", [base, gap, reading, run("さ", 140, 511, RUBY)], "開梱 さ"],
 ];
 describe("pageTextWithoutRuby drops furigana", () => {
   droppedCases.forEach(([name, runs, expected]) => {
@@ -289,14 +295,20 @@ describe("pageTextWithoutRuby keeps marks that are not part of one reading", () 
   it("keeps a larger mark set after a reading, and drops the reading alone", () => {
     const runs = [
       run("梱", 100, 500),
+      lineBreak(103, 511),
       { ...run("こ", 103, 511, 5), width: 5 },
       run("ア", 108, 511, 6.5),
     ];
-    assert.equal(pageTextWithoutRuby(runs), "梱ア");
+    assert.equal(pageTextWithoutRuby(runs), "梱\nア");
   });
 });
 
 describe("pageTextWithoutRuby keeps readings whose fragments disagree", () => {
+  it("keeps a raised mark pdf.js put on the base's line, which it never does for furigana", () => {
+    const runs = [{ ...run("荷物梱", 100, 150), width: 36 }, run("ア", 127, 161, RUBY)];
+    assert.equal(pageTextWithoutRuby(runs), joinedAsUnpdf(runs));
+  });
+
   it("keeps a reading whose fragments drift in size, so a larger mark at the end is not taken in", () => {
     const fragment = (str: string, x: number, height: number): PdfTextRun => ({
       ...run(str, x, 511, height),
@@ -330,6 +342,7 @@ const pairedLayouts: [string, JapaneseRun[]][] = [
   ["a distant column", [{ size: 12, x: 300, y: 150, text: "料金不要" }]],
   ["the next line", [{ size: 12, x: 100, y: 130, text: "作業をします。" }]],
   ["an article set two points lower", [{ size: 12, x: 160.2, y: 148, text: "第二条参照。" }]],
+  ["an article set higher after a gap", [{ size: 12, x: 172, y: 165, text: "第二条参照。" }]],
   [
     "text back at the left margin on the base line",
     [{ size: 12, x: 20, y: 150, text: "作業をするときの料金はいただきません。" }],
@@ -342,7 +355,7 @@ const pairedLayouts: [string, JapaneseRun[]][] = [
   ["text just past pdf.js's space threshold", [{ size: 12, x: 161.24, y: 150, text: "作業" }]],
 ];
 
-describe("isUpright", () => {
+describe("isUprightSquare", () => {
   const cases: [string, string, number[], boolean][] = [
     ["horizontal text", "ltr", [BODY, 0, 0, BODY, 1, 2], true],
     ["vertical text", "ttb", [BODY, 0, 0, BODY, 1, 2], false],
@@ -351,13 +364,15 @@ describe("isUpright", () => {
     ["skewed text", "ltr", [BODY, 0, 3, BODY, 1, 2], false],
     ["sheared text", "ltr", [BODY, 3, 0, BODY, 1, 2], false],
     ["mirrored text", "ltr", [-BODY, 0, 0, BODY, 1, 2], false],
+    ["text stretched sideways", "ltr", [BODY * 1.5, 0, 0, BODY, 1, 2], false],
+    ["text squeezed sideways", "ltr", [BODY * 0.5, 0, 0, BODY, 1, 2], false],
     ["upside-down text", "ltr", [BODY, 0, 0, -BODY, 1, 2], false],
     ["a short transform", "ltr", [BODY, 0, 0, BODY], false],
     ["a position that is not a number", "ltr", [BODY, 0, 0, BODY, Number.NaN, 2], false],
   ];
   cases.forEach(([name, direction, transform, expected]) => {
     it(`${expected ? "accepts" : "refuses"} ${name}`, () =>
-      assert.equal(isUpright(direction, transform), expected));
+      assert.equal(isUprightSquare(direction, transform), expected));
   });
 });
 
@@ -417,7 +432,8 @@ describe("pageTextWithoutRuby on generated pages", () => {
     const readings = Array.from({ length: LONG_PAGE_REPEATS }, (_, at) =>
       run("こ", at * BODY + RUBY / 2, 511, RUBY),
     );
-    assert.equal(pageTextWithoutRuby([longBase, ...readings]), longBase.str);
+    const longPage = [longBase, lineBreak(RUBY / 2, 511), ...readings];
+    assert.equal(pageTextWithoutRuby(longPage), `${longBase.str}\n`);
     assert.ok(performance.now() - started < LONG_PAGE_BUDGET_MS);
   });
 });
