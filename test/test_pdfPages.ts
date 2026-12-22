@@ -91,6 +91,7 @@ describe("mergePdfPages, deciding which edge numbers are page numbers", () => {
     assert.deepEqual(taken(["2024\n本文", "2025\n本文"]), []);
     assert.deepEqual(taken(["上\n3/2", "下\n4/2"]), []);
     assert.deepEqual(taken(["上\n1/2", "下\n2/3"]), []);
+    assert.deepEqual(taken(["a\n10/2", "b\n11/2"]), []);
     assert.deepEqual(taken(["上\n1/9007199254740992", "下\n2/9007199254740993"]), []);
     const id = "10000000000000000";
     assert.deepEqual(taken([`本文\n${id}`, `本文\n${id}`]), []);
