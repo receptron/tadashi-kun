@@ -5,8 +5,10 @@ import { describe, it } from "node:test";
 import { splitArticles } from "../src/core/articles.js";
 import type { Formalization } from "../src/core/schema.js";
 import { analyze } from "../src/core/solve.js";
-import { caseNames } from "../eval/run.js";
-import { conflictLines, expectationSchema, tally, verdictFor } from "../eval/score.js";
+import type { SpawnSyncReturns } from "node:child_process";
+import { emptyState } from "../src/core/state.js";
+import { caseNames, childFailure, parseRuns } from "../eval/run.js";
+import { conflictLines, expectationSchema, scoreState, tally, verdictFor } from "../eval/score.js";
 
 const conflict = { conflict: true, lines: ["第4条", "第5条"] };
 const clean = { conflict: false, lines: [] };
@@ -84,18 +86,143 @@ const formalization: Formalization = {
   limitations: [],
 };
 
+// Two separate conflicts under two assumptions, and a rule in neither.
+const twoConflicts: Formalization = {
+  ...formalization,
+  predicates: [
+    ...formalization.predicates,
+    { id: "near", label: "近距離である" },
+    { id: "reported", label: "報告されている" },
+  ],
+  rules: [
+    ...formalization.rules,
+    {
+      id: "rule7",
+      article: "第7条",
+      source: "",
+      when: [literal("near")],
+      then: { kind: "all", literals: [literal("reported")] },
+    },
+    {
+      id: "rule8",
+      article: "第8条",
+      source: "",
+      when: [literal("near")],
+      then: { kind: "all", literals: [literal("reported", true)] },
+    },
+    {
+      id: "rule9",
+      article: "第9条",
+      source: "",
+      when: [literal("approved")],
+      then: { kind: "all", literals: [literal("dayTrip", true)] },
+    },
+  ],
+  assumptions: [
+    ...formalization.assumptions,
+    { id: "nearTrip", description: "", literals: [literal("near"), literal("dayTrip", true)] },
+  ],
+};
+
 describe("conflictLines", () => {
   it("names the article of every rule in each conflict", () => {
     const found = conflictLines(formalization, analyze(formalization));
-    assert.ok(
-      found.some((lines) => lines.includes("第4条") && lines.includes("第5条")),
-      JSON.stringify(found),
+    assert.deepEqual(
+      found.map((lines) => [...lines].sort()),
+      [["第4条", "第5条"]],
     );
+  });
+
+  it("keeps each conflict's lines apart, and leaves out a rule in none", () => {
+    const found = conflictLines(twoConflicts, analyze(twoConflicts)).map((lines) =>
+      [...lines].sort(),
+    );
+    assert.deepEqual(found, [
+      ["第4条", "第5条"],
+      ["第7条", "第8条"],
+    ]);
+    assert.equal(verdictFor({ conflict: true, lines: ["第4条", "第8条"] }, found, []), "別の矛盾");
   });
 
   it("finds nothing when the rules agree", () => {
     const agreeing = { ...formalization, rules: formalization.rules.slice(1) };
     assert.deepEqual(conflictLines(agreeing, analyze(agreeing)), []);
+  });
+});
+
+describe("scoreState", () => {
+  const answer = (articles: string[]) => ({ questionId: "q1", articles, question: "", answer: "" });
+
+  it("scores the saved formulas and counts the answered questions", () => {
+    const agreeing = { ...formalization, rules: formalization.rules.slice(1) };
+    const state = {
+      ...emptyState("a.txt"),
+      formalization: agreeing,
+      answers: [answer(["第4条", "第5条"])],
+    };
+    assert.deepEqual(scoreState(conflict, state), { verdict: "質問で当たり", found: [], rules: 1 });
+    assert.deepEqual(scoreState(conflict, { ...state, answers: [] }), {
+      verdict: "見逃し",
+      found: [],
+      rules: 1,
+    });
+  });
+
+  it("finds the conflict the saved formulas hold", () => {
+    const state = { ...emptyState("a.txt"), formalization };
+    assert.equal(scoreState(conflict, state)?.verdict, "当たり");
+    assert.equal(scoreState(clean, state)?.verdict, "誤検出");
+  });
+
+  it("gives nothing to score when no formulas were saved", () => {
+    assert.equal(scoreState(conflict, emptyState("a.txt")), null);
+  });
+});
+
+describe("parseRuns", () => {
+  it("takes a whole number from 1 to the limit", () => {
+    assert.equal(parseRuns("1"), 1);
+    assert.equal(parseRuns("100"), 100);
+  });
+
+  it("refuses anything else before any run is paid for", () => {
+    ["0", "101", "2.5", "2oops", "", "-1", " 2", "1e1"].forEach((text) =>
+      assert.throws(() => parseRuns(text), /--runs/, JSON.stringify(text)),
+    );
+  });
+});
+
+const child = (overrides: Partial<SpawnSyncReturns<string>>): SpawnSyncReturns<string> => ({
+  pid: 1,
+  output: [],
+  stdout: "",
+  stderr: "",
+  status: 0,
+  signal: null,
+  ...overrides,
+});
+
+describe("childFailure", () => {
+  it("accepts a check that ended with or without a conflict", () => {
+    assert.equal(childFailure(child({ status: 0 })), null);
+    assert.equal(childFailure(child({ status: 1 })), null);
+  });
+
+  it("puts a spawn error first, even when the child exited 0", () => {
+    const timedOut = child({
+      status: 0,
+      error: new Error("spawnSync node ETIMEDOUT"),
+      stdout: "進んでいます",
+    });
+    assert.equal(childFailure(timedOut), "spawnSync node ETIMEDOUT");
+  });
+
+  it("names the exit code, the signal and the last line said", () => {
+    assert.equal(
+      childFailure(child({ status: 2, stderr: "前置き\nエラー: 読めません\n" })),
+      "終了値 2、エラー: 読めません",
+    );
+    assert.equal(childFailure(child({ status: null, signal: "SIGKILL" })), "終了値 null、SIGKILL");
   });
 });
 

@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import {
   copyFileSync,
   mkdtempSync,
@@ -12,21 +12,15 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { stateSchema } from "../src/core/state.js";
-import { analyze } from "../src/core/solve.js";
-import {
-  conflictLines,
-  expectationSchema,
-  tally,
-  verdictFor,
-  type Expectation,
-  type Verdict,
-} from "./score.js";
+import { expectationSchema, scoreState, tally, type Expectation, type Verdict } from "./score.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CASES = path.join(HERE, "cases");
 const CLI = path.join(HERE, "..", "src", "node", "cli.ts");
 const CASE_TIMEOUT_MS = 30 * 60 * 1000;
 const RESULT_EXIT_CODES = new Set([0, 1]);
+const MAX_RUNS = 100;
+const RUNS_PATTERN = /^[0-9]+$/;
 
 type Case = { name: string; document: string; expectation: Expectation };
 type Outcome = {
@@ -45,6 +39,12 @@ const options = {
   out: { type: "string" },
 } as const;
 
+export const caseNames = (): string[] =>
+  readdirSync(CASES)
+    .filter((file) => file.endsWith(".txt"))
+    .map((file) => file.slice(0, -".txt".length))
+    .sort();
+
 const loadCase = (name: string): Case => {
   const file = path.join(CASES, `${name}.expect.json`);
   try {
@@ -55,11 +55,20 @@ const loadCase = (name: string): Case => {
   }
 };
 
-export const caseNames = (): string[] =>
-  readdirSync(CASES)
-    .filter((file) => file.endsWith(".txt"))
-    .map((file) => file.slice(0, -".txt".length))
-    .sort();
+// Only names found in eval/cases, so a path cannot point the run at a file outside it.
+const chosenCases = (positionals: readonly string[]): Case[] => {
+  const known = caseNames();
+  const unknown = positionals.filter((name) => !known.includes(name));
+  if (unknown.length > 0) throw new Error(`eval/cases にない例です: ${unknown.join("、")}`);
+  return (positionals.length > 0 ? positionals : known).map(loadCase);
+};
+
+export const parseRuns = (text: string): number => {
+  const runs = RUNS_PATTERN.test(text) ? Number(text) : Number.NaN;
+  if (!(runs >= 1 && runs <= MAX_RUNS))
+    throw new Error(`--runs には 1 から ${MAX_RUNS} までの整数を書きます`);
+  return runs;
+};
 
 const checkArgs = (
   document: string,
@@ -77,8 +86,8 @@ const checkArgs = (
   ...(model === undefined ? [] : ["--model", model]),
 ];
 
-const failed = (name: string, run: number, detail: string): Outcome => ({
-  name,
+const failed = (item: Case, run: number, detail: string): Outcome => ({
+  name: item.name,
   run,
   verdict: "失敗",
   found: [],
@@ -86,23 +95,26 @@ const failed = (name: string, run: number, detail: string): Outcome => ({
   detail,
 });
 
-const scoreState = (item: Case, run: number, stateFile: string): Outcome => {
-  const state = stateSchema.parse(JSON.parse(readFileSync(stateFile, "utf8")));
-  if (state.formalization === null) return failed(item.name, run, "論理式が保存されていません");
-  const found = conflictLines(state.formalization, analyze(state.formalization));
-  const asked = state.answers.map((answer) => answer.articles);
-  const verdict = verdictFor(item.expectation, found, asked);
-  return {
-    name: item.name,
-    run,
-    verdict,
-    found,
-    rules: state.formalization.rules.length,
-    detail: "",
-  };
+// A spawn error (a timeout among them) comes first: the child may still have exited 0 or 1.
+export const childFailure = (child: SpawnSyncReturns<string>): string | null => {
+  if (child.error !== undefined) return child.error.message;
+  if (child.status !== null && RESULT_EXIT_CODES.has(child.status)) return null;
+  const said = (child.stderr || child.stdout).trim().split("\n").at(-1) ?? "";
+  return [`終了値 ${String(child.status)}`, child.signal ?? "", said]
+    .filter((part) => part !== "")
+    .join("、");
 };
 
-const runCase = (
+const scoreFolder = (item: Case, run: number, folder: string): Outcome => {
+  const stateFile = path.join(folder, `${item.name}.tadashi.json`);
+  const state = stateSchema.parse(JSON.parse(readFileSync(stateFile, "utf8")));
+  const scored = scoreState(item.expectation, state);
+  return scored === null
+    ? failed(item, run, "論理式が保存されていません")
+    : { name: item.name, run, ...scored, detail: "" };
+};
+
+const checkInFolder = (
   item: Case,
   run: number,
   llm: string | undefined,
@@ -110,46 +122,53 @@ const runCase = (
 ): Outcome => {
   const folder = mkdtempSync(path.join(os.tmpdir(), "tadashi-eval-"));
   try {
-    const document = path.join(folder, path.basename(item.document));
-    copyFileSync(item.document, document);
-    const child = spawnSync(process.execPath, checkArgs(document, llm, model), {
+    copyFileSync(item.document, path.join(folder, path.basename(item.document)));
+    const child = spawnSync(process.execPath, checkArgs(item.document, llm, model), {
       cwd: folder,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
       timeout: CASE_TIMEOUT_MS,
     });
-    if (child.status === null || !RESULT_EXIT_CODES.has(child.status)) {
-      return failed(item.name, run, (child.stderr || child.stdout || String(child.error)).trim());
-    }
-    return scoreState(item, run, path.join(folder, `${item.name}.tadashi.json`));
+    const failure = childFailure(child);
+    return failure === null ? scoreFolder(item, run, folder) : failed(item, run, failure);
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
 };
 
+// One run that cannot be read is a failure of that run; the rest still run and are counted.
+const runCase = (
+  item: Case,
+  run: number,
+  llm: string | undefined,
+  model: string | undefined,
+): Outcome => {
+  try {
+    return checkInFolder(item, run, llm, model);
+  } catch (error) {
+    return failed(item, run, String(error));
+  }
+};
+
 const describe = (outcome: Outcome): string => {
   const found = outcome.found.map((lines) => `[${lines.join("・")}]`).join(" ");
-  const extra =
-    outcome.detail === "" ? `式 ${outcome.rules} 個 ${found}` : outcome.detail.split("\n").at(-1);
-  return `${outcome.name}（${outcome.run} 回目）: ${outcome.verdict}: ${extra ?? ""}`;
+  const extra = outcome.detail === "" ? `式 ${outcome.rules} 個 ${found}` : outcome.detail;
+  return `${outcome.name}（${outcome.run} 回目）: ${outcome.verdict}: ${extra}`;
 };
 
 const summary = (outcomes: readonly Outcome[]): string => {
-  const counts = tally(
-    outcomes.flatMap((outcome) => (outcome.verdict === "失敗" ? [] : [outcome.verdict])),
+  const verdicts = outcomes.flatMap((outcome) =>
+    outcome.verdict === "失敗" ? [] : [outcome.verdict],
   );
-  const failures = outcomes.filter((outcome) => outcome.verdict === "失敗").length;
-  const parts = Object.entries(counts).map(([verdict, count]) => `${verdict} ${count}`);
+  const failures = outcomes.length - verdicts.length;
+  const parts = Object.entries(tally(verdicts)).map(([verdict, count]) => `${verdict} ${count}`);
   return `合計: ${[...parts, `失敗 ${failures}`].join("、")}`;
 };
 
 const main = (): void => {
   const { values, positionals } = parseArgs({ options, allowPositionals: true });
-  const runs = Number.parseInt(values.runs, 10);
-  if (!Number.isInteger(runs) || runs < 1) throw new Error("--runs には 1 以上の整数を書きます");
-  const names = positionals.length > 0 ? positionals : caseNames();
-  const cases = names.map(loadCase);
-  const outcomes = cases.flatMap((item) =>
+  const runs = parseRuns(values.runs);
+  const outcomes = chosenCases(positionals).flatMap((item) =>
     Array.from({ length: runs }, (_, index) => {
       const outcome = runCase(item, index + 1, values.llm, values.model);
       console.log(describe(outcome));
@@ -157,15 +176,14 @@ const main = (): void => {
     }),
   );
   console.log(summary(outcomes));
-  if (values.out !== undefined) {
-    const report = {
-      date: new Date().toISOString(),
-      llm: values.llm ?? "auto",
-      model: values.model ?? null,
-      outcomes,
-    };
-    writeFileSync(values.out, `${JSON.stringify(report, null, 2)}\n`);
-  }
+  if (values.out === undefined) return;
+  const report = {
+    date: new Date().toISOString(),
+    llm: values.llm ?? "auto",
+    model: values.model ?? null,
+    outcomes,
+  };
+  writeFileSync(values.out, `${JSON.stringify(report, null, 2)}\n`);
 };
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) main();

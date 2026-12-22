@@ -1,8 +1,9 @@
 import { z } from "zod";
 import type { Formalization } from "../src/core/schema.js";
-import type { Analysis } from "../src/core/solve.js";
+import { analyze, type Analysis } from "../src/core/solve.js";
+import type { State } from "../src/core/state.js";
 
-// A case with a conflict names the lines it involves; a case without one names none.
+// A case with a conflict names the lines it involves; a case without one has lines: [].
 export const expectationSchema = z
   .object({
     conflict: z.boolean(),
@@ -54,3 +55,14 @@ const NONE: Record<Verdict, number> = {
 
 export const tally = (verdicts: readonly Verdict[]): Record<Verdict, number> =>
   verdicts.reduce((counts, verdict) => ({ ...counts, [verdict]: counts[verdict] + 1 }), NONE);
+
+export type Scored = { verdict: Verdict; found: string[][]; rules: number };
+
+// The saved formulas are searched again here, and each answered question counts by its lines.
+export const scoreState = (expectation: Expectation, state: State): Scored | null => {
+  if (state.formalization === null) return null;
+  const found = conflictLines(state.formalization, analyze(state.formalization));
+  const asked = state.answers.map((answer) => answer.articles);
+  const verdict = verdictFor(expectation, found, asked);
+  return { verdict, found, rules: state.formalization.rules.length };
+};
