@@ -73,7 +73,7 @@ const continuesReading = (run: PdfTextRun, last: PdfTextRun, base: PdfTextRun): 
   run.x <= last.x + last.width + run.height;
 
 // The whole reading over base: kana starting with a letter, centred over the Chinese characters
-// whose middles it covers, and no wider than those characters plus one reading character a side.
+// whose middles it covers, and lying within those characters' cells.
 const readsBase = (readings: readonly PdfTextRun[], base: PdfTextRun): boolean => {
   const first = readings[0];
   const last = readings.at(-1);
@@ -94,6 +94,9 @@ const readsBase = (readings: readonly PdfTextRun[], base: PdfTextRun): boolean =
   // Only the run's last characters: pdf.js ends a run where furigana interrupts it, and positions
   // inside a longer run are guesses from the average width, which proportional text breaks.
   if (lastCovered.at !== characters.length - 1) return false;
+  // Where several characters begin is a guess from the average width unless every one is a kanji.
+  if (covered.length > 1 && !characters.every((character) => READ_CHARACTER.test(character)))
+    return false;
   const coveredLeft = base.x + firstCovered.at * step;
   const baseEnd = base.x + base.width;
   // The reading's own extent, not positions guessed inside it, must stay over the covered kanji.

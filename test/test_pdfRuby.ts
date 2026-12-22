@@ -253,6 +253,11 @@ const keptCases: [string, Partial<PdfTextRun>, PdfTextRun?][] = [
     run("の梱", 100, 500),
   ],
   [
+    "a reading over several kanji at the end of a mixed run, with a mark before it",
+    { str: "アついかりょうきん", x: 91, width: 47 },
+    { ...run("荷物の移動に伴う追加料金", 0, 500), width: 138 },
+  ],
+  [
     "a mark over a run with half-width katakana",
     { str: "ア", x: 136, width: RUBY },
     { ...run("ﾚﾝﾀﾙ料のみ", 100, 500), width: 60 },
@@ -293,6 +298,15 @@ describe("pageTextWithoutRuby keeps text that is not furigana", () => {
       run("二条", 136, 500),
     ];
     assert.equal(pageTextWithoutRuby(runs), "開梱\n第\n二条");
+  });
+
+  it("keeps a mark before a reading over several kanji at the end of a mixed run", () => {
+    const runs = [
+      { ...run("荷物の移動に伴う追加料金", 0, 500), width: 138 },
+      run("ア", 91, 511, 5),
+      { ...run("ついかりょうきん", 96, 511, 5.25), width: 42 },
+    ];
+    assert.equal(pageTextWithoutRuby(runs), joinedAsUnpdf(runs));
   });
 
   it("keeps small kana that comes first on the page", () => {
@@ -451,6 +465,14 @@ describe("reading a PDF with furigana", () => {
 
   it("keeps the furigana of a page turned on its side", async () => {
     assert.match(await read(line({}), QUARTER_TURN), /開梱こん/u);
+  });
+
+  it("reads two columns on one baseline as pdf.js reads the same page without furigana", async () => {
+    const left: JapaneseRun = { size: 12, x: 100, y: 150, text: "荷物の開梱" };
+    const right: JapaneseRun = { size: 12, x: 350, y: 150, text: "料金不要" };
+    const withoutFurigana = await read([left, right]);
+    const withFurigana = await read([left, { size: 6, x: 148.2, y: 161, text: "こん" }, right]);
+    assert.equal(withFurigana, withoutFurigana.replace(" ", ""));
   });
 
   it("measures a page with large units in points", async () => {
