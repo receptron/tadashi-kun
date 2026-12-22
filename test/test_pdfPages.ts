@@ -225,7 +225,7 @@ describe("joinWrappedLines with the numbers of a law", () => {
   });
 
   it("still joins a wrapped line that only begins with a number or a kanji numeral", () => {
-    ["三者への引渡し", "10 人以上の場合", "一つの荷物"].forEach((next) =>
+    ["三者への引渡し", "10 人以上の場合", "１０人以上の場合", "一つの荷物"].forEach((next) =>
       assert.equal(joinWrappedLines(`${long}\n${next}`), `${long}${next}`),
     );
   });
