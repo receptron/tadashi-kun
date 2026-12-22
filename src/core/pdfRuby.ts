@@ -30,8 +30,9 @@ const KANA_FRAGMENT = /^[\u3041-\u3096\u30a1-\u30fa\u30fc]+$/u;
 const KANA_READING = /^[\u3041-\u3096\u30a1-\u30fa][\u3041-\u3096\u30a1-\u30fa\u30fc]*$/u;
 const READ_CHARACTER = /^[\p{Script=Han}々〆]$/u;
 // Character positions are estimated as equal steps, which holds only for full-width text.
+// Half-width katakana (U+FF61 to U+FF9F) is left out on purpose.
 const FULL_WIDTH_TEXT =
-  /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}々〆ー\u3000-\u303f\uff01-\uff60]+$/u;
+  /^[\p{Script=Han}\p{Script=Hiragana}\u30a1-\u30ff々〆\u3000-\u303f\uff01-\uff60]+$/u;
 
 const isEmpty = (run: PdfTextRun): boolean => run.str.length === 0;
 
@@ -50,8 +51,15 @@ const fragmentOf = (run: PdfTextRun, base: PdfTextRun): boolean => {
   );
 };
 
-// Fragments of one reading share a baseline and follow each other to the right.
-const continuesReading = (run: PdfTextRun, last: PdfTextRun): boolean =>
+const overBase = (run: PdfTextRun, base: PdfTextRun): boolean => {
+  const middle = run.x + run.width / 2;
+  return middle >= base.x && middle <= base.x + base.width;
+};
+
+// Fragments of one reading share a baseline, follow each other to the right, and each sits over
+// the base, so a mark beside the base is not carried along by a reading next to it.
+const continuesReading = (run: PdfTextRun, last: PdfTextRun, base: PdfTextRun): boolean =>
+  overBase(run, base) &&
   Math.abs(run.y - last.y) <= POSITION_TOLERANCE &&
   run.x >= last.x + last.width - POSITION_TOLERANCE &&
   run.x <= last.x + last.width + run.height;
@@ -119,7 +127,7 @@ const rubyGroups = (runs: readonly PdfTextRun[], textIndexes: readonly number[])
       const last = open === undefined ? undefined : runs[open.readings.at(-1) ?? -1];
       if (run === undefined) return state;
       if (base !== undefined && last !== undefined && open !== undefined) {
-        if (fragmentOf(run, base) && continuesReading(run, last)) {
+        if (fragmentOf(run, base) && continuesReading(run, last, base)) {
           open.readings.push(index);
           return state;
         }
@@ -127,7 +135,11 @@ const rubyGroups = (runs: readonly PdfTextRun[], textIndexes: readonly number[])
       const groups = closeOpen(runs, state);
       const previous = textIndexes[position - 1];
       const before = previous === undefined ? undefined : runs[previous];
-      const starts = previous !== undefined && before !== undefined && fragmentOf(run, before);
+      const starts =
+        previous !== undefined &&
+        before !== undefined &&
+        fragmentOf(run, before) &&
+        overBase(run, before);
       return { groups, open: starts ? { base: previous, readings: [index] } : undefined };
     },
     { groups: [], open: undefined },

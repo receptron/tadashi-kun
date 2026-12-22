@@ -12,6 +12,7 @@ import { japanesePdf, type JapaneseRun } from "./pdfFiles.js";
 const BODY = 12;
 const RUBY = 6;
 const QUARTER_TURN = 90;
+const SCALED_UNIT = 20;
 
 const run = (str: string, x: number, y: number, height = BODY): PdfTextRun => ({
   str,
@@ -130,6 +131,16 @@ const droppedCases: [string, PdfTextRun[], string][] = [
     "開梱さ",
   ],
   ["but not kana overlapping it", [base, reading, run("さ", 120, 511, RUBY)], "開梱さ"],
+  [
+    "but not a smaller mark beside the base after it",
+    [base, reading, run("ア", 125, 511, 4), ...restOfLine],
+    "開梱ア\n作業",
+  ],
+  [
+    "but not a mark of the same size beside the base after it",
+    [base, reading, run("ア", 124, 511, RUBY), ...restOfLine],
+    "開梱ア\n作業",
+  ],
   ["but not kana after a gap", [base, reading, run("さ", 140, 511, RUBY)], "開梱さ"],
 ];
 describe("pageTextWithoutRuby drops furigana", () => {
@@ -168,6 +179,11 @@ describe("pageTextWithoutRuby keeps text that is not furigana", () => {
     ],
     ["small kana over kana", {}, run("あい", 100, 500)],
     ["small kana over a run with half-width characters", {}, run("1条かな", 100, 500)],
+    [
+      "a mark over a run with half-width katakana",
+      { str: "ア", x: 136, width: RUBY },
+      { ...run("ﾚﾝﾀﾙ料のみ", 100, 500), width: 60 },
+    ],
   ];
   kept.forEach(([name, change, first]) => {
     it(`keeps ${name}`, () => {
@@ -289,11 +305,11 @@ describe("scannedPageNumbersKept", () => {
 });
 
 describe("reading a PDF with furigana", () => {
-  const read = async (runs: readonly JapaneseRun[], rotate = 0): Promise<string> => {
+  const read = async (runs: readonly JapaneseRun[], rotate = 0, userUnit = 1): Promise<string> => {
     const dir = mkdtempSync(path.join(tmpdir(), "tadashi-ruby-"));
     try {
       const file = path.join(dir, "ruby.pdf");
-      writeFileSync(file, japanesePdf(runs, rotate), "latin1");
+      writeFileSync(file, japanesePdf(runs, rotate, userUnit), "latin1");
       return await readDocumentText(file);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -311,6 +327,15 @@ describe("reading a PDF with furigana", () => {
 
   it("keeps the furigana of a page turned on its side", async () => {
     assert.match(await read(line({}), QUARTER_TURN), /開梱こん/u);
+  });
+
+  it("measures a page with large units in points", async () => {
+    const scaled: JapaneseRun[] = [
+      { size: 0.6, x: 10, y: 25, text: "開梱" },
+      { size: 0.3, x: 10.6, y: 25.55, text: "こん" },
+      { size: 0.6, x: 10, y: 24.1, text: "次の行" },
+    ];
+    assert.equal(await read(scaled, 0, SCALED_UNIT), "開梱\n次の行");
   });
 
   it("keeps small kana that is not over the text", async () => {
