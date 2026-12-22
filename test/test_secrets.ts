@@ -291,10 +291,10 @@ describe("hideSecrets", () => {
   });
 
   it("hides dense overlapping copies of many secrets in a long text as one mark", () => {
-    const text = "a".repeat(DENSE_TEXT_LENGTH);
+    const text = `x ${"a".repeat(DENSE_TEXT_LENGTH)} y`;
     const secrets = Array.from({ length: DENSE_SECRET_COUNT }, (_, at) => "a".repeat(at + 1));
     const started = performance.now();
-    assert.equal(hideSecrets(text, secrets), SECRET_MARK);
+    assert.equal(hideSecrets(text, secrets), `x ${SECRET_MARK} y`);
     assert.ok(performance.now() - started < DENSE_BUDGET_MS);
   });
 

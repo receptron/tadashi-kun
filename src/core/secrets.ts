@@ -128,25 +128,22 @@ const characterPattern = (character: string): string =>
     ...(character === " " ? ["\\+"] : []),
   ].join("|");
 
-// Inside a lookahead, so that copies overlapping each other ("aa" in "aaa") are each found.
+// Sticky, so it is tried at one position at a time and copies overlapping each other are each found.
 const secretPattern = (secret: string): RegExp =>
-  new RegExp(
-    `(?=(${[...secret].map((character) => `(?:${characterPattern(character)})`).join("")}))`,
-    "g",
-  );
+  new RegExp([...secret].map((character) => `(?:${characterPattern(character)})`).join(""), "y");
 
-// Only the furthest end from each start is kept, so what is held stays within the text's length
-// however many copies match. replace walks the matches one at a time without collecting them.
+// Only the furthest end from each start is kept, and no match outlives its position, so what is
+// held stays within the text's length however many copies match.
 const furthestEnds = (text: string, secrets: readonly string[]): number[] => {
   const ends = Array.from({ length: text.length }, () => 0);
-  secrets
-    .filter((secret) => secret.length > 0)
-    .forEach((secret) => {
-      text.replace(secretPattern(secret), (whole: string, matched: string, start: number) => {
-        ends[start] = Math.max(ends[start] ?? 0, start + matched.length);
-        return whole;
-      });
+  secrets.forEach((secret) => {
+    const pattern = secretPattern(secret);
+    ends.forEach((end, start) => {
+      pattern.lastIndex = start;
+      const match = pattern.exec(text);
+      if (match !== null) ends[start] = Math.max(end, start + match[0].length);
     });
+  });
   return ends;
 };
 
@@ -156,8 +153,10 @@ const coveredSpans = (text: string, secrets: readonly string[]): TextSpan[] =>
 // Every stretch any secret covers is hidden as one, so overlapping secrets leave nothing between.
 // A pattern too large to build (a very long secret) must not print the text, or the pattern, instead.
 export const hideSecrets = (text: string, secrets: string[]): string => {
+  const candidates = secrets.filter((secret) => secret.length > 0);
+  if (candidates.length === 0) return text;
   try {
-    return replaceSpans(text, mergedSpans(coveredSpans(text, secrets)), SECRET_MARK);
+    return replaceSpans(text, mergedSpans(coveredSpans(text, candidates)), SECRET_MARK);
   } catch {
     return SECRET_MARK;
   }
