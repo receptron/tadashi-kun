@@ -99,9 +99,9 @@ describe("statute paragraph and item numbers", () => {
   it("does not read a quantity, a long number or a numeral without a space as an item", () => {
     assert.deepEqual(
       splitArticles(
-        "1 月 1 日から施行する。\n3 名以上で行う。\n100 円を払う。\n一部を改める。\n2\n二十二万円\n10 ％を引く。",
+        "1 月 1 日から施行する。\n3 名以上で行う。\n100 円を払う。\n一部を改める。\n2\n二十二万円\n10 ％を引く。\n123 申請する。",
       ).map((article) => article.label),
-      ["1行目", "2行目", "3行目", "4行目", "5行目", "6行目", "7行目"],
+      ["1行目", "2行目", "3行目", "4行目", "5行目", "6行目", "7行目", "8行目"],
     );
   });
 });
