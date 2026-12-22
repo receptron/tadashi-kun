@@ -13,8 +13,8 @@ export const inTempDir = (body: (dir: string) => void): void => {
   }
 };
 
-// A claude that leaves a mark when called, so a test can prove nothing was sent.
-export const markingClaude = (dir: string): string => {
+// An agent command that leaves a mark when called, so a test can prove nothing was sent.
+export const markingAgent = (dir: string, command: "claude" | "codex"): string => {
   const bin = path.join(dir, "bin");
   const script = [
     "#!/usr/bin/env node",
@@ -23,9 +23,11 @@ export const markingClaude = (dir: string): string => {
     "process.exit(3);",
   ].join("\n");
   mkdirSync(bin);
-  writeFileSync(path.join(bin, "claude"), script, { mode: 0o755 });
+  writeFileSync(path.join(bin, command), script, { mode: 0o755 });
   return bin;
 };
+
+export const markingClaude = (dir: string): string => markingAgent(dir, "claude");
 
 export const calledIn = (dir: string): string => path.join(dir, "called");
 

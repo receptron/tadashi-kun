@@ -4,6 +4,10 @@ const CREDENTIAL_VARIABLES = [
   "CLAUDE_CODE_OAUTH_TOKEN",
   "OPENAI_API_KEY",
   "CODEX_API_KEY",
+  // Never sent with a request, but read by the SDKs, so a server or a log could still echo them.
+  "OPENAI_ADMIN_KEY",
+  "OPENAI_WEBHOOK_SECRET",
+  "ANTHROPIC_WEBHOOK_SIGNING_KEY",
 ];
 const URL_VARIABLES = ["ANTHROPIC_BASE_URL", "OPENAI_BASE_URL"];
 // The SDKs add these "Name: value" lines to every request, so any of them may be a credential.
@@ -26,18 +30,34 @@ const decodedWith = (part: string, plusIsSpace: boolean): string => {
   }
 };
 
+// A bare name (no "=") stands alone; a pair is hidden whole, and its value alone if long enough.
+const decodedPairSecrets = (name: string, value: string | null): string[] => {
+  if (value === null) return name.length >= MIN_LONE_PART_LENGTH ? [name] : [];
+  return [`${name}=${value}`, ...(value.length >= MIN_LONE_PART_LENGTH ? [value] : [])];
+};
+
 const queryPairSecrets = (pair: string): string[] => {
   const [name = "", ...rest] = pair.split("=");
-  const value = decodedWith(rest.join("="), true);
-  if (rest.length === 0) {
-    const bare = decodedWith(name, true);
-    return bare.length >= MIN_LONE_PART_LENGTH ? [bare] : [];
-  }
-  return [
-    `${decodedWith(name, true)}=${value}`,
-    ...(value.length >= MIN_LONE_PART_LENGTH ? [value] : []),
-  ];
+  return decodedPairSecrets(
+    decodedWith(name, true),
+    rest.length === 0 ? null : decodedWith(rest.join("="), true),
+  );
 };
+
+// One broken escape makes decodeURIComponent give up on the whole value; URLSearchParams reads the
+// good escapes around it, as a server would, so that reading is taken too. It reads "k" and "k="
+// alike, so each part is read on its own and only one with "=" counts as a pair. The added "?" is
+// the one the constructor strips, so a name starting with "?" keeps it.
+const searchParamSecrets = (url: URL): string[] =>
+  url.search
+    .slice(1)
+    .split("&")
+    .filter((pair) => pair.length > 0)
+    .flatMap((pair) =>
+      [...new URLSearchParams(`?${pair}`)].flatMap(([name, value]) =>
+        decodedPairSecrets(name, pair.includes("=") ? value : null),
+      ),
+    );
 
 const writtenQuery = (value: string): string => value.split("#")[0].split("?").slice(1).join("?");
 
@@ -63,6 +83,7 @@ const urlSecrets = (value: string): string[] => {
         .filter((pair) => pair.length > 0)
         .flatMap(queryPairSecrets),
     ),
+    ...searchParamSecrets(url),
   ];
 };
 
