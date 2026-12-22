@@ -1,4 +1,5 @@
-// Read as the OpenAI SDK reads OPENAI_CUSTOM_HEADERS: one "Name: value" per line.
+// Split as the OpenAI SDK splits OPENAI_CUSTOM_HEADERS (lines, first colon, trimmed); unlike it,
+// a line without a name is skipped.
 const headerPairs = (lines: string): [string, string][] =>
   lines
     .split("\n")
@@ -13,15 +14,28 @@ const headerPairs = (lines: string): [string, string][] =>
 const byName = (pairs: [string, string | null][]): Map<string, [string, string | null]> =>
   new Map(pairs.map(([name, value]) => [name.toLowerCase(), [name, value]]));
 
-// The SDK adds the headers in process.env to every request, whatever env the caller gave.
-// Those it added are removed (null), and the caller's are sent instead; the key always wins.
+export type GivenIds = { organization: string | null; project: string | null };
+
+// The SDK sends these from its organization and project options, before the headers it is given.
+const idPairs = (ids: GivenIds): [string, string][] =>
+  [
+    ["OpenAI-Organization", ids.organization],
+    ["OpenAI-Project", ids.project],
+  ].filter((pair): pair is [string, string] => pair[1] !== null);
+
+// The SDK adds the headers in process.env to every request, whatever env the caller gave, and
+// they would also hide the organization and project the caller gave. Those it added are removed
+// (null), and the caller's are sent instead: the IDs before the custom headers, as the SDK orders
+// them. The key comes last on purpose, though the SDK would let a custom Authorization replace it.
 export const openAiHeaders = (
   fromProcess: string | undefined,
   given: string | undefined,
   apiKey: string,
+  ids: GivenIds,
 ): Record<string, string | null> => {
   const headers = byName([
     ...headerPairs(fromProcess ?? "").map(([name]): [string, string | null] => [name, null]),
+    ...idPairs(ids),
     ...headerPairs(given ?? ""),
   ]);
   headers.delete("authorization");

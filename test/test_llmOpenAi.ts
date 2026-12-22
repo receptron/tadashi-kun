@@ -429,3 +429,30 @@ describe("createOpenAiGenerator, given an env of its own", () => {
     assert.equal(withHeaders?.get("authorization"), `Bearer ${KEY.OPENAI_API_KEY}`);
   });
 });
+
+describe("createOpenAiGenerator, when process.env names the organization in its headers", () => {
+  it("still sends the organization and project the caller's env gives", async () => {
+    const before = process.env.OPENAI_CUSTOM_HEADERS;
+    process.env.OPENAI_CUSTOM_HEADERS =
+      "OpenAI-Organization: org-ambient\nopenai-project: proj-ambient";
+    const headers: Headers[] = [];
+    const fetch: typeof globalThis.fetch = async (_input, init) => {
+      headers.push(new Headers(init?.headers));
+      return new Response(JSON.stringify(textReply(GOOD)), {
+        headers: { "content-type": "application/json" },
+      });
+    };
+    const given = { ...KEY, OPENAI_ORG_ID: "org-given", OPENAI_PROJECT_ID: "proj-given" };
+    try {
+      await createOpenAiGenerator("m-1", { env: given, fetch })(schema, PROMPT);
+      await createOpenAiGenerator("m-1", { env: KEY, fetch })(schema, PROMPT);
+    } finally {
+      restore("OPENAI_CUSTOM_HEADERS", before);
+    }
+    const [withIds, without] = headers;
+    assert.equal(withIds?.get("openai-organization"), "org-given");
+    assert.equal(withIds?.get("openai-project"), "proj-given");
+    assert.equal(without?.get("openai-organization"), null);
+    assert.equal(without?.get("openai-project"), null);
+  });
+});
