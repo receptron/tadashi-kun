@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { splitArticles } from "../src/core/articles.js";
-import { joinWrappedLines, mergePdfPages } from "../src/core/pdfText.js";
+import { joinWrappedLines, mergePdfPages, withPageNumberNote } from "../src/core/pdfText.js";
 import { createRandom, seedFromEnv } from "./helpers.js";
 
 // How the PDF library (unpdf) merges pages when asked to, copied as it is: with no line taken as a
@@ -42,76 +42,113 @@ describe("mergePdfPages", () => {
     Array.from({ length: GENERATED_PAGE_SETS }, () =>
       Array.from({ length: 1 + Math.floor(random() * 4) }, () => randomPage(random)),
     ).forEach((pages) =>
-      assert.equal(
+      assert.deepEqual(
         mergePdfPages(pages),
-        libraryMerge(pages),
+        { text: libraryMerge(pages), pageNumbers: [] },
         `seed ${seed}: ${JSON.stringify(pages)}`,
       ),
     );
   });
 });
 
+const merged = (pages: readonly string[]): string => mergePdfPages(pages).text;
+const taken = (pages: readonly string[]): string[] => mergePdfPages(pages).pageNumbers;
+// What the reader makes of the pages: page numbers out of the way, and kept as the last line.
+const read = (pages: readonly string[]): string => {
+  const result = mergePdfPages(pages);
+  return withPageNumberNote(joinWrappedLines(result.text), result.pageNumbers);
+};
+
 describe("mergePdfPages, deciding which edge numbers are page numbers", () => {
-  it("drops page numbers that count up with the pages at the same edge", () => {
-    assert.equal(
-      mergePdfPages(["本文の一行目\n1", "本文の二行目\n- 2 -"]),
-      "本文の一行目\n本文の二行目",
-    );
-    assert.equal(mergePdfPages(["\n １ \n本文", "２ページ\n本文\n"]), "\n本文\n本文\n");
-    assert.equal(
-      mergePdfPages(["表紙", "本文\nPage 2 / 3", "本文\nPage 3 / 3"]),
-      "表紙\n本文\n本文",
-    );
+  it("takes out page numbers that count up with the pages at the same edge", () => {
+    assert.deepEqual(mergePdfPages(["本文の一行目\n1", "本文の二行目\n- 2 -"]), {
+      text: "本文の一行目\n本文の二行目",
+      pageNumbers: ["1", "- 2 -"],
+    });
+    assert.equal(merged(["\n １ \n本文", "２ページ\n本文\n"]), "\n本文\n本文\n");
+    assert.equal(merged(["表紙", "本文\nPage 2 / 3", "本文\nPage 3 / 3"]), "表紙\n本文\n本文");
     const front = Array.from({ length: 12 }, () => "表紙");
     const body = Array.from({ length: 13 }, (_, index) => `本文\n${index + 1}`);
-    assert.equal(
-      mergePdfPages([...front, ...body]),
-      [...front, ...body.map(() => "本文")].join("\n"),
+    assert.equal(merged([...front, ...body]), [...front, ...body.map(() => "本文")].join("\n"));
+    assert.deepEqual(taken(["a\n1", "b\n2", "c", "d"]), ["1", "2"]);
+    assert.deepEqual(taken(["a\n11", "b\n12"]), ["11", "12"]);
+  });
+
+  it("leaves numbers that do not fit a page number where they are", () => {
+    assert.deepEqual(taken(["第1条 支払う金額の上限は次のとおりとする。\n10000"]), []);
+    assert.deepEqual(taken(["上限\n10000", "下限\n500"]), []);
+    assert.deepEqual(taken(["1\n本文", "本文\n2"]), []);
+    assert.deepEqual(taken(["a\n1", "b\n3"]), []);
+    assert.deepEqual(taken(["a\n12", "b\n13"]), []);
+    assert.deepEqual(
+      taken(["第1条 年間の上限額（円）\n10000", "第2条 特例の上限額（円）\n10001"]),
+      [],
+    );
+    assert.deepEqual(taken(["2024\n本文", "2025\n本文"]), []);
+    assert.deepEqual(taken(["上\n3/2", "下\n4/2"]), []);
+    assert.deepEqual(taken(["上\n1/2", "下\n2/3"]), []);
+    assert.deepEqual(taken(["上\n1/9007199254740992", "下\n2/9007199254740993"]), []);
+    const id = "10000000000000000";
+    assert.deepEqual(taken([`本文\n${id}`, `本文\n${id}`]), []);
+    assert.deepEqual(taken(["本文\n1", "本文\n2", "本文", "本文", "本文"]), []);
+    assert.deepEqual(taken(["上\n8\n下", "上\n9\n下"]), []);
+  });
+
+  it("takes neither of two series that both count up at one edge", () => {
+    assert.deepEqual(taken(["a\n1/2", "b\n2/2", "c\n3/4", "d\n4/4"]), []);
+    assert.deepEqual(
+      taken(["a\nPage 1 / 4", "b\nPage 2 / 4", "c\nPage 3 / 9", "d\nPage 4 / 9"]),
+      [],
     );
   });
 
-  it("keeps a number at the edge that no other page backs up as a page number", () => {
-    const amount = (value: string): string =>
-      mergePdfPages([`第1条 支払う金額の上限は次のとおりとする。\n${value}`]);
-    assert.notEqual(amount("10000"), amount("20000"));
-    assert.equal(mergePdfPages(["上限\n10000", "下限\n500"]), "上限\n10000\n下限\n500");
-    assert.equal(mergePdfPages(["1\n本文", "本文\n2"]), "1\n本文\n本文\n2");
+  it("needs page numbers on at least half of the pages, not on every page", () => {
+    assert.deepEqual(taken(["本文\n1", "本文", "本文\n3"]), ["1", "3"]);
   });
 
-  it("keeps numbers that count up but cannot be page numbers", () => {
-    const shares = (first: string): string =>
-      mergePdfPages([`第1条 負担割合\n${first}`, "第2条 負担割合\n2/3"]);
-    assert.notEqual(shares("1/2"), shares("1/4"));
-    assert.match(shares("1/2"), /1\/2/);
-    const amounts = ["第1条 年間の上限額（円）\n10000", "第2条 特例の上限額（円）\n10001"];
-    assert.equal(mergePdfPages(amounts), amounts.join("\n"));
-    assert.equal(mergePdfPages(["2024\n本文", "2025\n本文"]), "2024\n本文\n2025\n本文");
-    assert.equal(mergePdfPages(["上\n3/2", "下\n4/2"]), "上\n3/2\n下\n4/2");
-    const id = "10000000000000000";
-    assert.equal(mergePdfPages([`本文\n${id}`, `本文\n${id}`]), `本文\n${id}\n本文\n${id}`);
-  });
-
-  it("needs page numbers on at least half of the pages", () => {
-    assert.equal(mergePdfPages(["本文\n1", "本文", "本文\n3"]), "本文\n本文\n本文");
-    const pages = ["本文\n1", "本文\n2", "本文", "本文", "本文"];
-    assert.equal(mergePdfPages(pages), pages.join("\n"));
-  });
-
-  it("keeps a bare number that is not at the edge of a page, and a page with only text", () => {
-    assert.equal(mergePdfPages(["上\n8\n下", "上\n9\n下"]), "上\n8\n下\n上\n9\n下");
-    assert.equal(mergePdfPages(["8 人以上"]), "8 人以上");
-  });
-
-  it("lets a sentence that crosses a page join again once the page number is gone", () => {
+  it("lets a sentence that crosses a page join again, and keeps the page numbers as the last line", () => {
     // From 標準引越運送約款 (国土交通省告示): the end of page 7 and the start of page 8.
     const pages = [
       "7\n第二十二条 当店は、荷物の受取（荷造りを含む。）から引渡しまでの間にその荷物その他のものが滅失し若しくは損傷し、若しくは",
       "8\nその滅失若しくは損傷の原因が生じ、又は荷物が遅延したときは、これによって生じた損害を賠償する責任を負います。",
     ];
-    const lines = joinWrappedLines(mergePdfPages(pages)).split("\n");
-    assert.equal(lines.length, 1);
+    const lines = read(pages).split("\n");
+    assert.equal(lines.length, 2);
     assert.match(lines[0], /若しくはその滅失/);
     assert.doesNotMatch(lines[0], /[78]/);
+    assert.equal(lines[1], "（ページ番号として読んだ行: 7、8）");
+  });
+});
+
+const digitsOf = (text: string): string => [...text.replace(/[^0-9０-９]/g, "")].sort().join("");
+const GENERATED_NUMBERED_SETS = 2000;
+const EDGE_VALUES = ["1", "2", "3", "- 4 -", "1/3", "2/3", "10000", "Page 2 / 3", "", "本文"];
+
+describe("reading PDF pages with numbers at their edges", () => {
+  it("never loses a digit, so a changed amount still changes what is read", () => {
+    const seed = seedFromEnv();
+    const random = createRandom(seed);
+    const pick = (): string => EDGE_VALUES[Math.floor(random() * EDGE_VALUES.length)];
+    Array.from({ length: GENERATED_NUMBERED_SETS }, () =>
+      Array.from(
+        { length: 1 + Math.floor(random() * 5) },
+        () => `${pick()}\n第1条 上限\n${pick()}`,
+      ),
+    ).forEach((pages) =>
+      assert.equal(
+        digitsOf(read(pages)),
+        digitsOf(pages.join("")),
+        `seed ${seed}: ${JSON.stringify(pages)}`,
+      ),
+    );
+  });
+
+  it("reads a different text when one small amount taken for a page number changes", () => {
+    const pages = (first: string): string[] => [
+      `第1条 上限（人）\n${first}`,
+      "第2条 上限（人）\n2",
+    ];
+    assert.notEqual(read(pages("1")), read(pages("2")));
   });
 });
 

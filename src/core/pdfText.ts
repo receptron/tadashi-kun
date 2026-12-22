@@ -67,28 +67,35 @@ const halfWidthDigits = (digits: string): string =>
     String.fromCharCode(digit.charCodeAt(0) - FULL_WIDTH_OFFSET),
   );
 
-// What counts as a page number is stated as what is allowed, so a number that fits none of it stays
-// as text: an amount or a year at the edge of a page must never be dropped silently.
+// What counts as a page number is stated as what is allowed. A bare 「1」 can be an amount as well,
+// so a line taken as a page number is moved to the end rather than lost (pageNumberNote).
 // How far numbering may run ahead of the pages, for pages cut from a longer PDF; an amount or a year
 // runs far ahead. Unnumbered pages before page 1 (a cover) put it behind, which is always allowed.
 const MAX_PAGE_SHIFT = 10;
 const MIN_WITNESS_PAGES = 2;
 const WITNESS_SHARE = 0.5;
 
-type PageLabel = { value: number; total: number | undefined };
+const canonicalDigits = (digits: string): string =>
+  halfWidthDigits(digits).replace(/^0+(?=\d)/, "");
+const notGreater = (value: string, total: string): boolean =>
+  value.length < total.length || (value.length === total.length && value <= total);
 
+type PageLabel = { value: number; total: string };
+
+// Totals stay digit strings: two long totals that differ must not compare equal.
 const pageLabel = (line: string): PageLabel | undefined => {
   const numbers = PAGE_NUMBER.test(line.trim()) ? (line.match(/[0-9０-９]+/g) ?? []) : [];
-  if (numbers.length === 0) return undefined;
-  const [value, total] = numbers.map((digits) => Number(halfWidthDigits(digits)));
-  return total !== undefined && value > total ? undefined : { value, total };
+  const [value, total] = numbers.map(canonicalDigits);
+  if (value === undefined) return undefined;
+  if (total !== undefined && !notGreater(value, total)) return undefined;
+  return { value: Number(value), total: total ?? "" };
 };
 
-type EdgeNumber = { page: number; line: number; key: string };
+type EdgeNumber = { page: number; line: number; edge: string; key: string };
 
-const edgeKey = (edge: string, label: PageLabel, page: number): string | undefined => {
+const edgeKey = (label: PageLabel, page: number): string | undefined => {
   const offset = label.value - page;
-  return offset - 1 > MAX_PAGE_SHIFT ? undefined : `${edge}:${offset}:${label.total ?? ""}`;
+  return offset - 1 > MAX_PAGE_SHIFT ? undefined : `${offset}:${label.total}`;
 };
 
 const edgeNumbers = (lines: readonly string[], page: number): EdgeNumber[] => {
@@ -99,41 +106,70 @@ const edgeNumbers = (lines: readonly string[], page: number): EdgeNumber[] => {
   ];
   return edges.flatMap(([edge, line]) => {
     const label = line === undefined ? undefined : pageLabel(lines[line] ?? "");
-    const key = label === undefined ? undefined : edgeKey(edge, label, page);
-    return line === undefined || key === undefined ? [] : [{ page, line, key }];
+    const key = label === undefined ? undefined : edgeKey(label, page);
+    return line === undefined || key === undefined
+      ? []
+      : [{ page, line, edge, key: `${edge}:${key}` }];
   });
 };
 
-// Page numbers count up with the pages at one edge, on most pages; two numbers alone that happen to
-// count up are not enough when the document has more pages than that.
-const corroborated = (numbers: readonly EdgeNumber[], pageCount: number): EdgeNumber[] =>
-  numbers.filter((number) => {
-    const witnesses = new Set(
-      numbers.filter((other) => other.key === number.key).map((other) => other.page),
-    );
-    return witnesses.size >= Math.max(MIN_WITNESS_PAGES, WITNESS_SHARE * pageCount);
-  });
+const pagesByKey = (numbers: readonly EdgeNumber[]): Map<string, Set<number>> =>
+  numbers.reduce((pages, number) => {
+    pages.set(number.key, (pages.get(number.key) ?? new Set<number>()).add(number.page));
+    return pages;
+  }, new Map<string, Set<number>>());
 
-const withoutPageNumbers = (pages: readonly string[]): string[] => {
-  const lines = pages.map((page) => page.split("\n"));
-  const dropped = new Set(
-    corroborated(lines.flatMap(edgeNumbers), pages.length).map(
-      (number) => `${number.page}:${number.line}`,
+// Page numbers count up with the pages at one edge, on most pages. Two series that both qualify at
+// one edge mean at least one is text, and nothing tells which, so neither is taken.
+const pageNumberKeys = (numbers: readonly EdgeNumber[], pageCount: number): Set<string> => {
+  const needed = Math.max(MIN_WITNESS_PAGES, WITNESS_SHARE * pageCount);
+  const qualified = [...pagesByKey(numbers)].flatMap(([key, pages]) =>
+    pages.size >= needed ? [key] : [],
+  );
+  const edgeOf = (key: string): string => key.slice(0, key.indexOf(":"));
+  return new Set(
+    qualified.filter(
+      (key) => qualified.filter((other) => edgeOf(other) === edgeOf(key)).length === 1,
     ),
   );
-  return lines.map((page, pageIndex) =>
-    page.filter((_, index) => !dropped.has(`${pageIndex}:${index}`)).join("\n"),
-  );
 };
 
-// The pages as one text, the way the PDF library merges them, less the page numbers: left in,
-// one would join the last sentence of the page before.
-export const mergePdfPages = (pages: readonly string[]): string =>
-  withoutPageNumbers(pages)
+export type MergedPdfPages = { text: string; pageNumbers: string[] };
+
+const separatePageNumbers = (
+  pages: readonly string[],
+): { pages: string[]; pageNumbers: string[] } => {
+  const lines = pages.map((page) => page.split("\n"));
+  const numbers = lines.flatMap(edgeNumbers);
+  const keys = pageNumberKeys(numbers, pages.length);
+  const taken = numbers.filter((number) => keys.has(number.key));
+  const at = new Set(taken.map((number) => `${number.page}:${number.line}`));
+  return {
+    pages: lines.map((page, pageIndex) =>
+      page.filter((_, index) => !at.has(`${pageIndex}:${index}`)).join("\n"),
+    ),
+    pageNumbers: taken.map((number) => (lines[number.page]?.[number.line] ?? "").trim()),
+  };
+};
+
+// The pages as one text, the way the PDF library merges them, with the page numbers taken out:
+// left in, one would join the last sentence of the page before.
+export const mergePdfPages = (pages: readonly string[]): MergedPdfPages => {
+  const separated = separatePageNumbers(pages);
+  const text = separated.pages
     .join("\n")
     .replace(/[^\S\n]+/g, " ")
     .replace(/ ?\n ?/g, "\n")
     .replace(/\n{3,}/g, "\n\n");
+  return { text, pageNumbers: separated.pageNumbers };
+};
+
+// Kept as the last line, so that a number taken for a page number is still read and still counts
+// when the document changes.
+export const withPageNumberNote = (text: string, pageNumbers: readonly string[]): string =>
+  pageNumbers.length === 0
+    ? text
+    : `${text}\n（ページ番号として読んだ行: ${pageNumbers.join("、")}）`;
 
 const looksScanned = (page: PageContent): boolean =>
   page.imageCount > 0 &&
