@@ -510,6 +510,11 @@ describe("reading a PDF with furigana", () => {
     assert.equal(await read(line({})), "第一条 荷物の開梱作業をします。");
   });
 
+  it("keeps the furigana over a base stretched sideways a little", async () => {
+    const [baseLine, ...rest] = line({});
+    assert.match(await read([{ ...baseLine, scale: 100.8 }, ...rest]), /開梱こん/u);
+  });
+
   it("keeps the furigana of a page turned on its side", async () => {
     assert.match(await read(line({}), QUARTER_TURN), /開梱こん/u);
   });

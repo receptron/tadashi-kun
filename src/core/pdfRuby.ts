@@ -40,7 +40,9 @@ const FRAGMENT_MATCH_RATIO = 0.1;
 // found by dividing the run evenly are only right when every character takes a full square.
 const MIN_FULL_WIDTH_ADVANCE = 0.95;
 const UPRIGHT_TRANSFORM_LENGTH = 6;
-const SQUARE_TOLERANCE = 0.01;
+// pdf.js measures gaps in the horizontal scale; any real stretch moves its thresholds, so only
+// rounding noise is allowed.
+const SQUARE_TOLERANCE = 1e-6;
 const KANA_FRAGMENT = /^[\u3041-\u3096\u30a1-\u30fa\u30fc]+$/u;
 // Furigana starts with a kana letter; a lone 「ー」 is not a reading.
 const KANA_READING = /^[\u3041-\u3096\u30a1-\u30fa][\u3041-\u3096\u30a1-\u30fa\u30fc]*$/u;
