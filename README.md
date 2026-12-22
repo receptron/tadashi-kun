@@ -69,7 +69,7 @@ Lean 4 は [elan](https://lean-lang.org/install/) で入れます（Mathlib は�
 | `claude` | Claude Code の `claude -p` | `claude` コマンドが使えること |
 | `openai` | OpenAI API（`openai`。既定のモデルは `gpt-6.3-astra`） | `OPENAI_API_KEY` を設定。互換の接続先を使うときは `OPENAI_BASE_URL` も |
 | `codex` | Codex の `codex exec` | `codex` コマンドが使えること（`codex login` など） |
-| `auto` | Claude を先に探す。`ANTHROPIC_API_KEY` か `ANTHROPIC_AUTH_TOKEN` があれば `api`、なければ `claude`。どちらも無ければ、`OPENAI_API_KEY` があれば `openai`、なければ `codex`（`ant auth login` だけでは `api` を選ばない）。`claude` と `codex` は、このコンピューターのファイルを読める道具として動くので、信頼できない文章では `api` か `openai` を指定する | — |
+| `auto` | Claude を先に探す。`ANTHROPIC_API_KEY` か `ANTHROPIC_AUTH_TOKEN` があれば `api`、なければ `claude`。どちらも無ければ、`OPENAI_API_KEY` があれば `openai`、なければ `codex`（`ant auth login` だけでは `api` を選ばない）。`claude` と `codex` は、このコンピューターのファイルを読める道具として動くので、信頼できない文章では `api` か `openai` を指定する。`claude` か `codex` が自動で選ばれたときは送る前に知らせ、`--yes` のときは止まる（使うなら `--llm claude`／`--llm codex` を明示） | — |
 
 `OPENAI_BASE_URL` で、OpenAI と同じ形で答える別の接続先（手元の言語モデルなど）を指せます。OpenAI の Responses API（`POST /responses`）と、決まった形の答え（JSON スキーマ）に対応している接続先が前提です。互換の接続先での動きは確かめていません。
 
@@ -87,7 +87,7 @@ tadashi-kun rewrite <文章>      答えと矛盾をもとに書き直し案を�
 
   --llm auto|api|claude|openai|codex   --model <名前>   --no-llm
   --lean <パス>   --no-lean   --lean-out <ファイル>（rewrite では使えない）
-  --yes                   質問に最初の候補で答え、確認を「はい」にする（全部やり直すときに捨てる答え・読み方・途中の作業があれば止まる。変わった条文だけを確かめ直すときは止まらず、その行の答えは捨てて新しく作った質問に答える）
+  --yes                   質問に最初の候補で答え、確認を「はい」にする（全部やり直すときに捨てる答え・読み方・途中の作業があれば止まる。変わった条文だけを確かめ直すときは止まらず、その行の答えは捨てて新しく作った質問に答える。`--llm` を付けずに claude か codex が選ばれたときは、条文を送る前に止まる）
 ```
 
 文章を直してから `check` すると、変わった条文だけを確かめ直します（言葉を定める条文を変えたときなどは、全部やり直します）。規程と答えのファイル（`.tadashi.json`）を git で一緒に管理すれば、CI で調べられます。手順とサンプルは [CI で調べる](https://github.com/receptron/tadashi-kun/blob/main/docs/reference.md#ci-で調べる) にあります。

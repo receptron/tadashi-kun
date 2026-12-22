@@ -387,3 +387,44 @@ describe("declining after someone else changed the saved file", () => {
     }
   });
 });
+
+describe("a formula checkpoint with a local agent chosen automatically", () => {
+  it(
+    "is refused with --yes when a section is still to send, and saves nothing",
+    SHEBANG_SKIP,
+    () => {
+      inTempDir((dir) => {
+        const env = envWith(markingClaude(dir));
+        const long = path.join(dir, "long.txt");
+        [["formalize"], ["check", "--no-lean"]].forEach(([command, ...rest]) => {
+          const state = withFormalizing(dir, 1);
+          const before = readFileSync(state, "utf8");
+          const result = runWith(env, "", command, long, "--yes", ...rest);
+          assert.equal(result.status, 2, `${command}: ${result.stderr}`);
+          assert.ok(result.stderr.includes("に条文を渡す前に止めました"), result.stderr);
+          assert.equal(readFileSync(state, "utf8"), before, command);
+          assert.equal(existsSync(calledIn(dir)), false, command);
+        });
+      });
+    },
+  );
+
+  it(
+    "finishes with --yes and a local agent chosen automatically, as nothing is sent",
+    SHEBANG_SKIP,
+    () => {
+      inTempDir((dir) => {
+        withFormalizing(dir, 2);
+        const env = envWith(markingClaude(dir));
+        const long = path.join(dir, "long.txt");
+        const formalized = runWith(env, "", "formalize", long, "--yes");
+        assert.equal(formalized.status, 0, formalized.stderr);
+        withFormalizing(dir, 2);
+        const checked = runWith(env, "", "check", long, "--yes", "--no-lean");
+        assert.ok(!checked.stderr.includes("に条文を渡す前に止めました"), checked.stderr);
+        assert.notEqual(checked.status, 2, checked.stderr);
+        assert.equal(existsSync(calledIn(dir)), false);
+      });
+    },
+  );
+});
