@@ -45,12 +45,18 @@ const queryPairSecrets = (pair: string): string[] => {
 };
 
 // One broken escape makes decodeURIComponent give up on the whole value; URLSearchParams reads the
-// good escapes around it, as a server would, so that reading is taken too. It reads a bare name
-// as an empty value, so an empty value counts as bare here; the written reading keeps "k=".
+// good escapes around it, as a server would, so that reading is taken too. It reads "k" and "k="
+// alike, so each part is read on its own and only one with "=" counts as a pair.
 const searchParamSecrets = (url: URL): string[] =>
-  [...url.searchParams].flatMap(([name, value]) =>
-    decodedPairSecrets(name, value.length > 0 ? value : null),
-  );
+  url.search
+    .slice(1)
+    .split("&")
+    .filter((pair) => pair.length > 0)
+    .flatMap((pair) =>
+      [...new URLSearchParams(pair)].flatMap(([name, value]) =>
+        decodedPairSecrets(name, pair.includes("=") ? value : null),
+      ),
+    );
 
 const writtenQuery = (value: string): string => value.split("#")[0].split("?").slice(1).join("?");
 

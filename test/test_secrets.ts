@@ -117,6 +117,30 @@ describe("secretsIn, a query value holding a broken escape", () => {
     assert.ok(!shown.includes("SECRETVALUE"), shown);
     assert.ok(shown.includes(SECRET_MARK), shown);
   });
+
+  it("hides every pair, value and bare name as a server reads them", () => {
+    const env = {
+      OPENAI_BASE_URL: "https://h.example/v1?k=x%ZZ%41+SECRET&k=y%ZZ%42&%Z%41=2&bare%ZZ%43",
+    };
+    const shown = hideSecrets(
+      "a x%ZZA SECRET b k=y%ZZB c y%ZZB d %ZA=2 e bare%ZZC f",
+      secretsIn(env),
+    );
+    assert.equal(shown, ["a", "b", "c", "d", "e", "f"].join(` ${SECRET_MARK} `));
+  });
+});
+
+describe("secretsIn, a query name written with an empty value", () => {
+  it("hides the pair, and not the name alone", () => {
+    const secrets = secretsIn({ OPENAI_BASE_URL: "https://h.example/v1?format=" });
+    assert.equal(hideSecrets("unknown format in file", secrets), "unknown format in file");
+    assert.equal(hideSecrets("sent format= here", secrets), `sent ${SECRET_MARK} here`);
+  });
+
+  it("hides the pair as a server reads its name", () => {
+    const secrets = secretsIn({ OPENAI_BASE_URL: "https://h.example/v1?%Z%41=" });
+    assert.equal(hideSecrets("got %ZA= here", secrets), `got ${SECRET_MARK} here`);
+  });
 });
 
 describe("secretsIn, keys the SDKs read beside the API keys", () => {
