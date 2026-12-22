@@ -14,6 +14,7 @@ const PROMPT = { system: "指示です", user: "本文です" };
 const callSchema = z.object({
   args: z.array(z.string()),
   cwd: z.string(),
+  schemaInFolder: z.boolean(),
   input: z.string(),
   schema: z.record(z.string(), z.unknown()),
 });
@@ -33,7 +34,8 @@ const fakeCodex = (dir: string, replies: string[], exitCode = 0): string => {
     `const log = ${JSON.stringify(log)};`,
     'const done = fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\\n").filter(Boolean).length : 0;',
     'const schema = JSON.parse(fs.readFileSync(after("--output-schema"), "utf8"));',
-    'fs.appendFileSync(log, JSON.stringify({ args, cwd: process.cwd(), input, schema }) + "\\n");',
+    'const schemaInFolder = fs.existsSync(path.join(after("--cd"), "schema.json"));',
+    'fs.appendFileSync(log, JSON.stringify({ args, cwd: process.cwd(), input, schema, schemaInFolder }) + "\\n");',
     `const replies = ${JSON.stringify(replies)};`,
     'if (done < replies.length) fs.writeFileSync(after("--output-last-message"), replies[done]);',
     'process.stderr.write("codex said no");',
@@ -97,6 +99,7 @@ describe("createCodexGenerator", SHEBANG_SKIP, () => {
       assert.equal(call.args[call.args.indexOf("--model") + 1], "m-2");
       assert.equal(call.args.at(-1), "-");
       const folder = agentFolder(call);
+      assert.ok(call.schemaInFolder, "--cd names the folder holding the schema");
       assert.notEqual(path.resolve(folder), path.resolve(process.cwd()));
       assert.equal(existsSync(folder), false);
       // Started from here, so a relative PATH entry finds the codex a check from here found.
@@ -135,6 +138,27 @@ describe("createCodexGenerator, found through a relative PATH entry", SHEBANG_SK
       0,
       relative,
     );
+  });
+});
+
+describe("createCodexGenerator, with a relative temporary folder", SHEBANG_SKIP, () => {
+  it("gives codex its folder as an absolute path", async () => {
+    const before = process.env.TMPDIR;
+    const base = mkdtempSync(path.join(os.tmpdir(), "tadashi-relative-tmp-"));
+    process.env.TMPDIR = path.relative(process.cwd(), base);
+    try {
+      await withCodex([GOOD], async (dir, run) => {
+        await run();
+        const [call] = callsIn(dir);
+        assert.ok(call);
+        assert.ok(call.schemaInFolder);
+        if (!IS_WINDOWS) assert.ok(path.isAbsolute(agentFolder(call)), agentFolder(call));
+      });
+    } finally {
+      if (before === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = before;
+      rmSync(base, { recursive: true, force: true });
+    }
   });
 });
 

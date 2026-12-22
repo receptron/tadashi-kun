@@ -18,8 +18,6 @@ export const CODEX_ADVICE =
 
 const CODEX_TIMEOUT_MS = 10 * 60 * 1000;
 const IS_WINDOWS = process.platform === "win32";
-// Relative names: the command runs inside the work folder, and with a shell on Windows a path
-// holding a space would split into two arguments.
 const SCHEMA_FILE = "schema.json";
 const ANSWER_FILE = "answer.json";
 
@@ -30,12 +28,13 @@ const codexFailure = (what: string): Error =>
 // cannot change any, though the sandbox still lets it read elsewhere on the computer.
 // On POSIX the folder is given with --cd rather than as the working folder, so codex is found from
 // here, where doctor and --llm auto looked for it: a relative PATH entry would find another from
-// that folder. Windows runs it through cmd, which does not quote arguments, so the folder there
-// stays the working folder and the paths stay short and relative.
+// that folder. Resolved, as a relative TMPDIR gives a relative folder, which could read as an
+// option. Windows runs it through cmd, which does not quote arguments, so the folder there stays
+// the working folder and the paths stay short and relative.
 type CodexPlace = { cwd: string | undefined; root: string };
 
 const placeFor = (folder: string): CodexPlace =>
-  IS_WINDOWS ? { cwd: folder, root: "." } : { cwd: undefined, root: folder };
+  IS_WINDOWS ? { cwd: folder, root: "." } : { cwd: undefined, root: path.resolve(folder) };
 
 const codexArgs = ({ root }: CodexPlace, model: string | null): string[] => [
   "exec",
