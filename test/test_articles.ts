@@ -78,3 +78,30 @@ describe("splitSentences", () => {
     assert.deepEqual(splitSentences(""), []);
   });
 });
+
+describe("statute paragraph and item numbers", () => {
+  it("reads a statute's paragraph and item numbers followed by a space", () => {
+    const text =
+      "第1条 届け出る。\n２ 前項の届出は書面で行う。\n一 出張の目的\n二十一　出張の期間\n3 前項に該当する者";
+    assert.deepEqual(splitArticles(text), [
+      { label: "第1条", text: "届け出る。" },
+      {
+        label: "２（2行目）",
+        text: "前項の届出は書面で行う。",
+        line: "２ 前項の届出は書面で行う。",
+      },
+      { label: "一（3行目）", text: "出張の目的", line: "一 出張の目的" },
+      { label: "二十一（4行目）", text: "出張の期間", line: "二十一　出張の期間" },
+      { label: "3（5行目）", text: "前項に該当する者", line: "3 前項に該当する者" },
+    ]);
+  });
+
+  it("does not read a quantity, a long number or a numeral without a space as an item", () => {
+    assert.deepEqual(
+      splitArticles(
+        "1 月 1 日から施行する。\n3 名以上で行う。\n100 円を払う。\n一部を改める。\n2\n二十二万円\n10 ％を引く。",
+      ).map((article) => article.label),
+      ["1行目", "2行目", "3行目", "4行目", "5行目", "6行目", "7行目"],
+    );
+  });
+});

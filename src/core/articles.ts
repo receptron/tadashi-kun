@@ -11,6 +11,14 @@ const LINE_LABEL = /^[0-9]+行目$/;
 const ITEM_HEAD =
   /^((?:[0-9０-９]+(?:[.．](?![0-9０-９])|[)）])|[(（][0-9０-９]+[)）]|[\u2460-\u2473]))[\s\u3000]*(.+)$/;
 
+// 「２ 前項の…」「一 目的」, the way statutes number paragraphs and items; the space is required, and
+// a unit right after it (「1 月 1 日から」「3 名以上」) means the number is a quantity, not an item.
+const SPACED_ITEM_HEAD =
+  /^([0-9０-９]{1,2}|[一二三四五六七八九十]{1,3})[\s\u3000]+(?![日月年時分秒週名人円件回歳割倍個条項号行箇%％])(\S.*)$/;
+
+const itemHead = (text: string): RegExpExecArray | null =>
+  ITEM_HEAD.exec(text) ?? SPACED_ITEM_HEAD.exec(text);
+
 const byArticleNumber = (line: string, index: number): Article => {
   const match = ARTICLE_HEAD.exec(line);
   return match
@@ -28,7 +36,7 @@ export const splitArticleLines = (text: string): Article[] =>
 
 // Item numbers repeat from section to section, so the line keeps the label unique.
 const withItemNumber = (article: Article): Article => {
-  const match = LINE_LABEL.test(article.label) ? ITEM_HEAD.exec(article.text) : null;
+  const match = LINE_LABEL.test(article.label) ? itemHead(article.text) : null;
   return match
     ? { label: `${match[1]}（${article.label}）`, text: match[2], line: article.text }
     : article;
