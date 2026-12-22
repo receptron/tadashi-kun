@@ -24,6 +24,9 @@ const RUBY_RISE_MAX = 1.1;
 const CENTRE_TOLERANCE = 0.25;
 // Positions are in points; two runs this close share a line or an edge.
 const POSITION_TOLERANCE = 1;
+// Kana in a proportional font, and squeezed text, advance less than the text is tall; positions
+// found by dividing the run evenly are only right when every character takes a full square.
+const MIN_FULL_WIDTH_ADVANCE = 0.95;
 const UPRIGHT_TRANSFORM_LENGTH = 6;
 const KANA_FRAGMENT = /^[\u3041-\u3096\u30a1-\u30fa\u30fc]+$/u;
 // Furigana starts with a kana letter; a lone 「ー」 is not a reading.
@@ -56,6 +59,14 @@ const overBase = (run: PdfTextRun, base: PdfTextRun): boolean => {
   return middle >= base.x && middle <= base.x + base.width;
 };
 
+const charactersOverBase = (run: PdfTextRun, base: PdfTextRun): boolean => {
+  const count = Array.from(run.str).length;
+  const advance = run.width / count;
+  return Array.from({ length: count }, (_, at) => run.x + (at + 0.5) * advance).every(
+    (middle) => middle >= base.x && middle <= base.x + base.width,
+  );
+};
+
 // Fragments of one reading share a baseline, follow each other to the right, and each sits over
 // the base, so a mark beside the base is not carried along by a reading next to it.
 const continuesReading = (run: PdfTextRun, last: PdfTextRun, base: PdfTextRun): boolean =>
@@ -73,6 +84,8 @@ const readsBase = (readings: readonly PdfTextRun[], base: PdfTextRun): boolean =
   if (first === undefined || last === undefined || base.width <= 0) return false;
   if (!FULL_WIDTH_TEXT.test(base.str)) return false;
   const step = base.width / characters.length;
+  if (step < MIN_FULL_WIDTH_ADVANCE * base.height) return false;
+  if (!readings.every((run) => charactersOverBase(run, base))) return false;
   const left = first.x;
   const right = last.x + last.width;
   const covered = characters.flatMap((character, at) => {

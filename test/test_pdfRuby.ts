@@ -159,43 +159,52 @@ describe("pageTextWithoutRuby drops furigana", () => {
   });
 });
 
+const keptCases: [string, Partial<PdfTextRun>, PdfTextRun?][] = [
+  ["text as large as the line", { height: BODY, width: BODY * 2, x: 106 }],
+  ["text not much smaller than the line", { height: 10, width: 20, x: 108 }],
+  ["small kana running past the run's right end", { str: "こんぽうさぎ", x: 100, width: 36 }],
+  ["small kana running past the run's left end", { str: "こんぽうさぎ", x: 88, width: 36 }],
+  ["small text that is not kana", { str: "注一" }],
+  ["kana mixed with other characters", { str: "こん1" }],
+  ["a lone prolonged sound mark", { str: "ー", width: RUBY }],
+  ["a raised mark beside the text", { str: "ア", x: 123, y: 501, width: RUBY }],
+  ["a mark rising a little", { str: "ア", x: 110, y: 501, width: RUBY }],
+  ["a raised mark over the text", { str: "ア", x: 115, y: 507, width: RUBY }],
+  ["small words in the row above", { str: "ただし", x: 103, y: 516, width: RUBY * 3 }],
+  ["small kana below the line", { y: 495 }],
+  ["small kana far above the line", { y: 530 }],
+  ["small kana off the middle of the characters", { x: 116 }],
+  ["small kana reaching well past the run", { str: "ただし", x: 123, width: RUBY * 3 }],
+  ["small kana before the run", { x: 80 }],
+  ["small kana with no width", { width: 0, x: 118 }],
+  ["small kana with no size", { height: 0 }],
+  ["small kana that is not upright", { upright: false }],
+  ["small kana over an upright-less base", {}, { ...base, upright: false }],
+  ["small kana over a run with no width", { x: 94 }, { ...base, width: 0 }],
+  [
+    "a reading far wider than its character",
+    { str: "こんぽうさぎょう", x: 82, width: 48 },
+    run("承", 100, 500),
+  ],
+  ["small kana over kana", {}, run("あい", 100, 500)],
+  ["small kana over a run with half-width characters", {}, run("1条かな", 100, 500)],
+  ["a mark in the same run as a reading, past the base's right end", { str: "こんア", width: 18 }],
+  ["a mark in the same run as a reading, before the base", { str: "アこん", x: 94, width: 18 }],
+  [
+    "a mark over kana in proportional text",
+    { str: "ア", x: 137, width: RUBY },
+    { ...run("手数料の額にかかわらず", 100, 500), width: 100.5 },
+  ],
+  ["a reading over squeezed text", { x: 106, width: 6 }, { ...base, width: 12 }],
+  [
+    "a mark over a run with half-width katakana",
+    { str: "ア", x: 136, width: RUBY },
+    { ...run("ﾚﾝﾀﾙ料のみ", 100, 500), width: 60 },
+  ],
+];
+
 describe("pageTextWithoutRuby keeps text that is not furigana", () => {
-  const kept: [string, Partial<PdfTextRun>, PdfTextRun?][] = [
-    ["text as large as the line", { height: BODY, width: BODY * 2, x: 106 }],
-    ["text not much smaller than the line", { height: 10, width: 20, x: 108 }],
-    ["small kana running past the run's right end", { str: "こんぽうさぎ", x: 100, width: 36 }],
-    ["small kana running past the run's left end", { str: "こんぽうさぎ", x: 88, width: 36 }],
-    ["small text that is not kana", { str: "注一" }],
-    ["kana mixed with other characters", { str: "こん1" }],
-    ["a lone prolonged sound mark", { str: "ー", width: RUBY }],
-    ["a raised mark beside the text", { str: "ア", x: 123, y: 501, width: RUBY }],
-    ["a mark rising a little", { str: "ア", x: 110, y: 501, width: RUBY }],
-    ["a raised mark over the text", { str: "ア", x: 115, y: 507, width: RUBY }],
-    ["small words in the row above", { str: "ただし", x: 103, y: 516, width: RUBY * 3 }],
-    ["small kana below the line", { y: 495 }],
-    ["small kana far above the line", { y: 530 }],
-    ["small kana off the middle of the characters", { x: 116 }],
-    ["small kana reaching well past the run", { str: "ただし", x: 123, width: RUBY * 3 }],
-    ["small kana before the run", { x: 80 }],
-    ["small kana with no width", { width: 0, x: 118 }],
-    ["small kana with no size", { height: 0 }],
-    ["small kana that is not upright", { upright: false }],
-    ["small kana over an upright-less base", {}, { ...base, upright: false }],
-    ["small kana over a run with no width", { x: 94 }, { ...base, width: 0 }],
-    [
-      "a reading far wider than its character",
-      { str: "こんぽうさぎょう", x: 82, width: 48 },
-      run("承", 100, 500),
-    ],
-    ["small kana over kana", {}, run("あい", 100, 500)],
-    ["small kana over a run with half-width characters", {}, run("1条かな", 100, 500)],
-    [
-      "a mark over a run with half-width katakana",
-      { str: "ア", x: 136, width: RUBY },
-      { ...run("ﾚﾝﾀﾙ料のみ", 100, 500), width: 60 },
-    ],
-  ];
-  kept.forEach(([name, change, first]) => {
+  keptCases.forEach(([name, change, first]) => {
     it(`keeps ${name}`, () => {
       const runs = page(change, restOfLine, first);
       assert.equal(pageTextWithoutRuby(runs), joinedAsUnpdf(runs));
