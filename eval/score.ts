@@ -16,7 +16,9 @@ export const expectationSchema = z
 
 export type Expectation = z.infer<typeof expectationSchema>;
 
-export const VERDICTS = ["当たり", "見逃し", "別の矛盾", "誤検出"] as const;
+// A conflict can also surface as a question naming its lines; with --yes the first answer may
+// settle it, so the formulas then hold no conflict. That counts, but apart from a conflict found.
+export const VERDICTS = ["当たり", "質問で当たり", "見逃し", "別の矛盾", "誤検出"] as const;
 export type Verdict = (typeof VERDICTS)[number];
 
 // The lines one conflict involves: the article of every rule it names.
@@ -31,13 +33,24 @@ export const conflictLines = (formalization: Formalization, analysis: Analysis):
 const covers = (found: readonly string[], expected: readonly string[]): boolean =>
   expected.every((line) => found.includes(line));
 
-export const verdictFor = (expectation: Expectation, found: readonly string[][]): Verdict => {
+export const verdictFor = (
+  expectation: Expectation,
+  found: readonly string[][],
+  asked: readonly string[][],
+): Verdict => {
   if (!expectation.conflict) return found.length === 0 ? "当たり" : "誤検出";
-  if (found.length === 0) return "見逃し";
-  return found.some((lines) => covers(lines, expectation.lines)) ? "当たり" : "別の矛盾";
+  if (found.some((lines) => covers(lines, expectation.lines))) return "当たり";
+  if (asked.some((lines) => covers(lines, expectation.lines))) return "質問で当たり";
+  return found.length === 0 ? "見逃し" : "別の矛盾";
 };
 
-const NONE: Record<Verdict, number> = { 当たり: 0, 見逃し: 0, 別の矛盾: 0, 誤検出: 0 };
+const NONE: Record<Verdict, number> = {
+  当たり: 0,
+  質問で当たり: 0,
+  見逃し: 0,
+  別の矛盾: 0,
+  誤検出: 0,
+};
 
 export const tally = (verdicts: readonly Verdict[]): Record<Verdict, number> =>
   verdicts.reduce((counts, verdict) => ({ ...counts, [verdict]: counts[verdict] + 1 }), NONE);

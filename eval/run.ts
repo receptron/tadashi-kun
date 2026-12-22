@@ -90,7 +90,8 @@ const scoreState = (item: Case, run: number, stateFile: string): Outcome => {
   const state = stateSchema.parse(JSON.parse(readFileSync(stateFile, "utf8")));
   if (state.formalization === null) return failed(item.name, run, "論理式が保存されていません");
   const found = conflictLines(state.formalization, analyze(state.formalization));
-  const verdict = verdictFor(item.expectation, found);
+  const asked = state.answers.map((answer) => answer.articles);
+  const verdict = verdictFor(item.expectation, found, asked);
   return {
     name: item.name,
     run,

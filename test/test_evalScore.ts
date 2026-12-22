@@ -13,30 +13,38 @@ const clean = { conflict: false, lines: [] };
 
 describe("verdictFor", () => {
   it("counts a conflict holding every expected line as found", () => {
-    assert.equal(verdictFor(conflict, [["第2条", "第4条", "第5条"]]), "当たり");
-    assert.equal(verdictFor(conflict, [["第1条"], ["第5条", "第4条"]]), "当たり");
+    assert.equal(verdictFor(conflict, [["第2条", "第4条", "第5条"]], []), "当たり");
+    assert.equal(verdictFor(conflict, [["第1条"], ["第5条", "第4条"]], []), "当たり");
+    assert.equal(verdictFor(conflict, [["第4条", "第5条"]], [["第4条", "第5条"]]), "当たり");
+  });
+
+  it("counts a question naming every expected line, when no conflict holds them", () => {
+    assert.equal(verdictFor(conflict, [], [["第1条"], ["第5条", "第4条"]]), "質問で当たり");
+    assert.equal(verdictFor(conflict, [["第1条"]], [["第4条", "第5条"]]), "質問で当たり");
+    assert.equal(verdictFor(conflict, [], [["第4条"], ["第5条"]]), "見逃し");
   });
 
   it("tells a missed conflict from a different one", () => {
-    assert.equal(verdictFor(conflict, []), "見逃し");
-    assert.equal(verdictFor(conflict, [["第4条"], ["第5条"]]), "別の矛盾");
+    assert.equal(verdictFor(conflict, [], []), "見逃し");
+    assert.equal(verdictFor(conflict, [["第4条"], ["第5条"]], []), "別の矛盾");
   });
 
-  it("counts any conflict in a clean document as a false alarm", () => {
-    assert.equal(verdictFor(clean, []), "当たり");
-    assert.equal(verdictFor(clean, [["第1条"]]), "誤検出");
+  it("counts any conflict in a clean document as a false alarm, whatever was asked", () => {
+    assert.equal(verdictFor(clean, [], [["第4条", "第5条"]]), "当たり");
+    assert.equal(verdictFor(clean, [["第1条"]], []), "誤検出");
   });
 });
 
 describe("tally", () => {
   it("counts every verdict, including those that never came up", () => {
-    assert.deepEqual(tally(["当たり", "見逃し", "当たり"]), {
+    assert.deepEqual(tally(["当たり", "見逃し", "当たり", "質問で当たり"]), {
       当たり: 2,
+      質問で当たり: 1,
       見逃し: 1,
       別の矛盾: 0,
       誤検出: 0,
     });
-    assert.deepEqual(tally([]), { 当たり: 0, 見逃し: 0, 別の矛盾: 0, 誤検出: 0 });
+    assert.deepEqual(tally([]), { 当たり: 0, 質問で当たり: 0, 見逃し: 0, 別の矛盾: 0, 誤検出: 0 });
   });
 });
 
