@@ -49,6 +49,11 @@ const droppedCases: [string, PdfTextRun[], string][] = [
   ["and joins the line it split", page({}, restOfLine), "開梱作業"],
   ["and keeps one break before a new line", page({}, nextLine), "開梱\n次の行"],
   ["written in katakana", page({ str: "コン" }, restOfLine), "開梱作業"],
+  [
+    "spaced a little wider than tall, as in the public PDF",
+    page({ width: 12.48 }, restOfLine),
+    "開梱作業",
+  ],
   ["at the end of the page, keeping its break", page({ hasEOL: true }, []), "開梱\n"],
   [
     "whose own break is all that splits two lines",
@@ -318,6 +323,15 @@ describe("pageTextWithoutRuby keeps marks that are not part of one reading", () 
 describe("pageTextWithoutRuby keeps readings whose fragments disagree", () => {
   it("keeps a raised mark pdf.js put on the base's line, which it never does for furigana", () => {
     const runs = [{ ...run("荷物梱", 100, 150), width: 36 }, run("ア", 127, 161, RUBY)];
+    assert.equal(pageTextWithoutRuby(runs), joinedAsUnpdf(runs));
+  });
+
+  it("keeps small kana whose run goes on in larger text, as its advance shows", () => {
+    const runs = [
+      { ...run("手数料", 100, 150), width: 36 },
+      lineBreak(103, 163),
+      { ...run("ただし", 103, 163, RUBY), width: 30 },
+    ];
     assert.equal(pageTextWithoutRuby(runs), joinedAsUnpdf(runs));
   });
 

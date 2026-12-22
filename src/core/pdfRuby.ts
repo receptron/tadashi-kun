@@ -39,6 +39,10 @@ const FRAGMENT_MATCH_RATIO = 0.1;
 // Kana in a proportional font, and squeezed text, advance less than the text is tall; positions
 // found by dividing the run evenly are only right when every character takes a full square.
 const MIN_FULL_WIDTH_ADVANCE = 0.95;
+// A run's height is that of its first character; pdf.js keeps one run across a later change of
+// text matrix, so a run that advances much more than it is tall holds larger text. Real readings
+// advance about their height.
+const MAX_READING_ADVANCE = 1.25;
 const UPRIGHT_TRANSFORM_LENGTH = 6;
 // pdf.js measures gaps in the horizontal scale; any real stretch moves its thresholds, so only
 // rounding noise is allowed.
@@ -67,6 +71,7 @@ const fragmentOf = (run: PdfTextRun, base: PdfTextRun): boolean => {
     KANA_FRAGMENT.test(run.str) &&
     run.width > 0 &&
     run.height > 0 &&
+    run.width <= MAX_READING_ADVANCE * run.height * Array.from(run.str).length &&
     run.height <= RUBY_SIZE_RATIO * base.height &&
     rise >= RUBY_RISE_MIN * base.height &&
     rise <= RUBY_RISE_MAX * base.height
