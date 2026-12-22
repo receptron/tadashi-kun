@@ -29,7 +29,7 @@ pdf.js が返す文字の塊（大きさと位置つき）を見ると、ふり�
 
 - `src/core/pdfRuby.ts`: 文字の塊の並びからページの文字を作る純粋な関数と、横書きかを決める関数。塊の並びを一度ずつ見るだけにする。読みが無ければ unpdf の `extractText` と同じつなぎ方。
 - `src/core/pdfText.ts`: スキャンかどうかを、読んだ文字と、ふりがなを除いた文字の両方で確かめる。
-- `src/node/readDocument.ts`: ページを一つずつ `getTextContent` で読み、向き・変換行列・ページの回転から横書きかを決め、位置と大きさをページの /UserUnit でポイントに直して、上の関数を通す。
+- `src/node/readDocument.ts`: ページを一つずつ `getTextContent` で読み、向き・変換行列・ページの回転から横書きかを決め、位置と大きさはページの単位のまま、/UserUnit とともに、上の関数を通す。
 
 ## 確かめたこと
 
