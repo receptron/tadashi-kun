@@ -143,6 +143,18 @@ describe("secretsIn, a query name written with an empty value", () => {
   });
 });
 
+describe("secretsIn, a query name starting with a question mark", () => {
+  it("hides the name as a server reads it", () => {
+    const secrets = secretsIn({ OPENAI_BASE_URL: "https://h.example/?a&?%Z%41" });
+    assert.equal(hideSecrets("echo ?%ZA here", secrets), `echo ${SECRET_MARK} here`);
+  });
+
+  it("does not hide an equals sign alone", () => {
+    const secrets = secretsIn({ OPENAI_BASE_URL: "https://h.example/??=" });
+    assert.equal(hideSecrets("set x=3 here", secrets), "set x=3 here");
+  });
+});
+
 describe("secretsIn, keys the SDKs read beside the API keys", () => {
   it("takes the admin key and both webhook secrets", () => {
     const env = {
