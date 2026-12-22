@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -294,6 +294,39 @@ describe("stopRunningCommands", () => {
         },
       ),
   );
+});
+
+// A command that notes the request to stop and keeps running, so only a kill ends it.
+const stubbornRoot = (pidFile: string, asked: string): string =>
+  [
+    `process.on("SIGTERM",()=>require("fs").writeFileSync(${JSON.stringify(asked)},""));`,
+    `require("fs").writeFileSync(${JSON.stringify(pidFile)},String(process.pid));`,
+    `setTimeout(()=>{},${LONG_MS});`,
+  ].join("");
+
+const POSIX_ONLY = {
+  skip: process.platform === "win32" ? "Windows stops a tree at once, without asking" : false,
+  timeout: GIVE_UP_LIMIT_MS,
+};
+
+describe("runCommand, when the command ignores a request to stop", () => {
+  it("asks it first, then kills it after one grace period", POSIX_ONLY, async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "tadashi-run-"));
+    const pidFile = path.join(dir, "root");
+    const asked = path.join(dir, "asked");
+    const gone = { confirmed: false };
+    try {
+      const took = await elapsedMs(() => timesOut(stubbornRoot(pidFile, asked)));
+      assert.ok(existsSync(asked), "it was killed without being asked");
+      assert.ok(took >= STARTUP_MS + KILL_GRACE_MS - CLOCK_SLACK_MS, `killed after ${took} ms`);
+      assert.ok(took < GIVE_UP_AFTER_MS, `took ${took} ms: it was never killed`);
+      await waitUntilGone(recordedPid(pidFile) ?? assert.fail("the command did not start"));
+      gone.confirmed = true;
+    } finally {
+      if (!gone.confirmed) killRecorded(pidFile);
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("runCommand, through a shell", () => {
