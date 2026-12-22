@@ -128,6 +128,8 @@ yarn format && yarn lint && yarn typecheck && yarn build && yarn test
 
 テストは言語モデルを呼びません（偽の応答を使います）。Lean が入っていれば生成した証明を実際に検査し、なければその部分を飛ばします。乱数で作る規則の試験は種を表示するので、`TADASHI_TEST_SEED=<種> yarn test` で再現できます。
 
+矛盾を見つける力は `yarn eval` で測ります。`eval/cases/` の正解付きの例を、言語モデルを使って `check --yes --no-lean` で一つずつ調べ、例ごとに「当たり・見逃し・別の矛盾・誤検出」と合計を出します。`--llm`・`--model` は `check` と同じで、`--runs <回数>` で同じ例を何回か通し、`--out <ファイル>` で結果を JSON に書きます。例の名前を並べると、その例だけを調べます。言語モデルを使うので CI では走らせません。例の出典と足し方は `eval/SOURCES.md` にあります。
+
 ## ライセンス
 
 MIT

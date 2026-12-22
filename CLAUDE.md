@@ -17,6 +17,7 @@ yarn format && yarn lint && yarn typecheck && yarn build && yarn test
 - 言語モデルは呼ばない（偽の応答を使う）。API キーなしで通ること。
 - Lean があれば生成した証明を本当に検査し、なければ飛ばす。手元で Lean の検査まで通したいときは `~/.elan/bin/lean` か `TADASHI_LEAN` を用意する。
 - 乱数の試験は種を表示する。`TADASHI_TEST_SEED=<種> yarn test` で再現できる。
+- `yarn eval` は本物の言語モデルで `eval/cases/` の例を調べ、正解と比べる（CI では走らせない）。読み取りや質問・式の作り方を変えたら、前後で走らせて比べる。
 
 ## 層の分け方
 
