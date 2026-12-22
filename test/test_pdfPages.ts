@@ -49,7 +49,9 @@ describe("mergePdfPages", () => {
       ),
     );
   });
+});
 
+describe("mergePdfPages, deciding which edge numbers are page numbers", () => {
   it("drops page numbers that count up with the pages at the same edge", () => {
     assert.equal(
       mergePdfPages(["本文の一行目\n1", "本文の二行目\n- 2 -"]),
@@ -60,6 +62,12 @@ describe("mergePdfPages", () => {
       mergePdfPages(["表紙", "本文\nPage 2 / 3", "本文\nPage 3 / 3"]),
       "表紙\n本文\n本文",
     );
+    const front = Array.from({ length: 12 }, () => "表紙");
+    const body = Array.from({ length: 13 }, (_, index) => `本文\n${index + 1}`);
+    assert.equal(
+      mergePdfPages([...front, ...body]),
+      [...front, ...body.map(() => "本文")].join("\n"),
+    );
   });
 
   it("keeps a number at the edge that no other page backs up as a page number", () => {
@@ -68,6 +76,25 @@ describe("mergePdfPages", () => {
     assert.notEqual(amount("10000"), amount("20000"));
     assert.equal(mergePdfPages(["上限\n10000", "下限\n500"]), "上限\n10000\n下限\n500");
     assert.equal(mergePdfPages(["1\n本文", "本文\n2"]), "1\n本文\n本文\n2");
+  });
+
+  it("keeps numbers that count up but cannot be page numbers", () => {
+    const shares = (first: string): string =>
+      mergePdfPages([`第1条 負担割合\n${first}`, "第2条 負担割合\n2/3"]);
+    assert.notEqual(shares("1/2"), shares("1/4"));
+    assert.match(shares("1/2"), /1\/2/);
+    const amounts = ["第1条 年間の上限額（円）\n10000", "第2条 特例の上限額（円）\n10001"];
+    assert.equal(mergePdfPages(amounts), amounts.join("\n"));
+    assert.equal(mergePdfPages(["2024\n本文", "2025\n本文"]), "2024\n本文\n2025\n本文");
+    assert.equal(mergePdfPages(["上\n3/2", "下\n4/2"]), "上\n3/2\n下\n4/2");
+    const id = "10000000000000000";
+    assert.equal(mergePdfPages([`本文\n${id}`, `本文\n${id}`]), `本文\n${id}\n本文\n${id}`);
+  });
+
+  it("needs page numbers on at least half of the pages", () => {
+    assert.equal(mergePdfPages(["本文\n1", "本文", "本文\n3"]), "本文\n本文\n本文");
+    const pages = ["本文\n1", "本文\n2", "本文", "本文", "本文"];
+    assert.equal(mergePdfPages(pages), pages.join("\n"));
   });
 
   it("keeps a bare number that is not at the edge of a page, and a page with only text", () => {
@@ -92,8 +119,8 @@ describe("joinWrappedLines with the numbers of a law", () => {
   const long = "三 ストライキ若しくはサボタージュ、社会的騒擾その他の事変又は強盗";
 
   it("starts a new line at an item numbered with a kanji numeral and a space", () => {
-    ["四 不可抗力による火災", "十二\u3000その他の事由", "百一 その他"].forEach((next) =>
-      assert.deepEqual(joinWrappedLines(`${long}\n${next}`).split("\n"), [long, next]),
+    ["四 不可抗力による火災", "十二\u3000その他の事由", "百一 その他", "千一\u3000その他"].forEach(
+      (next) => assert.deepEqual(joinWrappedLines(`${long}\n${next}`).split("\n"), [long, next]),
     );
   });
 
@@ -102,6 +129,11 @@ describe("joinWrappedLines with the numbers of a law", () => {
     assert.deepEqual(joinWrappedLines(`${long}\n${next}`).split("\n"), [long, next]);
     const labels = splitArticles(joinWrappedLines(`第1条 ${long}\n${next}`)).map((a) => a.label);
     assert.equal(labels.length, 2);
+  });
+
+  it("starts a new line at a paragraph numbered with several full-width digits", () => {
+    const next = "１２ 前項の規定は適用しません。";
+    assert.deepEqual(joinWrappedLines(`${long}\n${next}`).split("\n"), [long, next]);
   });
 
   it("still joins a wrapped line that only begins with a number or a kanji numeral", () => {

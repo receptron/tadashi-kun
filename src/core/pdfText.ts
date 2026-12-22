@@ -67,12 +67,29 @@ const halfWidthDigits = (digits: string): string =>
     String.fromCharCode(digit.charCodeAt(0) - FULL_WIDTH_OFFSET),
   );
 
-const pageNumberValue = (line: string): number | undefined => {
-  const digits = PAGE_NUMBER.test(line.trim()) ? /[0-9０-９]+/.exec(line)?.[0] : undefined;
-  return digits === undefined ? undefined : Number(halfWidthDigits(digits));
+// What counts as a page number is stated as what is allowed, so a number that fits none of it stays
+// as text: an amount or a year at the edge of a page must never be dropped silently.
+// How far numbering may run ahead of the pages, for pages cut from a longer PDF; an amount or a year
+// runs far ahead. Unnumbered pages before page 1 (a cover) put it behind, which is always allowed.
+const MAX_PAGE_SHIFT = 10;
+const MIN_WITNESS_PAGES = 2;
+const WITNESS_SHARE = 0.5;
+
+type PageLabel = { value: number; total: number | undefined };
+
+const pageLabel = (line: string): PageLabel | undefined => {
+  const numbers = PAGE_NUMBER.test(line.trim()) ? (line.match(/[0-9０-９]+/g) ?? []) : [];
+  if (numbers.length === 0) return undefined;
+  const [value, total] = numbers.map((digits) => Number(halfWidthDigits(digits)));
+  return total !== undefined && value > total ? undefined : { value, total };
 };
 
 type EdgeNumber = { page: number; line: number; key: string };
+
+const edgeKey = (edge: string, label: PageLabel, page: number): string | undefined => {
+  const offset = label.value - page;
+  return offset - 1 > MAX_PAGE_SHIFT ? undefined : `${edge}:${offset}:${label.total ?? ""}`;
+};
 
 const edgeNumbers = (lines: readonly string[], page: number): EdgeNumber[] => {
   const filled = lines.flatMap((line, index) => (line.trim().length > 0 ? [index] : []));
@@ -81,24 +98,28 @@ const edgeNumbers = (lines: readonly string[], page: number): EdgeNumber[] => {
     ["bottom", filled.at(-1)],
   ];
   return edges.flatMap(([edge, line]) => {
-    const value = line === undefined ? undefined : pageNumberValue(lines[line] ?? "");
-    return line === undefined || value === undefined
-      ? []
-      : [{ page, line, key: `${edge}:${value - page}` }];
+    const label = line === undefined ? undefined : pageLabel(lines[line] ?? "");
+    const key = label === undefined ? undefined : edgeKey(edge, label, page);
+    return line === undefined || key === undefined ? [] : [{ page, line, key }];
   });
 };
 
-// A bare number at the top or bottom of one page may be an amount; it is a page number only when
-// another page has one at the same edge that counts up with the pages.
-const corroborated = (numbers: readonly EdgeNumber[]): EdgeNumber[] =>
-  numbers.filter((number) =>
-    numbers.some((other) => other.key === number.key && other.page !== number.page),
-  );
+// Page numbers count up with the pages at one edge, on most pages; two numbers alone that happen to
+// count up are not enough when the document has more pages than that.
+const corroborated = (numbers: readonly EdgeNumber[], pageCount: number): EdgeNumber[] =>
+  numbers.filter((number) => {
+    const witnesses = new Set(
+      numbers.filter((other) => other.key === number.key).map((other) => other.page),
+    );
+    return witnesses.size >= Math.max(MIN_WITNESS_PAGES, WITNESS_SHARE * pageCount);
+  });
 
 const withoutPageNumbers = (pages: readonly string[]): string[] => {
   const lines = pages.map((page) => page.split("\n"));
   const dropped = new Set(
-    corroborated(lines.flatMap(edgeNumbers)).map((number) => `${number.page}:${number.line}`),
+    corroborated(lines.flatMap(edgeNumbers), pages.length).map(
+      (number) => `${number.page}:${number.line}`,
+    ),
   );
   return lines.map((page, pageIndex) =>
     page.filter((_, index) => !dropped.has(`${pageIndex}:${index}`)).join("\n"),
