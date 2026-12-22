@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } 
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { spawnSync } from "node:child_process";
+import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { commandFailureText } from "../src/core/commandFailure.js";
 import {
@@ -456,49 +456,68 @@ describe("afterTimeout, when it acts", () => {
 
 // A program found through a relative PATH entry, started from another folder: the check that
 // found it ran here, so the run must find the same one.
-const withRelativeBin = (body: (work: string, other: string) => void): void => {
+const withRelativeBin = (workName: string, body: (work: string, other: string) => void): void => {
   const root = mkdtempSync(path.join(os.tmpdir(), "tadashi-path-"));
   try {
-    const work = path.join(root, "work");
+    const work = path.join(root, workName);
     const other = path.join(root, "other");
     mkdirSync(path.join(work, "bin"), { recursive: true });
-    mkdirSync(other);
-    const program = path.join(work, "bin", "relative-program");
-    writeFileSync(program, "#!/bin/sh\necho found-here\n");
-    chmodSync(program, 0o755);
+    mkdirSync(path.join(other, "bin"), { recursive: true });
+    // The same name in the other folder's bin, which a search from there would find instead.
+    [
+      [work, "found-here"],
+      [other, "found-there"],
+    ].forEach(([folder, said]) => {
+      const program = path.join(folder, "bin", "relative-program");
+      writeFileSync(program, `#!/bin/sh\necho ${said}\n`);
+      chmodSync(program, 0o755);
+    });
     body(work, other);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
 };
 
+// Runs relative-program from work, with PATH naming work's bin, in the folder other.
+const runFromRelativeBin = (work: string, other: string): SpawnSyncReturns<string> => {
+  const lines = [
+    `import { runCommand } from ${JSON.stringify(runnerUrl)};`,
+    `const outcome = await runCommand({ command: "relative-program", args: [], input: "", shell: false, timeout_ms: ${LONG_MS}, cwd: ${JSON.stringify(other)} });`,
+    "process.stdout.write(JSON.stringify(outcome));",
+  ];
+  return spawnSync(
+    process.execPath,
+    ["--import", import.meta.resolve("tsx"), "--input-type=module", "-e", lines.join("\n")],
+    {
+      cwd: work,
+      encoding: "utf8",
+      timeout: GIVE_UP_LIMIT_MS,
+      env: { ...process.env, PATH: `bin:${path.dirname(process.execPath)}` },
+    },
+  );
+};
+
+const POSIX_PATH = {
+  skip: process.platform === "win32" ? "Windows starts commands through cmd" : false,
+};
+
 describe("runCommand, in another folder with a relative PATH entry", () => {
-  it(
-    "finds the program the entry names from this folder",
-    { skip: process.platform === "win32" ? "Windows starts commands through cmd" : false },
-    () =>
-      withRelativeBin((work, other) => {
-        const lines = [
-          `import { runCommand } from ${JSON.stringify(runnerUrl)};`,
-          `const outcome = await runCommand({ command: "relative-program", args: [], input: "", shell: false, timeout_ms: ${LONG_MS}, cwd: ${JSON.stringify(other)} });`,
-          "process.stdout.write(JSON.stringify(outcome));",
-        ];
-        const tsx = import.meta.resolve("tsx");
-        const result = spawnSync(
-          process.execPath,
-          ["--import", tsx, "--input-type=module", "-e", lines.join("\n")],
-          {
-            cwd: work,
-            encoding: "utf8",
-            timeout: GIVE_UP_LIMIT_MS,
-            env: { ...process.env, PATH: `bin:${path.dirname(process.execPath)}` },
-          },
-        );
-        assert.equal(
-          result.stdout,
-          JSON.stringify({ ok: true, stdout: "found-here\n" }),
-          result.stderr,
-        );
-      }),
+  it("finds the program the entry names from this folder", POSIX_PATH, () =>
+    withRelativeBin("work", (work, other) => {
+      const result = runFromRelativeBin(work, other);
+      assert.equal(
+        result.stdout,
+        JSON.stringify({ ok: true, stdout: "found-here\n" }),
+        result.stderr,
+      );
+    }),
+  );
+
+  it("refuses to start it from a folder whose name holds a colon", POSIX_PATH, () =>
+    withRelativeBin("wo:rk", (work, other) => {
+      const result = runFromRelativeBin(work, other);
+      assert.match(result.stdout, /"kind":"not-started"/, result.stderr);
+      assert.match(result.stdout, /「:」/);
+    }),
   );
 });

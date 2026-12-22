@@ -47,22 +47,30 @@ export const stopRunningCommands = (): void => {
   running.forEach((stopper) => stopper.kill());
 };
 
-// Started in another folder, a command must still find the programs a check from here found.
-const envFor = (cwd: string | undefined): NodeJS.ProcessEnv | undefined => {
+// Started in another folder, a command must still find the programs a check from here found;
+// null when PATH cannot say that, so the command is not started at all.
+const envFor = (cwd: string | undefined): NodeJS.ProcessEnv | undefined | null => {
   const pathValue = process.env.PATH;
   if (cwd === undefined || process.platform === "win32" || pathValue === undefined)
     return undefined;
-  return { ...process.env, PATH: posixPathSearchedFrom(pathValue, process.cwd()) };
+  const searched = posixPathSearchedFrom(pathValue, process.cwd());
+  return searched === null ? null : { ...process.env, PATH: searched };
 };
 
-export const runCommand = (run: CommandRun): Promise<CommandOutcome> =>
+const PATH_NOT_KEPT =
+  "PATH に相対の項目があり、いまのフォルダの名前に「:」があるため、別のフォルダからは同じものを探せません。PATH の項目を絶対パスにするか、名前に「:」のないフォルダで実行してください";
+
+const startCommand = (
+  run: CommandRun,
+  env: NodeJS.ProcessEnv | undefined,
+): Promise<CommandOutcome> =>
   new Promise((resolve) => {
     const signal = AbortSignal.timeout(run.timeout_ms);
     // Not given the signal: on a timeout the processes the command started are stopped too.
     const child = spawn(run.command, run.args, {
       cwd: run.cwd,
       shell: run.shell,
-      env: envFor(run.cwd),
+      env,
     });
     const timedOut: CommandOutcome = {
       ok: false,
@@ -118,3 +126,10 @@ export const runCommand = (run: CommandRun): Promise<CommandOutcome> =>
     });
     child.stdin.end(run.input);
   });
+
+export const runCommand = (run: CommandRun): Promise<CommandOutcome> => {
+  const env = envFor(run.cwd);
+  if (env === null)
+    return Promise.resolve({ ok: false, failure: { kind: "not-started", detail: PATH_NOT_KEPT } });
+  return startCommand(run, env);
+};
