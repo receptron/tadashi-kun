@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { interruptWith } from "../src/node/terminal.js";
+import { stopRunningCommands } from "../src/node/commandRun.js";
+import { interruptWith, terminalInterrupt } from "../src/node/terminal.js";
 
 describe("interruptWith", () => {
   it("stops the running commands before interrupting the group, then exits", () => {
@@ -25,5 +26,11 @@ describe("interruptWith", () => {
       }),
     );
     assert.deepEqual(order, ["stop", "exit"]);
+  });
+});
+
+describe("terminalInterrupt", () => {
+  it("stops the commands this process is running", () => {
+    assert.equal(terminalInterrupt.stopCommands, stopRunningCommands);
   });
 });

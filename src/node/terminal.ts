@@ -81,15 +81,17 @@ export const interruptWith = (steps: InterruptSteps): void => {
   }
 };
 
+export const terminalInterrupt: InterruptSteps = {
+  stopCommands: stopRunningCommands,
+  interruptGroup: () => {
+    if (process.platform !== "win32") process.kill(0, "SIGINT");
+  },
+  exit: () => process.exit(INTERRUPTED_EXIT_CODE),
+};
+
 const interrupt = (): void => {
   writeOut("\n");
-  interruptWith({
-    stopCommands: stopRunningCommands,
-    interruptGroup: () => {
-      if (process.platform !== "win32") process.kill(0, "SIGINT");
-    },
-    exit: () => process.exit(INTERRUPTED_EXIT_CODE),
-  });
+  interruptWith(terminalInterrupt);
 };
 
 export const createTerminalIo = (assumeYes: boolean): { io: Io; close: () => void } => {
