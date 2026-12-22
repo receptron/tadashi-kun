@@ -60,7 +60,7 @@ const ruleName = (rule: Rule): string => `${rule.article}（${rule.id}）`;
 const describeUnneeded = (unneeded: Rule[]): string => {
   if (unneeded.length === 0) return "  この矛盾を示すには、式にした全部の規則が要ります。";
   if (unneeded.length > NAMED_UNNEEDED_LIMIT)
-    return `  ほかの ${unneeded.length} 個の規則は、この矛盾に関わりません。`;
+    return `  この矛盾を示すのに、ほかの ${unneeded.length} 個の規則は要りません。`;
   return `  この矛盾を示すのに、${unneeded.map(ruleName).join("・")}は要りません。`;
 };
 

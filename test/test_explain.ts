@@ -145,7 +145,7 @@ describe("describeAnalysis, the rules a conflict does not need", () => {
     const many = withFiller(6);
     assert.equal(
       describeAnalysis(many, analyze(many)).at(-1),
-      "  ほかの 6 個の規則は、この矛盾に関わりません。",
+      "  この矛盾を示すのに、ほかの 6 個の規則は要りません。",
     );
   });
 });
