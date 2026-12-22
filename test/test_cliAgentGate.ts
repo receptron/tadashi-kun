@@ -20,7 +20,7 @@ import {
   markingClaude,
   SHEBANG_SKIP,
 } from "./cliFakes.js";
-import { cli, ENOUGH_REPLIES } from "./cliRun.js";
+import { cli, ENOUGH_REPLIES, runCliWithInput } from "./cliRun.js";
 import { examplePath } from "./helpers.js";
 import { checkedState, SOURCE } from "./rewriteCliRun.js";
 import { splitArticles } from "../src/core/articles.js";
@@ -52,7 +52,26 @@ describe("a local agent chosen automatically", () => {
         copied(dir, "出張規程.txt"),
       );
       assertInOrder(result.stdout, [NOTICE, `${SEND_ARTICLES_QUESTION} [Y/n]`]);
+      assert.equal(result.stdout.split(NOTICE).length - 1, 1, result.stdout);
       assert.ok(existsSync(calledIn(dir)), "the agent was not called");
+    });
+  });
+
+  it("is not named when resuming saved questions sends nothing", SHEBANG_SKIP, () => {
+    inTempDir((dir) => {
+      const source = copied(dir, "出張規程.txt");
+      assert.equal(runCliWithInput("", "ask", source, "--no-llm").status, 2);
+      const resumed = run(
+        dir,
+        `y\n${"1\n".repeat(ENOUGH_REPLIES)}`,
+        "ask",
+        source,
+        "--llm",
+        "auto",
+      );
+      assert.equal(resumed.status, 0, resumed.stderr);
+      assert.equal(resumed.stdout.includes(NOTICE), false, resumed.stdout);
+      assert.equal(existsSync(calledIn(dir)), false);
     });
   });
 
