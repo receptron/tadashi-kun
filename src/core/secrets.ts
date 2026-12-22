@@ -1,3 +1,5 @@
+import { mergedSpans, replaceSpans, type TextSpan } from "./textSpans.js";
+
 const CREDENTIAL_VARIABLES = [
   "ANTHROPIC_API_KEY",
   "ANTHROPIC_AUTH_TOKEN",
@@ -31,9 +33,11 @@ const decodedWith = (part: string, plusIsSpace: boolean): string => {
 };
 
 // A bare name (no "=") stands alone; a pair is hidden whole, and its value alone if long enough.
+// A pair with neither a name nor a value is "=" alone, which would hide every equals sign.
 const decodedPairSecrets = (name: string, value: string | null): string[] => {
   if (value === null) return name.length >= MIN_LONE_PART_LENGTH ? [name] : [];
-  return [`${name}=${value}`, ...(value.length >= MIN_LONE_PART_LENGTH ? [value] : [])];
+  const pair = name.length > 0 || value.length > 0 ? [`${name}=${value}`] : [];
+  return [...pair, ...(value.length >= MIN_LONE_PART_LENGTH ? [value] : [])];
 };
 
 const queryPairSecrets = (pair: string): string[] => {
@@ -124,16 +128,28 @@ const characterPattern = (character: string): string =>
     ...(character === " " ? ["\\+"] : []),
   ].join("|");
 
+// Inside a lookahead, so that copies overlapping each other ("aa" in "aaa") are each found.
 const secretPattern = (secret: string): RegExp =>
-  new RegExp([...secret].map((character) => `(?:${characterPattern(character)})`).join(""), "g");
+  new RegExp(
+    `(?=(${[...secret].map((character) => `(?:${characterPattern(character)})`).join("")}))`,
+    "g",
+  );
 
-// Longest first, so a key that contains another secret is hidden whole.
+const spansOf = (text: string, secret: string): TextSpan[] =>
+  [...text.matchAll(secretPattern(secret))].map((match) => ({
+    start: match.index,
+    end: match.index + (match[1] ?? "").length,
+  }));
+
+// Every stretch any secret covers is hidden as one, so overlapping secrets leave nothing between.
 // A pattern too large to build (a very long secret) must not print the text, or the pattern, instead.
 export const hideSecrets = (text: string, secrets: string[]): string => {
   try {
-    return [...secrets]
-      .sort((left, right) => right.length - left.length)
-      .reduce((hidden, secret) => hidden.replace(secretPattern(secret), SECRET_MARK), text);
+    return replaceSpans(
+      text,
+      mergedSpans(secrets.flatMap((secret) => spansOf(text, secret))),
+      SECRET_MARK,
+    );
   } catch {
     return SECRET_MARK;
   }

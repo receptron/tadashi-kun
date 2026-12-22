@@ -149,6 +149,14 @@ describe("secretsIn, a query name starting with a question mark", () => {
     assert.equal(hideSecrets("echo ?%ZA here", secrets), `echo ${SECRET_MARK} here`);
   });
 
+  it("does not take a pair with neither a name nor a value", () => {
+    ["https://h.example/v1?=", "https://h.example/v1?a=bcde&="].forEach((url) => {
+      const secrets = secretsIn({ OPENAI_BASE_URL: url });
+      assert.ok(!secrets.includes("="), url);
+      assert.equal(hideSecrets("set x=3 here", secrets), "set x=3 here");
+    });
+  });
+
   it("does not hide an equals sign alone", () => {
     const secrets = secretsIn({ OPENAI_BASE_URL: "https://h.example/??=" });
     assert.equal(hideSecrets("set x=3 here", secrets), "set x=3 here");
@@ -242,6 +250,22 @@ describe("hideSecrets", () => {
 
   it("hides the longer of two overlapping secrets whole", () => {
     assert.equal(hideSecrets("x sk-abcdef y", ["abcd", "sk-abcdef"]), `x ${SECRET_MARK} y`);
+  });
+
+  it("hides two secrets that overlap at their ends as one, leaving neither part", () => {
+    assert.equal(hideSecrets("x abcdefghXYZW y", ["abcdefgh", "ghXYZW"]), `x ${SECRET_MARK} y`);
+    assert.equal(hideSecrets("x xabcdefgh y", ["abcdefgh", "xabcd"]), `x ${SECRET_MARK} y`);
+  });
+
+  it("hides copies of one secret that overlap each other", () => {
+    assert.equal(hideSecrets("x abababab y", ["ababab"]), `x ${SECRET_MARK} y`);
+  });
+
+  it("hides secrets next to each other separately", () => {
+    assert.equal(
+      hideSecrets("x sk-one1sk-two2 y", ["sk-one1", "sk-two2"]),
+      `x ${SECRET_MARK}${SECRET_MARK} y`,
+    );
   });
 
   it("leaves text without secrets as it was", () => {
