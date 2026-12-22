@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import type { CommandFailure } from "../core/commandFailure.js";
 import type { TreeStopper } from "../core/treeStopper.js";
 import { processTreeStopper } from "./processTree.js";
+import { posixPathSearchedFrom } from "../core/pathSearchedFrom.js";
 
 export type CommandRun = {
   command: string;
@@ -46,11 +47,23 @@ export const stopRunningCommands = (): void => {
   running.forEach((stopper) => stopper.kill());
 };
 
+// Started in another folder, a command must still find the programs a check from here found.
+const envFor = (cwd: string | undefined): NodeJS.ProcessEnv | undefined => {
+  const pathValue = process.env.PATH;
+  if (cwd === undefined || process.platform === "win32" || pathValue === undefined)
+    return undefined;
+  return { ...process.env, PATH: posixPathSearchedFrom(pathValue, process.cwd()) };
+};
+
 export const runCommand = (run: CommandRun): Promise<CommandOutcome> =>
   new Promise((resolve) => {
     const signal = AbortSignal.timeout(run.timeout_ms);
     // Not given the signal: on a timeout the processes the command started are stopped too.
-    const child = spawn(run.command, run.args, { cwd: run.cwd, shell: run.shell });
+    const child = spawn(run.command, run.args, {
+      cwd: run.cwd,
+      shell: run.shell,
+      env: envFor(run.cwd),
+    });
     const timedOut: CommandOutcome = {
       ok: false,
       failure: { kind: "timed-out", timeout_ms: run.timeout_ms },

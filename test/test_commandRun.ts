@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -452,4 +452,53 @@ describe("afterTimeout, when it acts", () => {
     t.mock.timers.tick(1);
     assert.deepEqual(called, ["kill", "give up"]);
   });
+});
+
+// A program found through a relative PATH entry, started from another folder: the check that
+// found it ran here, so the run must find the same one.
+const withRelativeBin = (body: (work: string, other: string) => void): void => {
+  const root = mkdtempSync(path.join(os.tmpdir(), "tadashi-path-"));
+  try {
+    const work = path.join(root, "work");
+    const other = path.join(root, "other");
+    mkdirSync(path.join(work, "bin"), { recursive: true });
+    mkdirSync(other);
+    const program = path.join(work, "bin", "relative-program");
+    writeFileSync(program, "#!/bin/sh\necho found-here\n");
+    chmodSync(program, 0o755);
+    body(work, other);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+};
+
+describe("runCommand, in another folder with a relative PATH entry", () => {
+  it(
+    "finds the program the entry names from this folder",
+    { skip: process.platform === "win32" ? "Windows starts commands through cmd" : false },
+    () =>
+      withRelativeBin((work, other) => {
+        const lines = [
+          `import { runCommand } from ${JSON.stringify(runnerUrl)};`,
+          `const outcome = await runCommand({ command: "relative-program", args: [], input: "", shell: false, timeout_ms: ${LONG_MS}, cwd: ${JSON.stringify(other)} });`,
+          "process.stdout.write(JSON.stringify(outcome));",
+        ];
+        const tsx = import.meta.resolve("tsx");
+        const result = spawnSync(
+          process.execPath,
+          ["--import", tsx, "--input-type=module", "-e", lines.join("\n")],
+          {
+            cwd: work,
+            encoding: "utf8",
+            timeout: GIVE_UP_LIMIT_MS,
+            env: { ...process.env, PATH: `bin:${path.dirname(process.execPath)}` },
+          },
+        );
+        assert.equal(
+          result.stdout,
+          JSON.stringify({ ok: true, stdout: "found-here\n" }),
+          result.stderr,
+        );
+      }),
+  );
 });
