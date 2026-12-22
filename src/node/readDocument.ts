@@ -23,6 +23,8 @@ import {
   filledFieldsMessage,
   freeTextContents,
   joinWrappedLines,
+  mergePdfPages,
+  withPageNumberNote,
   scannedPageNumbers,
   scannedPagesMessage,
   TEXT_BOX_MESSAGE,
@@ -150,8 +152,9 @@ const pdfText = async (bytes: Uint8Array): Promise<string> => {
   });
   try {
     await refusePartialPdf(pdf);
-    const { text } = await extractText(pdf, { mergePages: true });
-    return joinWrappedLines(text);
+    const { text } = await extractText(pdf);
+    const merged = mergePdfPages(text);
+    return withPageNumberNote(joinWrappedLines(merged.text), merged.pageNumbers);
   } finally {
     await pdf.loadingTask.destroy();
   }
