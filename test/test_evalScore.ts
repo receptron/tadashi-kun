@@ -168,6 +168,16 @@ describe("scoreState", () => {
     });
   });
 
+  it("counts a question only when it alone names every expected line", () => {
+    const agreeing = { ...formalization, rules: formalization.rules.slice(1) };
+    const split = [answer(["第4条"]), { ...answer(["第5条"]), questionId: "q2" }];
+    const state = { ...emptyState("a.txt"), formalization: agreeing, answers: split };
+    assert.equal(scoreState(conflict, state)?.verdict, "見逃し");
+    const second = { ...answer(["第4条", "第5条"]), questionId: "q2" };
+    const answers = [answer(["第4条"]), second];
+    assert.equal(scoreState(conflict, { ...state, answers })?.verdict, "質問で当たり");
+  });
+
   it("finds the conflict the saved formulas hold", () => {
     const state = { ...emptyState("a.txt"), formalization };
     assert.equal(scoreState(conflict, state)?.verdict, "当たり");
