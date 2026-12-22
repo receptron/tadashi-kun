@@ -138,12 +138,15 @@ export type PageNumberLine = { page: number; edge: "top" | "bottom"; text: strin
 export type MergedPdfPages = { text: string; pageNumbers: PageNumberLine[] };
 
 // A page with one line has it at both edges; it is still one line.
-const distinctLines = (numbers: readonly EdgeNumber[]): EdgeNumber[] =>
-  numbers.filter(
-    (number, index) =>
-      numbers.findIndex((other) => other.page === number.page && other.line === number.line) ===
-      index,
-  );
+const distinctLines = (numbers: readonly EdgeNumber[]): EdgeNumber[] => {
+  const seen = new Set<string>();
+  return numbers.filter((number) => {
+    const at = `${number.page}:${number.line}`;
+    const first = !seen.has(at);
+    seen.add(at);
+    return first;
+  });
+};
 
 const separatePageNumbers = (
   pages: readonly string[],

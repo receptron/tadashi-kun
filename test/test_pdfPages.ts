@@ -116,6 +116,16 @@ describe("mergePdfPages, how it keeps the page numbers it takes", () => {
     ]);
     assert.deepEqual(taken(["a\n1/2", "b\n2/2"]), ["1/2", "2/2"]);
     assert.deepEqual(taken(["1", "2"]), ["1", "2"]);
+    assert.deepEqual(taken(["a\n９/０１０", "b\n10/１０"]), ["９/０１０", "10/１０"]);
+    assert.deepEqual(mergePdfPages(["1\na\n1", "2\nb\n2"]), {
+      text: "a\nb",
+      pageNumbers: [
+        { page: 1, edge: "top", text: "1" },
+        { page: 1, edge: "bottom", text: "1" },
+        { page: 2, edge: "top", text: "2" },
+        { page: 2, edge: "bottom", text: "2" },
+      ],
+    });
   });
 
   it("needs page numbers on at least half of the pages, not on every page", () => {
