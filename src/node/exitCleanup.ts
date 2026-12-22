@@ -3,6 +3,7 @@ import { rmSync } from "node:fs";
 const STOP_SIGNALS: [NodeJS.Signals, number][] = [
   ["SIGINT", 130],
   ["SIGTERM", 143],
+  ["SIGHUP", 129],
 ];
 
 // A finally never runs when the process ends through process.exit, so the folder is also removed,
