@@ -33,7 +33,7 @@ describe("resultSummary", () => {
   it("counts the conflicts in the first line", () => {
     assert.equal(analyze(contradicting).conflicts.length, 2);
     assert.deepEqual(summaryOf(contradicting, null), [
-      "結果: 式にした範囲で、矛盾が 2 件見つかりました（うち 1 件は、前提の場面が一つの式だけで起こりえない、というものです）。",
+      "結果: 式にした範囲で、矛盾が 2 件見つかりました（うち 1 件は、示された式が一つだけのものです）。",
       LEAN_NOT_RUN_SUMMARY,
     ]);
   });
@@ -91,7 +91,7 @@ describe("resultSummary, conflicts one rule alone explains", () => {
     assert.deepEqual(analyze(single).conflicts[0].ruleIds, ["r1"]);
     assert.equal(
       summaryOf(single, null)[0],
-      "結果: 式にした範囲で、矛盾が 1 件見つかりました（前提の場面が一つの式だけで起こりえない、というものです）。",
+      "結果: 式にした範囲で、矛盾が 1 件見つかりました（示された式が一つだけのものです）。",
     );
     const twice = formalizationOf(
       ["A"],
@@ -100,7 +100,7 @@ describe("resultSummary, conflicts one rule alone explains", () => {
     );
     assert.equal(
       summaryOf(twice, null)[0],
-      "結果: 式にした範囲で、矛盾が 2 件見つかりました（どれも、前提の場面が一つの式だけで起こりえない、というものです）。",
+      "結果: 式にした範囲で、矛盾が 2 件見つかりました（どれも、示された式が一つだけのものです）。",
     );
   });
 
@@ -116,7 +116,7 @@ describe("resultSummary, conflicts one rule alone explains", () => {
     );
     assert.equal(
       summaryOf(mixed, null)[0],
-      "結果: 式にした範囲で、矛盾が 3 件見つかりました（うち 2 件は、前提の場面が一つの式だけで起こりえない、というものです）。",
+      "結果: 式にした範囲で、矛盾が 3 件見つかりました（うち 2 件は、示された式が一つだけのものです）。",
     );
   });
 
@@ -127,5 +127,30 @@ describe("resultSummary, conflicts one rule alone explains", () => {
       [[lit("A")]],
     );
     assert.equal(summaryOf(pair, null)[0], "結果: 式にした範囲で、矛盾が 1 件見つかりました。");
+  });
+});
+
+describe("resultSummary, counting the shown sets", () => {
+  it("counts the sets it shows, which depend on the order of the rules", () => {
+    const banA = rule("banA", [], "all", [lit("A", true)]);
+    const pay = rule("pay", [lit("A")], "all", [lit("B")]);
+    const noPay = rule("noPay", [], "all", [lit("B", true)]);
+    const banC = rule("banC", [], "all", [lit("C", true)]);
+    const ordered = (rules: (typeof banA)[]) =>
+      formalizationOf(["A", "B", "C"], rules, [[lit("A")], [lit("C")]]);
+    const banFirst = ordered([banA, pay, noPay, banC]);
+    const banLast = ordered([pay, noPay, banA, banC]);
+    assert.deepEqual(
+      analyze(banFirst).conflicts.map((conflict) => conflict.ruleIds),
+      [["pay", "noPay"], ["banC"]],
+    );
+    assert.equal(
+      summaryOf(banFirst, null)[0],
+      "結果: 式にした範囲で、矛盾が 2 件見つかりました（うち 1 件は、示された式が一つだけのものです）。",
+    );
+    assert.equal(
+      summaryOf(banLast, null)[0],
+      "結果: 式にした範囲で、矛盾が 2 件見つかりました（どれも、示された式が一つだけのものです）。",
+    );
   });
 });
