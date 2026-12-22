@@ -1,0 +1,43 @@
+import { z } from "zod";
+import type { Formalization } from "../src/core/schema.js";
+import type { Analysis } from "../src/core/solve.js";
+
+// A case with a conflict names the lines it involves; a case without one names none.
+export const expectationSchema = z
+  .object({
+    conflict: z.boolean(),
+    lines: z.array(z.string().min(1)),
+    note: z.string().optional(),
+  })
+  .strict()
+  .refine((expectation) => expectation.conflict === expectation.lines.length > 0, {
+    message: "conflict が true のときだけ lines に条文の番号を書きます",
+  });
+
+export type Expectation = z.infer<typeof expectationSchema>;
+
+export const VERDICTS = ["当たり", "見逃し", "別の矛盾", "誤検出"] as const;
+export type Verdict = (typeof VERDICTS)[number];
+
+// The lines one conflict involves: the article of every rule it names.
+export const conflictLines = (formalization: Formalization, analysis: Analysis): string[][] =>
+  analysis.conflicts.map((conflict) =>
+    conflict.ruleIds.flatMap((id) => {
+      const rule = formalization.rules.find((candidate) => candidate.id === id);
+      return rule === undefined ? [] : [rule.article];
+    }),
+  );
+
+const covers = (found: readonly string[], expected: readonly string[]): boolean =>
+  expected.every((line) => found.includes(line));
+
+export const verdictFor = (expectation: Expectation, found: readonly string[][]): Verdict => {
+  if (!expectation.conflict) return found.length === 0 ? "当たり" : "誤検出";
+  if (found.length === 0) return "見逃し";
+  return found.some((lines) => covers(lines, expectation.lines)) ? "当たり" : "別の矛盾";
+};
+
+const NONE: Record<Verdict, number> = { 当たり: 0, 見逃し: 0, 別の矛盾: 0, 誤検出: 0 };
+
+export const tally = (verdicts: readonly Verdict[]): Record<Verdict, number> =>
+  verdicts.reduce((counts, verdict) => ({ ...counts, [verdict]: counts[verdict] + 1 }), NONE);
