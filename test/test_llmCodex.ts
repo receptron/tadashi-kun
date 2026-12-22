@@ -53,14 +53,22 @@ const callsIn = (dir: string): Call[] => {
     .map((line) => callSchema.parse(JSON.parse(line)));
 };
 
+const IS_WINDOWS = process.platform === "win32";
+
+// The folder codex was given: --cd on POSIX, the working folder on Windows.
+const agentFolder = (call: Call): string =>
+  IS_WINDOWS ? call.cwd : (call.args[call.args.indexOf("--cd") + 1] ?? "");
+
 const withCodex = async (
   replies: string[],
   use: (dir: string, run: () => Promise<unknown>) => Promise<void>,
   exitCode = 0,
+  pathEntry: (bin: string) => string = (bin) => bin,
 ): Promise<void> => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "tadashi-codex-test-"));
   const before = process.env.PATH;
-  process.env.PATH = `${fakeCodex(dir, replies, exitCode)}${path.delimiter}${before ?? ""}`;
+  const bin = fakeCodex(dir, replies, exitCode);
+  process.env.PATH = `${pathEntry(bin)}${path.delimiter}${before ?? ""}`;
   try {
     await use(dir, () => createGenerator("codex", "m-2")(schema, PROMPT));
   } finally {
@@ -87,10 +95,13 @@ describe("createCodexGenerator", SHEBANG_SKIP, () => {
         assert.ok(call.args.includes(arg), arg),
       );
       assert.equal(call.args[call.args.indexOf("--model") + 1], "m-2");
-      assert.equal(call.args[call.args.indexOf("--cd") + 1], ".");
       assert.equal(call.args.at(-1), "-");
-      assert.notEqual(path.resolve(call.cwd), path.resolve(process.cwd()));
-      assert.equal(existsSync(call.cwd), false);
+      const folder = agentFolder(call);
+      assert.notEqual(path.resolve(folder), path.resolve(process.cwd()));
+      assert.equal(existsSync(folder), false);
+      // Started from here, so a relative PATH entry finds the codex a check from here found.
+      if (!IS_WINDOWS) assert.equal(path.resolve(call.cwd), path.resolve(process.cwd()));
+      if (IS_WINDOWS) assert.equal(call.args[call.args.indexOf("--cd") + 1], ".");
     });
   });
 
@@ -113,6 +124,20 @@ describe("createCodexGenerator", SHEBANG_SKIP, () => {
   });
 });
 
+describe("createCodexGenerator, found through a relative PATH entry", SHEBANG_SKIP, () => {
+  it("runs the codex that entry names from here", async () => {
+    const relative = (bin: string): string => path.relative(process.cwd(), bin);
+    await withCodex(
+      [GOOD],
+      async (_dir, run) => {
+        assert.deepEqual(await run(), { answer: 7, note: "ok" });
+      },
+      0,
+      relative,
+    );
+  });
+});
+
 describe("createCodexGenerator, when the answer does not fit", SHEBANG_SKIP, () => {
   it("asks once more, with the reason", async () => {
     await withCodex(['{"answer":"x"}', GOOD], async (dir, run) => {
@@ -129,7 +154,7 @@ describe("createCodexGenerator, when the answer does not fit", SHEBANG_SKIP, () 
     await withCodex(["no json", "still none"], async (dir, run) => {
       await assert.rejects(run, /codex コマンドの答えを決まった形として読めませんでした/);
       assert.equal(callsIn(dir).length, 2);
-      callsIn(dir).forEach((call) => assert.equal(existsSync(call.cwd), false, call.cwd));
+      callsIn(dir).forEach((call) => assert.equal(existsSync(agentFolder(call)), false));
     });
   });
 
@@ -156,7 +181,9 @@ describe("createCodexGenerator, when the answer does not fit", SHEBANG_SKIP, () 
           /codex コマンドが終了値 4 で終わりました: codex said no.*codex login/,
         );
         assert.equal(callsIn(dir).length, 1);
-        assert.equal(existsSync(callsIn(dir)[0]?.cwd ?? ""), false);
+        const [call] = callsIn(dir);
+        assert.ok(call);
+        assert.equal(existsSync(agentFolder(call)), false);
       },
       4,
     );

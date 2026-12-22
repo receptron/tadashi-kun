@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { spawnSync, type SpawnSyncReturns } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { commandFailureText } from "../src/core/commandFailure.js";
 import {
@@ -452,125 +452,4 @@ describe("afterTimeout, when it acts", () => {
     t.mock.timers.tick(1);
     assert.deepEqual(called, ["kill", "give up"]);
   });
-});
-
-// A program found through a relative PATH entry, started from another folder: the check that
-// found it ran here, so the run must find the same one.
-const withRelativeBin = (workName: string, body: (work: string, other: string) => void): void => {
-  const root = mkdtempSync(path.join(os.tmpdir(), "tadashi-path-"));
-  try {
-    const work = path.join(root, workName);
-    const other = path.join(root, "other");
-    mkdirSync(path.join(work, "bin"), { recursive: true });
-    mkdirSync(path.join(other, "bin"), { recursive: true });
-    // The same name in the other folder's bin, which a search from there would find instead.
-    [
-      [work, "found-here"],
-      [other, "found-there"],
-    ].forEach(([folder, said]) => {
-      const program = path.join(folder, "bin", "relative-program");
-      writeFileSync(program, `#!/bin/sh\necho ${said}\n`);
-      chmodSync(program, 0o755);
-    });
-    // A later entry with the same program, and an earlier one where the name is a folder.
-    mkdirSync(path.join(work, "later"));
-    writeFileSync(path.join(work, "later", "relative-program"), "#!/bin/sh\necho found-later\n");
-    chmodSync(path.join(work, "later", "relative-program"), 0o755);
-    mkdirSync(path.join(work, "folder", "relative-program"), { recursive: true });
-    const otherOnly = path.join(other, "bin", "other-only");
-    writeFileSync(otherOnly, "#!/bin/sh\necho found-there\n");
-    chmodSync(otherOnly, 0o755);
-    body(work, other);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-};
-
-// Runs a command from work, with PATH naming a bin relative to work, in the folder other.
-type RelativeRun = { binEntry?: string; command?: string };
-
-const runFromRelativeBin = (
-  work: string,
-  other: string,
-  { binEntry = "bin", command = "relative-program" }: RelativeRun = {},
-): SpawnSyncReturns<string> => {
-  const lines = [
-    `import { runCommand } from ${JSON.stringify(runnerUrl)};`,
-    `const outcome = await runCommand({ command: ${JSON.stringify(command)}, args: [], input: "", shell: false, timeout_ms: ${LONG_MS}, cwd: ${JSON.stringify(other)} });`,
-    "process.stdout.write(JSON.stringify(outcome));",
-  ];
-  return spawnSync(
-    process.execPath,
-    ["--import", import.meta.resolve("tsx"), "--input-type=module", "-e", lines.join("\n")],
-    {
-      cwd: work,
-      encoding: "utf8",
-      timeout: GIVE_UP_LIMIT_MS,
-      env: { ...process.env, PATH: `${binEntry}:${path.dirname(process.execPath)}` },
-    },
-  );
-};
-
-const POSIX_PATH = {
-  skip: process.platform === "win32" ? "Windows starts commands through cmd" : false,
-};
-
-describe("runCommand, in another folder with a relative PATH entry", () => {
-  it("finds the program the entry names from this folder", POSIX_PATH, () =>
-    withRelativeBin("work", (work, other) => {
-      const result = runFromRelativeBin(work, other);
-      assert.equal(
-        result.stdout,
-        JSON.stringify({ ok: true, stdout: "found-here\n" }),
-        result.stderr,
-      );
-    }),
-  );
-
-  it("finds it from a folder whose name holds a colon", POSIX_PATH, () =>
-    withRelativeBin("wo:rk", (work, other) => {
-      const result = runFromRelativeBin(work, other);
-      assert.equal(
-        result.stdout,
-        JSON.stringify({ ok: true, stdout: "found-here\n" }),
-        result.stderr,
-      );
-    }),
-  );
-
-  it("finds it through an entry too long to be searched from the other folder", POSIX_PATH, () =>
-    withRelativeBin("work", (work, other) => {
-      const result = runFromRelativeBin(work, other, { binEntry: `${"./".repeat(500)}bin` });
-      assert.equal(
-        result.stdout,
-        JSON.stringify({ ok: true, stdout: "found-here\n" }),
-        result.stderr,
-      );
-    }),
-  );
-
-  it("takes the first entry that has it, passing over a folder of the same name", POSIX_PATH, () =>
-    withRelativeBin("work", (work, other) => {
-      const result = runFromRelativeBin(work, other, { binEntry: "folder:bin:later" });
-      assert.equal(
-        result.stdout,
-        JSON.stringify({ ok: true, stdout: "found-here\n" }),
-        result.stderr,
-      );
-    }),
-  );
-
-  it("does not start a program found only from the other folder", POSIX_PATH, () =>
-    withRelativeBin("work", (work, other) => {
-      const result = runFromRelativeBin(work, other, { command: "other-only" });
-      assert.equal(
-        result.stdout,
-        JSON.stringify({
-          ok: false,
-          failure: { kind: "not-started", detail: "other-only が PATH に見つかりません" },
-        }),
-        result.stderr,
-      );
-    }),
-  );
 });
