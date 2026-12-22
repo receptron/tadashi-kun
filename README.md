@@ -2,6 +2,7 @@
 
 規程やルール、契約書・手順書・仕様書・お知らせなどの文章を読んで、**曖昧なところを質問**し、**矛盾を探して**、見つけた矛盾（または矛盾がないこと）を **Lean 4 で証明として確かめる** コマンドです。
 
+- 説明のサイト: https://receptron.github.io/tadashi-kun/ （プログラムを書かない方向けに、何ができるか・使い方の例・よくある質問をまとめています）
 - プログラムを書いたことがない方は、[はじめての方へ](https://github.com/receptron/tadashi-kun/blob/main/docs/guide.md) から読んでください。できること、用意するもの、使い方、結果の読み方を順に説明しています。
 - 読める文章と読めない文章、保存と使い回しなどの細かい決まりは、[細かい決まり](https://github.com/receptron/tadashi-kun/blob/main/docs/reference.md) にまとめています。
 
