@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, readFileSync } from "node:fs";
+import { copyFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { SEND_ARTICLES_QUESTION } from "../src/core/articleList.js";
@@ -15,6 +15,9 @@ import {
 } from "./cliFakes.js";
 import { cli, ENOUGH_REPLIES } from "./cliRun.js";
 import { examplePath } from "./helpers.js";
+import { checkedState, SOURCE } from "./rewriteCliRun.js";
+import { splitArticles } from "../src/core/articles.js";
+import { lineMarks } from "../src/core/lineMarks.js";
 
 const NOTICE = "言語モデルには、手元で動く claude（Claude Code）を使います（自動で選びました）";
 const REFUSED = "--yes のため、手元で動く claude（Claude Code）に条文を渡す前に止めました";
@@ -118,4 +121,71 @@ describe("a refusal with --yes", () => {
       });
     },
   );
+});
+
+// Saved answers and formulas for the bundled example, recorded against its text and lines.
+const withSaved = (dir: string): { source: string; saved: string; before: string } => {
+  const source = path.join(dir, "規程.txt");
+  const saved = path.join(dir, "規程.tadashi.json");
+  writeFileSync(source, SOURCE);
+  writeFileSync(saved, JSON.stringify(checkedState({ lines: lineMarks(splitArticles(SOURCE)) })));
+  return { source, saved, before: readFileSync(saved, "utf8") };
+};
+
+const assertRefusedUntouched = (
+  dir: string,
+  result: ReturnType<typeof run>,
+  saved: { saved: string; before: string },
+): void => {
+  assert.equal(result.status, 2, result.stderr);
+  assert.match(result.stderr, new RegExp(REFUSED));
+  assert.equal(readFileSync(saved.saved, "utf8"), saved.before);
+  assert.equal(existsSync(calledIn(dir)), false);
+};
+
+describe("a refusal with --yes, in the other commands", () => {
+  it("stops a check of changed lines before sending them", SHEBANG_SKIP, () => {
+    inTempDir((dir) => {
+      const saved = withSaved(dir);
+      const text = readFileSync(saved.source, "utf8");
+      writeFileSync(saved.source, text.replace("事前に申請する", "前もって申請する"));
+      assertRefusedUntouched(dir, run(dir, "", "check", saved.source, "--yes", "--no-lean"), saved);
+    });
+  });
+
+  it("stops rewrite before sending, and writes no draft", SHEBANG_SKIP, () => {
+    inTempDir((dir) => {
+      const saved = withSaved(dir);
+      assertRefusedUntouched(dir, run(dir, "", "rewrite", saved.source, "--yes"), saved);
+      assert.deepEqual(
+        readdirSync(dir).filter((name) => name.includes("書き直し案")),
+        [],
+      );
+    });
+  });
+
+  it("leaves the overwrite safeguard to speak first in a full check", SHEBANG_SKIP, () => {
+    inTempDir((dir) => {
+      const saved = withSaved(dir);
+      writeFileSync(saved.saved, JSON.stringify(checkedState()));
+      const before = readFileSync(saved.saved, "utf8");
+      writeFileSync(saved.source, SOURCE.replace("事前に申請する", "前もって申請する"));
+      const result = run(dir, "", "check", saved.source, "--yes", "--no-lean");
+      assert.equal(result.status, 2, result.stderr);
+      assert.match(result.stderr, /上書きしないよう止めました/);
+      assert.equal(result.stderr.includes(REFUSED), false);
+      assert.equal(readFileSync(saved.saved, "utf8"), before);
+    });
+  });
+
+  it("leaves the overwrite safeguard to speak first", SHEBANG_SKIP, () => {
+    inTempDir((dir) => {
+      const saved = withSaved(dir);
+      const result = run(dir, "", "formalize", saved.source, "--yes");
+      assert.equal(result.status, 2, result.stderr);
+      assert.match(result.stderr, /上書きしないよう止めました/);
+      assert.equal(result.stderr.includes(REFUSED), false);
+      assert.equal(readFileSync(saved.saved, "utf8"), saved.before);
+    });
+  });
 });

@@ -387,3 +387,24 @@ describe("declining after someone else changed the saved file", () => {
     }
   });
 });
+
+describe("a finished checkpoint with a local agent chosen automatically", () => {
+  it(
+    "finishes with --yes and a local agent chosen automatically, as nothing is sent",
+    SHEBANG_SKIP,
+    () => {
+      inTempDir((dir) => {
+        withFormalizing(dir, 2);
+        const env = envWith(markingClaude(dir));
+        const long = path.join(dir, "long.txt");
+        const formalized = runWith(env, "", "formalize", long, "--yes");
+        assert.equal(formalized.status, 0, formalized.stderr);
+        withFormalizing(dir, 2);
+        const checked = runWith(env, "", "check", long, "--yes", "--no-lean");
+        assert.ok(!checked.stderr.includes("に条文を渡す前に止めました"), checked.stderr);
+        assert.notEqual(checked.status, 2, checked.stderr);
+        assert.equal(existsSync(calledIn(dir)), false);
+      });
+    },
+  );
+});

@@ -267,11 +267,12 @@ const refuseEarly = (plan: StepPlan, state: State, source: SourceRead, values: O
     throw new Error("論理式に直すには言語モデルが要ります（--no-llm は使えません）");
 };
 
-// Making formulas always sends, so a refusal there is known before any answer is chosen and saved.
-const refuseAgentBeforeAnswering = (plan: StepPlan, values: Options): void => {
-  if (!plan.formalize) return;
-  const gate = createLlm(values)?.gate;
-  if (gate?.kind === "refuse") throw new Error(gate.message);
+// With --yes, answers are chosen and saved before formulas are asked for, so a refusal at that
+// later send would leave them saved. Making formulas may send nothing (all sections saved), so
+// only a run that also asks is stopped here; the rest are stopped at the first send.
+const refuseAgentBeforeAnswering = (plan: StepPlan, llm: Llm | null): void => {
+  if (!plan.ask || !plan.formalize || llm?.gate.kind !== "refuse") return;
+  throw new Error(llm.gate.message);
 };
 
 const sendsToModel = (plan: StepPlan, values: Options): boolean =>
@@ -302,16 +303,15 @@ const consentToSend = (gate: AgentGate, io: Io): Promise<boolean> => {
   return io.confirm(SEND_ARTICLES_QUESTION);
 };
 
-const gatedLlm = (values: Options, io: Io): GenerateJson | null => {
-  const llm = createLlm(values);
-  return llm === null
-    ? null
-    : askedBeforeFirstSend(llm.generate, () => consentToSend(llm.gate, io));
-};
+const gatedLlm = (llm: Llm | null, io: Io): GenerateJson | null =>
+  llm === null ? null : askedBeforeFirstSend(llm.generate, () => consentToSend(llm.gate, io));
+
+const llmFor = (plan: StepPlan, values: Options): Llm | null =>
+  plan.ask || plan.formalize ? createLlm(values) : null;
 
 const buildDeps = async (
   plan: StepPlan,
-  values: Options,
+  values: Options & { chosenLlm: Llm | null },
   io: Io,
   paths: Paths,
   written: Written,
@@ -319,7 +319,7 @@ const buildDeps = async (
   io,
   save: (state) => saveState(paths, withSourceFile(paths, state), written),
   tokenize: plan.ask ? await createTokenizer() : () => [],
-  generate: plan.ask || plan.formalize ? gatedLlm(values, io) : null,
+  generate: gatedLlm(values.chosenLlm, io),
   runLean: plan.verify
     ? createLeanRunner(
         { lean: values.lean, skip: values["no-lean"] === true, out: values["lean-out"] },
@@ -414,7 +414,8 @@ const runChanged = async (
 ): Promise<number> => {
   const written: Written = { text: null };
   const plan = run.carried.redo.length > 0 ? RECHECK_PLAN : VERIFY_ONLY_PLAN;
-  const deps = await buildDeps(plan, values, counted.io, run.paths, written);
+  const llm = llmFor(plan, values);
+  const deps = await buildDeps(plan, { ...values, chosenLlm: llm }, counted.io, run.paths, written);
   try {
     return await runRecheck({ ...run, before }, deps, written);
   } catch (error) {
@@ -480,13 +481,14 @@ const runCommand = async (
     return runChanged({ paths, source, state, carried }, values, { io, choicesMade }, before);
   const plan = planSteps(command, state, status, !values["no-llm"]);
   refuseEarly(plan, state, source, values);
-  refuseAgentBeforeAnswering(plan, values);
   if (!(await confirmDiscard(plan, paths, values, io)))
     return stopped(command, "やめました。保存済みのものはそのままです。", io);
+  const llm = llmFor(plan, values);
+  refuseAgentBeforeAnswering(plan, llm);
   reportReuse(plan, command, state, io);
   showArticles(plan, command, source, values, io);
   const written: Written = { text: null };
-  const deps = await buildDeps(plan, values, io, paths, written);
+  const deps = await buildDeps(plan, { ...values, chosenLlm: llm }, io, paths, written);
   try {
     return await runSteps(plan, paths, source, state, deps, written);
   } catch (error) {
@@ -522,7 +524,7 @@ const runRewrite = async (paths: Paths, values: Options, io: Io): Promise<number
     stateName,
   });
   if (refusal !== null) throw new Error(refusal);
-  const generate = gatedLlm(values, io);
+  const generate = gatedLlm(createLlm(values), io);
   if (generate === null) throw new Error("書き直し案を作るには言語モデルが要ります");
   const deps: RewriteDeps = {
     io,
