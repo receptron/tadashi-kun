@@ -1,6 +1,7 @@
 // One text run of a PDF page, in the order pdf.js reports them. y grows upwards. upright says the
 // run is ordinary horizontal text (left to right, not rotated, reflected or skewed); square, that
-// it is also scaled the same both ways.
+// it is also scaled the same both ways. Positions and sizes are in the page's units, as pdf.js
+// compares them; pointsPerUnit (the page's /UserUnit) turns them into points.
 export type PdfTextRun = {
   str: string;
   x: number;
@@ -10,6 +11,7 @@ export type PdfTextRun = {
   hasEOL: boolean;
   upright: boolean;
   square: boolean;
+  pointsPerUnit: number;
 };
 
 // What is taken as furigana is stated as what is allowed, from how it is set in the PDFs it was
@@ -24,7 +26,7 @@ const RUBY_RISE_MAX = 1.1;
 // How far the middle of the reading may sit from the middle of the characters it covers, in base
 // character widths.
 const CENTRE_TOLERANCE = 0.25;
-// Positions are in points; two runs this close share a line or an edge.
+// In points; two runs this close share a line or an edge.
 const POSITION_TOLERANCE = 1;
 // The splice aims at what pdf.js reads from the same page without the reading. Its rule
 // (compareWithLastPosition) for the text after the base: a new line only when the baseline moves
@@ -43,9 +45,9 @@ const MIN_FULL_WIDTH_ADVANCE = 0.95;
 // text matrix, so a run that advances more than its characters' squares by this much of its height
 // holds larger text. Real readings advance about their height per character.
 const MAX_READING_EXCESS = 0.5;
-// pdf.js compares in page units; converting to points adds rounding that must not cross its
-// thresholds.
-const ROUNDING = 1e-9;
+// A reading may overhang its kanji by this much, in its own character heights, so that a mark over
+// the character before it never fits inside.
+const EDGE_HEIGHT_RATIO = 0.4;
 const UPRIGHT_TRANSFORM_LENGTH = 6;
 // pdf.js measures gaps in the horizontal scale; any real stretch moves its thresholds, so only
 // rounding noise is allowed.
@@ -94,7 +96,7 @@ const matchesFragment = (run: PdfTextRun, reference: PdfTextRun): boolean =>
 const continuesReading = (run: PdfTextRun, last: PdfTextRun, base: PdfTextRun): boolean =>
   overBase(run, base) &&
   matchesFragment(run, last) &&
-  run.x >= last.x + last.width - POSITION_TOLERANCE &&
+  run.x >= last.x + last.width - POSITION_TOLERANCE / run.pointsPerUnit &&
   run.x <= last.x + last.width + run.height;
 
 // The whole reading over base: kana starting with a letter, centred over the Chinese characters
@@ -126,7 +128,8 @@ const readsBase = (readings: readonly PdfTextRun[], base: PdfTextRun): boolean =
   const coveredLeft = base.x + firstCovered.at * step;
   const baseEnd = base.x + base.width;
   // The reading's own extent, not positions guessed inside it, must stay over the covered kanji.
-  if (left < coveredLeft - POSITION_TOLERANCE || right > baseEnd + POSITION_TOLERANCE) return false;
+  const edge = Math.min(POSITION_TOLERANCE / base.pointsPerUnit, EDGE_HEIGHT_RATIO * first.height);
+  if (left < coveredLeft - edge || right > baseEnd + edge) return false;
   const coveredMiddle = (firstCovered.middle + lastCovered.middle) / 2;
   return (
     KANA_READING.test(readings.map((run) => run.str).join("")) &&
@@ -140,13 +143,13 @@ const readsBase = (readings: readonly PdfTextRun[], base: PdfTextRun): boolean =
 const advanceAfter = (after: PdfTextRun, base: PdfTextRun): number =>
   after.x - (base.x + base.width);
 const movesBack = (after: PdfTextRun, base: PdfTextRun): boolean =>
-  advanceAfter(after, base) < PDFJS_BACKWARD_RATIO * base.height * (1 + ROUNDING);
+  advanceAfter(after, base) < PDFJS_BACKWARD_RATIO * base.height;
 const continuesLine = (after: PdfTextRun, base: PdfTextRun): boolean => {
   const lineLimit = movesBack(after, base) ? PDFJS_BACKWARD_LINE_RATIO * base.height : base.height;
-  return after.upright && Math.abs(after.y - base.y) <= lineLimit * (1 + ROUNDING);
+  return after.upright && Math.abs(after.y - base.y) <= lineLimit;
 };
 const joiner = (after: PdfTextRun, base: PdfTextRun): string =>
-  advanceAfter(after, base) > PDFJS_SPACE_RATIO * base.height * (1 + ROUNDING) ? " " : "";
+  advanceAfter(after, base) > PDFJS_SPACE_RATIO * base.height ? " " : "";
 
 // A base run and the furigana runs that follow it, as indexes into the page's runs.
 type RubyGroup = { base: number; readings: number[] };

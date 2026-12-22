@@ -160,22 +160,20 @@ const pageRuns = async (pdf: PdfDocument, pageNumber: number): Promise<PdfTextRu
   const content = await page.getTextContent();
   // The transforms pdf.js reports leave out the page's own /Rotate.
   const pageUpright = page.rotate % FULL_TURN_DEGREES === 0;
-  // Positions are in the page's units; /UserUnit says how many points one is, and the furigana
-  // rules are in points.
-  const unit = page.userUnit;
   return content.items.flatMap((item) => {
     if (!("str" in item)) return [];
     const transform = transformValues(item.transform);
     return [
       {
         str: item.str,
-        x: (transform[TRANSFORM_X] ?? Number.NaN) * unit,
-        y: (transform[TRANSFORM_Y] ?? Number.NaN) * unit,
-        width: item.width * unit,
-        height: item.height * unit,
+        x: transform[TRANSFORM_X] ?? Number.NaN,
+        y: transform[TRANSFORM_Y] ?? Number.NaN,
+        width: item.width,
+        height: item.height,
         hasEOL: item.hasEOL,
         upright: pageUpright && isUpright(item.dir, transform),
         square: isSquare(transform),
+        pointsPerUnit: page.userUnit,
       },
     ];
   });

@@ -23,6 +23,7 @@ const run = (str: string, x: number, y: number, height = BODY): PdfTextRun => ({
   hasEOL: false,
   upright: true,
   square: true,
+  pointsPerUnit: 1,
 });
 const lineBreak = (x: number, y: number): PdfTextRun => ({
   ...run("", x, y, 0),
@@ -350,6 +351,33 @@ describe("pageTextWithoutRuby keeps readings whose fragments disagree", () => {
   });
 });
 
+const LARGE_UNIT = 20;
+const inLargeUnits = (str: string, x: number, y: number, height: number): PdfTextRun => ({
+  ...run(str, x, y, height),
+  pointsPerUnit: LARGE_UNIT,
+});
+
+describe("pageTextWithoutRuby measures its tolerances in points", () => {
+  it("keeps a reading overhanging by more than a point on a page in large units", () => {
+    const runs = [
+      inLargeUnits("梱", 10, 25, 0.6),
+      lineBreak(9.92, 25.55),
+      inLargeUnits("こん", 9.92, 25.55, 0.3),
+    ];
+    assert.equal(pageTextWithoutRuby(runs), joinedAsUnpdf(runs));
+  });
+
+  it("keeps fragments overlapping by more than a point on a page in large units", () => {
+    const runs = [
+      inLargeUnits("梱", 10, 25, 0.6),
+      lineBreak(10, 25.55),
+      inLargeUnits("こ", 10, 25.55, 0.3),
+      inLargeUnits("ん", 10.22, 25.55, 0.3),
+    ];
+    assert.equal(pageTextWithoutRuby(runs), joinedAsUnpdf(runs));
+  });
+});
+
 describe("pageTextWithoutRuby measures a reading over all its fragments", () => {
   it("keeps kana over the character before when a later fragment starts further left", () => {
     const runs = [
@@ -357,6 +385,15 @@ describe("pageTextWithoutRuby measures a reading over all its fragments", () => 
       lineBreak(103, 153.5),
       tiny("ア", 103),
       tiny("イウエオカキクケコ", 102.5),
+    ];
+    assert.equal(pageTextWithoutRuby(runs), joinedAsUnpdf(runs));
+  });
+
+  it("keeps a small reading whose first kana sits over the character before", () => {
+    const runs = [
+      { ...run("の梱", 100, 150, 4), width: 8 },
+      lineBreak(103, 153.5),
+      { ...run("アこんぽう", 103, 153.5, 1), width: 5 },
     ];
     assert.equal(pageTextWithoutRuby(runs), joinedAsUnpdf(runs));
   });
@@ -406,6 +443,11 @@ const pairedLayouts: [string, JapaneseRun[]][] = [
   ["the next line", [{ size: 12, x: 100, y: 130, text: "作業をします。" }]],
   ["an article set two points lower", [{ size: 12, x: 160.2, y: 148, text: "第二条参照。" }]],
   ["an article set higher after a gap", [{ size: 12, x: 172, y: 165, text: "第二条参照。" }]],
+  [
+    "an article just past pdf.js's backward step",
+    [{ size: 12, x: 157.6, y: 143, text: "第二条参照。" }],
+  ],
+  ["text exactly at pdf.js's space threshold", [{ size: 12, x: 161.224, y: 150, text: "作業" }]],
   [
     "an article squeezed sideways right after the base",
     [{ size: 12, x: 160, y: 150, text: "第二条参照。", scale: 80 }],
@@ -472,6 +514,7 @@ const randomRun = (random: () => number, words: readonly string[]): PdfTextRun =
     hasEOL: random() < 0.5,
     upright: random() < 0.5,
     square: random() < 0.5,
+    pointsPerUnit: 1,
   };
 };
 const randomPage = (random: () => number, words: readonly string[]): PdfTextRun[] =>
