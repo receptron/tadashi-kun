@@ -22,11 +22,12 @@ describe("buildRefinePrompt", () => {
     assert.match(system, /そう読むと条文どうしがぶつかるなら、ぶつかると読む答え/);
     assert.match(system, /答えを聞かずに進めるときは一つ目を選ぶ/);
     assert.match(system, /文脈から最も自然な読みを一つ目にし、何を仮定したかを候補に書いて/);
+    assert.match(system, /許可は許可のまま読んでください/);
   });
 
   it("tells the model in the schema which option comes first", () => {
     const options = questionSchema.shape.options.description ?? "";
-    assert.match(options, /一つ目は書いてあるとおりに読む答え/);
+    assert.match(options, /文面から読みが決まる場合、一つ目は書いてあるとおりに読む答え/);
   });
 });
 
