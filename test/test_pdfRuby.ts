@@ -78,9 +78,9 @@ const droppedCases: [string, PdfTextRun[], string][] = [
     "開梱作業",
   ],
   [
-    "keeping the break before text on the same baseline in another column",
+    "joining text back at the left on the base line, as pdf.js does without the reading",
     page({}, [lineBreak(20, 500), run("別の段", 20, 500)]),
-    "開梱\n別の段",
+    "開梱別の段",
   ],
   [
     "keeping the base's own break when nothing else carries one",
@@ -159,7 +159,7 @@ const droppedCases: [string, PdfTextRun[], string][] = [
     page({}, [lineBreak(124, 500), run(" ", 124, 500), run("別の段", 350, 500)]),
     "開梱 別の段",
   ],
-  ["but not kana after a gap", [base, reading, run("さ", 140, 511, RUBY)], "開梱さ"],
+  ["but not kana after a gap", [base, reading, run("さ", 140, 511, RUBY)], "開梱 さ"],
 ];
 describe("pageTextWithoutRuby drops furigana", () => {
   droppedCases.forEach(([name, runs, expected]) => {
@@ -248,7 +248,9 @@ describe("pageTextWithoutRuby keeps text that is not furigana", () => {
       assert.equal(pageTextWithoutRuby(runs), joinedAsUnpdf(runs));
     });
   });
+});
 
+describe("pageTextWithoutRuby keeps marks that are not part of one reading", () => {
   it("keeps a mark over the kana before a reading, as its own run", () => {
     const runs = [run("の梱", 100, 500), run("ア", 107, 511, 5), run("こん", 112, 511, RUBY)];
     assert.equal(pageTextWithoutRuby(runs), joinedAsUnpdf(runs));
@@ -292,6 +294,24 @@ describe("pageTextWithoutRuby keeps text that is not furigana", () => {
     ];
     assert.equal(pageTextWithoutRuby(runs), "梱ア");
   });
+});
+
+describe("pageTextWithoutRuby keeps readings whose fragments disagree", () => {
+  it("keeps a reading whose fragments drift in size, so a larger mark at the end is not taken in", () => {
+    const fragment = (str: string, x: number, height: number): PdfTextRun => ({
+      ...run(str, x, 511, height),
+      width: height,
+    });
+    const runs = [
+      run("開梱", 100, 500),
+      fragment("か", 100, 4),
+      fragment("い", 104, 4.35),
+      fragment("こ", 108.35, 4.75),
+      fragment("ん", 113.1, 5.2),
+      fragment("ア", 118.3, 5.7),
+    ];
+    assert.equal(pageTextWithoutRuby(runs), joinedAsUnpdf(runs));
+  });
 
   it("keeps small kana that comes first on the page", () => {
     const runs = [run("こん", 0, 10, RUBY), run("本文", 0, 0)];
@@ -309,6 +329,17 @@ const pairedLayouts: [string, JapaneseRun[]][] = [
   ["text a character away", [{ size: 12, x: 172, y: 150, text: "作業をします。" }]],
   ["a distant column", [{ size: 12, x: 300, y: 150, text: "料金不要" }]],
   ["the next line", [{ size: 12, x: 100, y: 130, text: "作業をします。" }]],
+  ["an article set two points lower", [{ size: 12, x: 160.2, y: 148, text: "第二条参照。" }]],
+  [
+    "text back at the left margin on the base line",
+    [{ size: 12, x: 20, y: 150, text: "作業をするときの料金はいただきません。" }],
+  ],
+  [
+    "text back at the left margin, seven points lower",
+    [{ size: 12, x: 20, y: 143, text: "作業をするときの料金はいただきません。" }],
+  ],
+  ["text just inside pdf.js's space threshold", [{ size: 12, x: 161.21, y: 150, text: "作業" }]],
+  ["text just past pdf.js's space threshold", [{ size: 12, x: 161.24, y: 150, text: "作業" }]],
 ];
 
 describe("isUpright", () => {

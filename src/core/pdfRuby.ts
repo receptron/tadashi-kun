@@ -24,9 +24,12 @@ const RUBY_RISE_MAX = 1.1;
 const CENTRE_TOLERANCE = 0.25;
 // Positions are in points; two runs this close share a line or an edge.
 const POSITION_TOLERANCE = 1;
-// Without the reading, pdf.js reports text on the base's baseline as the same line, and puts a
-// space where the gap passes about a tenth of the text size (measured on pdf.js's own output).
-const SPACE_GAP_RATIO = 0.1;
+// pdf.js's own rule (compareWithLastPosition) for the text after the base, had there been no
+// reading: a new line only when the baseline moves more than the text height (half of it when the
+// text jumps back left), and a space when the gap passes its tracking-space minimum.
+const PDFJS_SPACE_RATIO = 0.102;
+const PDFJS_BACKWARD_RATIO = -0.2;
+const PDFJS_BACKWARD_LINE_RATIO = 0.5;
 // Fragments of one reading are set in one size on one baseline.
 const FRAGMENT_MATCH_RATIO = 0.1;
 // Kana in a proportional font, and squeezed text, advance less than the text is tall; positions
@@ -66,10 +69,12 @@ const overBase = (run: PdfTextRun, base: PdfTextRun): boolean => {
 
 // Fragments of one reading share a baseline, follow each other to the right, and each sits over
 // the base, so a mark beside the base is not carried along by a reading next to it.
+const matchesFragment = (run: PdfTextRun, reference: PdfTextRun): boolean =>
+  Math.abs(run.y - reference.y) <= FRAGMENT_MATCH_RATIO * reference.height &&
+  Math.abs(run.height - reference.height) <= FRAGMENT_MATCH_RATIO * reference.height;
 const continuesReading = (run: PdfTextRun, last: PdfTextRun, base: PdfTextRun): boolean =>
   overBase(run, base) &&
-  Math.abs(run.y - last.y) <= FRAGMENT_MATCH_RATIO * last.height &&
-  Math.abs(run.height - last.height) <= FRAGMENT_MATCH_RATIO * last.height &&
+  matchesFragment(run, last) &&
   run.x >= last.x + last.width - POSITION_TOLERANCE &&
   run.x <= last.x + last.width + run.height;
 
@@ -81,6 +86,7 @@ const readsBase = (readings: readonly PdfTextRun[], base: PdfTextRun): boolean =
   const characters = Array.from(base.str);
   if (first === undefined || last === undefined || base.width <= 0) return false;
   if (!FULL_WIDTH_TEXT.test(base.str)) return false;
+  if (!readings.every((run) => matchesFragment(run, first))) return false;
   const step = base.width / characters.length;
   if (step < MIN_FULL_WIDTH_ADVANCE * base.height) return false;
   const left = first.x;
@@ -112,16 +118,16 @@ const readsBase = (readings: readonly PdfTextRun[], base: PdfTextRun): boolean =
 
 // The text after the furigana goes on the base's line: same baseline, starting where the base
 // ends rather than in another column.
+const advanceAfter = (after: PdfTextRun, base: PdfTextRun): number =>
+  after.x - (base.x + base.width);
+const movesBack = (after: PdfTextRun, base: PdfTextRun): boolean =>
+  advanceAfter(after, base) < PDFJS_BACKWARD_RATIO * base.height;
 const continuesLine = (after: PdfTextRun, base: PdfTextRun): boolean => {
-  const end = base.x + base.width;
-  return (
-    after.upright &&
-    Math.abs(after.y - base.y) <= POSITION_TOLERANCE &&
-    after.x >= end - POSITION_TOLERANCE
-  );
+  const lineLimit = movesBack(after, base) ? PDFJS_BACKWARD_LINE_RATIO * base.height : base.height;
+  return after.upright && Math.abs(after.y - base.y) <= lineLimit;
 };
 const joiner = (after: PdfTextRun, base: PdfTextRun): string =>
-  after.x - (base.x + base.width) > SPACE_GAP_RATIO * base.height ? " " : "";
+  advanceAfter(after, base) > PDFJS_SPACE_RATIO * base.height ? " " : "";
 
 // A base run and the furigana runs that follow it, as indexes into the page's runs.
 type RubyGroup = { base: number; readings: number[] };
