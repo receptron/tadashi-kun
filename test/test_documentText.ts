@@ -378,6 +378,23 @@ describe("decodeText", () => {
   });
 });
 
+describe("readDocumentText on a PDF with page numbers", () => {
+  it("moves the page numbers of a PDF to the last line, joins a sentence across pages, and keeps items apart", async () => {
+    const lines = (await readDocumentText(fixturePath("ページ番号と号.pdf"))).split("\n");
+    assert.ok(
+      lines.includes(
+        "第 9 条 会社は、出張の目的地、日数及び交通手段に応じて、別に定める額の旅費を支給し、その精算は出張から戻った日から起算して一週間以内に行うものとし、精算の書類には領収書を添えて提出しなければならない。",
+      ),
+    );
+    assert.deepEqual(lines.slice(-3), [
+      "一 私用を兼ねた出張のうち私用の部分に当たる費用で、会社が業務に必要と認めなかったものの全",
+      "二 その他",
+      "（ページ番号として読んだ行: 1ページ目の下「1」、2ページ目の下「2」）",
+    ]);
+    assert.ok(lines.every((line) => !/^[0-9]+$/.test(line)));
+  });
+});
+
 describe("readDocumentText", () => {
   const plainLabels = ["第1条", "第2条", "第3条", "第4条", "第5条"];
 
