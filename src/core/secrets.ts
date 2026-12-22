@@ -135,21 +135,29 @@ const secretPattern = (secret: string): RegExp =>
     "g",
   );
 
-const spansOf = (text: string, secret: string): TextSpan[] =>
-  [...text.matchAll(secretPattern(secret))].map((match) => ({
-    start: match.index,
-    end: match.index + (match[1] ?? "").length,
-  }));
+// Only the furthest end from each start is kept, so what is held stays within the text's length
+// however many copies match. replace walks the matches one at a time without collecting them.
+const furthestEnds = (text: string, secrets: readonly string[]): number[] => {
+  const ends = Array.from({ length: text.length }, () => 0);
+  secrets
+    .filter((secret) => secret.length > 0)
+    .forEach((secret) => {
+      text.replace(secretPattern(secret), (whole: string, matched: string, start: number) => {
+        ends[start] = Math.max(ends[start] ?? 0, start + matched.length);
+        return whole;
+      });
+    });
+  return ends;
+};
+
+const coveredSpans = (text: string, secrets: readonly string[]): TextSpan[] =>
+  furthestEnds(text, secrets).flatMap((end, start) => (end > start ? [{ start, end }] : []));
 
 // Every stretch any secret covers is hidden as one, so overlapping secrets leave nothing between.
 // A pattern too large to build (a very long secret) must not print the text, or the pattern, instead.
 export const hideSecrets = (text: string, secrets: string[]): string => {
   try {
-    return replaceSpans(
-      text,
-      mergedSpans(secrets.flatMap((secret) => spansOf(text, secret))),
-      SECRET_MARK,
-    );
+    return replaceSpans(text, mergedSpans(coveredSpans(text, secrets)), SECRET_MARK);
   } catch {
     return SECRET_MARK;
   }

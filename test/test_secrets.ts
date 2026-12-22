@@ -244,6 +244,12 @@ describe("hideSecrets with the secrets of a base URL", () => {
   });
 });
 
+// Every position starts a copy of every secret here. The budget only catches a blow-up; what is
+// held is bounded by the text's length, which a timing cannot show.
+const DENSE_TEXT_LENGTH = 100000;
+const DENSE_SECRET_COUNT = 20;
+const DENSE_BUDGET_MS = 5000;
+
 describe("hideSecrets", () => {
   it("hides every copy of every secret", () => {
     const text = "Incorrect API key provided: sk-FAKE-1234. Again sk-FAKE-1234 at /v1?k=QUERY";
@@ -272,6 +278,24 @@ describe("hideSecrets", () => {
       hideSecrets("abcdefghijkZ", ["abcdefghijk", `${SECRET_MARK}Z`]),
       `${SECRET_MARK}Z`,
     );
+  });
+
+  it("hides the longer of two secrets starting at the same place, whichever comes first", () => {
+    assert.equal(hideSecrets("x abcdefgh y", ["abcdefgh", "abc"]), `x ${SECRET_MARK} y`);
+    assert.equal(hideSecrets("x abcdefgh y", ["abc", "abcdefgh"]), `x ${SECRET_MARK} y`);
+  });
+
+  it("ignores an empty secret", () => {
+    assert.equal(hideSecrets("abc", [""]), "abc");
+    assert.equal(hideSecrets("abc", ["", "b"]), `a${SECRET_MARK}c`);
+  });
+
+  it("hides dense overlapping copies of many secrets in a long text as one mark", () => {
+    const text = "a".repeat(DENSE_TEXT_LENGTH);
+    const secrets = Array.from({ length: DENSE_SECRET_COUNT }, (_, at) => "a".repeat(at + 1));
+    const started = performance.now();
+    assert.equal(hideSecrets(text, secrets), SECRET_MARK);
+    assert.ok(performance.now() - started < DENSE_BUDGET_MS);
   });
 
   it("hides secrets next to each other separately", () => {
