@@ -106,9 +106,11 @@ describe("describeAnalysis, how it words a conflict", () => {
         { ...rule("r2", [], "all", [lit("A", true)]), article: "第1条" },
       ],
     );
-    assert.match(
-      describeAnalysis(one, analyze(one))[0] ?? "",
-      /のもとで、次の式は同時に成り立ちません。$/,
+    const lines = describeAnalysis(one, analyze(one));
+    assert.match(lines[0] ?? "", /のもとで、次の式は同時に成り立ちません。$/);
+    assert.ok(
+      ["第1条（r1）", "第1条（r2）"].every((row) => lines.some((line) => line.includes(row))),
+      lines.join("\n"),
     );
   });
 
