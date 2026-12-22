@@ -3,7 +3,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { pageTextWithoutRuby, type PdfTextRun } from "../src/core/pdfRuby.js";
+import { isUpright, pageTextWithoutRuby, type PdfTextRun } from "../src/core/pdfRuby.js";
+import { scannedPageNumbersKept, type PageContent } from "../src/core/pdfText.js";
 import { readDocumentText } from "../src/node/readDocument.js";
 import { createRandom, seedFromEnv } from "./helpers.js";
 import { japanesePdf, type JapaneseRun } from "./pdfFiles.js";
@@ -11,78 +12,115 @@ import { japanesePdf, type JapaneseRun } from "./pdfFiles.js";
 const BODY = 12;
 const RUBY = 6;
 
-const run = (str: string, x: number, y: number, height = BODY, width = BODY * str.length) => ({
+const run = (str: string, x: number, y: number, height = BODY): PdfTextRun => ({
   str,
   x,
   y,
-  width,
+  width: height * Array.from(str).length,
   height,
   hasEOL: false,
+  upright: true,
 });
-const lineBreak = (x: number, y: number): PdfTextRun => ({ ...run("", x, y, 0, 0), hasEOL: true });
+const lineBreak = (x: number, y: number): PdfTextRun => ({
+  ...run("", x, y, 0),
+  hasEOL: true,
+});
+const joinedAsUnpdf = (runs: readonly PdfTextRun[]): string =>
+  runs.map((item) => item.str + (item.hasEOL ? "\n" : "")).join("");
 
-// The shape pdf.js reports for 「開梱」 with 「こん」 over 梱, then the rest of the line.
-const rubyOn = (ruby: Partial<PdfTextRun>, after: PdfTextRun[]): PdfTextRun[] => [
-  run("開梱", 100, 500),
+// The shape pdf.js reports for 「開梱」 with 「こん」 over 梱, then what follows.
+const base = run("開梱", 100, 500);
+const reading = run("こん", 112, 511, RUBY);
+const page = (ruby: Partial<PdfTextRun>, after: PdfTextRun[], first = base): PdfTextRun[] => [
+  first,
   lineBreak(112, 511),
-  { ...run("こん", 112, 511, RUBY), ...ruby },
+  { ...reading, ...ruby },
   ...after,
 ];
 const restOfLine = [lineBreak(124, 500), run("作業", 124, 500)];
+const nextLine = [lineBreak(20, 480), run("次の行", 20, 480)];
 
-describe("pageTextWithoutRuby", () => {
-  it("drops furigana and the breaks around it when the line goes on", () => {
-    assert.equal(pageTextWithoutRuby(rubyOn({}, restOfLine)), "開梱作業");
+describe("pageTextWithoutRuby drops furigana", () => {
+  const cases: [string, PdfTextRun[], string][] = [
+    ["and joins the line it split", page({}, restOfLine), "開梱作業"],
+    ["and keeps one break before a new line", page({}, nextLine), "開梱\n次の行"],
+    ["written in katakana", page({ str: "コン" }, restOfLine), "開梱作業"],
+    ["at the end of the page, keeping its break", page({ hasEOL: true }, []), "開梱\n"],
+    [
+      "whose own break is all that splits two lines",
+      page({ hasEOL: true }, [run("次の行", 20, 480)]),
+      "開梱\n次の行",
+    ],
+    [
+      "whose own break is all that splits one line",
+      page({ hasEOL: true }, [run("作業", 124, 500)]),
+      "開梱作業",
+    ],
+    [
+      "adding no break where pdf.js reported none",
+      [base, reading, run("次の行", 20, 480)],
+      "開梱次の行",
+    ],
+    [
+      "and the base's own break when the line goes on",
+      page({}, restOfLine, { ...base, hasEOL: true }),
+      "開梱作業",
+    ],
+    [
+      "keeping one break when the base and the gap both carry one",
+      page({}, nextLine, { ...base, hasEOL: true }),
+      "開梱\n次の行",
+    ],
+    [
+      "split into fragments over one base",
+      [base, run("こ", 112, 511, RUBY), run("ん", 118, 511, RUBY), ...restOfLine],
+      "開梱作業",
+    ],
+    [
+      "keeping the break before text on the same baseline in another column",
+      page({}, [lineBreak(20, 500), run("別の段", 20, 500)]),
+      "開梱\n別の段",
+    ],
+    [
+      "over a character inside a longer run",
+      [run("荷造り及び開梱", 100, 500), run("こん", 172, 511, RUBY), run("に要する", 184, 500)],
+      "荷造り及び開梱に要する",
+    ],
+  ];
+  cases.forEach(([name, runs, expected]) => {
+    it(name, () => assert.equal(pageTextWithoutRuby(runs), expected));
   });
+});
 
-  it("keeps one break when the text after the furigana starts a new line", () => {
-    const nextLine = [lineBreak(20, 480), run("次の行", 20, 480)];
-    assert.equal(pageTextWithoutRuby(rubyOn({}, nextLine)), "開梱\n次の行");
-  });
-
-  it("drops katakana furigana", () => {
-    assert.equal(pageTextWithoutRuby(rubyOn({ str: "コン" }, restOfLine)), "開梱作業");
-  });
-
-  it("keeps one break when the furigana ends the page", () => {
-    assert.equal(pageTextWithoutRuby(rubyOn({ hasEOL: true }, [])), "開梱\n");
-  });
-
-  it("keeps the furigana's own break when the next line follows with no break run", () => {
-    const nextLine = [run("次の行", 20, 480)];
-    assert.equal(pageTextWithoutRuby(rubyOn({ hasEOL: true }, nextLine)), "開梱\n次の行");
-  });
-
-  it("joins the line when the furigana's own break is all that splits it", () => {
-    const sameLine = [run("作業", 124, 500)];
-    assert.equal(pageTextWithoutRuby(rubyOn({ hasEOL: true }, sameLine)), "開梱作業");
-  });
-
-  const kept: [string, Partial<PdfTextRun>][] = [
-    ["text as large as the line", { height: BODY }],
+describe("pageTextWithoutRuby keeps text that is not furigana", () => {
+  const kept: [string, Partial<PdfTextRun>, PdfTextRun?][] = [
+    ["text as large as the line", { height: BODY, width: BODY * 2 }],
     ["small text that is not kana", { str: "注一" }],
     ["kana mixed with other characters", { str: "こん1" }],
+    ["a lone prolonged sound mark", { str: "ー", width: RUBY }],
+    ["a raised mark beside the text", { str: "ア", x: 123, y: 501, width: RUBY }],
+    ["a mark rising a little", { str: "ア", x: 110, y: 501, width: RUBY }],
     ["small kana below the line", { y: 495 }],
-    ["small kana on the line", { y: 500 }],
     ["small kana far above the line", { y: 530 }],
-    ["small kana past the run's right end", { x: 124 }],
-    ["small kana before the run", { x: 90 }],
+    ["small kana reaching well past the run", { str: "ただし", x: 123, width: RUBY * 3 }],
+    ["small kana before the run", { x: 80 }],
+    ["small kana with no width", { width: 0 }],
     ["small kana with no size", { height: 0 }],
+    ["small kana that is not upright", { upright: false }],
+    ["small kana over an upright-less base", {}, { ...base, upright: false }],
+    ["small kana over a run with no width", {}, { ...base, width: 0 }],
+    ["small kana over kana", {}, run("あい", 100, 500)],
   ];
-  kept.forEach(([name, change]) => {
+  kept.forEach(([name, change, first]) => {
     it(`keeps ${name}`, () => {
-      const text = pageTextWithoutRuby(rubyOn(change, restOfLine));
-      assert.ok(text.includes(change.str ?? "こん"), text);
+      const runs = page(change, restOfLine, first);
+      assert.equal(pageTextWithoutRuby(runs), joinedAsUnpdf(runs));
     });
   });
 
-  it("adds no break where pdf.js reported none", () => {
-    const runs = [run("開梱", 100, 500), run("こん", 112, 511, RUBY), run("次の行", 20, 480)];
-    assert.equal(pageTextWithoutRuby(runs), "開梱次の行");
-  });
-
   it("keeps small kana that comes first on the page", () => {
-    assert.equal(pageTextWithoutRuby([run("こん", 0, 10, RUBY), run("本文", 0, 0)]), "こん本文");
+    const runs = [run("こん", 0, 10, RUBY), run("本文", 0, 0)];
+    assert.equal(pageTextWithoutRuby(runs), "こん本文");
   });
 
   it("returns an empty page as empty", () => {
@@ -90,18 +128,32 @@ describe("pageTextWithoutRuby", () => {
   });
 });
 
-const joinedAsUnpdf = (runs: readonly PdfTextRun[]): string =>
-  runs.map((item) => item.str + (item.hasEOL ? "\n" : "")).join("");
+describe("isUpright", () => {
+  const cases: [string, string, number[], boolean][] = [
+    ["horizontal text", "ltr", [BODY, 0, 0, BODY, 1, 2], true],
+    ["vertical text", "ttb", [BODY, 0, 0, BODY, 1, 2], false],
+    ["right-to-left text", "rtl", [BODY, 0, 0, BODY, 1, 2], false],
+    ["rotated text", "ltr", [0, BODY, -BODY, 0, 1, 2], false],
+    ["skewed text", "ltr", [BODY, 0, 3, BODY, 1, 2], false],
+    ["mirrored text", "ltr", [-BODY, 0, 0, BODY, 1, 2], false],
+    ["a short transform", "ltr", [BODY, 0, 0, BODY], false],
+    ["a position that is not a number", "ltr", [BODY, 0, 0, BODY, Number.NaN, 2], false],
+  ];
+  cases.forEach(([name, direction, transform, expected]) => {
+    it(`${expected ? "accepts" : "refuses"} ${name}`, () =>
+      assert.equal(isUpright(direction, transform), expected));
+  });
+});
 
-const WORDS = ["", " ", "第一条", "こん", "コン", "注", "2", "とする。"];
+const WORDS = ["", " ", "あいう", "こん", "コン", "ー", "A", "2", "ただし"];
 const SIZES = [0, 6, 7.2, 12];
 const RUN_COUNT_LIMIT = 12;
 const COORDINATE_LIMIT = 40;
 const CASES = 3000;
 
-const randomRun = (random: () => number): PdfTextRun => {
+const randomRun = (random: () => number, words: readonly string[]): PdfTextRun => {
   const height = SIZES[Math.floor(random() * SIZES.length)] ?? BODY;
-  const str = WORDS[Math.floor(random() * WORDS.length)] ?? "";
+  const str = words[Math.floor(random() * words.length)] ?? "";
   return {
     str,
     x: Math.floor(random() * COORDINATE_LIMIT),
@@ -109,32 +161,59 @@ const randomRun = (random: () => number): PdfTextRun => {
     width: height * Array.from(str).length,
     height,
     hasEOL: random() < 0.5,
+    upright: random() < 0.5,
   };
 };
+const randomPage = (random: () => number, words: readonly string[]): PdfTextRun[] =>
+  Array.from({ length: Math.floor(random() * RUN_COUNT_LIMIT) }, () => randomRun(random, words));
 
 describe("pageTextWithoutRuby on generated pages", () => {
   const seed = seedFromEnv();
-  it(`changes nothing when every run is the same size (seed ${seed})`, () => {
+  it(`changes nothing when no run has a Chinese character to read (seed ${seed})`, () => {
     const random = createRandom(seed);
     Array.from({ length: CASES }).forEach(() => {
-      const size = SIZES[Math.floor(random() * SIZES.length)] ?? BODY;
-      const runs = Array.from({ length: Math.floor(random() * RUN_COUNT_LIMIT) }, () => ({
-        ...randomRun(random),
-        height: size,
+      const runs = randomPage(random, WORDS);
+      assert.equal(pageTextWithoutRuby(runs), joinedAsUnpdf(runs), JSON.stringify(runs));
+    });
+  });
+
+  it(`changes nothing when no run is upright (seed ${seed})`, () => {
+    const random = createRandom(seed);
+    Array.from({ length: CASES }).forEach(() => {
+      const runs = randomPage(random, [...WORDS, "開梱", "荷造り"]).map((item) => ({
+        ...item,
+        upright: false,
       }));
       assert.equal(pageTextWithoutRuby(runs), joinedAsUnpdf(runs), JSON.stringify(runs));
     });
   });
 
-  it(`only ever removes kana runs and empty breaks (seed ${seed})`, () => {
-    const random = createRandom(seed);
-    Array.from({ length: CASES }).forEach(() => {
-      const runs = Array.from({ length: Math.floor(random() * RUN_COUNT_LIMIT) }, () =>
-        randomRun(random),
-      );
-      const kept = pageTextWithoutRuby(runs).replace(/[\nこんコン]/gu, "");
-      assert.equal(kept, joinedAsUnpdf(runs).replace(/[\nこんコン]/gu, ""), JSON.stringify(runs));
-    });
+  // A quadratic walk over this many runs takes minutes; a linear one, a moment.
+  const LONG_PAGE_REPEATS = 40000;
+  const LONG_PAGE_TIMEOUT_MS = 10000;
+  it("reads a long page in linear time", { timeout: LONG_PAGE_TIMEOUT_MS }, () => {
+    const repeated = Array.from({ length: LONG_PAGE_REPEATS }, () => page({}, restOfLine)).flat();
+    assert.equal(pageTextWithoutRuby(repeated), "開梱作業".repeat(LONG_PAGE_REPEATS));
+    const plain = Array.from({ length: LONG_PAGE_REPEATS }, () => restOfLine).flat();
+    assert.equal(pageTextWithoutRuby(plain), joinedAsUnpdf(plain));
+  });
+});
+
+describe("scannedPageNumbersKept", () => {
+  const scan: PageContent = {
+    textLength: 6,
+    imageCount: 1,
+    imageCoverage: 1,
+    text: "梱包\nこんぽう",
+  };
+  it("refuses a scan whose only text beyond a page number was furigana", () => {
+    assert.deepEqual(scannedPageNumbersKept([scan], ["梱包"]), [1]);
+  });
+  it("refuses a scan judged on the text as read", () => {
+    assert.deepEqual(scannedPageNumbersKept([{ ...scan, text: "1", textLength: 1 }], ["1"]), [1]);
+  });
+  it("accepts pages with text kept", () => {
+    assert.deepEqual(scannedPageNumbersKept([scan], ["梱包の作業をします"]), []);
   });
 });
 
@@ -151,8 +230,8 @@ describe("reading a PDF with furigana", () => {
   };
   const line = (ruby: Partial<JapaneseRun>): JapaneseRun[] => [
     { size: BODY, x: 20, y: 100, text: "第一条　荷物の開梱" },
-    { size: RUBY, x: 119, y: 111, text: "こん", ...ruby },
-    { size: BODY, x: 140, y: 100, text: "作業をします。" },
+    { size: RUBY, x: 116, y: 111, text: "こん", ...ruby },
+    { size: BODY, x: 128, y: 100, text: "作業をします。" },
   ];
 
   it("leaves the furigana out of the sentence", async () => {
