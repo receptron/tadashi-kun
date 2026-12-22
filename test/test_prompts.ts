@@ -16,6 +16,8 @@ describe("buildRefinePrompt", () => {
     const { system } = buildRefinePrompt(contract, []);
     assert.match(system, /行頭にある番号をそのまま/);
     assert.match(system, /違う言葉で呼んで/);
+    assert.match(system, /選択肢の一つ目は、書いてあるとおりに読む答え/);
+    assert.match(system, /書いていない優先・例外・条件を足さない/);
   });
 });
 

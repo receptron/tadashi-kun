@@ -8,7 +8,7 @@ export const questionSchema = z.object({
   articles: z.array(z.string()).describe("質問に関わる条文の番号（例: 第1条）"),
   kind: z.string().describe("曖昧さの種類（missing_subject, permission, exception など）"),
   question: z.string().describe("書いた人に聞く日本語の質問"),
-  options: z.array(z.string()).describe("答えの候補。2〜4 個"),
+  options: z.array(z.string()).describe("答えの候補。2〜4 個。一つ目は書いてあるとおりに読む答え"),
   reason: z.string().describe("なぜ二通りに読めるのか、一文で"),
 });
 
