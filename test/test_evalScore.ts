@@ -176,6 +176,9 @@ describe("scoreState", () => {
     const second = { ...answer(["第4条", "第5条"]), questionId: "q2" };
     const answers = [answer(["第4条"]), second];
     assert.equal(scoreState(conflict, { ...state, answers })?.verdict, "質問で当たり");
+    const wider = answer(["第3条", "第4条", "第5条"]);
+    const earlier = [wider, { ...answer(["第4条"]), questionId: "q2" }];
+    assert.equal(scoreState(conflict, { ...state, answers: earlier })?.verdict, "質問で当たり");
   });
 
   it("finds the conflict the saved formulas hold", () => {
