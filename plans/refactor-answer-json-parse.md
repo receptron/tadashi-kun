@@ -2,18 +2,19 @@
 
 ## 問題
 
-`src/core/claudeOutput.ts` の `parseAnswerText` と `parseWholeAnswer` が、JSON を読む → 型と照らす → 失敗なら `z.prettifyError` を返す、を同じ形で二度書いていた。片方だけ直すと、claude と codex・API で答えの読み方がずれる。
+`src/core/claudeOutput.ts` の `parseAnswerText` と `parseWholeAnswer` が、JSON を読む → 型と照らす → 失敗なら `z.prettifyError` を返す、を同じ形で二度書いていた。片方だけ直すと、claude（`parseAnswerText`）と codex・OpenAI（`parseWholeAnswer`）で答えの読み方がずれる。Anthropic の API はこの二つを使わない。
 
 ## 直し方
 
 - 共通の部分を `parsedAs(schema, jsonText)` に切り出し、二つの関数はどこを JSON とみなすか（文から切り出すか、文全体か）だけを決める。
 - 「答えに JSON が見つかりません」を一つの定数にする。
-- 振る舞いは変えない。
+- 振る舞いは変えない（呼び出しの深さが一段増えるので、型の中で呼び出し元のスタックを調べるものだけは違って見える。ふつうの型には関係しない）。
 
 ## 確かめ方
 
 - 古い関数をそのまま写した控えと新しい関数を並べて走らせ、作った入力（型、JSON の形、前後の文、コードブロック、空白だけ、壊れた JSON、`__proto__` を含むもの）で結果の全体を比べた。違いはなかった。
 - 新しいコードを壊す（空白だけを空とみなさない・文全体から切り出す・切り出さない・型の誤りの文を変える）と、どれも違いが出ることを確かめ、比べ方が違いを見落とさないことを確かめた。
+- 型が返した値（余分な鍵を落としたもの）を返すこと、claude の答えで前後の文から JSON を切り出すことを試験に足した（どちらも、これまでの試験では壊しても落ちなかった）。
 - 既存の試験（`test/test_backend.ts`・`test/test_wholeAnswer.ts`・`test/test_llmCodex.ts`）がそのまま通ること。
 
 ## しないこと

@@ -13,6 +13,13 @@ describe("parseWholeAnswer", () => {
     });
   });
 
+  it("returns what the schema gives back, not the JSON as written", () => {
+    assert.deepEqual(parseWholeAnswer(schema, '{"questions":[],"extra":1}'), {
+      ok: true,
+      value: { questions: [] },
+    });
+  });
+
   it("keeps a fenced block that is part of a string", () => {
     const question = "次の ```x``` は何ですか";
     assert.deepEqual(parseWholeAnswer(schema, JSON.stringify({ questions: [{ question }] })), {
