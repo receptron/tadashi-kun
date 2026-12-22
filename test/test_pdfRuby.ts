@@ -76,6 +76,11 @@ describe("pageTextWithoutRuby", () => {
     });
   });
 
+  it("adds no break where pdf.js reported none", () => {
+    const runs = [run("開梱", 100, 500), run("こん", 112, 511, RUBY), run("次の行", 20, 480)];
+    assert.equal(pageTextWithoutRuby(runs), "開梱次の行");
+  });
+
   it("keeps small kana that comes first on the page", () => {
     assert.equal(pageTextWithoutRuby([run("こん", 0, 10, RUBY), run("本文", 0, 0)]), "こん本文");
   });
