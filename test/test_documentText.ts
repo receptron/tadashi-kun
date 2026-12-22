@@ -389,7 +389,7 @@ describe("readDocumentText on a PDF with page numbers", () => {
     assert.deepEqual(lines.slice(-3), [
       "一 私用を兼ねた出張のうち私用の部分に当たる費用で、会社が業務に必要と認めなかったものの全",
       "二 その他",
-      "（ページ番号として読んだ行: 1、2）",
+      "（ページ番号として読んだ行: 1ページ目の下「1」、2ページ目の下「2」）",
     ]);
     assert.ok(lines.every((line) => !/^[0-9]+$/.test(line)));
   });

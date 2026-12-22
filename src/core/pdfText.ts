@@ -91,7 +91,7 @@ const pageLabel = (line: string): PageLabel | undefined => {
   return { value: Number(value), total: total ?? "" };
 };
 
-type EdgeNumber = { page: number; line: number; edge: string; key: string };
+type EdgeNumber = { page: number; line: number; edge: "top" | "bottom"; key: string };
 
 const edgeKey = (label: PageLabel, page: number): string | undefined => {
   const offset = label.value - page;
@@ -100,7 +100,7 @@ const edgeKey = (label: PageLabel, page: number): string | undefined => {
 
 const edgeNumbers = (lines: readonly string[], page: number): EdgeNumber[] => {
   const filled = lines.flatMap((line, index) => (line.trim().length > 0 ? [index] : []));
-  const edges: [string, number | undefined][] = [
+  const edges: ["top" | "bottom", number | undefined][] = [
     ["top", filled[0]],
     ["bottom", filled.at(-1)],
   ];
@@ -134,21 +134,34 @@ const pageNumberKeys = (numbers: readonly EdgeNumber[], pageCount: number): Set<
   );
 };
 
-export type MergedPdfPages = { text: string; pageNumbers: string[] };
+export type PageNumberLine = { page: number; edge: "top" | "bottom"; text: string };
+export type MergedPdfPages = { text: string; pageNumbers: PageNumberLine[] };
+
+// A page with one line has it at both edges; it is still one line.
+const distinctLines = (numbers: readonly EdgeNumber[]): EdgeNumber[] =>
+  numbers.filter(
+    (number, index) =>
+      numbers.findIndex((other) => other.page === number.page && other.line === number.line) ===
+      index,
+  );
 
 const separatePageNumbers = (
   pages: readonly string[],
-): { pages: string[]; pageNumbers: string[] } => {
+): { pages: string[]; pageNumbers: PageNumberLine[] } => {
   const lines = pages.map((page) => page.split("\n"));
   const numbers = lines.flatMap(edgeNumbers);
   const keys = pageNumberKeys(numbers, pages.length);
-  const taken = numbers.filter((number) => keys.has(number.key));
+  const taken = distinctLines(numbers.filter((number) => keys.has(number.key)));
   const at = new Set(taken.map((number) => `${number.page}:${number.line}`));
   return {
     pages: lines.map((page, pageIndex) =>
       page.filter((_, index) => !at.has(`${pageIndex}:${index}`)).join("\n"),
     ),
-    pageNumbers: taken.map((number) => (lines[number.page]?.[number.line] ?? "").trim()),
+    pageNumbers: taken.map((number) => ({
+      page: number.page + 1,
+      edge: number.edge,
+      text: (lines[number.page]?.[number.line] ?? "").trim(),
+    })),
   };
 };
 
@@ -164,12 +177,15 @@ export const mergePdfPages = (pages: readonly string[]): MergedPdfPages => {
   return { text, pageNumbers: separated.pageNumbers };
 };
 
-// Kept as the last line, so that a number taken for a page number is still read and still counts
-// when the document changes.
-export const withPageNumberNote = (text: string, pageNumbers: readonly string[]): string =>
+const describePageNumber = (line: PageNumberLine): string =>
+  `${line.page}ページ目の${line.edge === "top" ? "上" : "下"}「${line.text}」`;
+
+// Kept as the last line with where each came from, so that a number taken for a page number is
+// still read, and changing or moving it still counts as a change to the document.
+export const withPageNumberNote = (text: string, pageNumbers: readonly PageNumberLine[]): string =>
   pageNumbers.length === 0
     ? text
-    : `${text}\n（ページ番号として読んだ行: ${pageNumbers.join("、")}）`;
+    : `${text}\n（ページ番号として読んだ行: ${pageNumbers.map(describePageNumber).join("、")}）`;
 
 const looksScanned = (page: PageContent): boolean =>
   page.imageCount > 0 &&
