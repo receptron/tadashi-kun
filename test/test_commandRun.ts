@@ -87,6 +87,8 @@ describe("runCommand", () => {
 
 const GONE_WAIT_MS = 5 * 1000;
 const POLL_MS = 50;
+// Long enough for a loaded machine to start the child and the grandchild before the timeout.
+const STARTUP_MS = 3 * 1000;
 
 // A killed process is reaped by whoever adopted it, which can take a moment.
 const waitUntilGone = async (pid: number): Promise<void> => {
@@ -100,73 +102,63 @@ const waitUntilGone = async (pid: number): Promise<void> => {
   await poll();
 };
 
-// A child that starts a grandchild holding the same pipes, and records the grandchild's pid.
-// One that holds the pipes keeps "close" from coming; one that ignores a stop request and holds
-// nothing outlives a child that stops at once.
-const HOLDS_PIPES = { body: `setTimeout(()=>{},${LONG_MS})`, stdio: "inherit" };
-const IGNORES_STOP = {
-  body: `process.on("SIGTERM",()=>{});setTimeout(()=>{},${LONG_MS})`,
-  stdio: "ignore",
+type Grandchild = {
+  // Whether it ignores a request to stop.
+  ignoresStop: boolean;
+  // Whether it holds the command's pipes, which keeps "close" from coming while it lives.
+  holdsPipes: boolean;
+  // Started through a process that exits at once, so it has no parent left to be found by.
+  outOfReach: boolean;
+};
+
+const spawnNode = (body: string, stdio: string): string =>
+  `require("child_process").spawn(process.execPath,["-e",${JSON.stringify(body)}],{stdio:"${stdio}"})`;
+
+// The grandchild records its own pid, after it is ready, so a recorded pid is a ready one.
+const childScriptFor = (shape: Grandchild, pidFile: string): string => {
+  const ready = `require("fs").writeFileSync(${JSON.stringify(pidFile)},String(process.pid))`;
+  const ignore = shape.ignoresStop ? 'process.on("SIGTERM",()=>{});' : "";
+  const grandchild = spawnNode(
+    `${ignore}${ready};setTimeout(()=>{},${LONG_MS})`,
+    shape.holdsPipes ? "inherit" : "ignore",
+  );
+  const started = shape.outOfReach
+    ? spawnNode(`${grandchild};process.exit(0)`, "inherit")
+    : grandchild;
+  return `${started};setTimeout(()=>{},${LONG_MS})`;
 };
 
 const withGrandchild = async (
+  shape: Grandchild,
   use: (childScript: string, pidFile: string) => Promise<void> | void,
-  shape: { body: string; stdio: string } = HOLDS_PIPES,
 ): Promise<void> => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "tadashi-run-"));
   const pidFile = path.join(dir, "grandchild");
-  const grandchild = `require("child_process").spawn(process.execPath,["-e",${JSON.stringify(shape.body)}],{stdio:"${shape.stdio}"})`;
-  const childScript = `require("fs").writeFileSync(${JSON.stringify(pidFile)},String(${grandchild}.pid));setTimeout(()=>{},${LONG_MS})`;
+  const gone = { confirmed: false };
   try {
-    await use(childScript, pidFile);
+    await use(childScriptFor(shape, pidFile), pidFile);
     // Otherwise a child that never started one times out the same way, and the test proves nothing.
     const grandchild = recordedPid(pidFile) ?? assert.fail("no grandchild started");
+    if (shape.outOfReach) return;
     await waitUntilGone(grandchild);
+    gone.confirmed = true;
   } finally {
-    killRecorded(pidFile);
+    // A number seen gone may already be someone else's.
+    if (!gone.confirmed) killRecorded(pidFile);
     rmSync(dir, { recursive: true, force: true });
   }
+};
+
+const timesOut = async (childScript: string): Promise<void> => {
+  assert.deepEqual(await node(childScript, { timeout_ms: STARTUP_MS }), {
+    ok: false,
+    failure: { kind: "timed-out", timeout_ms: STARTUP_MS },
+  });
 };
 
 const runnerUrl = pathToFileURL(
   path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "src", "node", "commandRun.ts"),
 ).href;
-
-// Well past the runner's own give-up time, well short of the grandchild's life.
-describe("runCommand, when a process it started outlives it", () => {
-  it(
-    "still gives up after a timeout, though the pipes never close",
-    { timeout: GIVE_UP_LIMIT_MS },
-    () =>
-      withGrandchild(async (childScript) => {
-        assert.deepEqual(await node(childScript, { timeout_ms: SHORT_MS }), {
-          ok: false,
-          failure: { kind: "timed-out", timeout_ms: SHORT_MS },
-        });
-      }),
-  );
-
-  it("lets its own process exit once it gives up", { timeout: GIVE_UP_LIMIT_MS }, () =>
-    withGrandchild((childScript) => {
-      const script = [
-        `import { runCommand } from ${JSON.stringify(runnerUrl)};`,
-        `const outcome = await runCommand({ command: process.execPath, args: ["-e", ${JSON.stringify(childScript)}], input: "", shell: false, timeout_ms: ${SHORT_MS} });`,
-        "console.log(JSON.stringify(outcome));",
-      ].join("\n");
-      const result = spawnSync(
-        process.execPath,
-        ["--import", "tsx", "--input-type=module", "-e", script],
-        {
-          encoding: "utf8",
-          timeout: GIVE_UP_LIMIT_MS,
-        },
-      );
-      assert.equal(result.error, undefined);
-      assert.equal(result.status, 0, result.stderr);
-      assert.match(result.stdout, /"kind":"timed-out"/);
-    }),
-  );
-});
 
 const runInOwnProcess = (lines: string[]): ReturnType<typeof spawnSync> =>
   spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", lines.join("\n")], {
@@ -174,30 +166,62 @@ const runInOwnProcess = (lines: string[]): ReturnType<typeof spawnSync> =>
     timeout: GIVE_UP_LIMIT_MS,
   });
 
-describe("runCommand, stopping what the command started", () => {
+const runnerCall = (childScript: string, timeout_ms: number): string =>
+  `runCommand({ command: process.execPath, args: ["-e", ${JSON.stringify(childScript)}], input: "", shell: false, timeout_ms: ${timeout_ms} })`;
+
+const OUT_OF_REACH: Grandchild = { ignoresStop: false, holdsPipes: true, outOfReach: true };
+
+describe("runCommand, when a process it cannot find holds the pipes", () => {
   it(
-    "stops a process that ignored the request, after the command itself stopped",
+    "still gives up after a timeout, though the pipes never close",
     { timeout: GIVE_UP_LIMIT_MS },
-    () =>
-      withGrandchild(async (childScript) => {
-        assert.deepEqual(await node(childScript, { timeout_ms: SHORT_MS }), {
-          ok: false,
-          failure: { kind: "timed-out", timeout_ms: SHORT_MS },
-        });
-      }, IGNORES_STOP),
+    () => withGrandchild(OUT_OF_REACH, timesOut),
   );
 
-  it("stops them when this process exits first", { timeout: GIVE_UP_LIMIT_MS }, () =>
-    withGrandchild((childScript, pidFile) => {
+  it("lets its own process exit once it gives up", { timeout: GIVE_UP_LIMIT_MS }, () =>
+    withGrandchild(OUT_OF_REACH, (childScript) => {
       const result = runInOwnProcess([
-        'import { existsSync } from "node:fs";',
         `import { runCommand } from ${JSON.stringify(runnerUrl)};`,
-        `void runCommand({ command: process.execPath, args: ["-e", ${JSON.stringify(childScript)}], input: "", shell: false, timeout_ms: ${LONG_MS} });`,
-        `const started = setInterval(() => { if (existsSync(${JSON.stringify(pidFile)})) { clearInterval(started); setTimeout(() => process.exit(0), ${SHORT_MS}); } }, 20);`,
+        `const outcome = await ${runnerCall(childScript, STARTUP_MS)};`,
+        "console.log(JSON.stringify(outcome));",
       ]);
       assert.equal(result.error, undefined);
       assert.equal(result.status, 0, String(result.stderr));
-    }, IGNORES_STOP),
+      assert.match(String(result.stdout), /"kind":"timed-out"/);
+    }),
+  );
+});
+
+describe("runCommand, stopping what the command started", () => {
+  const shapes: [string, Grandchild][] = [
+    ["one that stops when asked", { ignoresStop: false, holdsPipes: true, outOfReach: false }],
+    [
+      "one that ignores the request, after the command itself stopped",
+      { ignoresStop: true, holdsPipes: false, outOfReach: false },
+    ],
+    [
+      "one that ignores the request and holds the pipes",
+      { ignoresStop: true, holdsPipes: true, outOfReach: false },
+    ],
+  ];
+  shapes.forEach(([name, shape]) => {
+    it(`stops ${name}`, { timeout: GIVE_UP_LIMIT_MS }, () => withGrandchild(shape, timesOut));
+  });
+
+  it("stops them when this process exits first", { timeout: GIVE_UP_LIMIT_MS }, () =>
+    withGrandchild(
+      { ignoresStop: true, holdsPipes: false, outOfReach: false },
+      (childScript, pidFile) => {
+        const result = runInOwnProcess([
+          'import { existsSync } from "node:fs";',
+          `import { runCommand } from ${JSON.stringify(runnerUrl)};`,
+          `void ${runnerCall(childScript, LONG_MS)};`,
+          `const started = setInterval(() => { if (existsSync(${JSON.stringify(pidFile)})) { clearInterval(started); process.exit(0); } }, 20);`,
+        ]);
+        assert.equal(result.error, undefined);
+        assert.equal(result.status, 0, String(result.stderr));
+      },
+    ),
   );
 });
 

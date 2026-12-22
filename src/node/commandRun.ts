@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import type { CommandFailure } from "../core/commandFailure.js";
-import { killProcesses, killProcessTree, terminateProcessTree } from "./processTree.js";
+import type { TreeStopper } from "../core/treeStopper.js";
+import { processTreeStopper } from "./processTree.js";
 
 export type CommandRun = {
   command: string;
@@ -37,6 +38,14 @@ export const afterTimeout = (
   };
 };
 
+const running = new Set<TreeStopper>();
+
+// For a caller about to pass a stop signal to the whole process group: once it arrives, a command
+// may end before its children are found, so they are stopped first.
+export const stopRunningCommands = (): void => {
+  running.forEach((stopper) => stopper.kill());
+};
+
 export const runCommand = (run: CommandRun): Promise<CommandOutcome> =>
   new Promise((resolve) => {
     const signal = AbortSignal.timeout(run.timeout_ms);
@@ -46,28 +55,29 @@ export const runCommand = (run: CommandRun): Promise<CommandOutcome> =>
       ok: false,
       failure: { kind: "timed-out", timeout_ms: run.timeout_ms },
     };
+    const stopper = child.pid === undefined ? null : processTreeStopper(child.pid);
+    if (stopper !== null) running.add(stopper);
+    child.on("exit", () => stopper?.rootExited());
     // If this process ends first (a signal, Ctrl+C, any exit), the command must not run on alone.
     // Nothing can be waited for while exiting, so it is not asked but killed.
-    const asked: number[] = [];
-    const stopChild = (): void => {
-      if (child.pid !== undefined) killProcessTree(child.pid, asked);
-    };
-    const askToStop = (): void => {
-      if (child.pid !== undefined) asked.push(...terminateProcessTree(child.pid));
-    };
-    signal.addEventListener("abort", askToStop, { once: true });
+    const stopChild = (): void => stopper?.kill();
+    const askToStop = (): void => stopper?.askToStop();
     process.on("exit", stopChild);
     // Our ends of the pipes would otherwise keep this process from exiting.
     const letGo = (): void => {
       process.off("exit", stopChild);
+      if (stopper !== null) running.delete(stopper);
       [child.stdin, child.stdout, child.stderr].forEach((stream) => stream.destroy());
       resolve(timedOut);
     };
+    // Armed before anything is asked to stop, so a slow process listing cannot delay the kill.
     const stopTimers = afterTimeout(signal, stopChild, letGo);
+    signal.addEventListener("abort", askToStop, { once: true });
     const forget = (): void => {
       stopTimers();
       signal.removeEventListener("abort", askToStop);
       process.off("exit", stopChild);
+      if (stopper !== null) running.delete(stopper);
     };
     const stdout: string[] = [];
     const stderr: string[] = [];
@@ -86,10 +96,9 @@ export const runCommand = (run: CommandRun): Promise<CommandOutcome> =>
       }
     });
     child.on("close", (code) => {
+      // The command stopped when asked, but something it started may not have.
+      if (signal.aborted) stopChild();
       forget();
-      // The command stopped when asked, but something it started may not have. Its own pid is
-      // left out: it has been reaped, so the number may already belong to someone else.
-      if (signal.aborted) killProcesses(asked.filter((pid) => pid !== child.pid));
       if (signal.aborted) resolve(timedOut);
       else if (code === 0) resolve({ ok: true, stdout: stdout.join("") });
       else resolve({ ok: false, failure: { kind: "exit", code, stderr: stderr.join("") } });

@@ -53,12 +53,14 @@ describe("descendantsOf", () => {
     assert.deepEqual(descendantsOf(2, loop), [3, 4]);
   });
 
-  it("finds a chain as deep as the table goes", () => {
-    const depth = 500;
+  it("finds a chain as deep as the table goes, and a wide family", () => {
+    const depth = 100_000;
     const chain = Array.from({ length: depth }, (_, index) => ({
       pid: index + 2,
       ppid: index + 1,
     }));
     assert.equal(descendantsOf(1, chain).length, depth);
+    const wide = Array.from({ length: depth }, (_, index) => ({ pid: index + 2, ppid: 1 }));
+    assert.equal(descendantsOf(1, wide).length, depth);
   });
 });

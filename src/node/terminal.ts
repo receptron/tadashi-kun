@@ -3,6 +3,7 @@ import { parseYesNo } from "../core/reply.js";
 import { terminalText } from "../core/terminalText.js";
 import type { Io } from "./pipeline.js";
 import { writeOut } from "./terminalWrite.js";
+import { stopRunningCommands } from "./commandRun.js";
 
 const OTHER_OPTION = "その他（自分で書く）";
 
@@ -62,10 +63,12 @@ const confirmInteractively = async (ask: Ask, message: string): Promise<boolean>
 
 // readline takes Ctrl+C as a key, so nothing stops: send it on as the terminal would have, to this
 // process and the model process it started (a process group of 0 is our own), then make sure.
+// What the model process started is stopped first, while it can still be found.
 // On Windows the console already sends Ctrl+C to every process in it, and kill(0) would end this
 // one with code 1 (which means "contradiction found"), so only POSIX passes it on.
 const interrupt = (): void => {
   writeOut("\n");
+  stopRunningCommands();
   try {
     if (process.platform !== "win32") process.kill(0, "SIGINT");
   } finally {
