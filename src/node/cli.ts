@@ -267,6 +267,13 @@ const refuseEarly = (plan: StepPlan, state: State, source: SourceRead, values: O
     throw new Error("論理式に直すには言語モデルが要ります（--no-llm は使えません）");
 };
 
+// Making formulas always sends, so a refusal there is known before any answer is chosen and saved.
+const refuseAgentBeforeAnswering = (plan: StepPlan, values: Options): void => {
+  if (!plan.formalize) return;
+  const gate = createLlm(values)?.gate;
+  if (gate?.kind === "refuse") throw new Error(gate.message);
+};
+
 const sendsToModel = (plan: StepPlan, values: Options): boolean =>
   plan.formalize || (plan.ask && !values["no-llm"]);
 
@@ -473,6 +480,7 @@ const runCommand = async (
     return runChanged({ paths, source, state, carried }, values, { io, choicesMade }, before);
   const plan = planSteps(command, state, status, !values["no-llm"]);
   refuseEarly(plan, state, source, values);
+  refuseAgentBeforeAnswering(plan, values);
   if (!(await confirmDiscard(plan, paths, values, io)))
     return stopped(command, "やめました。保存済みのものはそのままです。", io);
   reportReuse(plan, command, state, io);

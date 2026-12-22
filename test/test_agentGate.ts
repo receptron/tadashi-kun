@@ -7,15 +7,16 @@ const BACKENDS: BackendName[] = ["api", "claude", "openai", "codex"];
 const REQUESTS: BackendRequest[] = ["auto", ...BACKENDS];
 
 describe("agentGate", () => {
-  it("says nothing unless an agent was chosen automatically", () => {
+  it("tells or refuses only when an agent was chosen automatically", () => {
     REQUESTS.forEach((request) =>
       BACKENDS.forEach((backend) =>
         [true, false].forEach((assumeYes) => {
           const automaticAgent =
             request === "auto" && (backend === "claude" || backend === "codex");
+          const expected = !automaticAgent ? "none" : assumeYes ? "refuse" : "notice";
           assert.equal(
-            agentGate(request, backend, assumeYes).kind === "none",
-            !automaticAgent,
+            agentGate(request, backend, assumeYes).kind,
+            expected,
             `${request} ${backend} ${String(assumeYes)}`,
           );
         }),

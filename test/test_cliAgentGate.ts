@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { SEND_ARTICLES_QUESTION } from "../src/core/articleList.js";
@@ -9,6 +9,7 @@ import {
   calledIn,
   envWith,
   inTempDir,
+  markingAgent,
   markingClaude,
   SHEBANG_SKIP,
 } from "./cliFakes.js";
@@ -73,4 +74,48 @@ describe("a local agent chosen automatically", () => {
       assert.equal(existsSync(calledIn(dir)), false);
     });
   });
+});
+
+// Only the fake agent and node on PATH, so no claude installed here is found first.
+const runWithOnly = (bin: string, input: string, ...args: string[]) =>
+  spawnSync(process.execPath, ["--import", "tsx", cli, ...args], {
+    encoding: "utf8",
+    env: { ...envWith(bin), PATH: [bin, path.dirname(process.execPath)].join(path.delimiter) },
+    input,
+  });
+
+describe("a refusal with --yes", () => {
+  it("covers codex chosen automatically too", SHEBANG_SKIP, () => {
+    inTempDir((dir) => {
+      const bin = markingAgent(dir, "codex");
+      const result = runWithOnly(bin, "", "ask", copied(dir, "出張規程.txt"), "--yes");
+      assert.equal(result.status, 2, result.stderr);
+      assert.match(
+        result.stderr,
+        /--yes のため、手元で動く codex（Codex）に条文を渡す前に止めました/,
+      );
+      assert.equal(existsSync(calledIn(dir)), false);
+    });
+  });
+
+  it(
+    "comes before any answer is chosen in a resumed check, and saves nothing",
+    SHEBANG_SKIP,
+    () => {
+      inTempDir((dir) => {
+        const source = copied(dir, "出張規程.txt");
+        const bin = markingClaude(dir);
+        // One answer, then the input ends: the questions are saved with the rest still open.
+        const started = runWithOnly(bin, "1\n", "ask", source, "--no-llm");
+        assert.match(started.stderr, /入力が終わったので止めました/);
+        const saved = path.join(dir, "出張規程.tadashi.json");
+        const before = readFileSync(saved, "utf8");
+        const result = runWithOnly(bin, "", "check", source, "--yes", "--no-lean");
+        assert.equal(result.status, 2, result.stderr);
+        assert.match(result.stderr, new RegExp(REFUSED));
+        assert.equal(readFileSync(saved, "utf8"), before);
+        assert.equal(existsSync(calledIn(dir)), false);
+      });
+    },
+  );
 });
