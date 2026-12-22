@@ -1,3 +1,5 @@
+import { startsBlock } from "./pdfText.js";
+
 // One text run of a PDF page, in the order pdf.js reports them. y grows upwards. upright says the
 // run is ordinary horizontal text (left to right, not rotated, reflected or skewed).
 export type PdfTextRun = {
@@ -24,6 +26,9 @@ const RUBY_RISE_MAX = 1.1;
 const CENTRE_TOLERANCE = 0.25;
 // Positions are in points; two runs this close share a line or an edge.
 const POSITION_TOLERANCE = 1;
+// The text after a reading continues the base's line only when it starts right at the base's end;
+// a wider gap can be the next column.
+const JOIN_GAP_RATIO = 0.25;
 // Kana in a proportional font, and squeezed text, advance less than the text is tall; positions
 // found by dividing the run evenly are only right when every character takes a full square.
 const MIN_FULL_WIDTH_ADVANCE = 0.95;
@@ -90,11 +95,14 @@ const readsBase = (readings: readonly PdfTextRun[], base: PdfTextRun): boolean =
   const right = last.x + last.width;
   const covered = characters.flatMap((character, at) => {
     const middle = base.x + (at + 0.5) * step;
-    return middle >= left && middle <= right ? [{ character, middle }] : [];
+    return middle >= left && middle <= right ? [{ character, middle, at }] : [];
   });
   const firstCovered = covered[0];
   const lastCovered = covered.at(-1);
   if (firstCovered === undefined || lastCovered === undefined) return false;
+  // Only the run's last characters: pdf.js ends a run where furigana interrupts it, and positions
+  // inside a longer run are guesses from the average width, which proportional text breaks.
+  if (lastCovered.at !== characters.length - 1) return false;
   const coveredMiddle = (firstCovered.middle + lastCovered.middle) / 2;
   return (
     KANA_READING.test(readings.map((run) => run.str).join("")) &&
@@ -112,7 +120,8 @@ const continuesLine = (after: PdfTextRun, base: PdfTextRun): boolean => {
     after.upright &&
     Math.abs(after.y - base.y) <= POSITION_TOLERANCE &&
     after.x >= end - POSITION_TOLERANCE &&
-    after.x <= end + base.height
+    after.x <= end + JOIN_GAP_RATIO * base.height &&
+    !startsBlock(after.str)
   );
 };
 

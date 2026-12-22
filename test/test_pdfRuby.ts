@@ -98,7 +98,7 @@ const droppedCases: [string, PdfTextRun[], string][] = [
     "開梱\n作業",
   ],
   [
-    "over a character inside a longer run",
+    "over the last character of a longer run",
     [run("荷造り及び開梱", 100, 500), run("こん", 172, 511, RUBY), run("に要する", 184, 500)],
     "荷造り及び開梱に要する",
   ],
@@ -151,6 +151,21 @@ const droppedCases: [string, PdfTextRun[], string][] = [
     ],
     "承しょう認",
   ],
+  [
+    "keeping the break before a column one character to the right",
+    page({}, [lineBreak(136, 500), run("作業", 136, 500)]),
+    "開梱\n作業",
+  ],
+  [
+    "joining text after the small gap measured in real PDFs",
+    page({}, [lineBreak(124.96, 500), run("作業", 124.96, 500)]),
+    "開梱作業",
+  ],
+  [
+    "keeping the break before an article right after the base",
+    page({}, [lineBreak(124, 500), run("第二条", 124, 500)]),
+    "開梱\n第二条",
+  ],
   ["but not kana after a gap", [base, reading, run("さ", 140, 511, RUBY)], "開梱さ"],
 ];
 describe("pageTextWithoutRuby drops furigana", () => {
@@ -196,6 +211,21 @@ const keptCases: [string, Partial<PdfTextRun>, PdfTextRun?][] = [
     { ...run("手数料の額にかかわらず", 100, 500), width: 100.5 },
   ],
   ["a reading over squeezed text", { x: 106, width: 6 }, { ...base, width: 12 }],
+  [
+    "a reading over a character inside a longer run",
+    { x: 172 },
+    run("荷造り及び開梱に要する", 100, 500),
+  ],
+  [
+    "a reading with a mark over the next character",
+    { str: "こんア", x: 100, width: 17 },
+    run("梱の", 100, 500),
+  ],
+  [
+    "a mark over kana in a proportional run that is nearly full width",
+    { str: "ア", x: 151, width: RUBY },
+    { ...run("ただし、額の算定に当たっては次の各号による。", 100, 500), width: 252 },
+  ],
   [
     "a mark over a run with half-width katakana",
     { str: "ア", x: 136, width: RUBY },

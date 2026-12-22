@@ -8,6 +8,7 @@ const SENTENCE_END = /[。．.！？!?：:）)」』]$/;
 // sentence, so only full-width digits count before a space.
 const BLOCK_START =
   /^(第\s*[0-9０-９一二三四五六七八九十百千]+\s*条|[0-9０-９]+[.．、)）]|[(（][0-9０-９一二三四五六七八九十]+[)）]|[・•\-－*]|[一二三四五六七八九十百千]+[\s\u3000]|[０-９]+[\s\u3000])/;
+export const startsBlock = (line: string): boolean => BLOCK_START.test(line);
 const LATIN_END = /[A-Za-z0-9,;]$/;
 const LATIN_START = /^[A-Za-z0-9]/;
 
@@ -15,9 +16,7 @@ const lengthOf = (line: string): number => Array.from(line).length;
 
 // Only the physical line just above decides, so a long joined sentence cannot pull in a title.
 const continues = (above: string, line: string, fullLength: number): boolean =>
-  lengthOf(above) >= WRAP_RATIO * fullLength &&
-  !SENTENCE_END.test(above) &&
-  !BLOCK_START.test(line);
+  lengthOf(above) >= WRAP_RATIO * fullLength && !SENTENCE_END.test(above) && !startsBlock(line);
 
 const separator = (above: string, line: string): string =>
   LATIN_END.test(above) && LATIN_START.test(line) ? " " : "";
