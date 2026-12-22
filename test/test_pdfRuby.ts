@@ -141,6 +141,16 @@ const droppedCases: [string, PdfTextRun[], string][] = [
     [base, reading, run("ア", 124, 511, RUBY), ...restOfLine],
     "開梱ア\n作業",
   ],
+  [
+    "but not a reading that starts beside the base",
+    [
+      run("承", 100, 500),
+      run("し", 94, 511, RUBY),
+      run("ょう", 100, 511, RUBY),
+      run("認", 112, 500),
+    ],
+    "承しょう認",
+  ],
   ["but not kana after a gap", [base, reading, run("さ", 140, 511, RUBY)], "開梱さ"],
 ];
 describe("pageTextWithoutRuby drops furigana", () => {
@@ -331,11 +341,11 @@ describe("reading a PDF with furigana", () => {
 
   it("measures a page with large units in points", async () => {
     const scaled: JapaneseRun[] = [
-      { size: 0.6, x: 10, y: 25, text: "開梱" },
-      { size: 0.3, x: 10.6, y: 25.55, text: "こん" },
+      { size: 0.6, x: 10, y: 25, text: "梱" },
+      { size: 0.3, x: 10, y: 25.55, text: "こん" },
       { size: 0.6, x: 10, y: 24.1, text: "次の行" },
     ];
-    assert.equal(await read(scaled, 0, SCALED_UNIT), "開梱\n次の行");
+    assert.equal(await read(scaled, 0, SCALED_UNIT), "梱\n次の行");
   });
 
   it("keeps small kana that is not over the text", async () => {
