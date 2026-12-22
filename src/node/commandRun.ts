@@ -16,7 +16,7 @@ export type CommandOutcome = { ok: true; stdout: string } | { ok: false; failure
 
 // A command that ignores the stop request is killed after this, and given up on after twice this:
 // a process it started can keep the pipes open, and then "close" never comes.
-const KILL_GRACE_MS = 5 * 1000;
+export const KILL_GRACE_MS = 5 * 1000;
 
 // Returns what undoes it, so a finished command keeps nothing alive for the rest of the timeout.
 export const afterTimeout = (
@@ -70,7 +70,7 @@ export const runCommand = (run: CommandRun): Promise<CommandOutcome> =>
       [child.stdin, child.stdout, child.stderr].forEach((stream) => stream.destroy());
       resolve(timedOut);
     };
-    // Armed before anything is asked to stop, so a slow process listing cannot delay the kill.
+    // Armed first, so the deadlines count from the timeout, not from after the process listing.
     const stopTimers = afterTimeout(signal, stopChild, letGo);
     signal.addEventListener("abort", askToStop, { once: true });
     const forget = (): void => {

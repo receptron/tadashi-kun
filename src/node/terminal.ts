@@ -66,14 +66,30 @@ const confirmInteractively = async (ask: Ask, message: string): Promise<boolean>
 // What the model process started is stopped first, while it can still be found.
 // On Windows the console already sends Ctrl+C to every process in it, and kill(0) would end this
 // one with code 1 (which means "contradiction found"), so only POSIX passes it on.
+export type InterruptSteps = {
+  stopCommands: () => void;
+  interruptGroup: () => void;
+  exit: () => void;
+};
+
+export const interruptWith = (steps: InterruptSteps): void => {
+  steps.stopCommands();
+  try {
+    steps.interruptGroup();
+  } finally {
+    steps.exit();
+  }
+};
+
 const interrupt = (): void => {
   writeOut("\n");
-  stopRunningCommands();
-  try {
-    if (process.platform !== "win32") process.kill(0, "SIGINT");
-  } finally {
-    process.exit(INTERRUPTED_EXIT_CODE);
-  }
+  interruptWith({
+    stopCommands: stopRunningCommands,
+    interruptGroup: () => {
+      if (process.platform !== "win32") process.kill(0, "SIGINT");
+    },
+    exit: () => process.exit(INTERRUPTED_EXIT_CODE),
+  });
 };
 
 export const createTerminalIo = (assumeYes: boolean): { io: Io; close: () => void } => {

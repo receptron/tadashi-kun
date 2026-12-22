@@ -72,6 +72,7 @@ describe("removeOnExit", POSIX_ONLY, () => {
     const cases: [NodeJS.Signals, number][] = [
       ["SIGINT", 130],
       ["SIGTERM", 143],
+      ["SIGHUP", 129],
     ];
     await Promise.all(
       cases.map(([signal, status]) =>

@@ -1,12 +1,17 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { commandFailureText } from "../src/core/commandFailure.js";
-import { afterTimeout, runCommand, type CommandRun } from "../src/node/commandRun.js";
+import {
+  afterTimeout,
+  KILL_GRACE_MS,
+  runCommand,
+  type CommandRun,
+} from "../src/node/commandRun.js";
 import { isAlive, killRecorded, recordedPid } from "./processes.js";
 
 const SHORT_MS = 300;
@@ -111,8 +116,9 @@ type Grandchild = {
   outOfReach: boolean;
 };
 
-const spawnNode = (body: string, stdio: string): string =>
-  `require("child_process").spawn(process.execPath,["-e",${JSON.stringify(body)}],{stdio:"${stdio}"})`;
+// On Windows a child dies with its parent unless detached, so the holder out of reach is detached.
+const spawnNode = (body: string, stdio: string, detached = false): string =>
+  `require("child_process").spawn(process.execPath,["-e",${JSON.stringify(body)}],{stdio:"${stdio}",detached:${String(detached)}})`;
 
 // The grandchild records its own pid, after it is ready, so a recorded pid is a ready one.
 const childScriptFor = (shape: Grandchild, pidFile: string): string => {
@@ -121,6 +127,7 @@ const childScriptFor = (shape: Grandchild, pidFile: string): string => {
   const grandchild = spawnNode(
     `${ignore}${ready};setTimeout(()=>{},${LONG_MS})`,
     shape.holdsPipes ? "inherit" : "ignore",
+    shape.outOfReach && process.platform === "win32",
   );
   const started = shape.outOfReach
     ? spawnNode(`${grandchild};process.exit(0)`, "inherit")
@@ -139,7 +146,8 @@ const withGrandchild = async (
     await use(childScriptFor(shape, pidFile), pidFile);
     // Otherwise a child that never started one times out the same way, and the test proves nothing.
     const grandchild = recordedPid(pidFile) ?? assert.fail("no grandchild started");
-    if (shape.outOfReach) return;
+    // Still alive: the runner gave up on it rather than seeing the pipes close.
+    if (shape.outOfReach) return assert.ok(isAlive(grandchild), "the holder ended early");
     await waitUntilGone(grandchild);
     gone.confirmed = true;
   } finally {
@@ -225,6 +233,39 @@ describe("runCommand, stopping what the command started", () => {
   );
 });
 
+describe("runCommand, through a shell", () => {
+  it(
+    "stops the program the shell started, not only the shell",
+    { timeout: GIVE_UP_LIMIT_MS },
+    async () => {
+      const dir = mkdtempSync(path.join(os.tmpdir(), "tadashi-run-"));
+      const pidFile = path.join(dir, "worker");
+      const script = path.join(dir, "worker.js");
+      writeFileSync(
+        script,
+        `require("fs").writeFileSync(${JSON.stringify(pidFile)},String(process.pid));setTimeout(()=>{},${LONG_MS});`,
+      );
+      try {
+        const outcome = await runCommand({
+          command: `"${process.execPath}"`,
+          args: [`"${script}"`],
+          input: "",
+          shell: true,
+          timeout_ms: STARTUP_MS,
+        });
+        assert.deepEqual(outcome, {
+          ok: false,
+          failure: { kind: "timed-out", timeout_ms: STARTUP_MS },
+        });
+        await waitUntilGone(recordedPid(pidFile) ?? assert.fail("the worker did not start"));
+      } finally {
+        killRecorded(pidFile);
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
+});
+
 describe("afterTimeout", () => {
   it("does nothing on a timeout once undone, however long after", (t) => {
     t.mock.timers.enable({ apis: ["setTimeout"] });
@@ -290,5 +331,27 @@ describe("commandFailureText", () => {
       commandFailureText({ kind: "exit", code: null, stderr: "" }),
       "が終了値 null で終わりました",
     );
+  });
+});
+
+describe("afterTimeout, when it acts", () => {
+  it("kills one grace period after the timeout, and gives up after two", (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const controller = new AbortController();
+    const called: string[] = [];
+    afterTimeout(
+      controller.signal,
+      () => called.push("kill"),
+      () => called.push("give up"),
+    );
+    controller.abort();
+    t.mock.timers.tick(KILL_GRACE_MS - 1);
+    assert.deepEqual(called, []);
+    t.mock.timers.tick(1);
+    assert.deepEqual(called, ["kill"]);
+    t.mock.timers.tick(KILL_GRACE_MS - 1);
+    assert.deepEqual(called, ["kill"]);
+    t.mock.timers.tick(1);
+    assert.deepEqual(called, ["kill", "give up"]);
   });
 });
