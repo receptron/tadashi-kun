@@ -4,12 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { isUpright, pageTextWithoutRuby, type PdfTextRun } from "../src/core/pdfRuby.js";
-import {
-  mayStartBlock,
-  scannedPageNumbersKept,
-  startsBlock,
-  type PageContent,
-} from "../src/core/pdfText.js";
+import { scannedPageNumbersKept, type PageContent } from "../src/core/pdfText.js";
 import { readDocumentText } from "../src/node/readDocument.js";
 import { createRandom, seedFromEnv } from "./helpers.js";
 import { japanesePdf, type JapaneseRun } from "./pdfFiles.js";
@@ -108,9 +103,9 @@ const droppedCases: [string, PdfTextRun[], string][] = [
     "荷造り及び開梱に要する",
   ],
   [
-    "keeping the break before a column far to the right",
+    "joining a distant column on the base line with a space, as pdf.js does without the reading",
     page({}, [lineBreak(350, 500), run("第二条", 350, 500)]),
-    "開梱\n第二条",
+    "開梱 第二条",
   ],
   ["read over two characters", [base, run("かいこん", 100, 511, RUBY), ...restOfLine], "開梱作業"],
   [
@@ -145,9 +140,9 @@ const droppedCases: [string, PdfTextRun[], string][] = [
     "承しょう認",
   ],
   [
-    "keeping the break before a column one character to the right",
+    "joining text a character away on the base line with a space",
     page({}, [lineBreak(136, 500), run("作業", 136, 500)]),
-    "開梱\n作業",
+    "開梱 作業",
   ],
   [
     "joining text after the small gap measured in real PDFs",
@@ -155,32 +150,14 @@ const droppedCases: [string, PdfTextRun[], string][] = [
     "開梱作業",
   ],
   [
-    "keeping the break before an article right after the base",
+    "joining an article that starts right at the base's end, as pdf.js does without the reading",
     page({}, [lineBreak(124, 500), run("第二条", 124, 500)]),
-    "開梱\n第二条",
+    "開梱第二条",
   ],
   [
-    "keeping the break before an article split over two runs",
-    page({}, [lineBreak(124, 500), run("第", 124, 500), run("二条", 136, 500)]),
-    "開梱\n第二条",
-  ],
-  [
-    "keeping the break before text that starts with a space",
+    "joining text that starts with a space on the base line",
     page({}, [lineBreak(124, 500), run(" ", 124, 500), run("別の段", 350, 500)]),
-    "開梱\n 別の段",
-  ],
-  [
-    "keeping the break before an article whose number is split into one run per character",
-    page({}, [
-      lineBreak(124, 500),
-      ...Array.from("第一千二百三十四条", (character, at) => run(character, 124 + at * 12, 500)),
-    ]),
-    "開梱\n第一千二百三十四条",
-  ],
-  [
-    "keeping the break before an indented item",
-    page({}, [lineBreak(124, 500), run(" ", 124, 500), run("（1）", 127, 500)]),
-    "開梱\n （1）",
+    "開梱 別の段",
   ],
   ["but not kana after a gap", [base, reading, run("さ", 140, 511, RUBY)], "開梱さ"],
 ];
@@ -289,17 +266,6 @@ describe("pageTextWithoutRuby keeps text that is not furigana", () => {
     assert.equal(pageTextWithoutRuby(runs), joinedAsUnpdf(runs));
   });
 
-  it("keeps the break before an article whose first character has a reading, and errs towards breaking", () => {
-    const runs = [
-      ...page({}, [lineBreak(124, 500), run("第", 124, 500)]),
-      lineBreak(124, 511),
-      run("だい", 124, 511, RUBY),
-      lineBreak(136, 500),
-      run("二条", 136, 500),
-    ];
-    assert.equal(pageTextWithoutRuby(runs), "開梱\n第\n二条");
-  });
-
   it("keeps a mark before a reading over several kanji at the end of a mixed run", () => {
     const runs = [
       { ...run("荷物の移動に伴う追加料金", 0, 500), width: 138 },
@@ -307,6 +273,24 @@ describe("pageTextWithoutRuby keeps text that is not furigana", () => {
       { ...run("ついかりょうきん", 96, 511, 5.25), width: 42 },
     ];
     assert.equal(pageTextWithoutRuby(runs), joinedAsUnpdf(runs));
+  });
+
+  it("keeps a smaller mark set before a reading on a lower baseline", () => {
+    const runs = [
+      run("の梱", 100, 500),
+      { ...run("ア", 111, 510, 3) },
+      { ...run("こん", 114, 511, 5), width: 10 },
+    ];
+    assert.equal(pageTextWithoutRuby(runs), joinedAsUnpdf(runs));
+  });
+
+  it("keeps a larger mark set after a reading, and drops the reading alone", () => {
+    const runs = [
+      run("梱", 100, 500),
+      { ...run("こ", 103, 511, 5), width: 5 },
+      run("ア", 108, 511, 6.5),
+    ];
+    assert.equal(pageTextWithoutRuby(runs), "梱ア");
   });
 
   it("keeps small kana that comes first on the page", () => {
@@ -319,26 +303,13 @@ describe("pageTextWithoutRuby keeps text that is not furigana", () => {
   });
 });
 
-const BLOCK_ALPHABET = Array.from("第1１(（・•-－*一十 \u3000条.、)）あ作");
-const shortStrings = (length: number): string[] =>
-  length === 0
-    ? [""]
-    : shortStrings(length - 1).flatMap((head) => BLOCK_ALPHABET.map((next) => head + next));
-
-describe("mayStartBlock", () => {
-  it("is true for every text that starts a block, so a block is never joined to the line above", () => {
-    const missed = [1, 2, 3]
-      .flatMap(shortStrings)
-      .filter((text) => startsBlock(text) && !mayStartBlock(text));
-    assert.deepEqual(missed, []);
-  });
-
-  it("lets ordinary continuations through", () => {
-    ["作業等に応じ", "に要するもの", "を含", "、受取", "認"].forEach((text) =>
-      assert.equal(mayStartBlock(text), false),
-    );
-  });
-});
+const pairedLayouts: [string, JapaneseRun[]][] = [
+  ["text right after the base", [{ size: 12, x: 160, y: 150, text: "作業をします。" }]],
+  ["an article right after the base", [{ size: 12, x: 160, y: 150, text: "第二条参照。" }]],
+  ["text a character away", [{ size: 12, x: 172, y: 150, text: "作業をします。" }]],
+  ["a distant column", [{ size: 12, x: 300, y: 150, text: "料金不要" }]],
+  ["the next line", [{ size: 12, x: 100, y: 130, text: "作業をします。" }]],
+];
 
 describe("isUpright", () => {
   const cases: [string, string, number[], boolean][] = [
@@ -467,12 +438,12 @@ describe("reading a PDF with furigana", () => {
     assert.match(await read(line({}), QUARTER_TURN), /開梱こん/u);
   });
 
-  it("reads two columns on one baseline as pdf.js reads the same page without furigana", async () => {
-    const left: JapaneseRun = { size: 12, x: 100, y: 150, text: "荷物の開梱" };
-    const right: JapaneseRun = { size: 12, x: 350, y: 150, text: "料金不要" };
-    const withoutFurigana = await read([left, right]);
-    const withFurigana = await read([left, { size: 6, x: 148.2, y: 161, text: "こん" }, right]);
-    assert.equal(withFurigana, withoutFurigana.replace(" ", ""));
+  pairedLayouts.forEach(([name, after]) => {
+    it(`reads ${name} as pdf.js reads the same page without furigana`, async () => {
+      const base: JapaneseRun = { size: 12, x: 100, y: 150, text: "荷物の開梱" };
+      const reading: JapaneseRun = { size: 6, x: 148.2, y: 161, text: "こん" };
+      assert.equal(await read([base, reading, ...after]), await read([base, ...after]));
+    });
   });
 
   it("measures a page with large units in points", async () => {

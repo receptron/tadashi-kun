@@ -1,5 +1,3 @@
-import { mayStartBlock } from "./pdfText.js";
-
 // One text run of a PDF page, in the order pdf.js reports them. y grows upwards. upright says the
 // run is ordinary horizontal text (left to right, not rotated, reflected or skewed).
 export type PdfTextRun = {
@@ -26,9 +24,11 @@ const RUBY_RISE_MAX = 1.1;
 const CENTRE_TOLERANCE = 0.25;
 // Positions are in points; two runs this close share a line or an edge.
 const POSITION_TOLERANCE = 1;
-// The text after a reading continues the base's line only when it starts right at the base's end;
-// a wider gap can be the next column.
-const JOIN_GAP_RATIO = 0.25;
+// Without the reading, pdf.js reports text on the base's baseline as the same line, and puts a
+// space where the gap passes about a tenth of the text size (measured on pdf.js's own output).
+const SPACE_GAP_RATIO = 0.1;
+// Fragments of one reading are set in one size on one baseline.
+const FRAGMENT_MATCH_RATIO = 0.1;
 // Kana in a proportional font, and squeezed text, advance less than the text is tall; positions
 // found by dividing the run evenly are only right when every character takes a full square.
 const MIN_FULL_WIDTH_ADVANCE = 0.95;
@@ -68,7 +68,8 @@ const overBase = (run: PdfTextRun, base: PdfTextRun): boolean => {
 // the base, so a mark beside the base is not carried along by a reading next to it.
 const continuesReading = (run: PdfTextRun, last: PdfTextRun, base: PdfTextRun): boolean =>
   overBase(run, base) &&
-  Math.abs(run.y - last.y) <= POSITION_TOLERANCE &&
+  Math.abs(run.y - last.y) <= FRAGMENT_MATCH_RATIO * last.height &&
+  Math.abs(run.height - last.height) <= FRAGMENT_MATCH_RATIO * last.height &&
   run.x >= last.x + last.width - POSITION_TOLERANCE &&
   run.x <= last.x + last.width + run.height;
 
@@ -116,11 +117,11 @@ const continuesLine = (after: PdfTextRun, base: PdfTextRun): boolean => {
   return (
     after.upright &&
     Math.abs(after.y - base.y) <= POSITION_TOLERANCE &&
-    after.x >= end - POSITION_TOLERANCE &&
-    after.x <= end + JOIN_GAP_RATIO * base.height &&
-    !mayStartBlock(after.str)
+    after.x >= end - POSITION_TOLERANCE
   );
 };
+const joiner = (after: PdfTextRun, base: PdfTextRun): string =>
+  after.x - (base.x + base.width) > SPACE_GAP_RATIO * base.height ? " " : "";
 
 // A base run and the furigana runs that follow it, as indexes into the page's runs.
 type RubyGroup = { base: number; readings: number[] };
@@ -184,7 +185,8 @@ const replaceGroup = (
   const gone = runs.slice(group.base + 1, end);
   const hadBreak = base.hasEOL || gone.some((run) => run.hasEOL);
   const joins = after !== undefined && continuesLine(after, base);
-  pieces[group.base] = base.str + (hadBreak && !joins ? "\n" : "");
+  const separator = joins ? joiner(after, base) : hadBreak ? "\n" : "";
+  pieces[group.base] = base.str + separator;
   gone.forEach((_, offset) => {
     pieces[group.base + 1 + offset] = "";
   });
