@@ -101,6 +101,36 @@ const droppedCases: [string, PdfTextRun[], string][] = [
     [run("荷造り及び開梱", 100, 500), run("こん", 172, 511, RUBY), run("に要する", 184, 500)],
     "荷造り及び開梱に要する",
   ],
+  [
+    "keeping the break before a column far to the right",
+    page({}, [lineBreak(350, 500), run("第二条", 350, 500)]),
+    "開梱\n第二条",
+  ],
+  ["read over two characters", [base, run("かいこん", 100, 511, RUBY), ...restOfLine], "開梱作業"],
+  [
+    "split into fragments overhanging one character",
+    [
+      run("承", 100, 500),
+      run("し", 97, 511, RUBY),
+      run("ょ", 103, 511, RUBY),
+      run("う", 109, 511, RUBY),
+      lineBreak(112, 500),
+      run("認", 112, 500),
+    ],
+    "承認",
+  ],
+  [
+    "but not small text right after it that is not kana",
+    [base, reading, run("注", 124, 511, RUBY)],
+    "開梱注",
+  ],
+  [
+    "but not kana on another baseline after it",
+    [base, reading, run("さ", 124, 513, RUBY)],
+    "開梱さ",
+  ],
+  ["but not kana overlapping it", [base, reading, run("さ", 120, 511, RUBY)], "開梱さ"],
+  ["but not kana after a gap", [base, reading, run("さ", 140, 511, RUBY)], "開梱さ"],
 ];
 describe("pageTextWithoutRuby drops furigana", () => {
   droppedCases.forEach(([name, runs, expected]) => {
@@ -126,11 +156,16 @@ describe("pageTextWithoutRuby keeps text that is not furigana", () => {
     ["small kana off the middle of the characters", { x: 116 }],
     ["small kana reaching well past the run", { str: "ただし", x: 123, width: RUBY * 3 }],
     ["small kana before the run", { x: 80 }],
-    ["small kana with no width", { width: 0 }],
+    ["small kana with no width", { width: 0, x: 118 }],
     ["small kana with no size", { height: 0 }],
     ["small kana that is not upright", { upright: false }],
     ["small kana over an upright-less base", {}, { ...base, upright: false }],
-    ["small kana over a run with no width", {}, { ...base, width: 0 }],
+    ["small kana over a run with no width", { x: 94 }, { ...base, width: 0 }],
+    [
+      "a reading far wider than its character",
+      { str: "こんぽうさぎょう", x: 82, width: 48 },
+      run("承", 100, 500),
+    ],
     ["small kana over kana", {}, run("あい", 100, 500)],
     ["small kana over a run with half-width characters", {}, run("1条かな", 100, 500)],
   ];
@@ -160,6 +195,7 @@ describe("isUpright", () => {
     ["skewed text", "ltr", [BODY, 0, 3, BODY, 1, 2], false],
     ["sheared text", "ltr", [BODY, 3, 0, BODY, 1, 2], false],
     ["mirrored text", "ltr", [-BODY, 0, 0, BODY, 1, 2], false],
+    ["upside-down text", "ltr", [BODY, 0, 0, -BODY, 1, 2], false],
     ["a short transform", "ltr", [BODY, 0, 0, BODY], false],
     ["a position that is not a number", "ltr", [BODY, 0, 0, BODY, Number.NaN, 2], false],
   ];
