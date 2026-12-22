@@ -143,7 +143,15 @@ describe("buildRewritePrompt", () => {
     const conflictText = describeAnalysis(conflicting, analyze(conflicting)).join("\n");
     assert.ok(prompt.user.endsWith(conflictText), prompt.user);
     assert.match(prompt.system, /どの条文の決まりを残し/);
-    assert.match(prompt.system, /式が一つだけの矛盾.*認める意図が読み取れるときだけ直します/);
+    assert.match(
+      prompt.system,
+      /^- 二つ以上の式が関わる矛盾は、関わる条文のどれかを直して解きます。/m,
+    );
+    assert.match(
+      prompt.system,
+      /^- 式が一つだけの矛盾.*認める意図が読み取れるときだけ直します。$/m,
+    );
+    assert.doesNotMatch(prompt.system, /^- 矛盾は、/m);
     assert.match(prompt.user, /\n見つかった矛盾:\n/);
   });
 

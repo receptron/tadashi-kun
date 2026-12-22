@@ -76,7 +76,7 @@ const conflictHeading = (conflict: Conflict, number: number): string => {
     : `矛盾 ${number}: ${assumed}のもとで、次の条文は同時に成り立ちません。`;
 };
 
-export const SINGLE_RULE_ADVICE =
+const SINGLE_RULE_ADVICE =
   "  この矛盾は、この式と前提だけで生じます。ほかの式とぶつかっているのではありません。この場面を規程で認めたいなら、前提・式・質問への答えが意図どおりかを確かめてください。意図して禁じているなら、この結果だけを理由に条文を直す必要はありません。";
 
 const conflictFooter = (conflict: Conflict, unneeded: Rule[]): string[] => {
