@@ -9,6 +9,10 @@ const SENTENCE_END = /[。．.！？!?：:）)」』]$/;
 const BLOCK_START =
   /^(第\s*[0-9０-９一二三四五六七八九十百千]+\s*条|[0-9０-９]+[.．、)）]|[(（][0-9０-９一二三四五六七八九十]+[)）]|[・•\-－*]|[一二三四五六七八九十百千]+[\s\u3000]|[０-９]+[\s\u3000])/;
 export const startsBlock = (line: string): boolean => BLOCK_START.test(line);
+// Every BLOCK_START alternative begins with one of these characters (or after a space), so text
+// starting with anything else cannot begin a block however it is split into pieces.
+const BLOCK_FIRST_CHARACTER = /^[\s\u3000第0-9０-９(（・•\-－*一二三四五六七八九十百千]/;
+export const mayStartBlock = (text: string): boolean => BLOCK_FIRST_CHARACTER.test(text);
 const LATIN_END = /[A-Za-z0-9,;]$/;
 const LATIN_START = /^[A-Za-z0-9]/;
 

@@ -4,7 +4,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { isUpright, pageTextWithoutRuby, type PdfTextRun } from "../src/core/pdfRuby.js";
-import { scannedPageNumbersKept, type PageContent } from "../src/core/pdfText.js";
+import {
+  mayStartBlock,
+  scannedPageNumbersKept,
+  startsBlock,
+  type PageContent,
+} from "../src/core/pdfText.js";
 import { readDocumentText } from "../src/node/readDocument.js";
 import { createRandom, seedFromEnv } from "./helpers.js";
 import { japanesePdf, type JapaneseRun } from "./pdfFiles.js";
@@ -109,18 +114,6 @@ const droppedCases: [string, PdfTextRun[], string][] = [
   ],
   ["read over two characters", [base, run("かいこん", 100, 511, RUBY), ...restOfLine], "開梱作業"],
   [
-    "split into fragments overhanging one character",
-    [
-      run("承", 100, 500),
-      run("し", 97, 511, RUBY),
-      run("ょ", 103, 511, RUBY),
-      run("う", 109, 511, RUBY),
-      lineBreak(112, 500),
-      run("認", 112, 500),
-    ],
-    "承認",
-  ],
-  [
     "but not small text right after it that is not kana",
     [base, reading, run("注", 124, 511, RUBY)],
     "開梱注",
@@ -172,13 +165,17 @@ const droppedCases: [string, PdfTextRun[], string][] = [
     "開梱\n第二条",
   ],
   [
-    "looking only at the line that follows for an article",
+    "keeping the break before text that starts with a space",
+    page({}, [lineBreak(124, 500), run(" ", 124, 500), run("別の段", 350, 500)]),
+    "開梱\n 別の段",
+  ],
+  [
+    "keeping the break before an article whose number is split into one run per character",
     page({}, [
       lineBreak(124, 500),
-      { ...run(" ", 124, 500), hasEOL: true },
-      run("第二条", 20, 480),
+      ...Array.from("第一千二百三十四条", (character, at) => run(character, 124 + at * 12, 500)),
     ]),
-    "開梱 \n第二条",
+    "開梱\n第一千二百三十四条",
   ],
   [
     "keeping the break before an indented item",
@@ -251,6 +248,11 @@ const keptCases: [string, Partial<PdfTextRun>, PdfTextRun?][] = [
     run("の梱", 100, 500),
   ],
   [
+    "a reading whose first character may sit over the kana before it",
+    { str: "アこん", x: 109.5, width: 16 },
+    run("の梱", 100, 500),
+  ],
+  [
     "a mark over a run with half-width katakana",
     { str: "ア", x: 136, width: RUBY },
     { ...run("ﾚﾝﾀﾙ料のみ", 100, 500), width: 60 },
@@ -270,6 +272,29 @@ describe("pageTextWithoutRuby keeps text that is not furigana", () => {
     assert.equal(pageTextWithoutRuby(runs), joinedAsUnpdf(runs));
   });
 
+  it("keeps a reading split into fragments that overhang its character", () => {
+    const runs = [
+      run("承", 100, 500),
+      run("し", 97, 511, RUBY),
+      run("ょ", 103, 511, RUBY),
+      run("う", 109, 511, RUBY),
+      lineBreak(112, 500),
+      run("認", 112, 500),
+    ];
+    assert.equal(pageTextWithoutRuby(runs), joinedAsUnpdf(runs));
+  });
+
+  it("keeps the break before an article whose first character has a reading, and errs towards breaking", () => {
+    const runs = [
+      ...page({}, [lineBreak(124, 500), run("第", 124, 500)]),
+      lineBreak(124, 511),
+      run("だい", 124, 511, RUBY),
+      lineBreak(136, 500),
+      run("二条", 136, 500),
+    ];
+    assert.equal(pageTextWithoutRuby(runs), "開梱\n第\n二条");
+  });
+
   it("keeps small kana that comes first on the page", () => {
     const runs = [run("こん", 0, 10, RUBY), run("本文", 0, 0)];
     assert.equal(pageTextWithoutRuby(runs), "こん本文");
@@ -277,6 +302,27 @@ describe("pageTextWithoutRuby keeps text that is not furigana", () => {
 
   it("returns an empty page as empty", () => {
     assert.equal(pageTextWithoutRuby([]), "");
+  });
+});
+
+const BLOCK_ALPHABET = Array.from("第1１(（・•-－*一十 \u3000条.、)）あ作");
+const shortStrings = (length: number): string[] =>
+  length === 0
+    ? [""]
+    : shortStrings(length - 1).flatMap((head) => BLOCK_ALPHABET.map((next) => head + next));
+
+describe("mayStartBlock", () => {
+  it("is true for every text that starts a block, so a block is never joined to the line above", () => {
+    const missed = [1, 2, 3]
+      .flatMap(shortStrings)
+      .filter((text) => startsBlock(text) && !mayStartBlock(text));
+    assert.deepEqual(missed, []);
+  });
+
+  it("lets ordinary continuations through", () => {
+    ["作業等に応じ", "に要するもの", "を含", "、受取", "認"].forEach((text) =>
+      assert.equal(mayStartBlock(text), false),
+    );
   });
 });
 

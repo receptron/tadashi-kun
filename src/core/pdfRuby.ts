@@ -1,4 +1,4 @@
-import { startsBlock } from "./pdfText.js";
+import { mayStartBlock } from "./pdfText.js";
 
 // One text run of a PDF page, in the order pdf.js reports them. y grows upwards. upright says the
 // run is ordinary horizontal text (left to right, not rotated, reflected or skewed).
@@ -64,14 +64,6 @@ const overBase = (run: PdfTextRun, base: PdfTextRun): boolean => {
   return middle >= base.x && middle <= base.x + base.width;
 };
 
-const charactersWithin = (run: PdfTextRun, left: number, right: number): boolean => {
-  const count = Array.from(run.str).length;
-  const advance = run.width / count;
-  return Array.from({ length: count }, (_, at) => run.x + (at + 0.5) * advance).every(
-    (middle) => middle >= left && middle <= right,
-  );
-};
-
 // Fragments of one reading share a baseline, follow each other to the right, and each sits over
 // the base, so a mark beside the base is not carried along by a reading next to it.
 const continuesReading = (run: PdfTextRun, last: PdfTextRun, base: PdfTextRun): boolean =>
@@ -104,38 +96,26 @@ const readsBase = (readings: readonly PdfTextRun[], base: PdfTextRun): boolean =
   if (lastCovered.at !== characters.length - 1) return false;
   const coveredLeft = base.x + firstCovered.at * step;
   const baseEnd = base.x + base.width;
-  if (!readings.every((run) => charactersWithin(run, coveredLeft, baseEnd))) return false;
+  // The reading's own extent, not positions guessed inside it, must stay over the covered kanji.
+  if (left < coveredLeft - POSITION_TOLERANCE || right > baseEnd + POSITION_TOLERANCE) return false;
   const coveredMiddle = (firstCovered.middle + lastCovered.middle) / 2;
   return (
     KANA_READING.test(readings.map((run) => run.str).join("")) &&
     covered.every(({ character }) => READ_CHARACTER.test(character)) &&
-    Math.abs((left + right) / 2 - coveredMiddle) <= CENTRE_TOLERANCE * step &&
-    right - left <= covered.length * step + 2 * first.height + POSITION_TOLERANCE
+    Math.abs((left + right) / 2 - coveredMiddle) <= CENTRE_TOLERANCE * step
   );
 };
 
 // The text after the furigana goes on the base's line: same baseline, starting where the base
 // ends rather than in another column.
-// A heading such as 第二条 can arrive as several runs, so look at the start of the next line as a
-// whole; a few runs are enough to hold any block marker.
-const LINE_START_RUNS = 8;
-const lineStart = (runs: readonly PdfTextRun[], from: number): string =>
-  runs
-    .slice(from, from + LINE_START_RUNS)
-    .reduce((text, run) => (text.ended ? text : { str: text.str + run.str, ended: run.hasEOL }), {
-      str: "",
-      ended: false,
-    })
-    .str.trimStart();
-
-const continuesLine = (after: PdfTextRun, base: PdfTextRun, nextLine: string): boolean => {
+const continuesLine = (after: PdfTextRun, base: PdfTextRun): boolean => {
   const end = base.x + base.width;
   return (
     after.upright &&
     Math.abs(after.y - base.y) <= POSITION_TOLERANCE &&
     after.x >= end - POSITION_TOLERANCE &&
     after.x <= end + JOIN_GAP_RATIO * base.height &&
-    !startsBlock(nextLine)
+    !mayStartBlock(after.str)
   );
 };
 
@@ -200,7 +180,7 @@ const replaceGroup = (
   const end = nextText ?? runs.length;
   const gone = runs.slice(group.base + 1, end);
   const hadBreak = base.hasEOL || gone.some((run) => run.hasEOL);
-  const joins = after !== undefined && continuesLine(after, base, lineStart(runs, end));
+  const joins = after !== undefined && continuesLine(after, base);
   pieces[group.base] = base.str + (hadBreak && !joins ? "\n" : "");
   gone.forEach((_, offset) => {
     pieces[group.base + 1 + offset] = "";
