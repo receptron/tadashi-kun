@@ -6,6 +6,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
 import { agentGate, type AgentGate } from "../core/agentGate.js";
+import { errorLine } from "../core/errorLine.js";
 import { chooseBackend, isBackendRequest } from "../core/backend.js";
 import {
   isCommand,
@@ -600,7 +601,7 @@ main().then(
     process.exitCode = code;
   },
   (error: unknown) => {
-    writeError(`エラー: ${error instanceof Error ? error.message : String(error)}\n`);
+    writeError(errorLine(error));
     process.exitCode = 2;
   },
 );

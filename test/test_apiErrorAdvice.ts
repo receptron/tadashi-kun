@@ -130,6 +130,21 @@ describe("API failures that already say how to fix them", () => {
     ));
 });
 
+describe("a server's own words in an API failure", () => {
+  it("are shown with any URL in them cut to where it points", () =>
+    withServer(
+      {
+        type: "error",
+        error: { type: "authentication_error", message: "see https://h.example/k?sig=SIGNEDQ" },
+      },
+      (stderr) => {
+        assert.match(stderr, /（401）: 401 see https:\/\/h\.example\/k \(path/);
+        assert.doesNotMatch(stderr, /SIGNEDQ/);
+      },
+      UNAUTHORIZED_STATUS,
+    ));
+});
+
 describe("API answers the SDK cannot parse", () => {
   const RETRY_ONLY =
     /^エラー: 言語モデルの答えを決まった形として読めませんでした。もう一度実行してください$/m;
