@@ -1,4 +1,5 @@
-// Read as the OpenAI SDK reads OPENAI_CUSTOM_HEADERS: one "Name: value" per line.
+// Split as the OpenAI SDK splits OPENAI_CUSTOM_HEADERS (lines, first colon, trimmed); unlike it,
+// a line without a name is skipped.
 const headerPairs = (lines: string): [string, string][] =>
   lines
     .split("\n")
@@ -24,7 +25,8 @@ const idPairs = (ids: GivenIds): [string, string][] =>
 
 // The SDK adds the headers in process.env to every request, whatever env the caller gave, and
 // they would also hide the organization and project the caller gave. Those it added are removed
-// (null), and the caller's are sent instead, in the SDK's own order; the key always wins.
+// (null), and the caller's are sent instead: the IDs before the custom headers, as the SDK orders
+// them. The key comes last on purpose, though the SDK would let a custom Authorization replace it.
 export const openAiHeaders = (
   fromProcess: string | undefined,
   given: string | undefined,

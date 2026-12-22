@@ -24,7 +24,7 @@ describe("openAiHeaders", () => {
     );
   });
 
-  it("reads lines as the SDK does, skipping those without a name", () => {
+  it("splits each line at its first colon, and skips a line without a name", () => {
     assert.deepEqual(openAiHeaders(undefined, " A : 1:2 \nno colon\n: nameless\n", "k", NO_IDS), {
       A: "1:2",
       Authorization: "Bearer k",

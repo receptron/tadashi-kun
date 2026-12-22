@@ -8,7 +8,7 @@ OpenAI の SDK は、`process.env` の `OPENAI_CUSTOM_HEADERS` の見出しを�
 
 ## 直し方
 
-- `openAiHeaders` が、渡した env の組織とプロジェクトの番号も受け取る。見出しは SDK と同じ順に重ねる: `process.env` の見出しを消す（null）→ 渡した番号の見出し → 渡した `OPENAI_CUSTOM_HEADERS` → 最後に鍵。
+- `openAiHeaders` が、渡した env の組織とプロジェクトの番号も受け取る。見出しは `process.env` の見出しを消す（null）→ 渡した番号の見出し → 渡した `OPENAI_CUSTOM_HEADERS` → 最後に鍵、の順に重ねる。番号のあとに渡した見出しを重ねるのは SDK と同じ順。鍵を最後に置くのは SDK と違い、わざとそうしている（SDK では渡した見出しの `Authorization` が鍵に勝つが、渡した鍵を必ず送るため）。
 - 渡した `OPENAI_CUSTOM_HEADERS` に同じ名前の見出しがあれば、SDK と同じくそちらを送る。
 - 番号を渡していなければ、今までどおり `process.env` の見出しを消すだけ。
 
