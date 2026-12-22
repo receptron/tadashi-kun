@@ -472,17 +472,26 @@ const withRelativeBin = (workName: string, body: (work: string, other: string) =
       writeFileSync(program, `#!/bin/sh\necho ${said}\n`);
       chmodSync(program, 0o755);
     });
+    const otherOnly = path.join(other, "bin", "other-only");
+    writeFileSync(otherOnly, "#!/bin/sh\necho found-there\n");
+    chmodSync(otherOnly, 0o755);
     body(work, other);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
 };
 
-// Runs relative-program from work, with PATH naming work's bin, in the folder other.
-const runFromRelativeBin = (work: string, other: string): SpawnSyncReturns<string> => {
+// Runs a command from work, with PATH naming a bin relative to work, in the folder other.
+type RelativeRun = { binEntry?: string; command?: string };
+
+const runFromRelativeBin = (
+  work: string,
+  other: string,
+  { binEntry = "bin", command = "relative-program" }: RelativeRun = {},
+): SpawnSyncReturns<string> => {
   const lines = [
     `import { runCommand } from ${JSON.stringify(runnerUrl)};`,
-    `const outcome = await runCommand({ command: "relative-program", args: [], input: "", shell: false, timeout_ms: ${LONG_MS}, cwd: ${JSON.stringify(other)} });`,
+    `const outcome = await runCommand({ command: ${JSON.stringify(command)}, args: [], input: "", shell: false, timeout_ms: ${LONG_MS}, cwd: ${JSON.stringify(other)} });`,
     "process.stdout.write(JSON.stringify(outcome));",
   ];
   return spawnSync(
@@ -492,7 +501,7 @@ const runFromRelativeBin = (work: string, other: string): SpawnSyncReturns<strin
       cwd: work,
       encoding: "utf8",
       timeout: GIVE_UP_LIMIT_MS,
-      env: { ...process.env, PATH: `bin:${path.dirname(process.execPath)}` },
+      env: { ...process.env, PATH: `${binEntry}:${path.dirname(process.execPath)}` },
     },
   );
 };
@@ -513,11 +522,39 @@ describe("runCommand, in another folder with a relative PATH entry", () => {
     }),
   );
 
-  it("refuses to start it from a folder whose name holds a colon", POSIX_PATH, () =>
+  it("finds it from a folder whose name holds a colon", POSIX_PATH, () =>
     withRelativeBin("wo:rk", (work, other) => {
       const result = runFromRelativeBin(work, other);
-      assert.match(result.stdout, /"kind":"not-started"/, result.stderr);
-      assert.match(result.stdout, /「:」/);
+      assert.equal(
+        result.stdout,
+        JSON.stringify({ ok: true, stdout: "found-here\n" }),
+        result.stderr,
+      );
+    }),
+  );
+
+  it("finds it through an entry too long to be searched from the other folder", POSIX_PATH, () =>
+    withRelativeBin("work", (work, other) => {
+      const result = runFromRelativeBin(work, other, { binEntry: `${"./".repeat(500)}bin` });
+      assert.equal(
+        result.stdout,
+        JSON.stringify({ ok: true, stdout: "found-here\n" }),
+        result.stderr,
+      );
+    }),
+  );
+
+  it("does not start a program found only from the other folder", POSIX_PATH, () =>
+    withRelativeBin("work", (work, other) => {
+      const result = runFromRelativeBin(work, other, { command: "other-only" });
+      assert.equal(
+        result.stdout,
+        JSON.stringify({
+          ok: false,
+          failure: { kind: "not-started", detail: "other-only が PATH に見つかりません" },
+        }),
+        result.stderr,
+      );
     }),
   );
 });

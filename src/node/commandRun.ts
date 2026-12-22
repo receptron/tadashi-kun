@@ -1,8 +1,10 @@
 import { spawn } from "node:child_process";
+import { accessSync, constants, realpathSync, statSync } from "node:fs";
+import path from "node:path";
 import type { CommandFailure } from "../core/commandFailure.js";
 import type { TreeStopper } from "../core/treeStopper.js";
 import { processTreeStopper } from "./processTree.js";
-import { posixPathSearchedFrom } from "../core/pathSearchedFrom.js";
+import { programCandidates } from "../core/programCandidates.js";
 
 export type CommandRun = {
   command: string;
@@ -47,31 +49,40 @@ export const stopRunningCommands = (): void => {
   running.forEach((stopper) => stopper.kill());
 };
 
-// Started in another folder, a command must still find the programs a check from here found;
-// null when PATH cannot say that, so the command is not started at all.
-const envFor = (cwd: string | undefined): NodeJS.ProcessEnv | undefined | null => {
-  const pathValue = process.env.PATH;
-  if (cwd === undefined || process.platform === "win32" || pathValue === undefined)
-    return undefined;
-  const searched = posixPathSearchedFrom(pathValue, process.cwd());
-  return searched === null ? null : { ...process.env, PATH: searched };
+const isExecutableFile = (candidate: string): boolean => {
+  try {
+    accessSync(candidate, constants.X_OK);
+    return statSync(candidate).isFile();
+  } catch {
+    return false;
+  }
 };
 
-const PATH_NOT_KEPT =
-  "PATH に相対の項目があり、いまのフォルダの名前に「:」があるため、別のフォルダからは同じものを探せません。PATH の項目を絶対パスにするか、名前に「:」のないフォルダで実行してください";
+const absoluteFromHere = (candidate: string): string | null => {
+  try {
+    return path.join(realpathSync(path.dirname(candidate)), path.basename(candidate));
+  } catch {
+    return null;
+  }
+};
 
-const startCommand = (
-  run: CommandRun,
-  env: NodeJS.ProcessEnv | undefined,
-): Promise<CommandOutcome> =>
+// Started in another folder, a command named bare would be searched for from there, and a relative
+// PATH entry would find another program than a check from here did. So it is found here, the way
+// that search does, and started by where it was found; null when it is not found.
+const programFromHere = (run: CommandRun): string | null => {
+  const pathValue = process.env.PATH;
+  const searchedElsewhere =
+    run.cwd !== undefined && process.platform !== "win32" && !run.command.includes("/");
+  if (!searchedElsewhere || pathValue === undefined) return run.command;
+  const found = programCandidates(run.command, pathValue).find(isExecutableFile);
+  return found === undefined ? null : absoluteFromHere(found);
+};
+
+const startCommand = (run: CommandRun, command: string): Promise<CommandOutcome> =>
   new Promise((resolve) => {
     const signal = AbortSignal.timeout(run.timeout_ms);
     // Not given the signal: on a timeout the processes the command started are stopped too.
-    const child = spawn(run.command, run.args, {
-      cwd: run.cwd,
-      shell: run.shell,
-      env,
-    });
+    const child = spawn(command, run.args, { cwd: run.cwd, shell: run.shell });
     const timedOut: CommandOutcome = {
       ok: false,
       failure: { kind: "timed-out", timeout_ms: run.timeout_ms },
@@ -128,8 +139,10 @@ const startCommand = (
   });
 
 export const runCommand = (run: CommandRun): Promise<CommandOutcome> => {
-  const env = envFor(run.cwd);
-  if (env === null)
-    return Promise.resolve({ ok: false, failure: { kind: "not-started", detail: PATH_NOT_KEPT } });
-  return startCommand(run, env);
+  const command = programFromHere(run);
+  if (command === null) {
+    const detail = `${run.command} が PATH に見つかりません`;
+    return Promise.resolve({ ok: false, failure: { kind: "not-started", detail } });
+  }
+  return startCommand(run, command);
 };
