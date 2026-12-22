@@ -1,0 +1,15 @@
+title: ただし君
+description: 規程や契約書の矛盾を見つけて、証明で確かめる道具
+lang: ja
+remote_theme: just-the-docs/just-the-docs@v0.12.0
+plugins:
+  - jekyll-remote-theme
+  - jekyll-relative-links
+relative_links:
+  enabled: true
+  collections: false
+search_enabled: false
+aux_links:
+  GitHub: https://github.com/receptron/tadashi-kun
+  npm: https://www.npmjs.com/package/tadashi-kun
+footer_content: "ただし君は receptron が公開しているオープンソースの道具です。"
