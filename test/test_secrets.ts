@@ -155,6 +155,13 @@ describe("secretsIn, a query name starting with a question mark", () => {
     assert.equal(hideSecrets("got =x here", secrets), `got ${SECRET_MARK} here`);
   });
 
+  it("keeps the other pairs beside one with neither a name nor a value", () => {
+    assert.deepEqual(secretsIn({ OPENAI_BASE_URL: "https://h.example/v1?a=bcde&=" }), [
+      "a=bcde",
+      "bcde",
+    ]);
+  });
+
   it("does not take a pair with neither a name nor a value", () => {
     ["https://h.example/v1?=", "https://h.example/v1?a=bcde&="].forEach((url) => {
       const secrets = secretsIn({ OPENAI_BASE_URL: url });
@@ -244,7 +251,7 @@ describe("hideSecrets with the secrets of a base URL", () => {
   });
 });
 
-// Every position starts a copy of every secret here. The budget only catches a blow-up; what is
+// Most positions in the repeated stretch start a copy of every secret here. The budget only catches a blow-up; what is
 // held is bounded by the text's length, which a timing cannot show.
 const DENSE_TEXT_LENGTH = 100000;
 const DENSE_SECRET_COUNT = 20;
