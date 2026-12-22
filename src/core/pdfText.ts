@@ -4,8 +4,10 @@ const WRAP_RATIO = 0.8;
 const SENTENCE_END = /[。．.！？!?：:）)」』]$/;
 // A circled number does not start a block: as often as an item, it is a reference that wrapped
 // (様式\n①、②を使用しない), and splitting there loses questions; joining keeps every word.
+// 「一 」「２ 」 number the items and paragraphs of a law; a half-width 「10 人」 can be a wrapped
+// sentence, so only full-width digits count before a space.
 const BLOCK_START =
-  /^(第\s*[0-9０-９一二三四五六七八九十百千]+\s*条|[0-9０-９]+[.．、)）]|[(（][0-9０-９一二三四五六七八九十]+[)）]|[・•\-－*])/;
+  /^(第\s*[0-9０-９一二三四五六七八九十百千]+\s*条|[0-9０-９]+[.．、)）]|[(（][0-9０-９一二三四五六七八九十]+[)）]|[・•\-－*]|[一二三四五六七八九十]+[\s\u3000]|[０-９]+[\s\u3000])/;
 const LATIN_END = /[A-Za-z0-9,;]$/;
 const LATIN_START = /^[A-Za-z0-9]/;
 
@@ -58,6 +60,26 @@ const PAGE_NUMBER =
 
 const onlyPageNumber = (page: PageContent): boolean =>
   page.textLength <= PAGE_NUMBER_LENGTH || PAGE_NUMBER.test(page.text.trim());
+
+const isPageNumber = (line: string): boolean => PAGE_NUMBER.test(line.trim());
+
+// A page number is printed at the top or the bottom of a page; anywhere else a bare number is text.
+const withoutEdgePageNumbers = (page: string): string => {
+  const lines = page.split("\n");
+  const filled = lines.flatMap((line, index) => (line.trim().length > 0 ? [index] : []));
+  const edges = new Set([filled[0], filled.at(-1)].filter((index) => index !== undefined));
+  return lines.filter((line, index) => !(edges.has(index) && isPageNumber(line))).join("\n");
+};
+
+// The pages as one text, the way the PDF library merges them, less the page numbers: left in,
+// one would join the last sentence of the page before.
+export const mergePdfPages = (pages: readonly string[]): string =>
+  pages
+    .map(withoutEdgePageNumbers)
+    .join("\n")
+    .replace(/[^\S\n]+/g, " ")
+    .replace(/ ?\n ?/g, "\n")
+    .replace(/\n{3,}/g, "\n\n");
 
 const looksScanned = (page: PageContent): boolean =>
   page.imageCount > 0 &&
