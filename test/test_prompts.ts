@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { splitArticles } from "../src/core/articles.js";
 import { buildFormalizePrompt, buildRefinePrompt } from "../src/core/prompts.js";
+import { questionSchema } from "../src/core/state.js";
 
 const contract = splitArticles("第1条 甲は乙に業務を委託する。\n第2条 乙は速やかに甲に報告する。");
 
@@ -16,6 +17,17 @@ describe("buildRefinePrompt", () => {
     const { system } = buildRefinePrompt(contract, []);
     assert.match(system, /行頭にある番号をそのまま/);
     assert.match(system, /違う言葉で呼んで/);
+    assert.match(system, /選択肢の一つ目は、書いてあるとおりに読む答え/);
+    assert.match(system, /書いていない優先・例外・条件を足さない/);
+    assert.match(system, /そう読むと条文どうしがぶつかるなら、ぶつかると読む答え/);
+    assert.match(system, /答えを聞かずに進めるときは一つ目を選ぶ/);
+    assert.match(system, /文脈から最も自然な読みを一つ目にし、何を仮定したかを候補に書いて/);
+    assert.match(system, /許可は許可のまま読んでください/);
+  });
+
+  it("tells the model in the schema which option comes first", () => {
+    const options = questionSchema.shape.options.description ?? "";
+    assert.match(options, /文面から読みが決まる場合、一つ目は書いてあるとおりに読む答え/);
   });
 });
 
