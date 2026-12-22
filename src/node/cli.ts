@@ -5,6 +5,7 @@ import { statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
+import { agentGate, type AgentGate } from "../core/agentGate.js";
 import { chooseBackend, isBackendRequest } from "../core/backend.js";
 import {
   isCommand,
@@ -197,7 +198,9 @@ const requireText = (source: SourceRead): string => {
   return source.text;
 };
 
-const createLlm = (values: Options): GenerateJson | null => {
+type Llm = { generate: GenerateJson; gate: AgentGate };
+
+const createLlm = (values: Options): Llm | null => {
   if (values["no-llm"]) return null;
   const request = values.llm ?? "auto";
   if (!isBackendRequest(request))
@@ -206,7 +209,10 @@ const createLlm = (values: Options): GenerateJson | null => {
     );
   const choice = chooseBackend(request, process.env, (command) => isCommandAvailable(command));
   if (!choice.ok) throw new Error(choice.message);
-  return createGenerator(choice.backend, values.model ?? null);
+  return {
+    generate: createGenerator(choice.backend, values.model ?? null),
+    gate: agentGate(request, choice.backend, values.yes === true),
+  };
 };
 
 // ask alone clears a saved formula without making a new one, which the prompt has to say.
@@ -282,11 +288,18 @@ const stopped = (command: Command, message: string, io: Io): number => {
   return command === "check" ? CANCELLED_CHECK_EXIT_CODE : 0;
 };
 
+// Checked at the first send, so a run that only uses what was saved is neither told nor stopped.
+const consentToSend = (gate: AgentGate, io: Io): Promise<boolean> => {
+  if (gate.kind === "refuse") throw new Error(gate.message);
+  if (gate.kind === "notice") io.print(gate.line);
+  return io.confirm(SEND_ARTICLES_QUESTION);
+};
+
 const gatedLlm = (values: Options, io: Io): GenerateJson | null => {
-  const generate = createLlm(values);
-  return generate === null
+  const llm = createLlm(values);
+  return llm === null
     ? null
-    : askedBeforeFirstSend(generate, () => io.confirm(SEND_ARTICLES_QUESTION));
+    : askedBeforeFirstSend(llm.generate, () => consentToSend(llm.gate, io));
 };
 
 const buildDeps = async (

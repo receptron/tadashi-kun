@@ -71,6 +71,7 @@ nav_order: 3
    - 設定されていなければ Claude Code（`claude` コマンド）を使います。
    - Claude が見つからなければ、OpenAI の API キー（`OPENAI_API_KEY`）があればそれを、無ければ Codex（`codex` コマンド）を使います。
    - Claude Code と Codex は、このコンピューターのファイルを読める道具として動きます。だれが書いたか分からない文章を調べるときは、`--llm api` か `--llm openai` を付けてください。
+   - `--llm` を付けずに Claude Code か Codex が選ばれたときは、条文を送る直前にそのことを一行で知らせます。`--yes` を付けたときは知らせても読む人がいないので、送らずに止まります。その文章を信頼できるなら、`--llm claude` か `--llm codex` を付けて実行してください。
    - どれを使うかを決めたいときは、`--llm api`（Claude の API）、`--llm claude`（Claude Code）、`--llm openai`（OpenAI の API）、`--llm codex`（Codex）を付けます。
    - `ant auth login` で入っただけでは Claude の API は選ばれません（使うときは `--llm api` を付けます）。
    - 認証情報が間違っているときや、通信が切れたときなど、Claude の API の呼び出しが失敗したときは、Claude Code には切り替えず、「Claude API の呼び出しに失敗しました」と出して止まります。Claude Code を使っているときに Claude Code の呼び出しが失敗したときも、エラーを出して止まります。OpenAI の API と Codex も同じで、ほかの言語モデルには切り替えません。

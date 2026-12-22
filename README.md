@@ -69,7 +69,7 @@ Lean 4 は [elan](https://lean-lang.org/install/) で入れます（Mathlib は�
 | `claude` | Claude Code の `claude -p` | `claude` コマンドが使えること |
 | `openai` | OpenAI API（`openai`。既定のモデルは `gpt-6.3-astra`） | `OPENAI_API_KEY` を設定。互換の接続先を使うときは `OPENAI_BASE_URL` も |
 | `codex` | Codex の `codex exec` | `codex` コマンドが使えること（`codex login` など） |
-| `auto` | Claude を先に探す。`ANTHROPIC_API_KEY` か `ANTHROPIC_AUTH_TOKEN` があれば `api`、なければ `claude`。どちらも無ければ、`OPENAI_API_KEY` があれば `openai`、なければ `codex`（`ant auth login` だけでは `api` を選ばない）。`claude` と `codex` は、このコンピューターのファイルを読める道具として動くので、信頼できない文章では `api` か `openai` を指定する | — |
+| `auto` | Claude を先に探す。`ANTHROPIC_API_KEY` か `ANTHROPIC_AUTH_TOKEN` があれば `api`、なければ `claude`。どちらも無ければ、`OPENAI_API_KEY` があれば `openai`、なければ `codex`（`ant auth login` だけでは `api` を選ばない）。`claude` と `codex` は、このコンピューターのファイルを読める道具として動くので、信頼できない文章では `api` か `openai` を指定する。自動でこの二つになったときは送る前に知らせ、`--yes` のときは止まる（使うなら `--llm claude`／`--llm codex` を明示） | — |
 
 `OPENAI_BASE_URL` で、OpenAI と同じ形で答える別の接続先（手元の言語モデルなど）を指せます。OpenAI の Responses API（`POST /responses`）と、決まった形の答え（JSON スキーマ）に対応している接続先が前提です。互換の接続先での動きは確かめていません。
 

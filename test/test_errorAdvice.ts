@@ -57,7 +57,15 @@ const vanishingClaude = (dir: string): string => {
 describe("errors from the language model say what to do next", () => {
   it("claude exiting with an error", SHEBANG_SKIP, () =>
     inTempDir((dir) => {
-      const result = run(envWith(markingClaude(dir)), "", "check", copyExample(dir), "--yes");
+      const result = run(
+        envWith(markingClaude(dir)),
+        "",
+        "check",
+        copyExample(dir),
+        "--yes",
+        "--llm",
+        "claude",
+      );
       assert.equal(result.status, 2);
       assert.match(
         result.stderr,
@@ -73,7 +81,15 @@ describe("errors from the language model say what to do next", () => {
 
   it("claude answering in a shape that cannot be read", SHEBANG_SKIP, () =>
     inTempDir((dir) => {
-      const result = run(envWith(garbledClaude(dir)), "", "check", copyExample(dir), "--yes");
+      const result = run(
+        envWith(garbledClaude(dir)),
+        "",
+        "check",
+        copyExample(dir),
+        "--yes",
+        "--llm",
+        "claude",
+      );
       assert.equal(result.status, 2);
       assert.match(result.stderr, /claude コマンドの答えを決まった形として読めませんでした/);
       assert.match(result.stderr, new RegExp(`。${RETRY_ADVICE}$`, "m"));
