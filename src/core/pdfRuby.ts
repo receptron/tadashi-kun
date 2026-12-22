@@ -40,9 +40,12 @@ const FRAGMENT_MATCH_RATIO = 0.1;
 // found by dividing the run evenly are only right when every character takes a full square.
 const MIN_FULL_WIDTH_ADVANCE = 0.95;
 // A run's height is that of its first character; pdf.js keeps one run across a later change of
-// text matrix, so a run that advances much more than it is tall holds larger text. Real readings
-// advance about their height.
-const MAX_READING_ADVANCE = 1.25;
+// text matrix, so a run that advances more than its characters' squares by this much of its height
+// holds larger text. Real readings advance about their height per character.
+const MAX_READING_EXCESS = 0.5;
+// pdf.js compares in page units; converting to points adds rounding that must not cross its
+// thresholds.
+const ROUNDING = 1e-9;
 const UPRIGHT_TRANSFORM_LENGTH = 6;
 // pdf.js measures gaps in the horizontal scale; any real stretch moves its thresholds, so only
 // rounding noise is allowed.
@@ -71,7 +74,7 @@ const fragmentOf = (run: PdfTextRun, base: PdfTextRun): boolean => {
     KANA_FRAGMENT.test(run.str) &&
     run.width > 0 &&
     run.height > 0 &&
-    run.width <= MAX_READING_ADVANCE * run.height * Array.from(run.str).length &&
+    run.width - run.height * Array.from(run.str).length <= MAX_READING_EXCESS * run.height &&
     run.height <= RUBY_SIZE_RATIO * base.height &&
     rise >= RUBY_RISE_MIN * base.height &&
     rise <= RUBY_RISE_MAX * base.height
@@ -105,8 +108,8 @@ const readsBase = (readings: readonly PdfTextRun[], base: PdfTextRun): boolean =
   if (!readings.every((run) => matchesFragment(run, first))) return false;
   const step = base.width / characters.length;
   if (step < MIN_FULL_WIDTH_ADVANCE * base.height) return false;
-  const left = first.x;
-  const right = last.x + last.width;
+  const left = readings.reduce((least, run) => Math.min(least, run.x), first.x);
+  const right = readings.reduce((most, run) => Math.max(most, run.x + run.width), first.x);
   const covered = characters.flatMap((character, at) => {
     const middle = base.x + (at + 0.5) * step;
     return middle >= left && middle <= right ? [{ character, middle, at }] : [];
@@ -137,13 +140,13 @@ const readsBase = (readings: readonly PdfTextRun[], base: PdfTextRun): boolean =
 const advanceAfter = (after: PdfTextRun, base: PdfTextRun): number =>
   after.x - (base.x + base.width);
 const movesBack = (after: PdfTextRun, base: PdfTextRun): boolean =>
-  advanceAfter(after, base) < PDFJS_BACKWARD_RATIO * base.height;
+  advanceAfter(after, base) < PDFJS_BACKWARD_RATIO * base.height * (1 + ROUNDING);
 const continuesLine = (after: PdfTextRun, base: PdfTextRun): boolean => {
   const lineLimit = movesBack(after, base) ? PDFJS_BACKWARD_LINE_RATIO * base.height : base.height;
-  return after.upright && Math.abs(after.y - base.y) <= lineLimit;
+  return after.upright && Math.abs(after.y - base.y) <= lineLimit * (1 + ROUNDING);
 };
 const joiner = (after: PdfTextRun, base: PdfTextRun): string =>
-  advanceAfter(after, base) > PDFJS_SPACE_RATIO * base.height ? " " : "";
+  advanceAfter(after, base) > PDFJS_SPACE_RATIO * base.height * (1 + ROUNDING) ? " " : "";
 
 // A base run and the furigana runs that follow it, as indexes into the page's runs.
 type RubyGroup = { base: number; readings: number[] };

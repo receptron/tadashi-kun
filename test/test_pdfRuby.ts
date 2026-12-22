@@ -320,6 +320,11 @@ describe("pageTextWithoutRuby keeps marks that are not part of one reading", () 
   });
 });
 
+const tiny = (str: string, x: number): PdfTextRun => ({
+  ...run(str, x, 153.5, 0.5),
+  width: 0.5 * Array.from(str).length,
+});
+
 describe("pageTextWithoutRuby keeps readings whose fragments disagree", () => {
   it("keeps a raised mark pdf.js put on the base's line, which it never does for furigana", () => {
     const runs = [{ ...run("荷物梱", 100, 150), width: 36 }, run("ア", 127, 161, RUBY)];
@@ -331,6 +336,37 @@ describe("pageTextWithoutRuby keeps readings whose fragments disagree", () => {
       { ...run("手数料", 100, 150), width: 36 },
       lineBreak(103, 163),
       { ...run("ただし", 103, 163, RUBY), width: 30 },
+    ];
+    assert.equal(pageTextWithoutRuby(runs), joinedAsUnpdf(runs));
+  });
+
+  it("keeps small kana whose run ends in one larger character", () => {
+    const runs = [
+      { ...run("手数料", 100, 150), width: 36 },
+      lineBreak(100, 161),
+      { ...run("そのほかア", 100, 161, RUBY), width: 36 },
+    ];
+    assert.equal(pageTextWithoutRuby(runs), joinedAsUnpdf(runs));
+  });
+});
+
+describe("pageTextWithoutRuby measures a reading over all its fragments", () => {
+  it("keeps kana over the character before when a later fragment starts further left", () => {
+    const runs = [
+      { ...run("の梱", 100, 150, 4), width: 8 },
+      lineBreak(103, 153.5),
+      tiny("ア", 103),
+      tiny("イウエオカキクケコ", 102.5),
+    ];
+    assert.equal(pageTextWithoutRuby(runs), joinedAsUnpdf(runs));
+  });
+
+  it("keeps kana off centre when an earlier fragment ends past the last one", () => {
+    const runs = [
+      { ...run("の梱", 100, 150, 4), width: 8 },
+      lineBreak(105.6, 153.5),
+      tiny("アイウエオカ", 105.6),
+      tiny("キ", 107.7),
     ];
     assert.equal(pageTextWithoutRuby(runs), joinedAsUnpdf(runs));
   });
@@ -539,6 +575,14 @@ describe("reading a PDF with furigana", () => {
       const reading: JapaneseRun = { size: 6, x: 148.2, y: 161, text: "こん" };
       assert.equal(await read([base, reading, ...after]), await read([base, ...after]));
     });
+  });
+
+  it("reads a page in fractional units as pdf.js does, at its exact line threshold", async () => {
+    const base: JapaneseRun = { size: 12, x: 100, y: 150, text: "荷物の開梱" };
+    const reading: JapaneseRun = { size: 6, x: 148.2, y: 161, text: "こん" };
+    const after: JapaneseRun = { size: 12, x: 20, y: 144, text: "第二条参照。" };
+    const unit = 1.2;
+    assert.equal(await read([base, reading, after], 0, unit), await read([base, after], 0, unit));
   });
 
   it("measures a page with large units in points", async () => {
