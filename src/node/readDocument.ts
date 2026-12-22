@@ -148,6 +148,7 @@ const refusePartialPdf = async (pdf: PdfDocument, keptTexts: readonly string[]):
 // A text item's transform is [a, b, c, d, x, y].
 const TRANSFORM_X = 4;
 const TRANSFORM_Y = 5;
+const FULL_TURN_DEGREES = 360;
 
 const transformValues = (transform: unknown): number[] =>
   Array.isArray(transform)
@@ -155,7 +156,10 @@ const transformValues = (transform: unknown): number[] =>
     : [];
 
 const pageRuns = async (pdf: PdfDocument, pageNumber: number): Promise<PdfTextRun[]> => {
-  const content = await (await pdf.getPage(pageNumber)).getTextContent();
+  const page = await pdf.getPage(pageNumber);
+  const content = await page.getTextContent();
+  // The transforms pdf.js reports leave out the page's own /Rotate.
+  const pageUpright = page.rotate % FULL_TURN_DEGREES === 0;
   return content.items.flatMap((item) => {
     if (!("str" in item)) return [];
     const transform = transformValues(item.transform);
@@ -167,7 +171,7 @@ const pageRuns = async (pdf: PdfDocument, pageNumber: number): Promise<PdfTextRu
         width: item.width,
         height: item.height,
         hasEOL: item.hasEOL,
-        upright: isUpright(item.dir, transform),
+        upright: pageUpright && isUpright(item.dir, transform),
       },
     ];
   });
@@ -179,7 +183,8 @@ const pageTexts = async (pdf: PdfDocument): Promise<string[]> => {
   const pageNumbers = Array.from({ length: pdf.numPages }, (_, index) => index + 1);
   return pageNumbers.reduce<Promise<string[]>>(async (done, pageNumber) => {
     const texts = await done;
-    return [...texts, pageTextWithoutRuby(await pageRuns(pdf, pageNumber))];
+    texts.push(pageTextWithoutRuby(await pageRuns(pdf, pageNumber)));
+    return texts;
   }, Promise.resolve([]));
 };
 

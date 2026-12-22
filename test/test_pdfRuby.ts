@@ -11,6 +11,7 @@ import { japanesePdf, type JapaneseRun } from "./pdfFiles.js";
 
 const BODY = 12;
 const RUBY = 6;
+const QUARTER_TURN = 90;
 
 const run = (str: string, x: number, y: number, height = BODY): PdfTextRun => ({
   str,
@@ -118,8 +119,11 @@ describe("pageTextWithoutRuby keeps text that is not furigana", () => {
     ["a lone prolonged sound mark", { str: "ー", width: RUBY }],
     ["a raised mark beside the text", { str: "ア", x: 123, y: 501, width: RUBY }],
     ["a mark rising a little", { str: "ア", x: 110, y: 501, width: RUBY }],
+    ["a raised mark over the text", { str: "ア", x: 115, y: 507, width: RUBY }],
+    ["small words in the row above", { str: "ただし", x: 103, y: 516, width: RUBY * 3 }],
     ["small kana below the line", { y: 495 }],
     ["small kana far above the line", { y: 530 }],
+    ["small kana off the middle of the characters", { x: 116 }],
     ["small kana reaching well past the run", { str: "ただし", x: 123, width: RUBY * 3 }],
     ["small kana before the run", { x: 80 }],
     ["small kana with no width", { width: 0 }],
@@ -128,6 +132,7 @@ describe("pageTextWithoutRuby keeps text that is not furigana", () => {
     ["small kana over an upright-less base", {}, { ...base, upright: false }],
     ["small kana over a run with no width", {}, { ...base, width: 0 }],
     ["small kana over kana", {}, run("あい", 100, 500)],
+    ["small kana over a run with half-width characters", {}, run("1条かな", 100, 500)],
   ];
   kept.forEach(([name, change, first]) => {
     it(`keeps ${name}`, () => {
@@ -209,12 +214,19 @@ describe("pageTextWithoutRuby on generated pages", () => {
 
   // A quadratic walk over this many runs takes minutes; a linear one, a moment.
   const LONG_PAGE_REPEATS = 40000;
-  const LONG_PAGE_TIMEOUT_MS = 10000;
-  it("reads a long page in linear time", { timeout: LONG_PAGE_TIMEOUT_MS }, () => {
+  const LONG_PAGE_BUDGET_MS = 5000;
+  it("reads long pages in linear time", () => {
+    const started = performance.now();
     const repeated = Array.from({ length: LONG_PAGE_REPEATS }, () => page({}, restOfLine)).flat();
     assert.equal(pageTextWithoutRuby(repeated), "開梱作業".repeat(LONG_PAGE_REPEATS));
     const plain = Array.from({ length: LONG_PAGE_REPEATS }, () => restOfLine).flat();
     assert.equal(pageTextWithoutRuby(plain), joinedAsUnpdf(plain));
+    const longBase = run("梱".repeat(LONG_PAGE_REPEATS), 0, 500);
+    const readings = Array.from({ length: LONG_PAGE_REPEATS }, (_, at) =>
+      run("こ", at * BODY + RUBY / 2, 511, RUBY),
+    );
+    assert.equal(pageTextWithoutRuby([longBase, ...readings]), longBase.str);
+    assert.ok(performance.now() - started < LONG_PAGE_BUDGET_MS);
   });
 });
 
@@ -231,17 +243,21 @@ describe("scannedPageNumbersKept", () => {
   it("refuses a scan judged on the text as read", () => {
     assert.deepEqual(scannedPageNumbersKept([{ ...scan, text: "1", textLength: 1 }], ["1"]), [1]);
   });
+  it("refuses a page either reading calls a scan", () => {
+    const rawOnly = { ...scan, text: "1", textLength: 1 };
+    assert.deepEqual(scannedPageNumbersKept([rawOnly], ["梱包の作業をします"]), [1]);
+  });
   it("accepts pages with text kept", () => {
     assert.deepEqual(scannedPageNumbersKept([scan], ["梱包の作業をします"]), []);
   });
 });
 
 describe("reading a PDF with furigana", () => {
-  const read = async (runs: readonly JapaneseRun[]): Promise<string> => {
+  const read = async (runs: readonly JapaneseRun[], rotate = 0): Promise<string> => {
     const dir = mkdtempSync(path.join(tmpdir(), "tadashi-ruby-"));
     try {
       const file = path.join(dir, "ruby.pdf");
-      writeFileSync(file, japanesePdf(runs), "latin1");
+      writeFileSync(file, japanesePdf(runs, rotate), "latin1");
       return await readDocumentText(file);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -255,6 +271,10 @@ describe("reading a PDF with furigana", () => {
 
   it("leaves the furigana out of the sentence", async () => {
     assert.equal(await read(line({})), "第一条 荷物の開梱作業をします。");
+  });
+
+  it("keeps the furigana of a page turned on its side", async () => {
+    assert.match(await read(line({}), QUARTER_TURN), /開梱こん/u);
   });
 
   it("keeps small kana that is not over the text", async () => {

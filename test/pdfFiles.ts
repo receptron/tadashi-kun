@@ -51,14 +51,14 @@ const hexText = (text: string): string =>
 export type JapaneseRun = { size: number; x: number; y: number; text: string };
 
 // A one-page PDF whose text is the given runs, each set on its own.
-export const japanesePdf = (runs: readonly JapaneseRun[]): string => {
+export const japanesePdf = (runs: readonly JapaneseRun[], rotate = 0): string => {
   const stream = runs
     .map(({ size, x, y, text }) => `BT /F1 ${size} Tf ${x} ${y} Td <${hexText(text)}> Tj ET`)
     .join("\n");
   return serializePdf([
     "<< /Type /Catalog /Pages 2 0 R >>",
     "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 200] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 200] /Rotate ${rotate} /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>`,
     `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
     JAPANESE_FONT,
     "<< >>",

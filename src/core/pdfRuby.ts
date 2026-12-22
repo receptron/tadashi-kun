@@ -10,81 +10,130 @@ export type PdfTextRun = {
   upright: boolean;
 };
 
-// Furigana is set at about half the size of the text it reads, so anything over this share of the
-// base text's size is ordinary text.
+// What is taken as furigana is stated as what is allowed, from how it is set in the PDFs it was
+// measured on: a kana reading at about half the base's size, raised by about one base height,
+// centred over the Chinese characters it reads. Any other shape stays as text, so some real
+// furigana stays too: losing a reading costs a stray word, losing text costs a rule.
 const RUBY_SIZE_RATIO = 0.6;
-// Furigana sits just above the top of the characters it reads; a superscript mark or a footnote
-// number rises less, and a line of the text above sits further up. Both in base heights.
-const RUBY_RISE_MIN = 0.5;
-const RUBY_RISE_MAX = 1.5;
+// The rise of the reading's baseline over the base's, in base heights. A superscript mark rises
+// less; a line of the text above, more.
+const RUBY_RISE_MIN = 0.75;
+const RUBY_RISE_MAX = 1.1;
+// How far the middle of the reading may sit from the middle of the characters it covers, in base
+// character widths.
+const CENTRE_TOLERANCE = 0.25;
 // Positions are in points; two runs this close share a line or an edge.
 const POSITION_TOLERANCE = 1;
 const UPRIGHT_TRANSFORM_LENGTH = 6;
+const KANA_FRAGMENT = /^[\u3041-\u3096\u30a1-\u30fa\u30fc]+$/u;
 // Furigana starts with a kana letter; a lone 「ー」 is not a reading.
 const KANA_READING = /^[\u3041-\u3096\u30a1-\u30fa][\u3041-\u3096\u30a1-\u30fa\u30fc]*$/u;
 const READ_CHARACTER = /^[\p{Script=Han}々〆]$/u;
+// Character positions are estimated as equal steps, which holds only for full-width text.
+const FULL_WIDTH_TEXT =
+  /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}々〆ー\u3000-\u303f\uff01-\uff60]+$/u;
 
 const isEmpty = (run: PdfTextRun): boolean => run.str.length === 0;
 
-// The character of base the middle of run sits over, estimated from the run's width.
-const characterBelow = (run: PdfTextRun, base: PdfTextRun): string => {
-  const characters = Array.from(base.str);
-  const middle = run.x + run.width / 2;
-  const at = Math.floor(((middle - base.x) / base.width) * characters.length);
-  return characters[at] ?? "";
-};
-
-// Overhanging by up to one furigana character on each side is how a long reading over one
-// character is set; more than that is text of its own.
-const withinBase = (run: PdfTextRun, base: PdfTextRun): boolean =>
-  run.x >= base.x - run.height - POSITION_TOLERANCE &&
-  run.x + run.width <= base.x + base.width + run.height + POSITION_TOLERANCE;
-
-// What is taken as furigana is stated as what is allowed: a small kana reading, above a Chinese
-// character of an upright run, within that run's width. Anything else stays as text.
-const readsBase = (run: PdfTextRun, base: PdfTextRun): boolean => {
+// A run that could be part of a reading of base, judged on its own.
+const fragmentOf = (run: PdfTextRun, base: PdfTextRun): boolean => {
   const rise = run.y - base.y;
   return (
     run.upright &&
     base.upright &&
-    KANA_READING.test(run.str) &&
+    KANA_FRAGMENT.test(run.str) &&
     run.width > 0 &&
-    base.width > 0 &&
     run.height > 0 &&
     run.height <= RUBY_SIZE_RATIO * base.height &&
     rise >= RUBY_RISE_MIN * base.height &&
-    rise <= RUBY_RISE_MAX * base.height &&
-    withinBase(run, base) &&
-    READ_CHARACTER.test(characterBelow(run, base))
+    rise <= RUBY_RISE_MAX * base.height
   );
 };
 
-// The text after the furigana goes on the base's line: same baseline, to the right of the base.
-const continuesLine = (after: PdfTextRun, base: PdfTextRun): boolean =>
-  after.upright &&
-  Math.abs(after.y - base.y) <= POSITION_TOLERANCE &&
-  after.x >= base.x + base.width - POSITION_TOLERANCE;
+// Fragments of one reading share a baseline and follow each other to the right.
+const continuesReading = (run: PdfTextRun, last: PdfTextRun): boolean =>
+  Math.abs(run.y - last.y) <= POSITION_TOLERANCE &&
+  run.x >= last.x + last.width - POSITION_TOLERANCE &&
+  run.x <= last.x + last.width + run.height;
+
+// The whole reading over base: kana starting with a letter, centred over the Chinese characters
+// whose middles it covers, and no wider than those characters plus one reading character a side.
+const readsBase = (readings: readonly PdfTextRun[], base: PdfTextRun): boolean => {
+  const first = readings[0];
+  const last = readings.at(-1);
+  const characters = Array.from(base.str);
+  if (first === undefined || last === undefined || base.width <= 0) return false;
+  if (!FULL_WIDTH_TEXT.test(base.str)) return false;
+  const step = base.width / characters.length;
+  const left = first.x;
+  const right = last.x + last.width;
+  const covered = characters.flatMap((character, at) => {
+    const middle = base.x + (at + 0.5) * step;
+    return middle >= left && middle <= right ? [{ character, middle }] : [];
+  });
+  const firstCovered = covered[0];
+  const lastCovered = covered.at(-1);
+  if (firstCovered === undefined || lastCovered === undefined) return false;
+  const coveredMiddle = (firstCovered.middle + lastCovered.middle) / 2;
+  return (
+    KANA_READING.test(readings.map((run) => run.str).join("")) &&
+    covered.every(({ character }) => READ_CHARACTER.test(character)) &&
+    Math.abs((left + right) / 2 - coveredMiddle) <= CENTRE_TOLERANCE * step &&
+    right - left <= covered.length * step + 2 * first.height + POSITION_TOLERANCE
+  );
+};
+
+// The text after the furigana goes on the base's line: same baseline, starting where the base
+// ends rather than in another column.
+const continuesLine = (after: PdfTextRun, base: PdfTextRun): boolean => {
+  const end = base.x + base.width;
+  return (
+    after.upright &&
+    Math.abs(after.y - base.y) <= POSITION_TOLERANCE &&
+    after.x >= end - POSITION_TOLERANCE &&
+    after.x <= end + base.height
+  );
+};
 
 // A base run and the furigana runs that follow it, as indexes into the page's runs.
 type RubyGroup = { base: number; readings: number[] };
 
-// Consecutive furigana fragments all read the same base, so a fragment is never a base itself.
-const rubyGroups = (runs: readonly PdfTextRun[], textIndexes: readonly number[]): RubyGroup[] =>
-  textIndexes.reduce<RubyGroup[]>((groups, index, position) => {
-    const open = groups.at(-1);
-    const previous = textIndexes[position - 1];
-    const run = runs[index];
-    if (run === undefined || previous === undefined) return groups;
-    if (open !== undefined && open.readings.at(-1) === previous) {
-      const base = runs[open.base];
-      if (base !== undefined && readsBase(run, base)) open.readings.push(index);
-      return groups;
-    }
-    const base = runs[previous];
-    if (base !== undefined && readsBase(run, base))
-      groups.push({ base: previous, readings: [index] });
-    return groups;
-  }, []);
+type Scan = { groups: RubyGroup[]; open: RubyGroup | undefined };
+
+const closeOpen = (runs: readonly PdfTextRun[], scan: Scan): RubyGroup[] => {
+  const { open } = scan;
+  const base = open === undefined ? undefined : runs[open.base];
+  if (open === undefined || base === undefined) return scan.groups;
+  const readings = open.readings.flatMap((index) => runs[index] ?? []);
+  if (readsBase(readings, base)) scan.groups.push(open);
+  return scan.groups;
+};
+
+// Consecutive fragments right after a base are gathered first and judged as one reading.
+const rubyGroups = (runs: readonly PdfTextRun[], textIndexes: readonly number[]): RubyGroup[] => {
+  const scan = textIndexes.reduce<Scan>(
+    (state, index, position) => {
+      const run = runs[index];
+      const { open } = state;
+      const base = open === undefined ? undefined : runs[open.base];
+      const last = open === undefined ? undefined : runs[open.readings.at(-1) ?? -1];
+      if (run === undefined) return state;
+      if (base !== undefined && last !== undefined && open !== undefined) {
+        if (fragmentOf(run, base) && continuesReading(run, last)) {
+          open.readings.push(index);
+          return state;
+        }
+      }
+      const groups = closeOpen(runs, state);
+      const previous = textIndexes[position - 1];
+      const before = previous === undefined ? undefined : runs[previous];
+      const starts = previous !== undefined && before !== undefined && fragmentOf(run, before);
+      return { groups, open: starts ? { base: previous, readings: [index] } : undefined };
+    },
+    { groups: [], open: undefined },
+  );
+  return closeOpen(runs, scan);
+};
 
 const ownText = (run: PdfTextRun): string => run.str + (run.hasEOL ? "\n" : "");
 
