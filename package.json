@@ -49,9 +49,10 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "lint": "eslint src test",
-    "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
+    "lint": "eslint src test eval",
+    "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\" \"eval/**/*.ts\"",
     "test": "node --import tsx --test \"test/**/test_*.ts\"",
+    "eval": "node --import tsx eval/run.ts",
     "prepublishOnly": "yarn build"
   },
   "dependencies": {
