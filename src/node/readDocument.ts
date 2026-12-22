@@ -29,6 +29,7 @@ import {
   scannedPagesMessage,
   TEXT_BOX_MESSAGE,
 } from "../core/pdfText.js";
+import { pageTextWithoutRuby, type PdfTextRun } from "../core/pdfRuby.js";
 import {
   addTally,
   type CheckboxTally,
@@ -141,6 +142,40 @@ const refusePartialPdf = async (pdf: PdfDocument): Promise<void> => {
   if (scanned.length > 0) throw new DocumentProblem(scannedPagesMessage(scanned));
 };
 
+// A text item's transform is [a, b, c, d, x, y].
+const TRANSFORM_X = 4;
+const TRANSFORM_Y = 5;
+
+const transformAt = (transform: unknown, index: number): number => {
+  const value: unknown = Array.isArray(transform) ? transform[index] : undefined;
+  return typeof value === "number" ? value : 0;
+};
+
+const pageRuns = async (pdf: PdfDocument, pageNumber: number): Promise<PdfTextRun[]> => {
+  const content = await (await pdf.getPage(pageNumber)).getTextContent();
+  return content.items.flatMap((item) =>
+    "str" in item
+      ? [
+          {
+            str: item.str,
+            x: transformAt(item.transform, TRANSFORM_X),
+            y: transformAt(item.transform, TRANSFORM_Y),
+            width: item.width,
+            height: item.height,
+            hasEOL: item.hasEOL,
+          },
+        ]
+      : [],
+  );
+};
+
+const pageTexts = async (pdf: PdfDocument): Promise<string[]> => {
+  const pageNumbers = Array.from({ length: pdf.numPages }, (_, index) => index + 1);
+  return Promise.all(
+    pageNumbers.map(async (pageNumber) => pageTextWithoutRuby(await pageRuns(pdf, pageNumber))),
+  );
+};
+
 // pdf.js warns on the console with names taken from the file, past the escaping terminal writer.
 const PDF_ERRORS_ONLY = 0;
 
@@ -152,8 +187,7 @@ const pdfText = async (bytes: Uint8Array): Promise<string> => {
   });
   try {
     await refusePartialPdf(pdf);
-    const { text } = await extractText(pdf);
-    const merged = mergePdfPages(text);
+    const merged = mergePdfPages(await pageTexts(pdf));
     return withPageNumberNote(joinWrappedLines(merged.text), merged.pageNumbers);
   } finally {
     await pdf.loadingTask.destroy();
