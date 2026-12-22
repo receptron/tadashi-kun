@@ -13,15 +13,27 @@ const headerPairs = (lines: string): [string, string][] =>
 const byName = (pairs: [string, string | null][]): Map<string, [string, string | null]> =>
   new Map(pairs.map(([name, value]) => [name.toLowerCase(), [name, value]]));
 
-// The SDK adds the headers in process.env to every request, whatever env the caller gave.
-// Those it added are removed (null), and the caller's are sent instead; the key always wins.
+export type GivenIds = { organization: string | null; project: string | null };
+
+// The SDK sends these from its organization and project options, before the headers it is given.
+const idPairs = (ids: GivenIds): [string, string][] =>
+  [
+    ["OpenAI-Organization", ids.organization],
+    ["OpenAI-Project", ids.project],
+  ].filter((pair): pair is [string, string] => pair[1] !== null);
+
+// The SDK adds the headers in process.env to every request, whatever env the caller gave, and
+// they would also hide the organization and project the caller gave. Those it added are removed
+// (null), and the caller's are sent instead, in the SDK's own order; the key always wins.
 export const openAiHeaders = (
   fromProcess: string | undefined,
   given: string | undefined,
   apiKey: string,
+  ids: GivenIds,
 ): Record<string, string | null> => {
   const headers = byName([
     ...headerPairs(fromProcess ?? "").map(([name]): [string, string | null] => [name, null]),
+    ...idPairs(ids),
     ...headerPairs(given ?? ""),
   ]);
   headers.delete("authorization");

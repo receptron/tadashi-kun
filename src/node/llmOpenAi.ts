@@ -95,6 +95,10 @@ export const createOpenAiGenerator = (model: string, options: OpenAiOptions): Ge
   if (apiKey.length === 0) throw new Error(NO_KEY_MESSAGE);
   const baseUrl = readOpenAiBaseUrl(options.env);
   if (baseUrl.kind === "unreadable") throw new Error(UNREADABLE_BASE_URL_MESSAGE);
+  const ids = {
+    organization: givenOrNone(options.env.OPENAI_ORG_ID),
+    project: givenOrNone(options.env.OPENAI_PROJECT_ID),
+  };
   const client = new OpenAI({
     apiKey,
     baseURL: baseUrl.kind === "given" ? baseUrl.url : OPENAI_BASE_URL,
@@ -102,9 +106,9 @@ export const createOpenAiGenerator = (model: string, options: OpenAiOptions): Ge
       process.env.OPENAI_CUSTOM_HEADERS,
       options.env.OPENAI_CUSTOM_HEADERS,
       apiKey,
+      ids,
     ),
-    organization: givenOrNone(options.env.OPENAI_ORG_ID),
-    project: givenOrNone(options.env.OPENAI_PROJECT_ID),
+    ...ids,
     timeout: API_TIMEOUT_MS,
     logger: sdkLoggerFor(options.env),
     ...(options.fetch ? { fetch: options.fetch } : {}),
