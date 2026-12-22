@@ -64,11 +64,11 @@ const overBase = (run: PdfTextRun, base: PdfTextRun): boolean => {
   return middle >= base.x && middle <= base.x + base.width;
 };
 
-const charactersOverBase = (run: PdfTextRun, base: PdfTextRun): boolean => {
+const charactersWithin = (run: PdfTextRun, left: number, right: number): boolean => {
   const count = Array.from(run.str).length;
   const advance = run.width / count;
   return Array.from({ length: count }, (_, at) => run.x + (at + 0.5) * advance).every(
-    (middle) => middle >= base.x && middle <= base.x + base.width,
+    (middle) => middle >= left && middle <= right,
   );
 };
 
@@ -90,7 +90,6 @@ const readsBase = (readings: readonly PdfTextRun[], base: PdfTextRun): boolean =
   if (!FULL_WIDTH_TEXT.test(base.str)) return false;
   const step = base.width / characters.length;
   if (step < MIN_FULL_WIDTH_ADVANCE * base.height) return false;
-  if (!readings.every((run) => charactersOverBase(run, base))) return false;
   const left = first.x;
   const right = last.x + last.width;
   const covered = characters.flatMap((character, at) => {
@@ -103,6 +102,9 @@ const readsBase = (readings: readonly PdfTextRun[], base: PdfTextRun): boolean =
   // Only the run's last characters: pdf.js ends a run where furigana interrupts it, and positions
   // inside a longer run are guesses from the average width, which proportional text breaks.
   if (lastCovered.at !== characters.length - 1) return false;
+  const coveredLeft = base.x + firstCovered.at * step;
+  const baseEnd = base.x + base.width;
+  if (!readings.every((run) => charactersWithin(run, coveredLeft, baseEnd))) return false;
   const coveredMiddle = (firstCovered.middle + lastCovered.middle) / 2;
   return (
     KANA_READING.test(readings.map((run) => run.str).join("")) &&
@@ -114,14 +116,26 @@ const readsBase = (readings: readonly PdfTextRun[], base: PdfTextRun): boolean =
 
 // The text after the furigana goes on the base's line: same baseline, starting where the base
 // ends rather than in another column.
-const continuesLine = (after: PdfTextRun, base: PdfTextRun): boolean => {
+// A heading such as 第二条 can arrive as several runs, so look at the start of the next line as a
+// whole; a few runs are enough to hold any block marker.
+const LINE_START_RUNS = 8;
+const lineStart = (runs: readonly PdfTextRun[], from: number): string =>
+  runs
+    .slice(from, from + LINE_START_RUNS)
+    .reduce((text, run) => (text.ended ? text : { str: text.str + run.str, ended: run.hasEOL }), {
+      str: "",
+      ended: false,
+    })
+    .str.trimStart();
+
+const continuesLine = (after: PdfTextRun, base: PdfTextRun, nextLine: string): boolean => {
   const end = base.x + base.width;
   return (
     after.upright &&
     Math.abs(after.y - base.y) <= POSITION_TOLERANCE &&
     after.x >= end - POSITION_TOLERANCE &&
     after.x <= end + JOIN_GAP_RATIO * base.height &&
-    !startsBlock(after.str)
+    !startsBlock(nextLine)
   );
 };
 
@@ -186,7 +200,7 @@ const replaceGroup = (
   const end = nextText ?? runs.length;
   const gone = runs.slice(group.base + 1, end);
   const hadBreak = base.hasEOL || gone.some((run) => run.hasEOL);
-  const joins = after !== undefined && continuesLine(after, base);
+  const joins = after !== undefined && continuesLine(after, base, lineStart(runs, end));
   pieces[group.base] = base.str + (hadBreak && !joins ? "\n" : "");
   gone.forEach((_, offset) => {
     pieces[group.base + 1 + offset] = "";

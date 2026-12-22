@@ -166,6 +166,25 @@ const droppedCases: [string, PdfTextRun[], string][] = [
     page({}, [lineBreak(124, 500), run("第二条", 124, 500)]),
     "開梱\n第二条",
   ],
+  [
+    "keeping the break before an article split over two runs",
+    page({}, [lineBreak(124, 500), run("第", 124, 500), run("二条", 136, 500)]),
+    "開梱\n第二条",
+  ],
+  [
+    "looking only at the line that follows for an article",
+    page({}, [
+      lineBreak(124, 500),
+      { ...run(" ", 124, 500), hasEOL: true },
+      run("第二条", 20, 480),
+    ]),
+    "開梱 \n第二条",
+  ],
+  [
+    "keeping the break before an indented item",
+    page({}, [lineBreak(124, 500), run(" ", 124, 500), run("（1）", 127, 500)]),
+    "開梱\n （1）",
+  ],
   ["but not kana after a gap", [base, reading, run("さ", 140, 511, RUBY)], "開梱さ"],
 ];
 describe("pageTextWithoutRuby drops furigana", () => {
@@ -227,6 +246,11 @@ const keptCases: [string, Partial<PdfTextRun>, PdfTextRun?][] = [
     { ...run("ただし、額の算定に当たっては次の各号による。", 100, 500), width: 252 },
   ],
   [
+    "a reading with a mark over the kana before it",
+    { str: "アこん", x: 107, width: 17 },
+    run("の梱", 100, 500),
+  ],
+  [
     "a mark over a run with half-width katakana",
     { str: "ア", x: 136, width: RUBY },
     { ...run("ﾚﾝﾀﾙ料のみ", 100, 500), width: 60 },
@@ -239,6 +263,11 @@ describe("pageTextWithoutRuby keeps text that is not furigana", () => {
       const runs = page(change, restOfLine, first);
       assert.equal(pageTextWithoutRuby(runs), joinedAsUnpdf(runs));
     });
+  });
+
+  it("keeps a mark over the kana before a reading, as its own run", () => {
+    const runs = [run("の梱", 100, 500), run("ア", 107, 511, 5), run("こん", 112, 511, RUBY)];
+    assert.equal(pageTextWithoutRuby(runs), joinedAsUnpdf(runs));
   });
 
   it("keeps small kana that comes first on the page", () => {
