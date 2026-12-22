@@ -64,7 +64,7 @@ const describeUnneeded = (unneeded: Rule[]): string => {
   return `  この矛盾を示すのに、${unneeded.map(ruleName).join("・")}は要りません。`;
 };
 
-// One rule alone rules out the situation the assumption describes: nothing collides with it.
+// One rule with the assumption is enough to rule the situation out; other rules may still clash with it.
 export const isSingleRuleConflict = (conflict: Conflict): boolean => conflict.ruleIds.length === 1;
 
 const conflictHeading = (conflict: Conflict, number: number): string => {
@@ -77,7 +77,7 @@ const conflictHeading = (conflict: Conflict, number: number): string => {
 };
 
 const SINGLE_RULE_ADVICE =
-  "  この矛盾は、この式と前提だけで生じます。ほかの式とぶつかっているのではありません。この場面を規程で認めたいなら、前提・式・質問への答えが意図どおりかを確かめてください。意図して禁じているなら、この結果だけを理由に条文を直す必要はありません。";
+  "  この矛盾は、この式と前提だけで生じます。この場面を規程で認めたいなら、前提・式・質問への答えが意図どおりかを確かめてください。意図して禁じているなら、この結果だけを理由に条文を直す必要はありません。";
 
 const conflictFooter = (conflict: Conflict, unneeded: Rule[]): string[] => {
   if (conflict.ruleIds.length === 0) return [];

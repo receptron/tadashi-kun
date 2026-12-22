@@ -316,3 +316,17 @@ describe("what is shown on the terminal", () => {
     assert.equal(unchangedExitCode(1, 0), 2);
   });
 });
+
+describe("buildRewritePrompt, for a conflict of one formula", () => {
+  it("carries the advice for a conflict that one formula makes alone", () => {
+    const alone = formalizationOf(
+      ["DayTrip"],
+      [rule("rule1", [], "all", [lit("DayTrip", true)])],
+      [[lit("DayTrip")]],
+    );
+    const analysis = analyze(alone);
+    const prompt = buildRewritePrompt([], [], alone, analysis);
+    assert.ok(prompt.user.endsWith(describeAnalysis(alone, analysis).join("\n")), prompt.user);
+    assert.match(prompt.user, /\n {2}この矛盾は、この式と前提だけで生じます。/);
+  });
+});
