@@ -51,8 +51,8 @@ const describeAssignment = (formalization: Formalization, assignment: Assignment
     )
     .join("、");
 
-// Up to this many, the rules a conflict does not need are named; past it, only counted, so the
-// few that matter are not buried under the many that do not.
+// Up to this many, the rules this set did not need are named; past it, only counted, so the set
+// is not buried under them.
 const NAMED_UNNEEDED_LIMIT = 5;
 
 const ruleName = (rule: Rule): string => `${rule.article}（${rule.id}）`;
@@ -73,7 +73,7 @@ const conflictHeading = (conflict: Conflict, number: number): string => {
     return `矛盾 ${number}: ${assumed}は、それだけで成り立ちません（同じことが成り立ち、かつ成り立たないとしています）。`;
   return isSingleRuleConflict(conflict)
     ? `矛盾 ${number}: ${assumed}の場面は、次の式があるため、起こりえません。`
-    : `矛盾 ${number}: ${assumed}のもとで、次の条文は同時に成り立ちません。`;
+    : `矛盾 ${number}: ${assumed}のもとで、次の式は同時に成り立ちません。`;
 };
 
 const SINGLE_RULE_ADVICE =

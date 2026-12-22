@@ -108,7 +108,7 @@ describe("describeAnalysis, how it words a conflict", () => {
     );
     assert.match(
       describeAnalysis(one, analyze(one))[0] ?? "",
-      /のもとで、次の条文は同時に成り立ちません。$/,
+      /のもとで、次の式は同時に成り立ちません。$/,
     );
   });
 
