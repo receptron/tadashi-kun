@@ -472,6 +472,11 @@ const withRelativeBin = (workName: string, body: (work: string, other: string) =
       writeFileSync(program, `#!/bin/sh\necho ${said}\n`);
       chmodSync(program, 0o755);
     });
+    // A later entry with the same program, and an earlier one where the name is a folder.
+    mkdirSync(path.join(work, "later"));
+    writeFileSync(path.join(work, "later", "relative-program"), "#!/bin/sh\necho found-later\n");
+    chmodSync(path.join(work, "later", "relative-program"), 0o755);
+    mkdirSync(path.join(work, "folder", "relative-program"), { recursive: true });
     const otherOnly = path.join(other, "bin", "other-only");
     writeFileSync(otherOnly, "#!/bin/sh\necho found-there\n");
     chmodSync(otherOnly, 0o755);
@@ -536,6 +541,17 @@ describe("runCommand, in another folder with a relative PATH entry", () => {
   it("finds it through an entry too long to be searched from the other folder", POSIX_PATH, () =>
     withRelativeBin("work", (work, other) => {
       const result = runFromRelativeBin(work, other, { binEntry: `${"./".repeat(500)}bin` });
+      assert.equal(
+        result.stdout,
+        JSON.stringify({ ok: true, stdout: "found-here\n" }),
+        result.stderr,
+      );
+    }),
+  );
+
+  it("takes the first entry that has it, passing over a folder of the same name", POSIX_PATH, () =>
+    withRelativeBin("work", (work, other) => {
+      const result = runFromRelativeBin(work, other, { binEntry: "folder:bin:later" });
       assert.equal(
         result.stdout,
         JSON.stringify({ ok: true, stdout: "found-here\n" }),
