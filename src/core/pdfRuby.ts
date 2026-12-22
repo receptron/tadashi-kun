@@ -1,5 +1,6 @@
 // One text run of a PDF page, in the order pdf.js reports them. y grows upwards. upright says the
-// run is ordinary horizontal text (left to right, not rotated, reflected or skewed).
+// run is ordinary horizontal text (left to right, not rotated, reflected or skewed); square, that
+// it is also scaled the same both ways.
 export type PdfTextRun = {
   str: string;
   x: number;
@@ -8,6 +9,7 @@ export type PdfTextRun = {
   height: number;
   hasEOL: boolean;
   upright: boolean;
+  square: boolean;
 };
 
 // What is taken as furigana is stated as what is allowed, from how it is set in the PDFs it was
@@ -57,7 +59,9 @@ const fragmentOf = (run: PdfTextRun, base: PdfTextRun): boolean => {
   const rise = run.y - base.y;
   return (
     run.upright &&
+    run.square &&
     base.upright &&
+    base.square &&
     KANA_FRAGMENT.test(run.str) &&
     run.width > 0 &&
     run.height > 0 &&
@@ -144,8 +148,8 @@ const closeOpen = (runs: readonly PdfTextRun[], scan: Scan): RubyGroup[] => {
   const base = open === undefined ? undefined : runs[open.base];
   if (open === undefined || base === undefined) return scan.groups;
   const readings = open.readings.flatMap((index) => runs[index] ?? []);
-  // pdf.js starts a new line before real furigana, which jumps back left and well up; a mark that
-  // only looks raised against the base's first character does not get one.
+  // pdf.js starts a new line before real furigana, which jumps back left and well up. A mark only
+  // slightly above the base's last character does not get one.
   const lineBreakBefore = runs.slice(open.base, open.readings[0]).some((run) => run.hasEOL);
   if (lineBreakBefore && readsBase(readings, base)) scan.groups.push(open);
   return scan.groups;
@@ -220,7 +224,11 @@ export const pageTextWithoutRuby = (runs: readonly PdfTextRun[]): string => {
 };
 
 // Only left-to-right text with an unrotated, unskewed, unreflected transform [a, 0, 0, d, x, y].
-export const isUprightSquare = (direction: string, transform: readonly number[]): boolean => {
+export const isSquare = (transform: readonly number[]): boolean => {
+  const [a, , , d] = transform;
+  return a !== undefined && d !== undefined && Math.abs(a - d) <= SQUARE_TOLERANCE * d;
+};
+export const isUpright = (direction: string, transform: readonly number[]): boolean => {
   const [a, b, c, d, x, y] = transform;
   return (
     direction === "ltr" &&
@@ -229,7 +237,6 @@ export const isUprightSquare = (direction: string, transform: readonly number[])
     d !== undefined &&
     a > 0 &&
     d > 0 &&
-    Math.abs(a - d) <= SQUARE_TOLERANCE * d &&
     b === 0 &&
     c === 0 &&
     Number.isFinite(x) &&

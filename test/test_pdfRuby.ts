@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { isUprightSquare, pageTextWithoutRuby, type PdfTextRun } from "../src/core/pdfRuby.js";
+import { isSquare, isUpright, pageTextWithoutRuby, type PdfTextRun } from "../src/core/pdfRuby.js";
 import { scannedPageNumbersKept, type PageContent } from "../src/core/pdfText.js";
 import { readDocumentText } from "../src/node/readDocument.js";
 import { createRandom, seedFromEnv } from "./helpers.js";
@@ -22,6 +22,7 @@ const run = (str: string, x: number, y: number, height = BODY): PdfTextRun => ({
   height,
   hasEOL: false,
   upright: true,
+  square: true,
 });
 const lineBreak = (x: number, y: number): PdfTextRun => ({
   ...run("", x, y, 0),
@@ -139,11 +140,12 @@ const droppedCases: [string, PdfTextRun[], string][] = [
     "but not a reading that starts beside the base",
     [
       run("承", 100, 500),
+      lineBreak(94, 511),
       run("し", 94, 511, RUBY),
       run("ょう", 100, 511, RUBY),
       run("認", 112, 500),
     ],
-    "承しょう認",
+    "承\nしょう認",
   ],
   [
     "joining text a character away on the base line with a space",
@@ -193,6 +195,8 @@ const keptCases: [string, Partial<PdfTextRun>, PdfTextRun?][] = [
   ["small kana with no width", { width: 0, x: 118 }],
   ["small kana with no size", { height: 0 }],
   ["small kana that is not upright", { upright: false }],
+  ["small kana stretched sideways", { square: false }],
+  ["small kana over a base stretched sideways", {}, { ...base, square: false }],
   ["small kana over an upright-less base", {}, { ...base, upright: false }],
   ["small kana over a run with no width", { x: 94 }, { ...base, width: 0 }],
   [
@@ -258,13 +262,19 @@ describe("pageTextWithoutRuby keeps text that is not furigana", () => {
 
 describe("pageTextWithoutRuby keeps marks that are not part of one reading", () => {
   it("keeps a mark over the kana before a reading, as its own run", () => {
-    const runs = [run("の梱", 100, 500), run("ア", 107, 511, 5), run("こん", 112, 511, RUBY)];
+    const runs = [
+      run("の梱", 100, 500),
+      lineBreak(107, 511),
+      run("ア", 107, 511, 5),
+      run("こん", 112, 511, RUBY),
+    ];
     assert.equal(pageTextWithoutRuby(runs), joinedAsUnpdf(runs));
   });
 
   it("keeps a reading split into fragments that overhang its character", () => {
     const runs = [
       run("承", 100, 500),
+      lineBreak(97, 511),
       run("し", 97, 511, RUBY),
       run("ょ", 103, 511, RUBY),
       run("う", 109, 511, RUBY),
@@ -277,6 +287,7 @@ describe("pageTextWithoutRuby keeps marks that are not part of one reading", () 
   it("keeps a mark before a reading over several kanji at the end of a mixed run", () => {
     const runs = [
       { ...run("荷物の移動に伴う追加料金", 0, 500), width: 138 },
+      lineBreak(91, 511),
       run("ア", 91, 511, 5),
       { ...run("ついかりょうきん", 96, 511, 5.25), width: 42 },
     ];
@@ -286,6 +297,7 @@ describe("pageTextWithoutRuby keeps marks that are not part of one reading", () 
   it("keeps a smaller mark set before a reading on a lower baseline", () => {
     const runs = [
       run("の梱", 100, 500),
+      lineBreak(111, 510),
       { ...run("ア", 111, 510, 3) },
       { ...run("こん", 114, 511, 5), width: 10 },
     ];
@@ -316,6 +328,7 @@ describe("pageTextWithoutRuby keeps readings whose fragments disagree", () => {
     });
     const runs = [
       run("開梱", 100, 500),
+      lineBreak(100, 511),
       fragment("か", 100, 4),
       fragment("い", 104, 4.35),
       fragment("こ", 108.35, 4.75),
@@ -344,6 +357,10 @@ const pairedLayouts: [string, JapaneseRun[]][] = [
   ["an article set two points lower", [{ size: 12, x: 160.2, y: 148, text: "第二条参照。" }]],
   ["an article set higher after a gap", [{ size: 12, x: 172, y: 165, text: "第二条参照。" }]],
   [
+    "an article squeezed sideways right after the base",
+    [{ size: 12, x: 160, y: 150, text: "第二条参照。", scale: 80 }],
+  ],
+  [
     "text back at the left margin on the base line",
     [{ size: 12, x: 20, y: 150, text: "作業をするときの料金はいただきません。" }],
   ],
@@ -355,7 +372,20 @@ const pairedLayouts: [string, JapaneseRun[]][] = [
   ["text just past pdf.js's space threshold", [{ size: 12, x: 161.24, y: 150, text: "作業" }]],
 ];
 
-describe("isUprightSquare", () => {
+describe("isSquare", () => {
+  const cases: [string, number[], boolean][] = [
+    ["text scaled the same both ways", [BODY, 0, 0, BODY, 1, 2], true],
+    ["text stretched sideways", [BODY * 1.5, 0, 0, BODY, 1, 2], false],
+    ["text squeezed sideways", [BODY * 0.5, 0, 0, BODY, 1, 2], false],
+    ["a transform without scales", [], false],
+  ];
+  cases.forEach(([name, transform, expected]) => {
+    it(`${expected ? "accepts" : "refuses"} ${name}`, () =>
+      assert.equal(isSquare(transform), expected));
+  });
+});
+
+describe("isUpright", () => {
   const cases: [string, string, number[], boolean][] = [
     ["horizontal text", "ltr", [BODY, 0, 0, BODY, 1, 2], true],
     ["vertical text", "ttb", [BODY, 0, 0, BODY, 1, 2], false],
@@ -364,15 +394,13 @@ describe("isUprightSquare", () => {
     ["skewed text", "ltr", [BODY, 0, 3, BODY, 1, 2], false],
     ["sheared text", "ltr", [BODY, 3, 0, BODY, 1, 2], false],
     ["mirrored text", "ltr", [-BODY, 0, 0, BODY, 1, 2], false],
-    ["text stretched sideways", "ltr", [BODY * 1.5, 0, 0, BODY, 1, 2], false],
-    ["text squeezed sideways", "ltr", [BODY * 0.5, 0, 0, BODY, 1, 2], false],
     ["upside-down text", "ltr", [BODY, 0, 0, -BODY, 1, 2], false],
     ["a short transform", "ltr", [BODY, 0, 0, BODY], false],
     ["a position that is not a number", "ltr", [BODY, 0, 0, BODY, Number.NaN, 2], false],
   ];
   cases.forEach(([name, direction, transform, expected]) => {
     it(`${expected ? "accepts" : "refuses"} ${name}`, () =>
-      assert.equal(isUprightSquare(direction, transform), expected));
+      assert.equal(isUpright(direction, transform), expected));
   });
 });
 
@@ -393,6 +421,7 @@ const randomRun = (random: () => number, words: readonly string[]): PdfTextRun =
     height,
     hasEOL: random() < 0.5,
     upright: random() < 0.5,
+    square: random() < 0.5,
   };
 };
 const randomPage = (random: () => number, words: readonly string[]): PdfTextRun[] =>

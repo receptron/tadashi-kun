@@ -29,7 +29,7 @@ import {
   scannedPagesMessage,
   TEXT_BOX_MESSAGE,
 } from "../core/pdfText.js";
-import { isUprightSquare, pageTextWithoutRuby, type PdfTextRun } from "../core/pdfRuby.js";
+import { isUpright, isSquare, pageTextWithoutRuby, type PdfTextRun } from "../core/pdfRuby.js";
 import {
   addTally,
   type CheckboxTally,
@@ -174,7 +174,8 @@ const pageRuns = async (pdf: PdfDocument, pageNumber: number): Promise<PdfTextRu
         width: item.width * unit,
         height: item.height * unit,
         hasEOL: item.hasEOL,
-        upright: pageUpright && isUprightSquare(item.dir, transform),
+        upright: pageUpright && isUpright(item.dir, transform),
+        square: isSquare(transform),
       },
     ];
   });

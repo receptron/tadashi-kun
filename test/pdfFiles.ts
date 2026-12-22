@@ -48,12 +48,17 @@ const hexText = (text: string): string =>
     .join("");
 
 // One run of text: its size in points, where it starts, and the words.
-export type JapaneseRun = { size: number; x: number; y: number; text: string };
+// scale is the horizontal scale in percent (Tz); q and Q keep it to its own run.
+export type JapaneseRun = { size: number; x: number; y: number; text: string; scale?: number };
 
 // A one-page PDF whose text is the given runs, each set on its own.
 export const japanesePdf = (runs: readonly JapaneseRun[], rotate = 0, userUnit = 1): string => {
   const stream = runs
-    .map(({ size, x, y, text }) => `BT /F1 ${size} Tf ${x} ${y} Td <${hexText(text)}> Tj ET`)
+    .map(({ size, x, y, text, scale }) =>
+      scale === undefined
+        ? `BT /F1 ${size} Tf ${x} ${y} Td <${hexText(text)}> Tj ET`
+        : `q BT /F1 ${size} Tf ${scale} Tz ${x} ${y} Td <${hexText(text)}> Tj ET Q`,
+    )
     .join("\n");
   return serializePdf([
     "<< /Type /Catalog /Pages 2 0 R >>",
