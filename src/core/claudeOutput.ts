@@ -16,33 +16,34 @@ const parseJson = (text: string): ParseResult<unknown> => {
   }
 };
 
-export const parseAnswerText = <Schema extends z.ZodType>(
-  schema: Schema,
-  text: string,
-): ParseResult<z.infer<Schema>> => {
-  const jsonText = extractJsonText(text);
-  if (jsonText === null) return { ok: false, error: "答えに JSON が見つかりません" };
-  const inner = parseJson(jsonText);
-  if (!inner.ok) return inner;
-  const parsed = schema.safeParse(inner.value);
-  return parsed.success
-    ? { ok: true, value: parsed.data }
-    : { ok: false, error: z.prettifyError(parsed.error) };
-};
+const NO_JSON = "答えに JSON が見つかりません";
 
-// For answers given in a declared format: the whole text is the JSON, nothing is cut out of it.
-export const parseWholeAnswer = <Schema extends z.ZodType>(
+const parsedAs = <Schema extends z.ZodType>(
   schema: Schema,
-  text: string,
+  jsonText: string,
 ): ParseResult<z.infer<Schema>> => {
-  if (text.trim().length === 0) return { ok: false, error: "答えに JSON が見つかりません" };
-  const value = parseJson(text);
+  const value = parseJson(jsonText);
   if (!value.ok) return value;
   const parsed = schema.safeParse(value.value);
   return parsed.success
     ? { ok: true, value: parsed.data }
     : { ok: false, error: z.prettifyError(parsed.error) };
 };
+
+export const parseAnswerText = <Schema extends z.ZodType>(
+  schema: Schema,
+  text: string,
+): ParseResult<z.infer<Schema>> => {
+  const jsonText = extractJsonText(text);
+  return jsonText === null ? { ok: false, error: NO_JSON } : parsedAs(schema, jsonText);
+};
+
+// For answers given in a declared format: the whole text is the JSON, nothing is cut out of it.
+export const parseWholeAnswer = <Schema extends z.ZodType>(
+  schema: Schema,
+  text: string,
+): ParseResult<z.infer<Schema>> =>
+  text.trim().length === 0 ? { ok: false, error: NO_JSON } : parsedAs(schema, text);
 
 export const parseClaudeOutput = <Schema extends z.ZodType>(
   schema: Schema,
