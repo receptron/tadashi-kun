@@ -145,11 +145,15 @@ describe("buildRewritePrompt", () => {
     assert.match(prompt.system, /どの条文の決まりを残し/);
     assert.match(
       prompt.system,
-      /^- 二つ以上の式が関わる矛盾は、関わる条文のどれかを直して解きます。/m,
+      /^- 二つ以上の式が関わる矛盾は、関わる条文のどれかを直して解きます。.*ただし、書いた人の答えから、その前提の場面を意図して禁じていると読み取れるときは直しません。$/m,
     );
     assert.match(
       prompt.system,
-      /^- 式が一つだけの矛盾.*認める意図が読み取れるときだけ直します。$/m,
+      /^- 式が一つだけの矛盾.*書いた人の答えから、その場面を認める意図が読み取れるときだけ直します。$/m,
+    );
+    assert.match(
+      prompt.system,
+      /^入力は条文の一覧、書いた人が質問に答えた内容、見つかった矛盾です。$/m,
     );
     assert.doesNotMatch(prompt.system, /^- 矛盾は、/m);
     assert.match(prompt.user, /\n見つかった矛盾:\n/);
