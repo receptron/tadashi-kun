@@ -3,13 +3,14 @@ export type TextSpan = { start: number; end: number };
 
 // Sorted, with overlapping spans joined; spans that only touch stay apart.
 export const mergedSpans = (spans: readonly TextSpan[]): TextSpan[] =>
-  [...spans]
+  spans
     .filter((span) => span.end > span.start)
     .sort((left, right) => left.start - right.start || left.end - right.end)
     .reduce<TextSpan[]>((merged, span) => {
       const last = merged.at(-1);
-      if (last === undefined || span.start >= last.end) return [...merged, span];
-      return [...merged.slice(0, -1), { start: last.start, end: Math.max(last.end, span.end) }];
+      if (last === undefined || span.start >= last.end) merged.push(span);
+      else merged[merged.length - 1] = { start: last.start, end: Math.max(last.end, span.end) };
+      return merged;
     }, []);
 
 // Each span, which must be sorted and apart, replaced by mark.

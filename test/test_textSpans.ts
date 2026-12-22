@@ -27,6 +27,19 @@ describe("mergedSpans", () => {
   });
 });
 
+// Copying the merged list at every step takes seconds at this size; a linear merge, a moment.
+const MANY_SPANS = 200000;
+const MANY_SPANS_BUDGET_MS = 3000;
+
+describe("mergedSpans on many spans", () => {
+  it("merges in linear time", () => {
+    const spans = Array.from({ length: MANY_SPANS }, (_, at) => span(at * 2, at * 2 + 2));
+    const started = performance.now();
+    assert.equal(mergedSpans(spans).length, MANY_SPANS);
+    assert.ok(performance.now() - started < MANY_SPANS_BUDGET_MS);
+  });
+});
+
 describe("replaceSpans", () => {
   const cases: [string, string, TextSpan[], string][] = [
     ["no span", "abc", [], "abc"],

@@ -149,6 +149,12 @@ describe("secretsIn, a query name starting with a question mark", () => {
     assert.equal(hideSecrets("echo ?%ZA here", secrets), `echo ${SECRET_MARK} here`);
   });
 
+  it("takes a pair with a value but no name", () => {
+    const secrets = secretsIn({ OPENAI_BASE_URL: "https://h.example/v1?=x" });
+    assert.deepEqual(secrets, ["=x"]);
+    assert.equal(hideSecrets("got =x here", secrets), `got ${SECRET_MARK} here`);
+  });
+
   it("does not take a pair with neither a name nor a value", () => {
     ["https://h.example/v1?=", "https://h.example/v1?a=bcde&="].forEach((url) => {
       const secrets = secretsIn({ OPENAI_BASE_URL: url });
@@ -259,6 +265,13 @@ describe("hideSecrets", () => {
 
   it("hides copies of one secret that overlap each other", () => {
     assert.equal(hideSecrets("x abababab y", ["ababab"]), `x ${SECRET_MARK} y`);
+  });
+
+  it("looks for secrets only in the text as given, not in the marks it puts in", () => {
+    assert.equal(
+      hideSecrets("abcdefghijkZ", ["abcdefghijk", `${SECRET_MARK}Z`]),
+      `${SECRET_MARK}Z`,
+    );
   });
 
   it("hides secrets next to each other separately", () => {
