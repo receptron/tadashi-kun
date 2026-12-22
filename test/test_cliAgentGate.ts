@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  readdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { SEND_ARTICLES_QUESTION } from "../src/core/articleList.js";
@@ -79,13 +86,16 @@ describe("a local agent chosen automatically", () => {
   });
 });
 
-// Only the fake agent and node on PATH, so no claude installed here is found first.
-const runWithOnly = (bin: string, input: string, ...args: string[]) =>
-  spawnSync(process.execPath, ["--import", "tsx", cli, ...args], {
+// Only the fake agent and a link to node on PATH, so no agent installed beside node is found.
+const runWithOnly = (bin: string, input: string, ...args: string[]) => {
+  const node = path.join(bin, "node");
+  if (!existsSync(node)) symlinkSync(process.execPath, node);
+  return spawnSync(process.execPath, ["--import", "tsx", cli, ...args], {
     encoding: "utf8",
-    env: { ...envWith(bin), PATH: [bin, path.dirname(process.execPath)].join(path.delimiter) },
+    env: { ...envWith(bin), PATH: bin },
     input,
   });
+};
 
 describe("a refusal with --yes", () => {
   it("covers codex chosen automatically too", SHEBANG_SKIP, () => {

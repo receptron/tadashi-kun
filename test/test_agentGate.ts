@@ -5,6 +5,7 @@ import type { BackendName, BackendRequest } from "../src/core/backend.js";
 
 const BACKENDS: BackendName[] = ["api", "claude", "openai", "codex"];
 const REQUESTS: BackendRequest[] = ["auto", ...BACKENDS];
+const AGENTS: BackendName[] = ["claude", "codex"];
 
 describe("agentGate", () => {
   it("tells or refuses only when an agent was chosen automatically", () => {
@@ -22,6 +23,17 @@ describe("agentGate", () => {
         }),
       ),
     );
+  });
+
+  it("names the agent's own opt-in and the file access, for each agent", () => {
+    AGENTS.forEach((agent) => {
+      const notice = JSON.stringify(agentGate("auto", agent, false));
+      assert.match(notice, /ファイルを読める/, agent);
+      assert.match(
+        JSON.stringify(agentGate("auto", agent, true)),
+        new RegExp(`--llm ${agent} を付けて`),
+      );
+    });
   });
 
   it("tells the user which agent it chose, and how to avoid it", () => {
