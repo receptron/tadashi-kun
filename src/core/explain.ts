@@ -1,6 +1,6 @@
 import type { Assumption, Formalization, Literal, Rule } from "./schema.js";
 import type { Assignment } from "./search.js";
-import type { Analysis } from "./solve.js";
+import type { Analysis, Conflict } from "./solve.js";
 
 const labelOf = (formalization: Formalization, predicateId: string): string =>
   formalization.predicates.find((predicate) => predicate.id === predicateId)?.label ?? predicateId;
@@ -51,18 +51,38 @@ const describeAssignment = (formalization: Formalization, assignment: Assignment
     )
     .join("、");
 
+// Up to this many, the rules a conflict does not need are named; past it, only counted, so the
+// few that matter are not buried under the many that do not.
+const NAMED_UNNEEDED_LIMIT = 5;
+
+const ruleName = (rule: Rule): string => `${rule.article}（${rule.id}）`;
+
+const describeUnneeded = (unneeded: Rule[]): string => {
+  if (unneeded.length === 0) return "  この矛盾を示すには、式にした全部の規則が要ります。";
+  if (unneeded.length > NAMED_UNNEEDED_LIMIT)
+    return `  ほかの ${unneeded.length} 個の規則は、この矛盾に関わりません。`;
+  return `  この矛盾を示すのに、${unneeded.map(ruleName).join("・")}は要りません。`;
+};
+
+// One rule alone rules out the situation the assumption describes: nothing collides with it.
+export const isSingleRuleConflict = (conflict: Conflict): boolean => conflict.ruleIds.length === 1;
+
+const conflictHeading = (conflict: Conflict, number: number): string =>
+  isSingleRuleConflict(conflict)
+    ? `矛盾 ${number}: 前提「${conflict.assumption.description}」の場面は、次の条文があるため、起こりえません。`
+    : `矛盾 ${number}: 前提「${conflict.assumption.description}」のもとで、次の条文は同時に成り立ちません。`;
+
+const SINGLE_RULE_ADVICE =
+  "  ほかの条文とぶつかっているのではありません。この場面が実際に起こるなら、この条文が広すぎるか、質問への答えが意図と違います。起こらない場面なら、直すものはありません。";
+
 const describeConflicts = (formalization: Formalization, analysis: Analysis): string[] =>
   analysis.conflicts.flatMap((conflict, index) => {
     const rules = formalization.rules.filter((rule) => conflict.ruleIds.includes(rule.id));
-    const unused = formalization.rules.filter((rule) => !conflict.ruleIds.includes(rule.id));
+    const unneeded = formalization.rules.filter((rule) => !conflict.ruleIds.includes(rule.id));
     return [
-      `矛盾 ${index + 1}: 前提「${conflict.assumption.description}」のもとで、次の条文は同時に成り立ちません。`,
-      ...rules.map(
-        (rule) => `  ${rule.article}（${rule.id}）: ${describeRule(formalization, rule)}`,
-      ),
-      unused.length > 0
-        ? `  この矛盾を示すのに、${unused.map((rule) => `${rule.article}（${rule.id}）`).join("・")}は要りません。`
-        : "  この矛盾を示すには、式にした全部の規則が要ります。",
+      conflictHeading(conflict, index + 1),
+      ...rules.map((rule) => `  ${ruleName(rule)}: ${describeRule(formalization, rule)}`),
+      ...(isSingleRuleConflict(conflict) ? [SINGLE_RULE_ADVICE] : [describeUnneeded(unneeded)]),
     ];
   });
 

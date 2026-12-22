@@ -80,3 +80,42 @@ describe("describeAnalysis", () => {
     assert.equal(lines.at(-1), "  この矛盾を示すには、式にした全部の規則が要ります。");
   });
 });
+
+describe("describeAnalysis, how it words a conflict", () => {
+  it("says a situation one rule rules out is not a collision between rules", () => {
+    const single = formalizationOf(
+      ["A", "B"],
+      [rule("r1", [], "all", [lit("A", true)]), rule("r2", [lit("B")], "all", [lit("B")])],
+      [[lit("A")]],
+    );
+    assert.deepEqual(describeAnalysis(single, analyze(single)), [
+      "矛盾 1: 前提「前提1」の場面は、次の条文があるため、起こりえません。",
+      "  r1（r1）: どの対象も、「A」が成り立たない。",
+      "  ほかの条文とぶつかっているのではありません。この場面が実際に起こるなら、この条文が広すぎるか、質問への答えが意図と違います。起こらない場面なら、直すものはありません。",
+    ]);
+  });
+
+  it("names a few unneeded rules, and only counts many", () => {
+    const filler = (count: number) =>
+      Array.from({ length: count }, (_, index) => rule(`f${index}`, [lit("B")], "all", [lit("B")]));
+    const withFiller = (count: number) =>
+      formalizationOf(
+        ["A", "B"],
+        [
+          rule("r1", [], "all", [lit("A")]),
+          rule("r2", [], "all", [lit("A", true)]),
+          ...filler(count),
+        ],
+      );
+    const few = withFiller(5);
+    assert.match(
+      describeAnalysis(few, analyze(few)).at(-1) ?? "",
+      /^ {2}この矛盾を示すのに、(f\d（f\d）・){4}f4（f4）は要りません。$/,
+    );
+    const many = withFiller(6);
+    assert.equal(
+      describeAnalysis(many, analyze(many)).at(-1),
+      "  ほかの 6 個の規則は、この矛盾に関わりません。",
+    );
+  });
+});

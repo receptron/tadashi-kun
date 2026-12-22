@@ -33,7 +33,7 @@ describe("resultSummary", () => {
   it("counts the conflicts in the first line", () => {
     assert.equal(analyze(contradicting).conflicts.length, 2);
     assert.deepEqual(summaryOf(contradicting, null), [
-      "結果: 式にした範囲で、矛盾が 2 件見つかりました。",
+      "結果: 式にした範囲で、矛盾が 2 件見つかりました（うち 1 件は、前提の場面が一つの条文だけで起こりえない、というものです）。",
       LEAN_NOT_RUN_SUMMARY,
     ]);
   });
@@ -54,12 +54,6 @@ describe("resultSummary", () => {
       summaryOf(contradicting, ran(true, [1, 2]))[1],
       "Lean での確かめは、どの矛盾についても省きました（矛盾 1・矛盾 2）。",
     );
-  });
-
-  it("calls a conflict a conflict even when only one rule and an assumption are in it", () => {
-    const single = formalizationOf(["A"], [rule("r1", [], "all", [lit("A", true)])], [[lit("A")]]);
-    assert.deepEqual(analyze(single).conflicts[0].ruleIds, ["r1"]);
-    assert.equal(summaryOf(single, null)[0], "結果: 式にした範囲で、矛盾が 1 件見つかりました。");
   });
 
   it("says Lean did not confirm anything when its run stopped, even with no rules", () => {
@@ -88,5 +82,34 @@ describe("resultSummary", () => {
     [contradicting, consistent].forEach((formalization) =>
       everyOutcome.forEach((lean) => assert.equal(summaryOf(formalization, lean).length, 2)),
     );
+  });
+});
+
+describe("resultSummary, conflicts one rule alone explains", () => {
+  it("calls a conflict a conflict even when only one rule and an assumption are in it", () => {
+    const single = formalizationOf(["A"], [rule("r1", [], "all", [lit("A", true)])], [[lit("A")]]);
+    assert.deepEqual(analyze(single).conflicts[0].ruleIds, ["r1"]);
+    assert.equal(
+      summaryOf(single, null)[0],
+      "結果: 式にした範囲で、矛盾が 1 件見つかりました（前提の場面が一つの条文だけで起こりえない、というものです）。",
+    );
+    const twice = formalizationOf(
+      ["A"],
+      [rule("r1", [], "all", [lit("A", true)])],
+      [[lit("A")], [lit("A")]],
+    );
+    assert.equal(
+      summaryOf(twice, null)[0],
+      "結果: 式にした範囲で、矛盾が 2 件見つかりました（どれも、前提の場面が一つの条文だけで起こりえない、というものです）。",
+    );
+  });
+
+  it("says nothing more when every conflict is between rules", () => {
+    const pair = formalizationOf(
+      ["A", "B"],
+      [rule("r1", [lit("A")], "all", [lit("B")]), rule("r2", [lit("A")], "all", [lit("B", true)])],
+      [[lit("A")]],
+    );
+    assert.equal(summaryOf(pair, null)[0], "結果: 式にした範囲で、矛盾が 1 件見つかりました。");
   });
 });

@@ -1,4 +1,5 @@
 import type { Formalization } from "./schema.js";
+import { isSingleRuleConflict } from "./explain.js";
 import type { Analysis } from "./solve.js";
 
 // skippedConflicts holds the 1-based numbers of the conflicts Lean was not asked to confirm.
@@ -13,9 +14,18 @@ export const LEAN_STOPPED_SUMMARY =
   "Lean で確かめる途中で止まったので、この結果は Lean では確かめていません（止まった理由は最後に出ます）。";
 export const LEAN_RUNNING_MESSAGE = "Lean で結果を確かめています……";
 
+const conflictHeadline = (analysis: Analysis): string => {
+  const total = analysis.conflicts.length;
+  const single = analysis.conflicts.filter(isSingleRuleConflict).length;
+  const found = `結果: 式にした範囲で、矛盾が ${total} 件見つかりました`;
+  if (single === 0) return `${found}。`;
+  const reason = "前提の場面が一つの条文だけで起こりえない、というものです";
+  if (single === total) return `${found}（${total === 1 ? "" : "どれも、"}${reason}）。`;
+  return `${found}（うち ${single} 件は、${reason}）。`;
+};
+
 const headline = (formalization: Formalization, analysis: Analysis): string => {
-  if (analysis.conflicts.length > 0)
-    return `結果: 式にした範囲で、矛盾が ${analysis.conflicts.length} 件見つかりました。`;
+  if (analysis.conflicts.length > 0) return conflictHeadline(analysis);
   if (formalization.rules.length === 0)
     return "結果: 式にした規則が一つもないので、矛盾は調べていません。";
   return "結果: 式にした範囲では、矛盾は見つかりませんでした。";
