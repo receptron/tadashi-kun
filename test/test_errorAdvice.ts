@@ -11,6 +11,10 @@ import { envWith, inTempDir, markingClaude, SHEBANG_SKIP } from "./cliFakes.js";
 import { childEnv, cli } from "./cliRun.js";
 import { examplePath, fixturePath } from "./helpers.js";
 
+// Chosen on purpose: with --yes, an agent chosen automatically is not used.
+const checkWithClaude = (bin: string, dir: string) =>
+  run(envWith(bin), "", "check", copyExample(dir), "--yes", "--llm", "claude");
+
 const CHILD_TIMEOUT_MS = 60_000;
 const UNREACHABLE_API = "http://127.0.0.1:9";
 
@@ -57,15 +61,7 @@ const vanishingClaude = (dir: string): string => {
 describe("errors from the language model say what to do next", () => {
   it("claude exiting with an error", SHEBANG_SKIP, () =>
     inTempDir((dir) => {
-      const result = run(
-        envWith(markingClaude(dir)),
-        "",
-        "check",
-        copyExample(dir),
-        "--yes",
-        "--llm",
-        "claude",
-      );
+      const result = checkWithClaude(markingClaude(dir), dir);
       assert.equal(result.status, 2);
       assert.match(
         result.stderr,
@@ -81,15 +77,7 @@ describe("errors from the language model say what to do next", () => {
 
   it("claude answering in a shape that cannot be read", SHEBANG_SKIP, () =>
     inTempDir((dir) => {
-      const result = run(
-        envWith(garbledClaude(dir)),
-        "",
-        "check",
-        copyExample(dir),
-        "--yes",
-        "--llm",
-        "claude",
-      );
+      const result = checkWithClaude(garbledClaude(dir), dir);
       assert.equal(result.status, 2);
       assert.match(result.stderr, /claude コマンドの答えを決まった形として読めませんでした/);
       assert.match(result.stderr, new RegExp(`。${RETRY_ADVICE}$`, "m"));
