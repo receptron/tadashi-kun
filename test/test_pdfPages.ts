@@ -4,8 +4,8 @@ import { splitArticles } from "../src/core/articles.js";
 import { joinWrappedLines, mergePdfPages } from "../src/core/pdfText.js";
 import { createRandom, seedFromEnv } from "./helpers.js";
 
-// How the PDF library (unpdf) merges pages when asked to, copied as it is: without page numbers,
-// mergePdfPages must give the same text, so no PDF without them reads differently than before.
+// How the PDF library (unpdf) merges pages when asked to, copied as it is: with no line taken as a
+// page number, mergePdfPages must give the same text (joining wrapped lines is a later step).
 const libraryMerge = (texts: readonly string[]): string =>
   texts
     .join("\n")
@@ -50,29 +50,41 @@ describe("mergePdfPages", () => {
     );
   });
 
-  it("drops a page number printed at the top or the bottom of a page", () => {
+  it("drops page numbers that count up with the pages at the same edge", () => {
     assert.equal(
-      mergePdfPages(["本文の一行目\n1", "2\n本文の二行目\n- 2 -"]),
+      mergePdfPages(["本文の一行目\n1", "本文の二行目\n- 2 -"]),
       "本文の一行目\n本文の二行目",
     );
-    assert.equal(mergePdfPages(["\n 3 \n本文", "本文\n4ページ\n"]), "\n本文\n本文\n");
+    assert.equal(mergePdfPages(["\n １ \n本文", "２ページ\n本文\n"]), "\n本文\n本文\n");
+    assert.equal(
+      mergePdfPages(["表紙", "本文\nPage 2 / 3", "本文\nPage 3 / 3"]),
+      "表紙\n本文\n本文",
+    );
+  });
+
+  it("keeps a number at the edge that no other page backs up as a page number", () => {
+    const amount = (value: string): string =>
+      mergePdfPages([`第1条 支払う金額の上限は次のとおりとする。\n${value}`]);
+    assert.notEqual(amount("10000"), amount("20000"));
+    assert.equal(mergePdfPages(["上限\n10000", "下限\n500"]), "上限\n10000\n下限\n500");
+    assert.equal(mergePdfPages(["1\n本文", "本文\n2"]), "1\n本文\n本文\n2");
   });
 
   it("keeps a bare number that is not at the edge of a page, and a page with only text", () => {
-    assert.equal(mergePdfPages(["上\n8\n下"]), "上\n8\n下");
+    assert.equal(mergePdfPages(["上\n8\n下", "上\n9\n下"]), "上\n8\n下\n上\n9\n下");
     assert.equal(mergePdfPages(["8 人以上"]), "8 人以上");
   });
 
   it("lets a sentence that crosses a page join again once the page number is gone", () => {
     // From 標準引越運送約款 (国土交通省告示): the end of page 7 and the start of page 8.
     const pages = [
-      "第二十二条 当店は、荷物の受取（荷造りを含む。）から引渡しまでの間にその荷物その他のものが滅失し若しくは損傷し、若しくは",
+      "7\n第二十二条 当店は、荷物の受取（荷造りを含む。）から引渡しまでの間にその荷物その他のものが滅失し若しくは損傷し、若しくは",
       "8\nその滅失若しくは損傷の原因が生じ、又は荷物が遅延したときは、これによって生じた損害を賠償する責任を負います。",
     ];
     const lines = joinWrappedLines(mergePdfPages(pages)).split("\n");
     assert.equal(lines.length, 1);
     assert.match(lines[0], /若しくはその滅失/);
-    assert.doesNotMatch(lines[0], /8/);
+    assert.doesNotMatch(lines[0], /[78]/);
   });
 });
 
@@ -80,7 +92,7 @@ describe("joinWrappedLines with the numbers of a law", () => {
   const long = "三 ストライキ若しくはサボタージュ、社会的騒擾その他の事変又は強盗";
 
   it("starts a new line at an item numbered with a kanji numeral and a space", () => {
-    ["四 不可抗力による火災", "十二\u3000その他の事由"].forEach((next) =>
+    ["四 不可抗力による火災", "十二\u3000その他の事由", "百一 その他"].forEach((next) =>
       assert.deepEqual(joinWrappedLines(`${long}\n${next}`).split("\n"), [long, next]),
     );
   });

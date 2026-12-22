@@ -7,7 +7,7 @@ const SENTENCE_END = /[。．.！？!?：:）)」』]$/;
 // 「一 」「２ 」 number the items and paragraphs of a law; a half-width 「10 人」 can be a wrapped
 // sentence, so only full-width digits count before a space.
 const BLOCK_START =
-  /^(第\s*[0-9０-９一二三四五六七八九十百千]+\s*条|[0-9０-９]+[.．、)）]|[(（][0-9０-９一二三四五六七八九十]+[)）]|[・•\-－*]|[一二三四五六七八九十]+[\s\u3000]|[０-９]+[\s\u3000])/;
+  /^(第\s*[0-9０-９一二三四五六七八九十百千]+\s*条|[0-9０-９]+[.．、)）]|[(（][0-9０-９一二三四五六七八九十]+[)）]|[・•\-－*]|[一二三四五六七八九十百千]+[\s\u3000]|[０-９]+[\s\u3000])/;
 const LATIN_END = /[A-Za-z0-9,;]$/;
 const LATIN_START = /^[A-Za-z0-9]/;
 
@@ -61,21 +61,54 @@ const PAGE_NUMBER =
 const onlyPageNumber = (page: PageContent): boolean =>
   page.textLength <= PAGE_NUMBER_LENGTH || PAGE_NUMBER.test(page.text.trim());
 
-const isPageNumber = (line: string): boolean => PAGE_NUMBER.test(line.trim());
+const FULL_WIDTH_OFFSET = 0xfee0;
+const halfWidthDigits = (digits: string): string =>
+  digits.replace(/[０-９]/g, (digit) =>
+    String.fromCharCode(digit.charCodeAt(0) - FULL_WIDTH_OFFSET),
+  );
 
-// A page number is printed at the top or the bottom of a page; anywhere else a bare number is text.
-const withoutEdgePageNumbers = (page: string): string => {
-  const lines = page.split("\n");
+const pageNumberValue = (line: string): number | undefined => {
+  const digits = PAGE_NUMBER.test(line.trim()) ? /[0-9０-９]+/.exec(line)?.[0] : undefined;
+  return digits === undefined ? undefined : Number(halfWidthDigits(digits));
+};
+
+type EdgeNumber = { page: number; line: number; key: string };
+
+const edgeNumbers = (lines: readonly string[], page: number): EdgeNumber[] => {
   const filled = lines.flatMap((line, index) => (line.trim().length > 0 ? [index] : []));
-  const edges = new Set([filled[0], filled.at(-1)].filter((index) => index !== undefined));
-  return lines.filter((line, index) => !(edges.has(index) && isPageNumber(line))).join("\n");
+  const edges: [string, number | undefined][] = [
+    ["top", filled[0]],
+    ["bottom", filled.at(-1)],
+  ];
+  return edges.flatMap(([edge, line]) => {
+    const value = line === undefined ? undefined : pageNumberValue(lines[line] ?? "");
+    return line === undefined || value === undefined
+      ? []
+      : [{ page, line, key: `${edge}:${value - page}` }];
+  });
+};
+
+// A bare number at the top or bottom of one page may be an amount; it is a page number only when
+// another page has one at the same edge that counts up with the pages.
+const corroborated = (numbers: readonly EdgeNumber[]): EdgeNumber[] =>
+  numbers.filter((number) =>
+    numbers.some((other) => other.key === number.key && other.page !== number.page),
+  );
+
+const withoutPageNumbers = (pages: readonly string[]): string[] => {
+  const lines = pages.map((page) => page.split("\n"));
+  const dropped = new Set(
+    corroborated(lines.flatMap(edgeNumbers)).map((number) => `${number.page}:${number.line}`),
+  );
+  return lines.map((page, pageIndex) =>
+    page.filter((_, index) => !dropped.has(`${pageIndex}:${index}`)).join("\n"),
+  );
 };
 
 // The pages as one text, the way the PDF library merges them, less the page numbers: left in,
 // one would join the last sentence of the page before.
 export const mergePdfPages = (pages: readonly string[]): string =>
-  pages
-    .map(withoutEdgePageNumbers)
+  withoutPageNumbers(pages)
     .join("\n")
     .replace(/[^\S\n]+/g, " ")
     .replace(/ ?\n ?/g, "\n")
