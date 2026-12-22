@@ -61,6 +61,18 @@ const IS_WINDOWS = process.platform === "win32";
 const agentFolder = (call: Call): string =>
   IS_WINDOWS ? call.cwd : (call.args[call.args.indexOf("--cd") + 1] ?? "");
 
+// Behind the fake on PATH: if the fake is missed, this one fails at once instead of a real codex
+// on the machine receiving the test prompt.
+const decoyCodex = (dir: string): string => {
+  const bin = path.join(dir, "decoy");
+  mkdirSync(bin, { recursive: true });
+  const script = ["#!/bin/sh", 'echo "decoy codex: the fake was not found" >&2', "exit 97"].join(
+    "\n",
+  );
+  writeFileSync(path.join(bin, "codex"), script, { mode: 0o755 });
+  return bin;
+};
+
 const withCodex = async (
   replies: string[],
   use: (dir: string, run: () => Promise<unknown>) => Promise<void>,
@@ -70,7 +82,8 @@ const withCodex = async (
   const dir = mkdtempSync(path.join(os.tmpdir(), "tadashi-codex-test-"));
   const before = process.env.PATH;
   const bin = fakeCodex(dir, replies, exitCode);
-  process.env.PATH = `${pathEntry(bin)}${path.delimiter}${before ?? ""}`;
+  const decoy = decoyCodex(dir);
+  process.env.PATH = [pathEntry(bin), decoy, before ?? ""].join(path.delimiter);
   try {
     await use(dir, () => createGenerator("codex", "m-2")(schema, PROMPT));
   } finally {
