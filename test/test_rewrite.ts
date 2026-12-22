@@ -143,6 +143,24 @@ describe("buildRewritePrompt", () => {
     const conflictText = describeAnalysis(conflicting, analyze(conflicting)).join("\n");
     assert.ok(prompt.user.endsWith(conflictText), prompt.user);
     assert.match(prompt.system, /どの条文の決まりを残し/);
+    assert.match(
+      prompt.system,
+      /^- 示された式が二つ以上の矛盾は、示された条文のどれかを直して解きます。どの条文の決まりを残し、どれを変えたかを理由に書いてください。ただし、書いた人の答えから、その前提の場面を意図して禁じていると読み取れるときは直しません。$/m,
+    );
+    assert.match(
+      prompt.system,
+      /^- 示された式が一つだけの矛盾（前提の場面がその式だけで起こりえないもの）は、意図して禁じていることがあります。書いた人の答えから、その場面を認める意図が読み取れるときだけ直します。$/m,
+    );
+    assert.match(
+      prompt.system,
+      /^- 矛盾に示される式は、矛盾を示すのに足りる組の一つです。示された条文の中の別の決まりも含め、ほかの決まりが単独で、または組み合わさってその前提の場面を禁じているときは、その禁止を崩さないでください。禁止を保てないときは直しません。$/m,
+    );
+    assert.match(
+      prompt.system,
+      /^入力は条文の一覧、書いた人が質問に答えた内容、見つかった矛盾です。$/m,
+    );
+    assert.doesNotMatch(prompt.system, /^- 矛盾は、/m);
+    assert.match(prompt.user, /\n見つかった矛盾:\n/);
   });
 
   it("carries and counts more than one conflict", () => {
@@ -161,13 +179,6 @@ describe("buildRewritePrompt", () => {
     assert.ok(prompt.user.endsWith(describeAnalysis(twice, analysis).join("\n")), prompt.user);
     assert.match(prompt.user, /矛盾 2:/);
     assert.deepEqual(checkCounts([], twice, analysis), { questions: 0, conflicts: 2 });
-  });
-
-  it("says so when there are no answers and no conflicts", () => {
-    const calm = formalizationOf(["A"], [rule("rule1", [], "all", [lit("A")])]);
-    const prompt = buildRewritePrompt([], [], calm, analyze(calm));
-    assert.match(prompt.user, /（答えはありません）/);
-    assert.match(prompt.user, /（矛盾は見つかっていません）/);
   });
 });
 
@@ -300,5 +311,28 @@ describe("what is shown on the terminal", () => {
     assert.equal(unchangedExitCode(0, 0), 0);
     assert.equal(unchangedExitCode(0, 1), 1);
     assert.equal(unchangedExitCode(1, 0), 2);
+  });
+});
+
+describe("buildRewritePrompt, for a conflict of one formula", () => {
+  it("carries the advice for a conflict that one formula makes alone", () => {
+    const alone = formalizationOf(
+      ["DayTrip"],
+      [rule("rule1", [], "all", [lit("DayTrip", true)])],
+      [[lit("DayTrip")]],
+    );
+    const analysis = analyze(alone);
+    const prompt = buildRewritePrompt([], [], alone, analysis);
+    assert.ok(prompt.user.endsWith(describeAnalysis(alone, analysis).join("\n")), prompt.user);
+    assert.match(prompt.user, /\n {2}この矛盾は、この式と前提だけで生じます。/);
+  });
+});
+
+describe("buildRewritePrompt, with nothing to carry", () => {
+  it("says so when there are no answers and no conflicts", () => {
+    const calm = formalizationOf(["A"], [rule("rule1", [], "all", [lit("A")])]);
+    const prompt = buildRewritePrompt([], [], calm, analyze(calm));
+    assert.match(prompt.user, /（答えはありません）/);
+    assert.match(prompt.user, /（矛盾は見つかっていません）/);
   });
 });

@@ -33,7 +33,7 @@ describe("resultSummary", () => {
   it("counts the conflicts in the first line", () => {
     assert.equal(analyze(contradicting).conflicts.length, 2);
     assert.deepEqual(summaryOf(contradicting, null), [
-      "結果: 式にした範囲で、矛盾が 2 件見つかりました。",
+      "結果: 式にした範囲で、矛盾が 2 件見つかりました（うち 1 件は、示された式が一つだけのものです）。",
       LEAN_NOT_RUN_SUMMARY,
     ]);
   });
@@ -54,12 +54,6 @@ describe("resultSummary", () => {
       summaryOf(contradicting, ran(true, [1, 2]))[1],
       "Lean での確かめは、どの矛盾についても省きました（矛盾 1・矛盾 2）。",
     );
-  });
-
-  it("calls a conflict a conflict even when only one rule and an assumption are in it", () => {
-    const single = formalizationOf(["A"], [rule("r1", [], "all", [lit("A", true)])], [[lit("A")]]);
-    assert.deepEqual(analyze(single).conflicts[0].ruleIds, ["r1"]);
-    assert.equal(summaryOf(single, null)[0], "結果: 式にした範囲で、矛盾が 1 件見つかりました。");
   });
 
   it("says Lean did not confirm anything when its run stopped, even with no rules", () => {
@@ -87,6 +81,76 @@ describe("resultSummary", () => {
   it("always gives the Lean line when there are rules", () => {
     [contradicting, consistent].forEach((formalization) =>
       everyOutcome.forEach((lean) => assert.equal(summaryOf(formalization, lean).length, 2)),
+    );
+  });
+});
+
+describe("resultSummary, conflicts one rule alone explains", () => {
+  it("calls a conflict a conflict even when only one rule and an assumption are in it", () => {
+    const single = formalizationOf(["A"], [rule("r1", [], "all", [lit("A", true)])], [[lit("A")]]);
+    assert.deepEqual(analyze(single).conflicts[0].ruleIds, ["r1"]);
+    assert.equal(
+      summaryOf(single, null)[0],
+      "結果: 式にした範囲で、矛盾が 1 件見つかりました（示された式が一つだけのものです）。",
+    );
+    const twice = formalizationOf(
+      ["A"],
+      [rule("r1", [], "all", [lit("A", true)])],
+      [[lit("A")], [lit("A")]],
+    );
+    assert.equal(
+      summaryOf(twice, null)[0],
+      "結果: 式にした範囲で、矛盾が 2 件見つかりました（どれも、示された式が一つだけのものです）。",
+    );
+  });
+
+  it("counts the single-rule ones among several", () => {
+    const mixed = formalizationOf(
+      ["A", "B"],
+      [rule("r1", [], "all", [lit("A", true)]), rule("r2", [lit("B")], "all", [lit("A")])],
+      [[lit("A")], [lit("A"), lit("B")], [lit("B")]],
+    );
+    assert.deepEqual(
+      analyze(mixed).conflicts.map((conflict) => conflict.ruleIds.length),
+      [1, 1, 2],
+    );
+    assert.equal(
+      summaryOf(mixed, null)[0],
+      "結果: 式にした範囲で、矛盾が 3 件見つかりました（うち 2 件は、示された式が一つだけのものです）。",
+    );
+  });
+
+  it("says nothing more when every conflict is between rules", () => {
+    const pair = formalizationOf(
+      ["A", "B"],
+      [rule("r1", [lit("A")], "all", [lit("B")]), rule("r2", [lit("A")], "all", [lit("B", true)])],
+      [[lit("A")]],
+    );
+    assert.equal(summaryOf(pair, null)[0], "結果: 式にした範囲で、矛盾が 1 件見つかりました。");
+  });
+});
+
+describe("resultSummary, counting the shown sets", () => {
+  it("counts the sets it shows, which depend on the order of the rules", () => {
+    const banA = rule("banA", [], "all", [lit("A", true)]);
+    const pay = rule("pay", [lit("A")], "all", [lit("B")]);
+    const noPay = rule("noPay", [], "all", [lit("B", true)]);
+    const banC = rule("banC", [], "all", [lit("C", true)]);
+    const ordered = (rules: (typeof banA)[]) =>
+      formalizationOf(["A", "B", "C"], rules, [[lit("A")], [lit("C")]]);
+    const banFirst = ordered([banA, pay, noPay, banC]);
+    const banLast = ordered([pay, noPay, banA, banC]);
+    assert.deepEqual(
+      analyze(banFirst).conflicts.map((conflict) => conflict.ruleIds),
+      [["pay", "noPay"], ["banC"]],
+    );
+    assert.equal(
+      summaryOf(banFirst, null)[0],
+      "結果: 式にした範囲で、矛盾が 2 件見つかりました（うち 1 件は、示された式が一つだけのものです）。",
+    );
+    assert.equal(
+      summaryOf(banLast, null)[0],
+      "結果: 式にした範囲で、矛盾が 2 件見つかりました（どれも、示された式が一つだけのものです）。",
     );
   });
 });
