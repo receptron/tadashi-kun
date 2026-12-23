@@ -2,24 +2,36 @@ import { PAIRED_CLOSERS, PAIRED_OPENERS, PARENTHESES } from "./brackets.js";
 
 // Every paired bracket but a parenthesis encloses text shown or cited (画面に【…】と表示する).
 const isQuoteMark = (unit: string): boolean => !PARENTHESES.includes(unit);
-const OPEN_QUOTES = new Set([...PAIRED_OPENERS].filter(isQuoteMark));
-const CLOSE_QUOTES = new Set([...PAIRED_CLOSERS].filter(isQuoteMark));
+const CLOSER_OF = new Map(
+  [...PAIRED_OPENERS]
+    .map((opener, index): [string, string] => [opener, [...PAIRED_CLOSERS][index]])
+    .filter(([opener]) => isQuoteMark(opener)),
+);
+const CLOSE_QUOTES = new Set(CLOSER_OF.values());
 const STRAIGHT_QUOTES = new Set(['"', "＂"]);
 
-export type QuoteState = { depth: number; straight: boolean };
+// The closers still awaited, innermost first. Shared, never mutated, so a step costs the same however
+// deep the quotation is.
+type Awaited = { closer: string; outer: Awaited | null };
+export type QuoteState = { awaited: Awaited | null; straight: boolean };
 
-export const NO_QUOTE: QuoteState = { depth: 0, straight: false };
+export const NO_QUOTE: QuoteState = { awaited: null, straight: false };
 
 // Inside one kind of quotation the other kind is plain text: 入力欄に「"」を入力する leaves no quotation
-// open, and neither does "「" in a straight quotation.
+// open, and neither does "「" in a straight quotation. A closer of another kind inside a quotation is
+// plain text too (『閉じ角括弧「]」を入力する』 stays open after the ]).
 const stepQuote = (state: QuoteState, unit: string): QuoteState => {
   if (state.straight) return STRAIGHT_QUOTES.has(unit) ? NO_QUOTE : state;
-  if (OPEN_QUOTES.has(unit)) return { ...state, depth: state.depth + 1 };
-  if (CLOSE_QUOTES.has(unit)) return { ...state, depth: Math.max(0, state.depth - 1) };
-  return STRAIGHT_QUOTES.has(unit) && state.depth === 0 ? { ...state, straight: true } : state;
+  const closer = CLOSER_OF.get(unit);
+  if (closer !== undefined) return { ...state, awaited: { closer, outer: state.awaited } };
+  if (state.awaited !== null && unit === state.awaited.closer) {
+    return { ...state, awaited: state.awaited.outer };
+  }
+  return STRAIGHT_QUOTES.has(unit) && state.awaited === null ? { ...state, straight: true } : state;
 };
 
-export const isInsideQuote = (state: QuoteState): boolean => state.depth > 0 || state.straight;
+export const isInsideQuote = (state: QuoteState): boolean =>
+  state.awaited !== null || state.straight;
 
 // A closing mark met outside every quotation closes one opened before the text began: an article line
 // that starts midway through quoted text (…証明書」と表示する).

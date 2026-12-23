@@ -135,6 +135,10 @@ describe("defined term candidates: a definition opens its clause", () => {
       "「本店」とは、東京の事務所をいい、「支店」の所在地は別に定める。",
       "画面に〈用語の説明。「管理者」とは、責任者をいう。〉と表示する。",
       "画面に〈当社（以下「甲」という。）〉と表示する。",
+      ...["、", "，", ",", "､"].map(
+        (comma) =>
+          `「甲」とは、直接取引を行わないものとし${comma}本条で「直接取引」という場合${comma}仲介者を介さない取引をいう。`,
+      ),
       "「甲」とは、直接取引を行わないものとし、本条において直接取引（海外取引を除く。）は、仲介者を介さない取引をいう。",
       "「甲」とは、直接取引を行わないものとし、本条において「直接取引」 は、仲介者を介さない取引をいう。",
       "「甲」とは、直接取引を行わないものとし、本条において“直接取引”は、仲介者を介さない取引をいう。",
@@ -153,7 +157,11 @@ describe("defined term candidates: a definition opens its clause", () => {
       "「甲」とは、直接取引を行わないものとし、本条で「直接取引」という場合、仲介者を介さない取引をいう。",
       "画面に[用語の説明。「管理者」とは、責任者をいう。]と表示する。",
       "画面に[当社（以下「甲」という。）]と表示する。",
-      "「甲」とは、直接取引を行わないものとし,本条で「直接取引」という場合,仲介者を介さない取引をいう。",
+      "「甲」とは、誰を指すか？　誤答例：買主をいう。",
+      "「甲」とは、誰を指すか?誤答例買主をいう。",
+      "株式会社山田（以下「　」という。）",
+      "「　」とは、正社員をいう。",
+      "「 」とは、正社員をいう。",
       "「甲」とは、直接取引を行わないものとし本条においてAPIはアプリケーション・プログラミング・インターフェースをいう。",
       "画面に{用語の説明。「管理者」とは、責任者をいう。}と表示する。",
       "画面に｛当社（以下「甲」という。）｝と表示する。",
@@ -162,7 +170,9 @@ describe("defined term candidates: a definition opens its clause", () => {
       "画面に《当社（以下「甲」という。）》と表示する。",
     ].forEach((text) => assert.deepEqual(terms(text), [], text));
   });
+});
 
+describe("defined term candidates: where a definition may open", () => {
   it("takes a definition after a sentence, a chain, a scope phrase, or a quotation that closed", () => {
     assert.deepEqual(
       terms(
@@ -327,6 +337,19 @@ describe("defined term candidates across lines", () => {
     );
     const questions = definitionQuestions(text);
     assert.equal(questions.length, 2);
+  });
+});
+
+describe("defined term candidates inside quotations across lines", () => {
+  it("keeps a quotation open past a closer of another kind", () => {
+    const text = [
+      "第1条 画面に『閉じ角括弧「]」を入力する。",
+      "当社（以下「甲」という。）",
+      "以上』と表示する。「職員」とは、社員をいう。",
+    ].join("\n");
+    assert.deepEqual(definitionQuestions(text), [
+      "「職員」は、決めた文に書いてある範囲では、ここで決めた意味で使いますか？",
+    ]);
   });
 
   it("skips a definition inside a quotation spanning three lines", () => {

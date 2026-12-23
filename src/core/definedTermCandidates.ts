@@ -1,4 +1,5 @@
 import { startsNumberedUnit, type Article } from "./articles.js";
+import { PAIRED_OPENERS } from "./brackets.js";
 import type { Candidate } from "./detect.js";
 import {
   isInsideQuote,
@@ -32,8 +33,9 @@ const ALIAS_BETWEEN =
 //   (…をいい、「支店」とは…): neither is read.
 // - Its body holds no は outside parentheses and quotations except in 又は: a second topic (本条において
 //   APIは…をいう, …"直接取引"は…, …というときは…) means the ending defines that, not the term. Bodies with
-//   another は (ことは, には) are missed too. Nor does it hold a comma outside parentheses: a second clause
-//   (…ものとし、本条で「直接取引」という場合、…をいう) may be what the ending defines.
+//   another は (ことは, には) are missed too. Nor does it hold punctuation, a symbol or a space outside
+//   parentheses: a second clause (…ものとし、本条で「直接取引」という場合、…をいう) or a question and a
+//   rejected answer (誰を指すか？誤答例：…をいう) may be what the ending belongs to.
 // - It ends at をいう。; をいう、 and をいい、 are not endings (「職員」とは、役員をいう、という解釈は採らない),
 //   nor is をいう cut off by the end of a line.
 const DEFINITION_START = /^とは[、，]/;
@@ -41,7 +43,11 @@ const DEFINITION_END = /^をいう。/;
 // 又は is the one は a definition body may hold.
 const CONJUNCTION_OR_HEAD = "又";
 const OWN_START = "とは";
-const BODY_COMMAS = new Set(["、", "，", ",", "､"]);
+// Outside parentheses the body is one run of words: any punctuation, symbol or space but an opening
+// bracket or ・ stops it (…ものとし、本条で…という場合、…をいう; 誰を指すか？誤答例：買主をいう).
+const BODY_BREAK = /[\p{P}\p{S}\s]/u;
+const isBodyBreak = (unit: string): boolean =>
+  BODY_BREAK.test(unit) && unit !== "・" && !PAIRED_OPENERS.includes(unit);
 const ENDING_LENGTH = 3;
 const MAX_SCOPE_LENGTH = 20;
 const SCOPE_BEFORE_TERM = new RegExp(
@@ -79,7 +85,7 @@ const definitionEnd = (after: string): number | null => {
     const ending = scan.depth === 0 && isEndingAt(after, at);
     if (ending) scan.end = at + ENDING_LENGTH;
     const topic = at >= OWN_START.length && isTopicAt(after, at);
-    const clause = at > OWN_START.length && BODY_COMMAS.has(unit);
+    const clause = at > OWN_START.length && isBodyBreak(unit);
     if (scan.depth === 0 && (ending || unit === "。" || topic || clause)) return true;
     // A parenthesis that opened before the term closes here: the definition did not end inside it.
     if (scan.depth === 0 && CLOSE_PARENTHESES.has(unit)) return true;
@@ -91,6 +97,8 @@ const definitionEnd = (after: string): number | null => {
 
 const termAt = (text: string, match: RegExpExecArray): DefinedTerm | null => {
   const [quoted, term] = match;
+  // A blank template field （以下「（空白）」という。） names nothing.
+  if (term.trim().length === 0) return null;
   const before = text.slice(Math.max(0, match.index - LOOKBACK_LENGTH), match.index);
   const limit = match.index + MAX_DEFINITION_LENGTH;
   const after = text.slice(match.index + quoted.length, limit);
