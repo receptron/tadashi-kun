@@ -41,6 +41,15 @@ describe("the formalize prompt on exceptions", () => {
       system,
       /二つの例外の条件を同時に満たす対象があり得るなら、その対象を assumptions に足して/,
     );
+    assert.match(
+      system,
+      /条件全体（元の条件を満たし、どの例外にも当たらない場合）を満たす対象があり得るなら、その対象を assumptions に足して/,
+    );
+    assert.match(system, /結論を分けるのは、それぞれが独立した義務（all）のときだけです/);
+    assert.match(
+      system,
+      /選択肢（any）の一部を外すときは、例外に当たらない場合の選択肢をそのまま残し、例外に当たる場合は残った選択肢だけを求めます/,
+    );
   });
 });
 
@@ -133,6 +142,51 @@ describe("conflicts around exceptions", () => {
         (conflict) => conflict.assumption.id,
       ),
       ["assume5"],
+    );
+  });
+
+  it("finds a conflict outside two exceptions only with a case meeting neither", () => {
+    const rules = [
+      rule("rule1", [lit("A", true), lit("B", true)], "all", [lit("Paid")]),
+      rule("rule2", [], "all", [lit("Paid", true)]),
+    ];
+    const each = [[lit("A")], [lit("A", true)], [lit("B")], [lit("B", true)], [lit("A"), lit("B")]];
+    assert.deepEqual(analyze(formalizationOf(PREDICATES, rules, each)).conflicts, []);
+    const neither = [...each, [lit("A", true), lit("B", true)]];
+    assert.deepEqual(
+      analyze(formalizationOf(PREDICATES, rules, neither)).conflicts.map(
+        (conflict) => conflict.assumption.id,
+      ),
+      ["assume6"],
+    );
+  });
+});
+
+describe("a partial exception to a choice", () => {
+  const PREDICATES = ["Overseas", "Post", "Online"];
+  const cases = [[lit("Overseas")], [lit("Overseas", true)]];
+  const domesticNoOnline = rule("rule2", [lit("Overseas", true)], "all", [lit("Online", true)]);
+
+  it("keeps the choice outside the exception, so no conflict appears", () => {
+    const rules = [
+      rule("rule1a", [lit("Overseas", true)], "any", [lit("Post"), lit("Online")]),
+      rule("rule1b", [lit("Overseas")], "all", [lit("Online")]),
+      domesticNoOnline,
+    ];
+    assert.deepEqual(analyze(formalizationOf(PREDICATES, rules, cases)).conflicts, []);
+  });
+
+  it("would invent a conflict if the choice were split into separate duties", () => {
+    const rules = [
+      rule("rule1a", [lit("Overseas", true)], "all", [lit("Post")]),
+      rule("rule1b", [], "all", [lit("Online")]),
+      domesticNoOnline,
+    ];
+    assert.deepEqual(
+      analyze(formalizationOf(PREDICATES, rules, cases)).conflicts.map(
+        (conflict) => conflict.assumption.id,
+      ),
+      ["assume2"],
     );
   });
 });

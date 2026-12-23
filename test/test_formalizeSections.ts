@@ -24,7 +24,7 @@ import {
 
 // The formalize request main sent for 出張規程.txt with its saved answers; a short document must
 // still send exactly this.
-const MAIN_FORMALIZE_SHA256 = "e239be6060de77c55ebeb62a768f2317b2b3c304504d69dc974330aca6b33887";
+const MAIN_FORMALIZE_SHA256 = "c53e7ddbfc811f598cc6c410d7e18fa57760580f1e4f5df60195281d4349733c";
 
 const readingFor = (number: string, entity = "出張"): Formalization => ({
   entity,
