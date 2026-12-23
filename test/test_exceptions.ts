@@ -39,11 +39,11 @@ describe("the formalize prompt on exceptions", () => {
     assert.match(system, /反対の決まりは作りません/);
     assert.match(
       system,
-      /二つの例外の条件を同時に満たす対象があり得るなら、その対象を assumptions に足して/,
+      /例外を入れた決まりが効く対象（元の条件を満たし、どの例外にも当たらない）と、それぞれの例外に当たる対象を assumptions に足し/,
     );
     assert.match(
       system,
-      /条件全体（元の条件を満たし、どの例外にも当たらない場合）を満たす対象があり得るなら、その対象を assumptions に足して/,
+      /これらの決まりとほかの決まり（例外どうしも含む）が同時に効く対象があり得るなら、それも足して/,
     );
     assert.match(system, /結論を分けるのは、それぞれが独立した義務（all）のときだけです/);
     assert.match(
@@ -162,6 +162,26 @@ describe("conflicts around exceptions", () => {
   });
 });
 
+describe("an excepted rule beside an ordinary conditional rule", () => {
+  const PREDICATES = ["Private", "Day", "Paid"];
+  const rules = [
+    rule("rule1", [lit("Private", true)], "all", [lit("Paid")]),
+    rule("rule2", [lit("Day")], "all", [lit("Paid", true)]),
+  ];
+  const each = [[lit("Private")], [lit("Private", true)], [lit("Day")], [lit("Day", true)]];
+
+  it("finds the conflict only with a case where both rules apply", () => {
+    assert.deepEqual(analyze(formalizationOf(PREDICATES, rules, each)).conflicts, []);
+    const both = [...each, [lit("Private", true), lit("Day")]];
+    assert.deepEqual(
+      analyze(formalizationOf(PREDICATES, rules, both)).conflicts.map(
+        (conflict) => conflict.assumption.id,
+      ),
+      ["assume5"],
+    );
+  });
+});
+
 describe("a partial exception to a choice", () => {
   const PREDICATES = ["Overseas", "Post", "Online"];
   const cases = [[lit("Overseas")], [lit("Overseas", true)]];
@@ -174,6 +194,13 @@ describe("a partial exception to a choice", () => {
       domesticNoOnline,
     ];
     assert.deepEqual(analyze(formalizationOf(PREDICATES, rules, cases)).conflicts, []);
+    const noOnline = rule("probe", [], "all", [lit("Online", true)]);
+    assert.deepEqual(
+      analyze(formalizationOf(PREDICATES, [...rules, noOnline], cases)).conflicts.map(
+        (conflict) => conflict.assumption.id,
+      ),
+      ["assume1"],
+    );
   });
 
   it("would invent a conflict if the choice were split into separate duties", () => {
