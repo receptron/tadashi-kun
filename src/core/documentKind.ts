@@ -64,22 +64,19 @@ const isAgreementTitle = (text: string): boolean => {
   return TITLE_WORDS.test(title) && !NUMBERED_HEADING.test(title) && AGREEMENT_TITLE.test(title);
 };
 
-const agreementTitle = (articles: readonly Article[]): string | null => {
+const hasAgreementTitle = (articles: readonly Article[]): boolean => {
   const first = articles.at(0);
-  const titled =
-    first !== undefined && PLAIN_LINE.test(first.label) && isAgreementTitle(first.text);
-  return titled ? first.text : null;
+  return first !== undefined && PLAIN_LINE.test(first.label) && isAgreementTitle(first.text);
 };
 
 export const guessDocumentKind = (articles: readonly Article[]): DocumentKind => {
-  const title = agreementTitle(articles);
-  const titled = title !== null;
+  const titled = hasAgreementTitle(articles);
   const text = articles
     .map((article) => (titled ? article.text : `${article.label} ${article.text}`))
     .join("\n");
-  // 業務委託契約書 already counts through 契約; only a title without such a word gets the bonus.
+  // The title only stands in for contract words the text lacks; with 契約 anywhere it adds nothing.
   const titleBonus = (kind: DocumentKind): number =>
-    titled && kind === "contract" && !CONTRACT_CLUE.test(title) ? AGREEMENT_TITLE_WEIGHT : 0;
+    titled && kind === "contract" && !CONTRACT_CLUE.test(text) ? AGREEMENT_TITLE_WEIGHT : 0;
   return CLUES.map(([kind, clue, weight]) => ({
     kind,
     count: clueCount(text, clue) * weight + titleBonus(kind),

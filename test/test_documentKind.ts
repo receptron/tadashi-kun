@@ -74,6 +74,48 @@ const NEUTRAL_ARTICLES = [
   "退会は自由とする。",
 ];
 
+const NOT_TITLES: [string, string][] = [
+  [
+    "画面名：利用規約\n機能概要：本サービスの利用規約を表示する。\n同意ボタンを押すと登録画面に遷移する。",
+    "specification",
+  ],
+  [
+    "対象文書：本サービス利用規約\n会員各位\n改定のお知らせです。変更点をご確認ください。",
+    "notice",
+  ],
+  [
+    "第２章　労働契約\n第５条 会社は、社員の採用時に労働条件を明示する。\n第６条 新たに採用した社員の試用期間は三か月とする。",
+    "regulation",
+  ],
+  [
+    "第二章 労働契約\n第五条 会社は、社員の採用時に労働条件を明示する。\n第六条 社員の試用期間は三か月とする。",
+    "regulation",
+  ],
+  ["1、利用規約\nまず利用規約を確認する。\n2、会員登録\n次に氏名を入力する。", "procedure"],
+  [
+    "画面名\t利用規約\n機能概要\t本サービスの利用規約を表示する。\n同意ボタンを押すと登録画面に遷移する。",
+    "specification",
+  ],
+  ["・利用規約\nまず利用規約を確認する。\n次に同意ボタンを押す。", "procedure"],
+  ["本サービス利用規約\n改定のお知らせ\n会員各位\n変更点をご確認ください。", "notice"],
+  [numbered("画面名\t利用規約", NEUTRAL_ARTICLES), "regulation"],
+  [numbered("・利用規約", NEUTRAL_ARTICLES), "regulation"],
+  [
+    "本サービス利用規約\n第5条の改定のお知らせ\n会員各位\n来月から退会の申請期限を変更します。詳細はマイページをご確認ください。",
+    "notice",
+  ],
+  ["会員各位\n運送約款改定のお知らせ\n4月から適用します。", "notice"],
+  [
+    "業務委託契約書\n第5条の改定のお知らせ\n受託先各位\n来月から報告期限を変更します。詳細は添付資料をご確認ください。\n提出先の変更にもご注意ください。",
+    "notice",
+  ],
+  ["1. 利用規約\n2. まず内容を読む。\n3. 次に同意する。", "procedure"],
+  [
+    "本サービス利用規約\n改定のお知らせ\nご利用者各位\n現在の契約にも来月から新料金が適用されます。\n詳細をご確認ください。解約期限にご注意ください。",
+    "notice",
+  ],
+];
+
 describe("an agreement title", () => {
   it("makes a numbered document a contract, however many articles follow", () => {
     assert.equal(kindOf(numbered("利用規約", NEUTRAL_ARTICLES)), "contract");
@@ -96,44 +138,7 @@ describe("an agreement title", () => {
   });
 
   it("does not take a labelled field, a numbered heading or a list item for a title", () => {
-    const cases: [string, string][] = [
-      [
-        "画面名：利用規約\n機能概要：本サービスの利用規約を表示する。\n同意ボタンを押すと登録画面に遷移する。",
-        "specification",
-      ],
-      [
-        "対象文書：本サービス利用規約\n会員各位\n改定のお知らせです。変更点をご確認ください。",
-        "notice",
-      ],
-      [
-        "第２章　労働契約\n第５条 会社は、社員の採用時に労働条件を明示する。\n第６条 新たに採用した社員の試用期間は三か月とする。",
-        "regulation",
-      ],
-      [
-        "第二章 労働契約\n第五条 会社は、社員の採用時に労働条件を明示する。\n第六条 社員の試用期間は三か月とする。",
-        "regulation",
-      ],
-      ["1、利用規約\nまず利用規約を確認する。\n2、会員登録\n次に氏名を入力する。", "procedure"],
-      [
-        "画面名\t利用規約\n機能概要\t本サービスの利用規約を表示する。\n同意ボタンを押すと登録画面に遷移する。",
-        "specification",
-      ],
-      ["・利用規約\nまず利用規約を確認する。\n次に同意ボタンを押す。", "procedure"],
-      ["本サービス利用規約\n改定のお知らせ\n会員各位\n変更点をご確認ください。", "notice"],
-      [numbered("画面名\t利用規約", NEUTRAL_ARTICLES), "regulation"],
-      [numbered("・利用規約", NEUTRAL_ARTICLES), "regulation"],
-      [
-        "本サービス利用規約\n第5条の改定のお知らせ\n会員各位\n来月から退会の申請期限を変更します。詳細はマイページをご確認ください。",
-        "notice",
-      ],
-      ["会員各位\n運送約款改定のお知らせ\n4月から適用します。", "notice"],
-      [
-        "業務委託契約書\n第5条の改定のお知らせ\n受託先各位\n来月から報告期限を変更します。詳細は添付資料をご確認ください。\n提出先の変更にもご注意ください。",
-        "notice",
-      ],
-      ["1. 利用規約\n2. まず内容を読む。\n3. 次に同意する。", "procedure"],
-    ];
-    cases.forEach(([text, kind]) => assert.equal(kindOf(text), kind, text));
+    NOT_TITLES.forEach(([text, kind]) => assert.equal(kindOf(text), kind, text));
   });
 });
 
