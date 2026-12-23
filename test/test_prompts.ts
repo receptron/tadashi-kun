@@ -25,13 +25,11 @@ describe("buildRefinePrompt", () => {
     assert.match(system, /許可は許可のまま読んでください/);
   });
 
-  it("asks about how far connectors reach and about defined terms only when the logic changes", () => {
+  it("looks for connectors itself, and asks about them and defined terms only when the logic changes", () => {
     const { system } = buildRefinePrompt(contract, []);
-    assert.match(
-      system,
-      /「若しくは」がどこまでを結ぶかの候補は、区切り方で条件の組み合わせ（全部か、少なくとも一つか）/,
-    );
-    assert.match(system, /区切り方を変えても論理が同じなら捨てて/);
+    assert.match(system, /「若しくは」が混ざる箇所は候補に出ないので、条文から自分で探して/);
+    assert.match(system, /区切り方で条件の組み合わせ（全部か、少なくとも一つか）/);
+    assert.match(system, /区切り方を変えても論理が同じなら質問にしない/);
     assert.match(
       system,
       /定義した言葉の候補は、決めた範囲の条文（同じ条文も含む）で、同じ言葉や似た言葉が同じものを指すかどうかで論理が変わるときだけ/,
