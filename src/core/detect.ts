@@ -84,24 +84,31 @@ type TextPattern = {
 const TEXT_PATTERNS: TextPattern[] = [
   {
     kind: "permission",
-    // 「変更できる。」「変更できるものとする。」 but not 「できる限り」 or 「できるだけ」.
-    pattern:
-      /要しない|必要としない|必要はない|しなくてもよい|しなくてよい|てもよい|ことができる|できる(?:ものとする)?(?=[。、]|$)/,
+    pattern: /要しない|必要としない|必要はない|しなくてもよい|しなくてよい/g,
     question: (match) => `「${match}」はどちらの意味ですか？`,
     options: ["手続きや行為そのものがなく、誰もしない", "してもしなくてもよい"],
     reason: "「しなくてよい」と「してはならない・しない」のどちらにも読める",
   },
   {
+    kind: "permission",
+    // A sentence-final できる allows something; 「できる限り」「できる者」「できる、書類」 do not.
+    pattern: /てもよい|ことができる|できる(?:ものとする)?(?=。|$)/g,
+    question: (match) => `「${match}」は、いつでもそうしてよいのですか？`,
+    options: ["いつでもしてよい（条件はない）", "してよい条件を書き足す"],
+    reason: "してよいときの条件が書かれていない",
+  },
+  {
     kind: "exception",
-    // 限り alone is also 「できる限り」 or 「限りなく」; only 「この限りでない」 sets something aside.
-    pattern: /除き|除く|(?:この|その)限りで(?:は)?ない|ただし|但し/,
+    // 限り alone is also 「できる限り」「可能な限り」「限りなく」, which set nothing aside.
+    pattern: /除き|除く|(?:この|その)限り(?:で(?:は)?ない|にあらず)?|(?:に|ない)限り|ただし|但し/,
     question: (match) => `「${match}」で外す範囲は、この条文だけですか？ほかの条文にも及びますか？`,
     options: ["この条文だけ", "ほかの条文にも及ぶ"],
     reason: "例外がどの条文まで及ぶかが書かれていない",
   },
   {
     kind: "discretion",
-    pattern: /ことがある/,
+    // Someone's act (停止することがある), not a past (受けたことがある) or a mishap (切れることがある).
+    pattern: /(?:する|させる|行う)ことがある/,
     question: (match) => `「${match}」は、どんなときにそうしますか？`,
     options: ["条件を書き足す", "決めた条件はない（その時の判断に任せる）"],
     reason: "するかどうかを決める条件が書かれていない",
