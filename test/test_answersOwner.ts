@@ -40,7 +40,7 @@ describe("otherDocumentsAnswers", () => {
       /^規程\.tadashi\.json は 規程\.md の答えのファイルです。規程\.txt は、答えを保存したときと文章か並び方が違います/,
     );
     assert.match(message, /取り違えないように止めました/);
-    assert.match(message, /名前を 規程-2\.txt などに変えて、もう一度実行してください/);
+    assert.match(message, /名前を 規程-2\.txt などに変えてから、check を実行してください/);
   });
 
   it("goes on for the same text saved under another extension, or when it cannot tell", () => {
@@ -140,6 +140,7 @@ describe("a document beside another that owns the answers file", () => {
       const result = runCliWithInput("y\n".repeat(10), "ask", path.join(dir, "e.md"), "--no-llm");
       assert.equal(result.status, 2, result.stdout);
       assert.match(result.stderr, OWNER_MESSAGE);
+      assert.doesNotMatch(result.stdout, /捨てて|\[Y\/n\]/);
       assert.equal(readFileSync(state, "utf8"), before);
     });
   });
@@ -152,10 +153,12 @@ describe("a document that may share the answers file", () => {
     assert.match(result.stdout, /矛盾 1:/);
   };
 
-  it("goes on when the document the answers were made for is gone", () => {
+  it("goes on when the document the answers were made for is gone, even with other text", () => {
     inTempDir((dir) => {
       placeExample(dir);
       renameSync(path.join(dir, "e.txt"), path.join(dir, "e.md"));
+      verifies(dir);
+      writeFileSync(path.join(dir, "e.md"), OTHER_TEXT);
       verifies(dir);
     });
   });

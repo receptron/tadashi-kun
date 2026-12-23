@@ -27,7 +27,7 @@ export const otherDocumentsAnswers = (owner: AnswersOwner): string | null => {
     `${owner.stateName} は ${owner.savedFor} の答えのファイルです。`,
     `${owner.current} は、答えを保存したときと文章か並び方が違います。`,
     "取り違えないように止めました。",
-    `${owner.current} を調べるには、名前を ${renamedExample(owner.current)} などに変えて、もう一度実行してください。`,
+    `${owner.current} を調べるには、名前を ${renamedExample(owner.current)} などに変えてから、check を実行してください。`,
   ].join("");
 };
 
