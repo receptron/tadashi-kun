@@ -67,7 +67,7 @@ describe("defined term candidates: definitions", () => {
 
   it("does not take a quotation or とは without をいう in the same sentence", () => {
     [
-      "「申請」とは何か。次の条でいう。",
+      "「申請」とは何か。次の条で定めるものをいう。",
       "「申請」の欄に記入する。",
       "詳しくは以下のとおりとする。",
     ].forEach((text) => assert.deepEqual(asked(text), [], text));
