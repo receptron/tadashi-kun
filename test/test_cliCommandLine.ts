@@ -11,6 +11,8 @@ describe("a command line the CLI cannot run", () => {
       [["verify", state, state], "一度に調べられる文章は一つです"],
       [["verify", state, "--yess"], "知らないオプションです: --yess"],
       [["verify", state, "--llm"], "--llm のあとに値を書いてください"],
+      [["check"], "check には調べる文章のファイルを一つ指定してください。"],
+      [["check", "無い.txt", "もう一つ.txt"], "一度に調べられる文章は一つです"],
     ];
     cases.forEach(([args, message]) => {
       const result = runCli(...args);
@@ -18,5 +20,11 @@ describe("a command line the CLI cannot run", () => {
       assert.ok(result.stderr.includes(message), result.stderr);
       assert.equal(result.stdout, "", args.join(" "));
     });
+  });
+
+  it("shows the usage for --help whatever else is on the line", () => {
+    const result = runCli("chek", "a.txt", "b.txt", "--help");
+    assert.equal(result.status, 0);
+    assert.match(result.stdout, /^使い方: tadashi-kun/);
   });
 });

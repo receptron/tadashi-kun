@@ -3,7 +3,21 @@ const HELP_HINT = "使い方は tadashi-kun --help で見られます。";
 
 const KNOWN_COMMANDS = ["doctor", "check", "ask", "formalize", "rewrite", "verify"];
 
-const OPTION_IN_MESSAGE = /'(-{1,2}[^' <]+)/;
+// Node names an option with a short alias as '-h, --help'; the long name is the one to show.
+const OPTION_IN_MESSAGE = /'(?:-[^-', ]+, )?(-{1,2}[^' <,]+)/;
+
+const VALUE_EXAMPLES: Record<string, string> = {
+  "--llm": "--llm api",
+  "--model": "--model <モデル名>",
+  "--lean": "--lean ~/.elan/bin/lean",
+  "--lean-out": "--lean-out proof.lean",
+};
+
+const missingValue = (option: string): string => {
+  const example = VALUE_EXAMPLES[option];
+  const shown = example === undefined ? "" : `（例: ${example}）`;
+  return `${option} のあとに値を書いてください${shown}。- で始まる値は ${option}=値 と書きます`;
+};
 
 const optionNamed = (message: string): string => OPTION_IN_MESSAGE.exec(message)?.[1] ?? "";
 
@@ -12,7 +26,7 @@ const PARSE_PROBLEMS: Record<string, (option: string, message: string) => string
   ERR_PARSE_ARGS_INVALID_OPTION_VALUE: (option, message) =>
     message.includes("does not take an argument")
       ? `${option} には値を付けません`
-      : `${option} のあとに値を書いてください（例: ${option} api）`,
+      : missingValue(option),
 };
 
 const codeOf = (error: unknown): string =>

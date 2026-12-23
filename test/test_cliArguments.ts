@@ -5,6 +5,9 @@ import { argumentErrorMessage, commandLineProblem } from "../src/core/cliArgumen
 
 const OPTIONS = {
   llm: { type: "string" },
+  model: { type: "string" },
+  lean: { type: "string" },
+  "lean-out": { type: "string" },
   yes: { type: "boolean" },
   help: { type: "boolean", short: "h" },
 } as const;
@@ -29,13 +32,21 @@ describe("argumentErrorMessage", () => {
     assert.equal(firstLine(argumentErrorMessage(parseError(["-x"]))), "知らないオプションです: -x");
   });
 
-  it("asks for the value an option needs", () => {
-    [["--llm"], ["--llm", "--yes"]].forEach((args) => {
-      assert.equal(
-        firstLine(argumentErrorMessage(parseError(args))),
-        "--llm のあとに値を書いてください（例: --llm api）",
-        args.join(" "),
-      );
+  it("asks for the value an option needs, with an example that fits it", () => {
+    const cases: [string[], string][] = [
+      [["--llm"], "--llm のあとに値を書いてください（例: --llm api）。"],
+      [["--llm", "--yes"], "--llm のあとに値を書いてください（例: --llm api）。"],
+      [["--model"], "--model のあとに値を書いてください（例: --model <モデル名>）。"],
+      [["--lean"], "--lean のあとに値を書いてください（例: --lean ~/.elan/bin/lean）。"],
+      [
+        ["--lean-out", "-x.lean"],
+        "--lean-out のあとに値を書いてください（例: --lean-out proof.lean）。",
+      ],
+    ];
+    cases.forEach(([args, start]) => {
+      const message = firstLine(argumentErrorMessage(parseError(args)));
+      assert.ok(message.startsWith(start), message);
+      assert.ok(message.endsWith(`${args[0]}=値 と書きます`), message);
     });
   });
 
