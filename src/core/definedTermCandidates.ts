@@ -27,20 +27,23 @@ const ALIAS_BETWEEN =
 //   begins one, or right after a 。 outside parentheses and quotations), with at most a scope phrase
 //   before it (この規程において「職員」とは、). So 「甲」及び「乙」とは and 第三者（「乙」とは… are not.
 // - It opens with とは and a comma, and its sentence holds no other とは outside quotations, comma or
-//   not, because which とは an ending closes is not readable from characters. A comparison (とは異なり,
-//   とは別に) is not counted. Two definitions chained in one sentence (…をいい、「支店」とは…) are not read.
-// - Its body names no other topic (本条において「直接取引」は、…をいう defines 直接取引, not the term), so a
-//   は right after a kanji, katakana or closing quotation stops it.
+//   not, because which とは an ending closes is not readable from characters. That counts a comparison
+//   too (越境取引とは異なる国… may define 越境取引), and two definitions chained in one sentence
+//   (…をいい、「支店」とは…): neither is read.
+// - Its body names no other topic (本条において直接取引（…）は、…をいう defines 直接取引, not the term), so a
+//   は that follows a kanji, katakana or closing bracket, or that a comma follows, stops it.
 // - It ends at をいう。; をいう、 and をいい、 are not endings (「職員」とは、役員をいう、という解釈は採らない),
 //   nor is をいう cut off by the end of a line.
 const DEFINITION_START = /^とは[、，]/;
-const COMPARISON = /^とは(?:異な|別に)/;
 const DEFINITION_END = /^をいう。/;
-const TOPIC_BEFORE = /[\u4E00-\u9FFF\u30A0-\u30FF」』]/;
+const TOPIC_BEFORE = /[\u4E00-\u9FFF\u30A0-\u30FF」』”｣〟》〉）)]$/;
+const TOPIC_AFTER = /^は[、，]/;
+const OWN_START = "とは";
 const ENDING_LENGTH = 3;
-const ENDING_LOOKAHEAD = 5;
-const SCOPE_BEFORE_TERM =
-  /(?:(?:この|本)[^、。「」（）()]{0,20}において(?:は)?[、，]?)?[\s\u3000]*$/;
+const MAX_SCOPE_LENGTH = 20;
+const SCOPE_BEFORE_TERM = new RegExp(
+  `(?:(?:この|本)[^、。「」（）()]{0,${MAX_SCOPE_LENGTH}}において(?:は)?[、，]?)?[\\s\\u3000]*$`,
+);
 // A line that is only a bracketed heading, such as （定義）, ends no sentence and continues none.
 const HEADING = /^[（(【［[][^）)】］\]]*[）)】］\]]$/;
 const OPEN_PARENTHESES = new Set(["（", "("]);
@@ -57,10 +60,10 @@ const isEndingAt = (text: string, at: number): boolean =>
   DEFINITION_END.test(text.slice(at, at + ENDING_LENGTH + 1));
 
 const isTopicAt = (text: string, at: number): boolean =>
-  text[at] === "は" && at > 0 && TOPIC_BEFORE.test(text[at - 1]);
+  text[at] === "は" &&
+  (TOPIC_AFTER.test(text.slice(at, at + 2)) || TOPIC_BEFORE.test(text.slice(0, at).trimEnd()));
 
-const isCompetingAt = (text: string, at: number): boolean =>
-  text.startsWith("とは", at) && !COMPARISON.test(text.slice(at, at + ENDING_LOOKAHEAD));
+const isCompetingAt = (text: string, at: number): boolean => text.startsWith("とは", at);
 
 // Where 「…」とは…をいう ends, skipping をいう and 。 inside a parenthesis such as 社員（役員を除く。）
 // or inside a quotation (『「届出」とは、…をいう。』にいう). The scan stops at the first ending or 。
@@ -73,7 +76,8 @@ const definitionEnd = (after: string): number | null => {
     if (isInsideQuote(before[at])) return false;
     const ending = scan.depth === 0 && isEndingAt(after, at);
     if (ending) scan.end = at + ENDING_LENGTH;
-    if (scan.depth === 0 && (ending || unit === "。" || isTopicAt(after, at))) return true;
+    const topic = at >= OWN_START.length && isTopicAt(after, at);
+    if (scan.depth === 0 && (ending || unit === "。" || topic)) return true;
     // A parenthesis that opened before the term closes here: the definition did not end inside it.
     if (scan.depth === 0 && CLOSE_PARENTHESES.has(unit)) return true;
     scan.depth += OPEN_PARENTHESES.has(unit) ? 1 : CLOSE_PARENTHESES.has(unit) ? -1 : 0;
@@ -140,17 +144,22 @@ const readClauses = (text: string, before: QuoteState[], depth: number): ClauseS
   );
 
 // A numbered article or item begins anew; any other line begins a sentence only after a line that ended
-// one (。) or a heading line, so a wrapped line (…契約当事者（法人を / 含む。）…「乙」とは) is not one.
+// one (。) or a heading line that itself began one, so a wrapped line (…契約当事者（法人を / 含む。）…
+// 「乙」とは) is not one, nor is a line after a wrapped parenthesis (「第三者」とは、 / （…現在） / 「乙」とは).
+type PreviousLine = { article: Article; context: DefinitionContext };
+
 const lineContext = (
   article: Article,
-  previous: Article | undefined,
+  previous: PreviousLine | undefined,
   quote: QuoteState,
   depth: number,
 ) => {
   const numbered = startsNumberedUnit(article);
   const lineDepth = numbered ? 0 : depth;
   const afterSentence =
-    previous === undefined || previous.text.endsWith("。") || HEADING.test(previous.text);
+    previous === undefined ||
+    previous.article.text.endsWith("。") ||
+    (HEADING.test(previous.article.text) && previous.context.sentenceStart);
   const sentenceStart = !isInsideQuote(quote) && lineDepth === 0 && (numbered || afterSentence);
   return { quote, depth: lineDepth, sentenceStart };
 };
@@ -159,7 +168,11 @@ export const definitionContextsAtLineStarts = (articles: Article[]): DefinitionC
   const quotes = quoteStatesAtLineStarts(articles.map(({ text }) => text));
   return articles.reduce<{ contexts: DefinitionContext[]; depth: number }>(
     (carry, article, index) => {
-      const context = lineContext(article, articles[index - 1], quotes[index], carry.depth);
+      const previous =
+        index > 0
+          ? { article: articles[index - 1], context: carry.contexts[index - 1] }
+          : undefined;
+      const context = lineContext(article, previous, quotes[index], carry.depth);
       carry.contexts.push(context);
       const { before } = quoteStates(article.text, context.quote);
       return {

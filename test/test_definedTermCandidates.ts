@@ -135,6 +135,10 @@ describe("defined term candidates: a definition opens its clause", () => {
       "「本店」とは、東京の事務所をいい、「支店」の所在地は別に定める。",
       "画面に〈用語の説明。「管理者」とは、責任者をいう。〉と表示する。",
       "画面に〈当社（以下「甲」という。）〉と表示する。",
+      "「甲」とは、直接取引を行わないものとし、本条において直接取引（海外取引を除く。）は、仲介者を介さない取引をいう。",
+      "「甲」とは、直接取引を行わないものとし、本条において「直接取引」 は、仲介者を介さない取引をいう。",
+      "「甲」とは、直接取引を行わないものとし、本条において“直接取引”は、仲介者を介さない取引をいう。",
+      "「甲」とは、取引を行わないものとし、取引の相手方では、仲介者を介さない取引をいう。",
       "画面に《「管理者」とは、責任者をいう。》と表示する。",
       "画面に《当社（以下「甲」という。）》と表示する。",
     ].forEach((text) => assert.deepEqual(terms(text), [], text));
@@ -153,19 +157,18 @@ describe("defined term candidates: a definition opens its clause", () => {
 
 describe("defined term candidates: what is not a definition", () => {
   it("does not take a comparison, a quotation, or とは without an ending in the sentence", () => {
-    assert.deepEqual(terms("「対象者」とは、「職員」とは異なる者をいう。"), ["対象者"]);
+    [
+      "「対象者」とは、「職員」とは異なる者をいう。",
+      "「対象者」とは、「職員」とは別に、委託業務に従事する者をいう。",
+      "「甲」とは、越境取引を行わないものとし、本条において越境取引とは異なる国に所在する当事者間の取引をいう。",
+      "「甲」とは、越境取引を行わないものとし、本条において越境取引とは別に定める基準に該当する取引をいう。",
+    ].forEach((text) => assert.deepEqual(terms(text), [], text));
     assert.deepEqual(
       excerpts(
         "「対象者」とは、「職員」とは異なり、委託業務に従事する者をいう。この章において「職員」とは、正社員をいう。",
       ),
-      [
-        "「対象者」とは、「職員」とは異なり、委託業務に従事する者をいう",
-        "「職員」とは、正社員をいう",
-      ],
+      ["「職員」とは、正社員をいう"],
     );
-    assert.deepEqual(terms("「対象者」とは、「職員」とは別に、委託業務に従事する者をいう。"), [
-      "対象者",
-    ]);
     assert.deepEqual(terms("「職員」とは、役員をいうものではない。"), []);
     assert.deepEqual(terms(`「甲」とは、${"あ".repeat(291)}をいうものではない。`), []);
     assert.deepEqual(
@@ -279,6 +282,11 @@ describe("defined term candidates across lines", () => {
       ],
       ["第1条 「第三者」とは、当事者である", "「乙」とは、一切の利害関係を有しない者をいう。"],
       ["第1条 本規程は、次の者（法人を", "含む。「乙」とは、仲介者をいう。）に適用する。"],
+      [
+        "第1条 「第三者」とは、",
+        "（本契約の締結日現在）",
+        "「乙」とは、一切の利害関係を有しない者をいう。",
+      ],
     ].forEach((lines) => {
       const text = [...lines, "第2条 「丙」とは、仲介者をいう。"].join("\n");
       const questions = detectCandidates(splitArticles(text), state.tokenize)
