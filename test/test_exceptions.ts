@@ -11,7 +11,11 @@ describe("the formalize prompt on exceptions", () => {
   it("takes an exception only when it is written or the author answered so", () => {
     assert.match(
       system,
-      /例外は、条文に明記されているとき（[^）]*前条の規定にかかわらず[^）]*）か、書いた人の答えで例外だと決まったときだけ/,
+      /例外は、条文に明記されているとき（[^）]*前条の規定にかかわらず[^）]*）か、書いた人の答えや読み直しの指摘で例外だと決まったときだけ/,
+    );
+    assert.match(
+      system,
+      /明記された例外として、ほかの決まりの義務や禁止を外す許可[^。]*は、許可そのものは式にせず、その条件を外される決まりに例外として入れます/,
     );
     assert.match(
       system,
@@ -39,11 +43,11 @@ describe("the formalize prompt on exceptions", () => {
     assert.match(system, /反対の決まりは作りません/);
     assert.match(
       system,
-      /例外を入れた決まりが効く対象（元の条件を満たし、どの例外にも当たらない）と、それぞれの例外に当たる対象を assumptions に足し/,
+      /次の対象のうち、あり得るもの（同じ述語が成り立つとも成り立たないとも言う、自分と食い違う対象でないもの）を assumptions に足して/,
     );
     assert.match(
       system,
-      /これらの決まりとほかの決まり（例外どうしも含む）が同時に効く対象があり得るなら、それも足して/,
+      /例外が元の条件を全部覆うときは、例外を入れた決まりが効く対象はないので足しません/,
     );
     assert.match(system, /結論を分けるのは、それぞれが独立した義務（all）のときだけです/);
     assert.match(
@@ -201,6 +205,23 @@ describe("a partial exception to a choice", () => {
       ),
       ["assume1"],
     );
+  });
+
+  it("keeps the domestic choice: forbidding both conflicts, forbidding only post does not", () => {
+    const choiceRules = [
+      rule("rule1a", [lit("Overseas", true)], "any", [lit("Post"), lit("Online")]),
+      rule("rule1b", [lit("Overseas")], "all", [lit("Online")]),
+    ];
+    const noPost = rule("probePost", [], "all", [lit("Post", true)]);
+    const domesticNoOnlineProbe = rule("probeOnline", [lit("Overseas", true)], "all", [
+      lit("Online", true),
+    ]);
+    const conflictIds = (rules: Rule[]) =>
+      analyze(formalizationOf(PREDICATES, rules, cases)).conflicts.map(
+        (conflict) => conflict.assumption.id,
+      );
+    assert.deepEqual(conflictIds([...choiceRules, noPost, domesticNoOnlineProbe]), ["assume2"]);
+    assert.deepEqual(conflictIds([...choiceRules, noPost]), []);
   });
 
   it("would invent a conflict if the choice were split into separate duties", () => {
