@@ -12,6 +12,7 @@ describe("a command line the CLI cannot run", () => {
       [["verify", state, "--yess"], "知らないオプションです: --yess"],
       [["verify", state, "--llm"], "--llm のあとに値を書いてください"],
       [["check"], "check には調べる文章のファイルを一つ指定してください。"],
+      [["check", ""], "check には調べる文章のファイルを一つ指定してください。"],
       [["check", "無い.txt", "もう一つ.txt"], "一度に調べられる文章は一つです"],
     ];
     cases.forEach(([args, message]) => {

@@ -30,6 +30,14 @@ describe("argumentErrorMessage", () => {
       "知らないオプションです: --yess",
     );
     assert.equal(firstLine(argumentErrorMessage(parseError(["-x"]))), "知らないオプションです: -x");
+    assert.equal(
+      firstLine(argumentErrorMessage(parseError(["--yes,"]))),
+      "知らないオプションです: --yes,",
+    );
+    assert.equal(
+      firstLine(argumentErrorMessage(parseError(["--llm api"]))),
+      "知らないオプションです: --llm api",
+    );
   });
 
   it("asks for the value an option needs, with an example that fits it", () => {
@@ -95,6 +103,12 @@ describe("commandLineProblem", () => {
       firstLine(commandLineProblem(["check"])),
       "check には調べる文章のファイルを一つ指定してください。",
     );
+    ["", " "].forEach((empty) => {
+      assert.equal(
+        firstLine(commandLineProblem(["check", empty])),
+        "check には調べる文章のファイルを一つ指定してください。",
+      );
+    });
   });
 
   it("stops at a second file instead of dropping it", () => {

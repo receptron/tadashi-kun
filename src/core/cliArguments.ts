@@ -19,7 +19,11 @@ const missingValue = (option: string): string => {
   return `${option} のあとに値を書いてください${shown}。- で始まる値は ${option}=値 と書きます`;
 };
 
-const optionNamed = (message: string): string => OPTION_IN_MESSAGE.exec(message)?.[1] ?? "";
+// An unknown option is quoted whole ('--yes,' or '--llm api'), so it is taken up to the closing quote.
+const UNKNOWN_OPTION_IN_MESSAGE = /^Unknown option '(.*)'\. /;
+
+const optionNamed = (message: string): string =>
+  (UNKNOWN_OPTION_IN_MESSAGE.exec(message) ?? OPTION_IN_MESSAGE.exec(message))?.[1] ?? "";
 
 const PARSE_PROBLEMS: Record<string, (option: string, message: string) => string> = {
   ERR_PARSE_ARGS_UNKNOWN_OPTION: (option) => `知らないオプションです: ${option}`,
@@ -47,7 +51,7 @@ export const commandLineProblem = (positionals: readonly string[]): string | nul
   if (command === undefined) return null;
   if (!KNOWN_COMMANDS.includes(command)) return `知らないコマンドです: ${command}\n${HELP_HINT}`;
   if (command === "doctor") return null;
-  if (file === undefined)
+  if (file === undefined || file.trim() === "")
     return `${command} には調べる文章のファイルを一つ指定してください。\n${HELP_HINT}`;
   if (extra.length > 0)
     return `一度に調べられる文章は一つです（余分: ${extra.join(" ")}）。ファイルごとに実行してください。`;
