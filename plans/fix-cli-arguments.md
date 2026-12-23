@@ -12,14 +12,14 @@ Closes #150
 ## 直し方
 
 - 純粋関数 `src/core/cliArguments.ts`:
-  - `argumentErrorMessage(error)`: `parseArgs` のエラー（知らないオプション、値がない、値を取らない）を日本語にする。それ以外のエラーには null を返し、今までどおり「エラー: 〜」と出す。
+  - `optionProblem(tokens, options)`: 緩い `parseArgs`（`strict: false, tokens: true`）が返す語の並びから、知らないオプション、値のないオプション（- で始まる次の語を値と取ったものも）、値を取らないオプションに付いた値を見つけて日本語にする。`parseArgs` の英語のエラー文は読まない（文の形は Node のもので、名前に引用符や改行が入ると取り出しを誤るため）。問題がなければ、今までどおり厳しい `parseArgs` で読む。
   - `commandLineProblem(positionals)`: 知らないコマンド、ファイルのないコマンド、余分なファイルを日本語で知らせる。
 - `src/node/cli.ts` は二つを通し、問題があれば標準エラーに出して終了値 2 で止める（何も読まず、何も送らない）。`--help` のときは問題を見ない。
 - README の画面例を、条文の一覧・送ってよいかの問い・質問の形まで、今の出力に合わせる。
 
 ## 試験
 
-- `test/test_cliArguments.ts`: 本物の `parseArgs` のエラーから作った文、知らないエラーには null、コマンドとファイルの組み合わせ。
+- `test/test_cliArguments.ts`: 本物の `parseArgs` の語の並びから作った文、問題を見つけるのは厳しい `parseArgs` が断るときと同じであること、コマンドとファイルの組み合わせ。
 - `test/test_cliCommandLine.ts`: CLI を動かし、知らないコマンド・余分なファイル・知らないオプション・値のないオプションで、終了値 2、標準エラーの文、標準出力が空であることを確かめる。
 
 ## 決めたこと

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { parseArgs } from "node:util";
-import { argumentErrorMessage, commandLineProblem } from "../src/core/cliArguments.js";
+import { commandLineProblem, optionProblem } from "../src/core/cliArguments.js";
 
 const OPTIONS = {
   llm: { type: "string" },
@@ -12,77 +12,75 @@ const OPTIONS = {
   help: { type: "boolean", short: "h" },
 } as const;
 
-const parseError = (args: string[]): unknown => {
+const problemOf = (args: string[]): string | null =>
+  optionProblem(
+    parseArgs({ args, options: OPTIONS, allowPositionals: true, strict: false, tokens: true })
+      .tokens,
+    OPTIONS,
+  );
+
+const strictAccepts = (args: string[]): boolean => {
   try {
     parseArgs({ args, options: OPTIONS, allowPositionals: true });
-    return null;
-  } catch (error) {
-    return error;
+    return true;
+  } catch {
+    return false;
   }
 };
 
 const firstLine = (message: string | null): string => (message ?? "").split("\n")[0];
 
-describe("argumentErrorMessage", () => {
-  it("names an option it does not know, in Japanese", () => {
-    assert.equal(
-      firstLine(argumentErrorMessage(parseError(["--yess"]))),
-      "知らないオプションです: --yess",
-    );
-    assert.equal(firstLine(argumentErrorMessage(parseError(["-x"]))), "知らないオプションです: -x");
-    assert.equal(
-      firstLine(argumentErrorMessage(parseError(["--yes,"]))),
-      "知らないオプションです: --yes,",
-    );
-    assert.equal(
-      firstLine(argumentErrorMessage(parseError(["--llm api"]))),
-      "知らないオプションです: --llm api",
-    );
-    assert.ok(
-      (argumentErrorMessage(parseError(["--yes,\r"])) ?? "").startsWith(
-        "知らないオプションです: --yes,\r",
-      ),
-    );
+const MISSING_VALUE: [string[], string][] = [
+  [["--llm"], "--llm のあとに値を書いてください（例: --llm api）。"],
+  [["--llm", "--yes"], "--llm のあとに値を書いてください（例: --llm api）。"],
+  [["--model"], "--model のあとに値を書いてください（例: --model <モデル名>）。"],
+  [["--lean"], "--lean のあとに値を書いてください（例: --lean ~/.elan/bin/lean）。"],
+  [
+    ["--lean-out", "-x.lean"],
+    "--lean-out のあとに値を書いてください（例: --lean-out proof.lean）。",
+  ],
+];
+
+describe("optionProblem", () => {
+  it("names an option it does not know, whole", () => {
+    ["--yess", "-x", "--yes,", "--llm api", "--yes,\r", "--bad'. name"].forEach((option) => {
+      assert.equal(firstLine(problemOf([option])), `知らないオプションです: ${option}`, option);
+    });
   });
 
   it("asks for the value an option needs, with an example that fits it", () => {
-    const cases: [string[], string][] = [
-      [["--llm"], "--llm のあとに値を書いてください（例: --llm api）。"],
-      [["--llm", "--yes"], "--llm のあとに値を書いてください（例: --llm api）。"],
-      [["--model"], "--model のあとに値を書いてください（例: --model <モデル名>）。"],
-      [["--lean"], "--lean のあとに値を書いてください（例: --lean ~/.elan/bin/lean）。"],
-      [
-        ["--lean-out", "-x.lean"],
-        "--lean-out のあとに値を書いてください（例: --lean-out proof.lean）。",
-      ],
-    ];
-    cases.forEach(([args, start]) => {
-      const message = firstLine(argumentErrorMessage(parseError(args)));
+    MISSING_VALUE.forEach(([args, start]) => {
+      const message = firstLine(problemOf(args));
       assert.ok(message.startsWith(start), message);
       assert.ok(message.endsWith(`${args[0]}=値 と書きます`), message);
     });
   });
 
-  it("says when an option takes no value", () => {
-    assert.equal(
-      firstLine(argumentErrorMessage(parseError(["--yes=1"]))),
-      "--yes には値を付けません",
-    );
-    assert.equal(
-      firstLine(argumentErrorMessage(parseError(["--help=1"]))),
-      "--help には値を付けません",
-    );
+  it("says when an option takes no value, by its long or short name", () => {
+    assert.equal(firstLine(problemOf(["--yes=1"])), "--yes には値を付けません");
+    assert.equal(firstLine(problemOf(["--help=1"])), "--help には値を付けません");
   });
 
   it("points to the help", () => {
-    assert.match(argumentErrorMessage(parseError(["--yess"])) ?? "", /tadashi-kun --help/);
+    assert.match(problemOf(["--yess"]) ?? "", /tadashi-kun --help/);
   });
 
-  it("leaves other errors alone", () => {
-    assert.equal(argumentErrorMessage(new Error("boom")), null);
-    assert.equal(argumentErrorMessage(null), null);
-    assert.equal(argumentErrorMessage("ERR_PARSE_ARGS_UNKNOWN_OPTION"), null);
-    assert.equal(argumentErrorMessage({ code: "ERR_PARSE_ARGS_UNKNOWN_OPTION" }), null);
+  it("finds a problem exactly when the strict parse refuses the line", () => {
+    const lines = [
+      ...MISSING_VALUE.map(([args]) => args),
+      ["--yess"],
+      ["--yes=1"],
+      ["--help=1"],
+      ["check", "a.txt", "--llm", "api", "--yes"],
+      ["--llm=-x"],
+      ["-h"],
+      ["--", "--yes"],
+      ["check", "a.txt"],
+      [],
+    ];
+    lines.forEach((args) => {
+      assert.equal(problemOf(args) === null, strictAccepts(args), args.join(" "));
+    });
   });
 });
 

@@ -60,7 +60,7 @@ import { writeError, writeOut } from "./terminalWrite.js";
 import { CANCELLED_REWRITE_EXIT_CODE, rewriteStep, type RewriteDeps } from "./rewrite.js";
 import { countsAfter, existingOutputs, unreadableDraft, writeNewFile } from "./rewriteOutputs.js";
 import { rewriteRefusal } from "../core/rewritePlan.js";
-import { argumentErrorMessage, commandLineProblem } from "../core/cliArguments.js";
+import { commandLineProblem, optionProblem } from "../core/cliArguments.js";
 import { createTokenizer } from "./tokenizer.js";
 
 const STATE_SUFFIX = ".tadashi.json";
@@ -607,14 +607,16 @@ const runDoctor = (values: Options, extra: string[]): number => {
 };
 
 const parseCommandLine = () => {
-  try {
-    return parseArgs({ options: OPTIONS, allowPositionals: true });
-  } catch (error) {
-    const message = argumentErrorMessage(error);
-    if (message === null) throw error;
-    writeError(`${message}\n`);
-    return null;
-  }
+  const lenient = parseArgs({
+    options: OPTIONS,
+    allowPositionals: true,
+    strict: false,
+    tokens: true,
+  });
+  const problem = optionProblem(lenient.tokens, OPTIONS);
+  if (problem === null) return parseArgs({ options: OPTIONS, allowPositionals: true });
+  writeError(`${problem}\n`);
+  return null;
 };
 
 const main = async (): Promise<number> => {
