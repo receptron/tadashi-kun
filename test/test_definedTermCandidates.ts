@@ -93,6 +93,29 @@ describe("defined term candidates: definitions", () => {
   });
 });
 
+describe("defined term candidates: two とは in one clause", () => {
+  it("asks about neither when an ending may close either one", () => {
+    [
+      "「第三者」とは、契約当事者である「甲」及び「乙」とは、一切の利害関係を有しない者をいう。",
+      "第三者とは、契約当事者である「甲」及び「乙」とは、一切の利害関係を有しない者をいう。",
+      "「甲」とは、直接取引を行わないものとし、本条において「直接取引」とは、仲介者を介さない取引をいう。",
+      "「職員」とは、役員をいう",
+      "第三者とは、本契約に基づき商品の販売又は役務の提供に関する取引を継続して行う契約当事者である「甲」及び「乙」とは、一切の利害関係を有しない者をいう。",
+      "第三者とは、契約当事者（法人を含む。）である「甲」及び「乙」とは、一切の利害関係を有しない者をいう。",
+      "「甲」とは、直接取引を行わないものとし、本条において直接取引とは、仲介者を介さない取引をいう。",
+      "本条は第三者（第三者とは、契約当事者である「甲」及び「乙」とは、一切の利害関係を有しない者をいう。）に適用する。",
+      "第三者とは契約当事者である「甲」及び「乙」とは、一切の利害関係を有しない者をいう。",
+      "「甲」とは、直接取引を行わないものとし、本条において直接取引とは仲介者を介さない取引をいう。",
+    ].forEach((text) => assert.deepEqual(terms(text), [], text));
+    assert.deepEqual(
+      terms(
+        "本条は第三者（第三者とは、「甲」及び「乙」とは、無関係の者をいう。）に適用する。「丙」とは、仲介者をいう。",
+      ),
+      ["丙"],
+    );
+  });
+});
+
 describe("defined term candidates: what is not a definition", () => {
   it("does not take a comparison, a quotation, or とは without an ending in the sentence", () => {
     assert.deepEqual(terms("「対象者」とは、「職員」とは異なる者をいう。"), ["対象者"]);
@@ -109,15 +132,6 @@ describe("defined term candidates: what is not a definition", () => {
       "対象者",
     ]);
     assert.deepEqual(terms("「職員」とは、役員をいうものではない。"), []);
-    [
-      "「第三者」とは、契約当事者である「甲」及び「乙」とは、一切の利害関係を有しない者をいう。",
-      "第三者とは、契約当事者である「甲」及び「乙」とは、一切の利害関係を有しない者をいう。",
-      "「甲」とは、直接取引を行わないものとし、本条において「直接取引」とは、仲介者を介さない取引をいう。",
-      "「職員」とは、役員をいう",
-      "第三者とは、本契約に基づき商品の販売又は役務の提供に関する取引を継続して行う契約当事者である「甲」及び「乙」とは、一切の利害関係を有しない者をいう。",
-      "第三者とは、契約当事者（法人を含む。）である「甲」及び「乙」とは、一切の利害関係を有しない者をいう。",
-      "「甲」とは、直接取引を行わないものとし、本条において直接取引とは、仲介者を介さない取引をいう。",
-    ].forEach((text) => assert.deepEqual(terms(text), [], text));
     assert.deepEqual(terms(`「甲」とは、${"あ".repeat(291)}をいうものではない。`), []);
     assert.deepEqual(
       terms(
@@ -199,6 +213,18 @@ describe("defined term candidates in the detector", () => {
     const text = ["第1条 「職員」とは、役員をいう", "ものではない。"].join("\n");
     const kinds = detectCandidates(splitArticles(text), state.tokenize).map(({ kind }) => kind);
     assert.equal(kinds.includes("defined_term"), false);
+  });
+
+  it("keeps a definition open across a line end", () => {
+    const text = [
+      "第1条 第三者とは、契約当事者である「甲」及び",
+      "「乙」とは、一切の利害関係を有しない者をいう。「丙」とは、仲介者をいう。",
+    ].join("\n");
+    const terms = detectCandidates(splitArticles(text), state.tokenize)
+      .filter(({ kind }) => kind === "defined_term")
+      .map(({ question }) => question);
+    assert.equal(terms.length, 1);
+    assert.match(terms[0], /「丙」/);
   });
 
   it("skips a definition inside a quotation spanning three lines", () => {
