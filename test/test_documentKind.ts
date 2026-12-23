@@ -79,12 +79,15 @@ describe("an agreement title", () => {
     assert.equal(kindOf(numbered("利用規約", NEUTRAL_ARTICLES)), "contract");
     assert.equal(kindOf(numbered("運送約款", NEUTRAL_ARTICLES)), "contract");
     assert.equal(kindOf(numbered("業務委託契約書", NEUTRAL_ARTICLES)), "contract");
+    assert.equal(kindOf(numbered("業務委託契約", NEUTRAL_ARTICLES)), "contract");
   });
 
   it("counts only as a title, not as a sentence or a word inside an article", () => {
     assert.equal(kindOf(numbered("この規約。", NEUTRAL_ARTICLES)), "regulation");
     assert.equal(kindOf(numbered("就業規則", NEUTRAL_ARTICLES)), "regulation");
     assert.equal(kindOf(numbered("第1条 利用規約", NEUTRAL_ARTICLES)), "regulation");
+    const steps = "1. 利用規約\n2. まず画面を開く。\n3. 次に内容を確認する。\n4. 送信操作を行う。";
+    assert.equal(kindOf(steps), "procedure");
   });
 });
 
@@ -104,6 +107,20 @@ describe("words a contract shares with other documents", () => {
       ["会員各位\n休館のお知らせ\n詳細をご覧ください。", "notice"],
     ];
     cases.forEach(([text, kind]) => assert.equal(kindOf(text), kind, text));
+  });
+
+  it("does not let one mention of the terms of use outweigh other clues", () => {
+    const cases: [string, string][] = [
+      ["会員各位\n利用規約改定のお知らせ\n詳細をご覧ください。", "notice"],
+      ["システム仕様書\n本サービスは利用規約の同意画面を表示する。", "specification"],
+      ["登録手順\nまず利用規約を確認する。", "procedure"],
+      ["会員規程\n第1条 会員は本会の規約を守る。\n第2条 会費は年払いとする。", "regulation"],
+    ];
+    cases.forEach(([text, kind]) => assert.equal(kindOf(text), kind, text));
+  });
+
+  it("reads an agreement named only in the body", () => {
+    assert.equal(kindOf("第1条 本約款を適用する。\n第2条 運賃を支払う。"), "contract");
   });
 });
 

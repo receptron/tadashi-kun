@@ -27,10 +27,13 @@ export const PARTY = /(?<![一-鿿々])[甲乙丙](?![一-鿿々])/;
 // The kind with the most weighted clues wins; on a tie, the earlier one. Contract words weigh
 // more because a contract is numbered by articles just as a regulation is.
 const CONTRACT_WEIGHT = 3;
+// A notice or a manual may mention the terms of use once; that alone should not outweigh it.
+const AGREEMENT_WORD_WEIGHT = 2;
 const CLUE_WEIGHT = 1;
 
 const CLUES: [DocumentKind, RegExp, number][] = [
-  ["contract", new RegExp(`${PARTY.source}|契約|委託者|受託者|当事者|規約|約款`), CONTRACT_WEIGHT],
+  ["contract", new RegExp(`${PARTY.source}|契約|委託者|受託者|当事者`), CONTRACT_WEIGHT],
+  ["contract", /規約|約款/, AGREEMENT_WORD_WEIGHT],
   ["notice", /お知らせ|各位|ご案内|ご注意|ください/, CLUE_WEIGHT],
   ["specification", /仕様|要件|機能|画面|入力値|システム/, CLUE_WEIGHT],
   ["procedure", /手順|作業|まず|次に|操作|確認する/, CLUE_WEIGHT],
@@ -50,12 +53,13 @@ const NO_CLUES: Score = { kind: "other", count: MIN_CLUE_COUNT - 1 };
 // follow would otherwise each count for a regulation. 当社 or 会員 alone do not, as work rules and
 // notices use them too.
 const AGREEMENT_TITLE = /(規約|約款|契約書?)$/;
-const NUMBERED = /^第[0-9０-９一二三四五六七八九十百千]+条/;
+// Only a plain line (「1行目」) is a title; 第1条 or 1. starts the body.
+const PLAIN_LINE = /^[0-9]+行目$/;
 const SENTENCE_END = "。";
 
 const hasAgreementTitle = (articles: readonly Article[]): boolean => {
   const first = articles.at(0);
-  if (first === undefined || NUMBERED.test(first.label)) return false;
+  if (first === undefined || !PLAIN_LINE.test(first.label)) return false;
   const title = first.text.trim();
   return !title.includes(SENTENCE_END) && AGREEMENT_TITLE.test(title);
 };
