@@ -22,6 +22,7 @@ import {
   type SourceStatus,
 } from "../core/sourceChange.js";
 import { emptyState, stateSchema, type State } from "../core/state.js";
+import { otherDocumentsAnswers, withoutLastExtension } from "../core/answersOwner.js";
 import {
   missingSourceMessage,
   missingStateMessage,
@@ -107,8 +108,7 @@ type Paths = { source: string; state: string };
 
 const resolvePaths = (file: string): Paths => {
   if (file.endsWith(STATE_SUFFIX)) return { source: "", state: file };
-  const base = file.replace(/\.[^./\\]+$/, "");
-  return { source: file, state: `${base}${STATE_SUFFIX}` };
+  return { source: file, state: `${withoutLastExtension(file)}${STATE_SUFFIX}` };
 };
 
 const isMissing = (error: unknown): boolean =>
@@ -135,6 +135,35 @@ const readStateText = async (paths: Paths): Promise<string | null> => {
 
 const parseState = (paths: Paths, raw: string | null): State =>
   raw === null ? emptyState(path.basename(paths.source)) : stateSchema.parse(JSON.parse(raw));
+
+// A folder or a dangling link in the old name is not the document the answers were made for.
+const isDocument = (file: string): boolean => {
+  try {
+    return statSync(file).isFile();
+  } catch (error) {
+    if (isMissing(error) || errorCode(error) === "ENOTDIR") return false;
+    throw new Error(`ファイルを確かめられません: ${file}（${errorReason(error)}）`, {
+      cause: error,
+    });
+  }
+};
+
+const refuseOtherDocumentsAnswers = (
+  paths: Paths,
+  state: State,
+  saved: { raw: string | null; status: SourceStatus },
+): void => {
+  if (saved.raw === null || paths.source === "") return;
+  const refusal = otherDocumentsAnswers({
+    stateName: path.basename(paths.state),
+    savedFor: path.basename(state.sourceFile),
+    current: path.basename(paths.source),
+    savedForExists: () =>
+      isDocument(siblingSourcePath(paths.state, state.sourceFile, path, process.cwd())),
+    status: saved.status,
+  });
+  if (refusal !== null) throw new Error(refusal);
+};
 
 type Written = { text: string | null };
 
@@ -471,8 +500,9 @@ const runCommand = async (
   const state = parseState(paths, before);
   const { io, choicesMade } = countingChoices(terminal);
   const source = await readSource(sourcePath(paths, state));
-  await refuseLeanOutClash(values["lean-out"], [paths.state, sourcePath(paths, state)]);
   const status = compareSource(state.sourceDigest, source.text, source.layout);
+  refuseOtherDocumentsAnswers(paths, state, { raw: before, status });
+  await refuseLeanOutClash(values["lean-out"], [paths.state, sourcePath(paths, state)]);
   refuseUnreadableCheck(command, source);
   reportUnreadable(source, io);
   reportSourceChange(status, command, state, io);
@@ -511,9 +541,11 @@ const RECHECK_DECLINED =
 
 const runRewrite = async (paths: Paths, values: Options, io: Io): Promise<number> => {
   if (values["lean-out"] !== undefined) throw new Error(LEAN_OUT_IN_REWRITE);
-  const state = parseState(paths, await readStateText(paths));
+  const raw = await readStateText(paths);
+  const state = parseState(paths, raw);
   const source = await readSource(sourcePath(paths, state));
   const status = compareSource(state.sourceDigest, source.text, source.layout);
+  refuseOtherDocumentsAnswers(paths, state, { raw, status });
   const stateName = path.basename(paths.state);
   const usesModel = !values["no-llm"];
   const refusal = rewriteRefusal({
