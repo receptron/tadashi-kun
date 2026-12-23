@@ -1,6 +1,7 @@
 import type { Article } from "./articles.js";
 import { splitSentences } from "./articles.js";
 import { PARTY } from "./documentKind.js";
+import { ADD_DEADLINE, ADD_MEMBERS } from "./writeIns.js";
 import { ACTOR_SUFFIX, documentSubjects, listedActorsIn } from "./documentActors.js";
 import {
   definedTermCandidates,
@@ -130,7 +131,7 @@ const TEXT_PATTERNS: TextPattern[] = [
     kind: "vague_deadline",
     pattern: /速やかに|遅滞なく|直ちに|ただちに|早急に|できるだけ早く|なるべく早く/g,
     question: (match) => `「${match}」は、具体的にいつまでですか？`,
-    options: ["期限を書き足す（例: 3営業日以内）", "期限は決めない（目安でよい）"],
+    options: [ADD_DEADLINE, "期限は決めない（目安でよい）"],
     reason: "期限がはっきりせず、守ったかどうかを決められない",
   },
   {
@@ -187,7 +188,7 @@ const openListCandidates = (article: Article, sentences: TokenizedSentence[]): C
     kind: "open_list",
     excerpt: sentence,
     question: `「${sentence}」の「${word}」には、挙げたもの以外も入りますか？`,
-    options: ["挙げたものだけ", "挙げたもの以外も入る（何が入るかを書き足す）"],
+    options: ["挙げたものだけ", ADD_MEMBERS],
     reason: "挙げたものだけか、ほかも含むかが二通りに読める",
   }));
 
