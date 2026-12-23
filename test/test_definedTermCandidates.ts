@@ -102,12 +102,12 @@ describe("defined term candidates: what is not a definition", () => {
       "対象者",
     ]);
     assert.deepEqual(terms("「職員」とは、役員をいうものではない。"), []);
-    assert.deepEqual(
-      terms(
-        "「第三者」とは、契約当事者である「甲」及び「乙」とは、一切の利害関係を有しない者をいう。",
-      ),
-      ["第三者"],
-    );
+    [
+      "「第三者」とは、契約当事者である「甲」及び「乙」とは、一切の利害関係を有しない者をいう。",
+      "第三者とは、契約当事者である「甲」及び「乙」とは、一切の利害関係を有しない者をいう。",
+      "「甲」とは、直接取引を行わないものとし、本条において「直接取引」とは、仲介者を介さない取引をいう。",
+      "「職員」とは、役員をいう",
+    ].forEach((text) => assert.deepEqual(terms(text), [], text));
     assert.deepEqual(terms(`「甲」とは、${"あ".repeat(291)}をいうものではない。`), []);
     assert.deepEqual(
       terms(
@@ -119,7 +119,6 @@ describe("defined term candidates: what is not a definition", () => {
       excerpts("「申請」とは、『「届出」とは、書面による通知をいう。』と書いた書面をいう。"),
       ["「申請」とは、『「届出」とは、書面による通知をいう。』と書いた書面をいう"],
     );
-    assert.deepEqual(terms("第1条 「職員」とは、社員をいう"), ["職員"]);
     assert.deepEqual(terms("「職員」とは、社員をいいかえた言葉である。"), []);
     [
       "「申請」とは何か。次の条で定めるものをいう。",
@@ -182,6 +181,12 @@ describe("defined term candidates in the detector", () => {
     assert.deepEqual(questions, [
       ["第1条", "「対象者」は、決めた文に書いてある範囲では、ここで決めた意味で使いますか？"],
     ]);
+  });
+
+  it("does not end a definition at the end of a line", () => {
+    const text = ["第1条 「職員」とは、役員をいう", "ものではない。"].join("\n");
+    const kinds = detectCandidates(splitArticles(text), state.tokenize).map(({ kind }) => kind);
+    assert.equal(kinds.includes("defined_term"), false);
   });
 
   it("skips a definition inside a quotation spanning three lines", () => {

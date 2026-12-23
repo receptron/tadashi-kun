@@ -24,17 +24,20 @@ const ALIAS_BETWEEN =
 // Shapes are permitted, not rejected: a definition opens with とは and a comma (「職員」とは、), so
 // とは異なり and とは別に do not; it ends at をいう before 。、 or a closing parenthesis, or at をいい
 // before a comma (「本店」とは、東京の事務所をいい、「支店」とは…), so をいうものではない does not.
-// The character after the ending must be seen: an ending cut off by the length limit is not one.
+// The character after the ending must be seen: an ending cut off by the length limit or by the end of
+// the line (「職員」とは、役員をいう / ものではない。) is not one.
 const DEFINITION_START = /^とは[、，]/;
+// A とは earlier in the same sentence, not yet closed by をいい、, opens a definition the term sits
+// inside, quoted or not (第三者とは、契約当事者である「甲」及び「乙」とは、…).
+const OPEN_DEFINITION = /とは(?:(?!をいい[、，]|とは)[^。])*$/;
 const DEFINITION_ENDS = [/^をいう[。、，）)]/, /^をいい[、，]/];
-// Stands for the end of the article, so an article ending in をいう still ends a definition.
-const TEXT_END = "。";
 const ENDING_LENGTH = 3;
 const OPEN_PARENTHESES = new Set(["（", "("]);
 const CLOSE_PARENTHESES = new Set(["）", ")"]);
 
 // endsAt: where a definition ends in the article text, or null for an alias, which ends in itself.
-type DefinedTerm = { term: string; excerpt: string; endsAt: number | null };
+// insideAnother: a とは earlier in the sentence is still open, so the term may sit inside that definition.
+type DefinedTerm = { term: string; excerpt: string; endsAt: number | null; insideAnother: boolean };
 
 const isAlias = (before: string, after: string): boolean => {
   const intro = ALIAS_INTRO.exec(before);
@@ -68,27 +71,32 @@ const termAt = (text: string, match: RegExpExecArray): DefinedTerm | null => {
   const [quoted, term] = match;
   const before = text.slice(Math.max(0, match.index - LOOKBACK_LENGTH), match.index);
   const limit = match.index + MAX_DEFINITION_LENGTH;
-  const after = `${text.slice(match.index + quoted.length, limit)}${limit >= text.length ? TEXT_END : ""}`;
-  if (isAlias(before, after)) return { term, excerpt: `${quoted}という`, endsAt: null };
+  const after = text.slice(match.index + quoted.length, limit);
+  if (isAlias(before, after)) {
+    return { term, excerpt: `${quoted}という`, endsAt: null, insideAnother: false };
+  }
   const end = definitionEnd(after);
   if (end === null) return null;
   return {
     term,
     excerpt: `${quoted}${after.slice(0, end)}`,
     endsAt: match.index + quoted.length + end,
+    insideAnother: OPEN_DEFINITION.test(before),
   };
 };
 
-// One ending closes one definition: in 「第三者」とは、「甲」及び「乙」とは、…をいう。 the inner 「乙」とは、
-// is part of the definition of 第三者 and borrows its ending, so only the first claim is kept.
+// One ending closes one definition, and which とは、 it belongs to is not readable from characters:
+// 「第三者」とは、「甲」及び「乙」とは、…をいう defines the first, 「甲」とは、…、「直接取引」とは、…をいう the
+// last. So two claims on one ending drop both, and so does a term inside an open definition (第三者とは、
+// …「乙」とは、…をいう), whose ending belongs to the definition around it.
 const oneDefinitionPerEnding = (terms: DefinedTerm[]): DefinedTerm[] => {
-  const claimed = new Set<number>();
-  return terms.filter(({ endsAt }) => {
-    if (endsAt === null) return true;
-    if (claimed.has(endsAt)) return false;
-    claimed.add(endsAt);
-    return true;
+  const claims = new Map<number, number>();
+  terms.forEach(({ endsAt }) => {
+    if (endsAt !== null) claims.set(endsAt, (claims.get(endsAt) ?? 0) + 1);
   });
+  return terms.filter(
+    ({ endsAt, insideAnother }) => endsAt === null || (!insideAnother && claims.get(endsAt) === 1),
+  );
 };
 
 const firstOfEachTerm = (terms: DefinedTerm[]): DefinedTerm[] => {
