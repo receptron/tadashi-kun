@@ -1,6 +1,12 @@
 import type { Article } from "./articles.js";
 import type { Candidate } from "./detect.js";
-import { isInsideQuote, isStrayClose, NO_QUOTE, quoteStates } from "./quoteScan.js";
+import {
+  isInsideQuote,
+  isStrayClose,
+  NO_QUOTE,
+  quoteStates,
+  type QuoteState,
+} from "./quoteScan.js";
 
 // Every search below is bounded by these, so a long line without a definition stays linear.
 const MAX_TERM_LENGTH = 40;
@@ -27,7 +33,8 @@ const ENDING_LENGTH = 3;
 const OPEN_PARENTHESES = new Set(["（", "("]);
 const CLOSE_PARENTHESES = new Set(["）", ")"]);
 
-type DefinedTerm = { term: string; excerpt: string };
+// endsAt: where a definition ends in the article text, or null for an alias, which ends in itself.
+type DefinedTerm = { term: string; excerpt: string; endsAt: number | null };
 
 const isAlias = (before: string, after: string): boolean => {
   const intro = ALIAS_INTRO.exec(before);
@@ -62,9 +69,26 @@ const termAt = (text: string, match: RegExpExecArray): DefinedTerm | null => {
   const before = text.slice(Math.max(0, match.index - LOOKBACK_LENGTH), match.index);
   const limit = match.index + MAX_DEFINITION_LENGTH;
   const after = `${text.slice(match.index + quoted.length, limit)}${limit >= text.length ? TEXT_END : ""}`;
-  if (isAlias(before, after)) return { term, excerpt: `${quoted}という` };
+  if (isAlias(before, after)) return { term, excerpt: `${quoted}という`, endsAt: null };
   const end = definitionEnd(after);
-  return end === null ? null : { term, excerpt: `${quoted}${after.slice(0, end)}` };
+  if (end === null) return null;
+  return {
+    term,
+    excerpt: `${quoted}${after.slice(0, end)}`,
+    endsAt: match.index + quoted.length + end,
+  };
+};
+
+// One ending closes one definition: in 「第三者」とは、「甲」及び「乙」とは、…をいう。 the inner 「乙」とは、
+// is part of the definition of 第三者 and borrows its ending, so only the first claim is kept.
+const oneDefinitionPerEnding = (terms: DefinedTerm[]): DefinedTerm[] => {
+  const claimed = new Set<number>();
+  return terms.filter(({ endsAt }) => {
+    if (endsAt === null) return true;
+    if (claimed.has(endsAt)) return false;
+    claimed.add(endsAt);
+    return true;
+  });
 };
 
 const firstOfEachTerm = (terms: DefinedTerm[]): DefinedTerm[] => {
@@ -91,10 +115,10 @@ const definitionCandidate = (article: Article, { term, excerpt }: DefinedTerm): 
 });
 
 // A term inside another quotation is part of a text shown or cited (画面に『「甲」とは…』と表示する).
-// Everything before a closing mark that closes nothing in the article is inside a quotation that
-// opened on an earlier line.
-const isOuterQuoted = (text: string): ((match: RegExpExecArray) => boolean) => {
-  const { before } = quoteStates(text, NO_QUOTE);
+// The quotation state at the article start comes from the lines before it; when the text begins
+// midway through a quotation anyway, everything before a closing mark that closes nothing is inside it.
+const isOuterQuoted = (text: string, start: QuoteState): ((match: RegExpExecArray) => boolean) => {
+  const { before } = quoteStates(text, start);
   const lastStrayClose = text
     .split("")
     .reduce((last, unit, at) => (isStrayClose(unit, before[at]) ? at : last), -1);
@@ -103,10 +127,15 @@ const isOuterQuoted = (text: string): ((match: RegExpExecArray) => boolean) => {
 
 // Read over the whole article rather than sentence by sentence: 「職員」とは、社員（役員を除く。）をいう。
 // is one definition, though a sentence splitter cuts it at the inner 。.
-export const definedTermCandidates = (article: Article): Candidate[] => {
-  const outerQuoted = isOuterQuoted(article.text);
+export const definedTermCandidates = (
+  article: Article,
+  quoteAtStart: QuoteState = NO_QUOTE,
+): Candidate[] => {
+  const outerQuoted = isOuterQuoted(article.text, quoteAtStart);
   const terms = Array.from(article.text.matchAll(TERM))
     .filter((match) => !outerQuoted(match))
     .flatMap((match) => termAt(article.text, match) ?? []);
-  return firstOfEachTerm(terms).map((term) => definitionCandidate(article, term));
+  return firstOfEachTerm(oneDefinitionPerEnding(terms)).map((term) =>
+    definitionCandidate(article, term),
+  );
 };

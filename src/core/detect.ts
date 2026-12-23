@@ -1,6 +1,7 @@
 import type { Article } from "./articles.js";
 import { splitSentences } from "./articles.js";
 import { PARTY } from "./documentKind.js";
+import { quoteStatesAtLineStarts, type QuoteState as TextQuoteState } from "./quoteScan.js";
 import { definedTermCandidates } from "./definedTermCandidates.js";
 
 export type Token = {
@@ -451,12 +452,17 @@ const sentencesCandidates = (
   ];
 };
 
-const articleCandidates = (article: Article, tokenize: Tokenize, actors: string[]): Candidate[] => {
+const articleCandidates = (
+  article: Article,
+  tokenize: Tokenize,
+  actors: string[],
+  quoteAtStart: TextQuoteState,
+): Candidate[] => {
   const sentences = tokenizeSentences(article.text, tokenize);
   return distinguishRepeats([
     ...sentencesCandidates(article, sentences, tokenize, actors),
     ...openListCandidates(article, sentences),
-    ...definedTermCandidates(article),
+    ...definedTermCandidates(article, quoteAtStart),
     ...textCandidates(article),
   ]);
 };
@@ -481,9 +487,10 @@ export const detectCandidatesByArticle = (
 ): Candidate[][] => {
   const actors = actorOptions(articles.map((article) => article.text).join("\n"));
   const notes = sameLabelNotes(articles);
+  const quoteStarts = quoteStatesAtLineStarts(articles.map(({ text }) => text));
   return articles.map((article, index) => {
     const note = notes[index];
-    return articleCandidates(article, tokenize, actors).map((candidate) => ({
+    return articleCandidates(article, tokenize, actors, quoteStarts[index]).map((candidate) => ({
       ...candidate,
       question: `${note}${candidate.question}`,
     }));

@@ -33,3 +33,14 @@ export const quoteStates = (text: string, start: QuoteState): QuoteStates =>
     },
     { before: [], end: start },
   );
+
+// Whether a quotation is open where each line starts, carried over from the lines before it: a quoted
+// glossary can span lines (『用語の説明 / 「管理者」とは、… / 以上』).
+export const quoteStatesAtLineStarts = (texts: string[]): QuoteState[] =>
+  texts.reduce<{ starts: QuoteState[]; quote: QuoteState }>(
+    ({ starts, quote }, text) => {
+      starts.push(quote);
+      return { starts, quote: quoteStates(text, quote).end };
+    },
+    { starts: [], quote: NO_QUOTE },
+  ).starts;

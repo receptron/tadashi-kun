@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { isInsideQuote, isStrayClose, NO_QUOTE, quoteStates } from "../src/core/quoteScan.js";
+import {
+  isInsideQuote,
+  isStrayClose,
+  NO_QUOTE,
+  quoteStates,
+  quoteStatesAtLineStarts,
+} from "../src/core/quoteScan.js";
 
 const insideAfter = (text: string): boolean => isInsideQuote(quoteStates(text, NO_QUOTE).end);
 
@@ -29,5 +35,12 @@ describe("quote scan", () => {
     assert.deepEqual(strayAt("説明』と“"), [2]);
     assert.deepEqual(strayAt("「証明書」と表示する。"), []);
     assert.deepEqual(strayAt('"」"'), []);
+  });
+
+  it("carries an open quotation to the start of the next lines", () => {
+    const opened = quoteStatesAtLineStarts(["説明『用語", "「管理者」とは", "以上』", "次"]).map(
+      isInsideQuote,
+    );
+    assert.deepEqual(opened, [false, true, true, false]);
   });
 });

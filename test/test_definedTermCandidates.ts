@@ -43,6 +43,7 @@ describe("defined term candidates: aliases", () => {
       "金額が一万円以下、「少額」という表示を付す。",
       "（以下に該当する場合、「対象」という表示を付す。）",
       "（以下に掲げる場合において「対象」という表示を付す。）",
+      "（以下の例では、便宜上「対象」という。）",
     ].forEach((text) => assert.deepEqual(terms(text), [], text));
   });
 });
@@ -101,6 +102,12 @@ describe("defined term candidates: what is not a definition", () => {
       "対象者",
     ]);
     assert.deepEqual(terms("「職員」とは、役員をいうものではない。"), []);
+    assert.deepEqual(
+      terms(
+        "「第三者」とは、契約当事者である「甲」及び「乙」とは、一切の利害関係を有しない者をいう。",
+      ),
+      ["第三者"],
+    );
     assert.deepEqual(terms(`「甲」とは、${"あ".repeat(291)}をいうものではない。`), []);
     assert.deepEqual(
       terms(
@@ -167,13 +174,27 @@ describe("defined term candidates in the detector", () => {
   it("reach the questions asked without a language model, with their article", () => {
     const text = [
       "第1条 「対象者」とは、正社員及び契約社員をいう。",
-      "第2条 社員は、申請書及び領収書又は証明書を会社に提出する。",
+      "第2条 社員は、申請書を会社に提出する。",
     ].join("\n");
     const questions = candidatesToQuestions(detectCandidates(splitArticles(text), state.tokenize))
       .filter(({ kind }) => kind === "defined_term")
       .map((question) => [question.articles.join(","), question.question]);
     assert.deepEqual(questions, [
       ["第1条", "「対象者」は、決めた文に書いてある範囲では、ここで決めた意味で使いますか？"],
+    ]);
+  });
+
+  it("skips a definition inside a quotation spanning three lines", () => {
+    const text = [
+      "第1条 画面には次の説明を表示する。『用語の説明",
+      "「管理者」とは、責任者をいう。",
+      "以上』「職員」とは、社員をいう。",
+    ].join("\n");
+    const questions = detectCandidates(splitArticles(text), state.tokenize)
+      .filter(({ kind }) => kind === "defined_term")
+      .map(({ question }) => question);
+    assert.deepEqual(questions, [
+      "「職員」は、決めた文に書いてある範囲では、ここで決めた意味で使いますか？",
     ]);
   });
 
