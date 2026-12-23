@@ -11,25 +11,25 @@ const answer = (articles: string[], question: string, text: string): Answer => (
 });
 
 describe("writeInLines", () => {
-  it("lists every answer that chose to add something, with its lines and question", () => {
+  it("lists every answer that chose to add something in the saved order, with its lines and question", () => {
     const lines = writeInLines([
-      answer(
-        ["第2条"],
-        "「速やかに」は、具体的にいつまでですか？",
-        "期限を書き足す（例: 3営業日以内）",
-      ),
-      answer(["第1条"], "「申請する」のは誰ですか？", "社員"),
       answer(
         ["第3条", "第4条"],
         "「原則として」の例外は、どんな場合ですか？",
         "例外を条文に書き足す",
       ),
+      answer(["第1条"], "「申請する」のは誰ですか？", "社員"),
+      answer(
+        ["第2条"],
+        "「速やかに」は、具体的にいつまでですか？",
+        "期限を書き足す（例: 3営業日以内）",
+      ),
     ]);
     assert.deepEqual(lines, [
       "",
       WRITE_INS_HEADING,
-      "  - [第2条] 「速やかに」は、具体的にいつまでですか？ → 期限を書き足す（例: 3営業日以内）",
       "  - [第3条・第4条] 「原則として」の例外は、どんな場合ですか？ → 例外を条文に書き足す",
+      "  - [第2条] 「速やかに」は、具体的にいつまでですか？ → 期限を書き足す（例: 3営業日以内）",
     ]);
   });
 
@@ -40,6 +40,8 @@ describe("writeInLines", () => {
       "いいえ、指すものか使う範囲が違う（どう違うかを書き足す）",
       "期限を書き足す必要がある",
       "書き足すが、まだ決めていない",
+      "期限を書き足す。例外を書き足す必要はない",
+      "例外を書き足す必要はない。期限を書き足す",
     ].forEach((text) => {
       assert.equal(writeInLines([answer(["第1条"], "？", text)]).length, 3, text);
     });

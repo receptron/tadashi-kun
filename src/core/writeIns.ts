@@ -2,12 +2,12 @@ import type { Answer } from "./state.js";
 
 // The answers that chose to add something to the text (期限を書き足す, 例外を条文に書き足す, …):
 // nothing fills them in later, so the reader gets them back as a list of edits to make.
-// A negation later in the same clause (書き足す必要はない, 書き足すつもりはない) turns it down.
-const CHOSE_TO_WRITE = /書き足す/;
-const TURNED_DOWN = /書き足す[^、。）)]*?(?:ない|ません|不要)/;
+// Each 書き足す with the rest of its clause; a negation there (書き足す必要はない) turns that one down.
+const WRITE_IN_CLAUSES = /書き足す([^、。）)]*)/g;
+const NEGATION = /ない|ません|不要/;
 
 const choseToWrite = (answer: string): boolean =>
-  CHOSE_TO_WRITE.test(answer) && !TURNED_DOWN.test(answer);
+  [...answer.matchAll(WRITE_IN_CLAUSES)].some(([, rest = ""]) => !NEGATION.test(rest));
 
 export const WRITE_INS_HEADING =
   "条文に書き足すと答えたところ（書き足してから、もう一度 check してください）:";
