@@ -34,25 +34,21 @@ const aliasScope = (before: string): string | null => {
   return /[（(「。]/.test(between) ? null : scopeBefore(between);
 };
 
-const parenthesisDepths = (text: string): number[] =>
-  text.split("").reduce<number[]>((depths, unit) => {
-    const depth = depths.at(-1) ?? 0;
-    depths.push(
-      depth + (unit === "（" || unit === "(" ? 1 : unit === "）" || unit === ")" ? -1 : 0),
-    );
-    return depths;
-  }, []);
+const OPEN_PARENTHESES = new Set(["（", "("]);
+const CLOSE_PARENTHESES = new Set(["）", ")"]);
 
 // Where 「…」とは…をいう ends, skipping をいう and 。 inside a parenthesis such as 社員（役員を除く。）.
+// The scan stops at the first をいう or 。 outside every parenthesis.
 const definitionEnd = (after: string): number | null => {
   if (!/^[、，]?とは/.test(after)) return null;
-  const depths = parenthesisDepths(after);
-  const isOutside = (at: number): boolean => (at === 0 ? 0 : depths[at - 1]) === 0;
-  const end = after
-    .split("")
-    .findIndex((__unit, at) => isOutside(at) && after.startsWith(DEFINITION_END, at));
-  const stop = after.split("").findIndex((unit, at) => isOutside(at) && unit === "。");
-  return end >= 0 && (stop < 0 || end < stop) ? end + DEFINITION_END.length : null;
+  const scan = { depth: 0, end: -1 };
+  after.split("").some((unit, at) => {
+    if (scan.depth === 0 && after.startsWith(DEFINITION_END, at)) scan.end = at;
+    if (scan.depth === 0 && (scan.end >= 0 || unit === "。")) return true;
+    scan.depth += OPEN_PARENTHESES.has(unit) ? 1 : CLOSE_PARENTHESES.has(unit) ? -1 : 0;
+    return false;
+  });
+  return scan.end < 0 ? null : scan.end + DEFINITION_END.length;
 };
 
 const termAt = (text: string, match: RegExpExecArray): DefinedTerm | null => {

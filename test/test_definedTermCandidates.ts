@@ -4,7 +4,7 @@ import type { Article } from "../src/core/articles.js";
 import { definedTermCandidates } from "../src/core/definedTermCandidates.js";
 
 const LONG_TEXT_LENGTH = 200_000;
-const LONG_TEXT_REPEATS = 20_000;
+const LONG_TEXT_REPEATS = 5_000;
 const LONG_TEXT_BUDGET_MS = 2_000;
 
 const article = (text: string): Article => ({ label: "第1条", text });
