@@ -7,6 +7,8 @@ import { candidatesToQuestions } from "../src/core/questions.js";
 import { createTokenizer } from "../src/node/tokenizer.js";
 
 const ARTICLE: Article = { label: "第1条", text: "" };
+const LONG_PHRASES = 20_000;
+const LONG_TEXT_BUDGET_MS = 2_000;
 const DRAFTING_RULE =
   "「並びに」「又は」を大きな区切り、「及び」「若しくは」を小さな区切りとして読む";
 const OTHER_GROUPING = "別の区切り方で読む（どこで区切るかを書き足す）";
@@ -53,7 +55,9 @@ describe("conjunction scope candidates", () => {
       ["「A及びB又はC並びにD」は、どこで区切って読みますか？", [DRAFTING_RULE, OTHER_GROUPING]],
     ]);
   });
+});
 
+describe("conjunction scope candidates: what is not asked, and order", () => {
   it("does not ask about one connector, a repeated one, separate phrases or a quotation", () => {
     [
       "売上又は費用を報告する。",
@@ -66,10 +70,55 @@ describe("conjunction scope candidates", () => {
     ].forEach((sentence) => assert.deepEqual(asked(sentence), [], sentence));
   });
 
+  it("does not ask about connectors inside a quotation, across sentences or straight quotes", () => {
+    assert.deepEqual(
+      asked("画面に「次のいずれか。", "申請書及び領収書又は証明書」と表示する。"),
+      [],
+    );
+    assert.deepEqual(asked("社員は、申請書又は「研究及び開発」を選ぶ。"), []);
+    assert.deepEqual(asked('画面に"申請書及び領収書又は証明書"と表示する。'), []);
+    assert.deepEqual(asked("画面に＂申請書及び領収書又は証明書＂と表示する。"), []);
+  });
+
+  it("puts the and inside the or first only for 並びに with 若しくは", () => {
+    assert.equal(
+      asked("会社は、A並びにB若しくはCを支給する。")[0]?.[1][0],
+      "「A」と、「B」か「C」の少なくとも一方",
+    );
+    assert.equal(
+      asked("会社は、A若しくはB並びにCを支給する。")[0]?.[1][0],
+      "「A」か「B」の少なくとも一方と、「C」",
+    );
+    assert.equal(
+      asked("会社は、A及びB又はCを支給する。")[0]?.[1][0],
+      "「A」と「B」の両方か、「C」（少なくとも一方）",
+    );
+  });
+
+  it("reads past に掲げる inside the listed items", () => {
+    const sentence =
+      "法第16条各号若しくは法第29条第1項各号に掲げる事由又はこれらに準ずる事由により退職した場合";
+    assert.deepEqual(
+      asked(`${sentence}。`).map(([question]) => question),
+      [
+        "「法第16条各号若しくは法第29条第1項各号に掲げる事由又はこれら」は、どこで区切って読みますか？",
+      ],
+    );
+  });
+
+  it("stays fast on a long quoted sentence", () => {
+    const started = performance.now();
+    assert.deepEqual(asked(`「${"A及びB又はC、".repeat(LONG_PHRASES)}」`), []);
+    assert.ok(performance.now() - started < LONG_TEXT_BUDGET_MS);
+  });
+
   it("asks once per sentence", () => {
     assert.equal(asked("A及びB又はC。").length, 1);
     assert.equal(asked("A及びB又はC。", "D並びにE及びF。").length, 2);
-    assert.equal(asked("A及びB又はC、D並びにE及びF。").length, 1);
+    assert.deepEqual(
+      asked("A及びB又はC、D並びにE若しくはF。").map(([question]) => question),
+      ["「A及びB又はC」は、どこで区切って読みますか？"],
+    );
   });
 });
 

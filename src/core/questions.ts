@@ -5,10 +5,13 @@ const candidateKey = (candidate: Candidate): string =>
   `${candidate.articles.join(",")}|${candidate.question}`;
 
 export const candidatesToQuestions = (candidates: Candidate[]): Question[] => {
-  const unique = candidates.filter(
-    (candidate, index) =>
-      candidates.findIndex((other) => candidateKey(other) === candidateKey(candidate)) === index,
-  );
+  const seen = new Set<string>();
+  const unique = candidates.filter((candidate) => {
+    const key = candidateKey(candidate);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
   return unique.map((candidate, index) => ({
     id: `q${index + 1}`,
     articles: candidate.articles,

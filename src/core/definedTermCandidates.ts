@@ -7,31 +7,46 @@ const LOOKBACK_LENGTH = 40;
 const MAX_DEFINITION_LENGTH = 300;
 const TERM = new RegExp(`「([^「」]{1,${MAX_TERM_LENGTH}})」`, "g");
 const ALIAS_MARK = "以下";
-const SCOPE_MARK = "において";
 const DEFINITION_END = "をいう";
-// The scope word itself: この規程, 本章, この号及び次項. Anything before it (a heading in brackets,
-// 第2項の規定にかかわらず) is not part of the scope.
-const SCOPE_WORDS = /(?:この|本|当該|同)[^、，。（）「」\s]{1,20}$/;
 const WHOLE_DOCUMENT = "この文章";
 const UNNAMED_SCOPE = "書いてある範囲";
 
+// Scopes are read from a list of permitted shapes, not by cutting whatever stands before において:
+// この規程, 本章, この号及び次項, この条並びに同章. A scope written in any other shape, or a clause with
+// anything else before the term, gets 書いてある範囲 — never widened to the whole document.
+const SCOPE_UNIT =
+  "(?:規程|規則|規約|約款|契約書|契約|要綱|要領|細則|条例|法律|法|編|章|節|款|目|条|項|号|別表|表)";
+const SCOPE_ITEM = `(?:この|本|当該|同|次|前)${SCOPE_UNIT}`;
+const SCOPE_LIST = `${SCOPE_ITEM}(?:(?:及び|並びに)${SCOPE_ITEM})*`;
+const NAMED_SCOPE_BEFORE_TERM = new RegExp(`(${SCOPE_LIST})において(?:は)?$`);
+const WHOLE_SCOPE = new RegExp(`^${SCOPE_LIST}$`);
+// What may stand between 以下 and the term: separators, a scope with において, and 単に.
+const ALIAS_BETWEEN =
+  /^[、，\s]*(?:([^、，\s（）()「」。][^（）()「」。]*?)において(?:は)?[、，\s]*)?(?:単に[、，\s]*)?$/;
+// A clause that starts with only an item number or a heading in parentheses: ２ 「職員」とは / （定義）「職員」とは.
+const CLAUSE_START = /^(?:[0-9０-９一二三四五六七八九十]+|[（(][^（）()]*[）)])?$/;
+
 type DefinedTerm = { term: string; scope: string; excerpt: string };
 
-const trimCommas = (text: string): string => text.replace(/^[、，]+|[、，]+$/g, "");
+const trimSeparators = (text: string): string => text.replace(/[、，\s]+$/, "");
 
-// A scope written but not recognized is never widened to the whole document.
-const scopeBefore = (text: string): string => {
-  const trimmed = trimCommas(text);
-  if (!trimmed.endsWith(SCOPE_MARK)) return WHOLE_DOCUMENT;
-  return SCOPE_WORDS.exec(trimmed.slice(0, -SCOPE_MARK.length))?.[0] ?? UNNAMED_SCOPE;
+const definitionScope = (before: string): string => {
+  const clause = trimSeparators(before.slice(before.lastIndexOf("。") + 1)).replace(/^\s+/, "");
+  if (CLAUSE_START.test(clause)) return WHOLE_DOCUMENT;
+  const named = NAMED_SCOPE_BEFORE_TERM.exec(clause);
+  return named?.[1] ?? UNNAMED_SCOPE;
 };
 
-// 以下この号及び次項において「退職等」という, inside the parenthesis that holds it.
+// 以下この号及び次項において「退職等」という: an alias only when nothing else stands after 以下, so
+// 一万円以下の場合、「少額」という is not one.
 const aliasScope = (before: string): string | null => {
   const at = before.lastIndexOf(ALIAS_MARK);
   if (at < 0) return null;
-  const between = before.slice(at + ALIAS_MARK.length);
-  return /[（(「。]/.test(between) ? null : scopeBefore(between);
+  const between = ALIAS_BETWEEN.exec(before.slice(at + ALIAS_MARK.length));
+  if (between === null) return null;
+  const scope = between[1];
+  if (scope === undefined) return WHOLE_DOCUMENT;
+  return WHOLE_SCOPE.test(scope) ? scope : UNNAMED_SCOPE;
 };
 
 const OPEN_PARENTHESES = new Set(["（", "("]);
@@ -59,7 +74,7 @@ const termAt = (text: string, match: RegExpExecArray): DefinedTerm | null => {
   if (alias !== null) return { term, scope: alias, excerpt: `${quoted}という` };
   const end = definitionEnd(after);
   if (end === null) return null;
-  return { term, scope: scopeBefore(before), excerpt: `${quoted}${after.slice(0, end)}` };
+  return { term, scope: definitionScope(before), excerpt: `${quoted}${after.slice(0, end)}` };
 };
 
 const firstOfEachTerm = (terms: DefinedTerm[]): DefinedTerm[] => {
