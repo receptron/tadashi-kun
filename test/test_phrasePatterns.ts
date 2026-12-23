@@ -51,6 +51,7 @@ describe("what sets something aside (exception)", () => {
         ["本人確認を行うことができる限りにおいて、代理の申請を認める。", ["限り"]],
         ["本人確認ができる限りは、代理の申請を受け付ける。", ["限り"]],
         ["本人確認を行うことができる限り、代理の申請を認める。", ["限り"]],
+        ["本人の同意を確認できる限りで、第三者への提供を認める。", ["限り"]],
         ["本特例は、一回限りの措置とする。", ["限り"]],
       ],
       "exception",
@@ -109,6 +110,16 @@ describe("what allows something (permission)", () => {
 
   it("takes only a sentence that ends in it as a permission, on purpose", () => {
     expectExcerpts(NOT_ALLOWING_SENTENCES, "permission");
+  });
+
+  it("asks about what a thing must allow too, on purpose (the question may not fit)", () => {
+    expectExcerpts(
+      [
+        ["領収書は、支払日及び金額が確認できるものとする。", ["できるものとする"]],
+        ["本人確認書類は、住所を確認することができるものとする。", ["ことができるものとする"]],
+      ],
+      "permission",
+    );
   });
 
   it("asks about every permission in a line, whichever comes first", () => {
