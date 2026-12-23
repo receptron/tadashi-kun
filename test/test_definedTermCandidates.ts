@@ -126,6 +126,7 @@ describe("defined term candidates: a definition opens its clause", () => {
       "第三者（「甲」及び「乙」とは、一切の利害関係を有しない者をいう。）に通知する。",
       "「職員」とは、役員をいう、という解釈は採らない。",
       "「職員」とは、役員をいう，という解釈は採らない。",
+      "「職員」とは、役員をいい、正社員を含むという解釈は採らない。",
       "画面に《「管理者」とは、責任者をいう。》と表示する。",
       "画面に《当社（以下「甲」という。）》と表示する。",
     ].forEach((text) => assert.deepEqual(terms(text), [], text));
@@ -269,6 +270,7 @@ describe("defined term candidates across lines", () => {
         "は、契約当事者である「甲」及び「乙」とは、一切の利害関係を有しない者をいう。",
       ],
       ["第1条 「第三者」とは、当事者である", "「乙」とは、一切の利害関係を有しない者をいう。"],
+      ["第1条 本規程は、次の者（法人を", "含む。「乙」とは、仲介者をいう。）に適用する。"],
     ].forEach((lines) => {
       const text = [...lines, "第2条 「丙」とは、仲介者をいう。"].join("\n");
       const questions = detectCandidates(splitArticles(text), state.tokenize)
