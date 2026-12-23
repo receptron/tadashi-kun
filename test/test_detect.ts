@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { before, describe, it } from "node:test";
 import { splitArticles } from "../src/core/articles.js";
 import {
-  actorOptions,
+  actorChoices,
   detectCandidates,
   lastAction,
   mainVerb,
@@ -19,6 +19,9 @@ const state: { tokenize: Tokenize } = { tokenize: () => [] };
 before(async () => {
   state.tokenize = await createTokenizer();
 });
+
+// The answers to 「誰が」 for a one-line text, read with the real tokenizer.
+const actorOptions = (text: string): string[] => actorChoices(text, [state.tokenize(text)]).subject;
 
 const kinds = (text: string): string[] =>
   detectCandidates(splitArticles(text), state.tokenize).map(
