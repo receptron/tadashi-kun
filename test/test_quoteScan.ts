@@ -49,6 +49,8 @@ describe("quote scan", () => {
       "「『申請』",
       "『閉じ角括弧「]」を",
       "『申請」",
+      '＂申請"',
+      '"申請＂',
     ].forEach((text) => assert.equal(insideAfter(text), true, text));
   });
 });

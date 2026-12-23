@@ -173,8 +173,22 @@ describe("defined term candidates: a definition opens its clause", () => {
   });
 });
 
+describe("defined term candidates: what a body may hold", () => {
+  it("does not take a body with a symbol, no words, or a quotation closed by another mark", () => {
+    [
+      "「甲」とは、誰を指すか★誤答例買主をいう。",
+      "「甲」とは、誰を指すか🆖買主をいう。",
+      "「職員」とは、をいう。",
+      "「職員」とは、（　）をいう。",
+      "「職員」とは、「」をいう。",
+      '画面に＂半角の引用符"を入力する。当社（以下「甲」という。）＂と表示する。',
+      '画面に"全角の引用符＂を入力する。当社（以下「甲」という。）"と表示する。',
+    ].forEach((text) => assert.deepEqual(terms(text), [], text));
+  });
+});
+
 describe("defined term candidates: where a definition may open", () => {
-  it("takes a definition after a sentence, a chain, a scope phrase, or a quotation that closed", () => {
+  it("takes a definition after a sentence, a scope phrase, or a quotation that closed", () => {
     assert.deepEqual(
       terms(
         "画面に《「管理者」とは、責任者をいう。》と表示する。この規程において「職員」とは、社員をいう。",
@@ -186,6 +200,9 @@ describe("defined term candidates: where a definition may open", () => {
     assert.deepEqual(terms("「職員」とは、社員（役員、顧問を除く。）をいう。"), ["職員"]);
     assert.deepEqual(terms("画面に[用語の説明]と表示する。「職員」とは、社員をいう。"), ["職員"]);
     assert.deepEqual(terms("画面に{用語の説明}と表示する。「職員」とは、社員をいう。"), ["職員"]);
+    assert.deepEqual(terms('画面に＂引用符"＂と表示する。「職員」とは、社員をいう。'), ["職員"]);
+    assert.deepEqual(terms("「職員」とは、正社員・契約社員をいう。"), ["職員"]);
+    assert.deepEqual(terms("「職員」とは，正社員をいう。"), ["職員"]);
     assert.deepEqual(terms("画面に【用語の説明】と表示する。「職員」とは、社員をいう。"), ["職員"]);
   });
 });

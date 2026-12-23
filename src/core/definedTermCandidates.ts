@@ -33,9 +33,10 @@ const ALIAS_BETWEEN =
 //   (…をいい、「支店」とは…): neither is read.
 // - Its body holds no は outside parentheses and quotations except in 又は: a second topic (本条において
 //   APIは…をいう, …"直接取引"は…, …というときは…) means the ending defines that, not the term. Bodies with
-//   another は (ことは, には) are missed too. Nor does it hold punctuation, a symbol or a space outside
-//   parentheses: a second clause (…ものとし、本条で「直接取引」という場合、…をいう) or a question and a
-//   rejected answer (誰を指すか？誤答例：…をいう) may be what the ending belongs to.
+//   another は (ことは, には) are missed too. Outside parentheses and quotations it holds only letters,
+//   digits, ・ and opening brackets: anything else (、 ？ ★ a space, a character outside the BMP) may
+//   start a second clause (…ものとし、本条で「直接取引」という場合、…をいう; 誰を指すか？誤答例：…をいう)
+//   the ending belongs to. It holds at least one letter or digit: an empty field (「職員」とは、（）をいう。) defines nothing.
 // - It ends at をいう。; をいう、 and をいい、 are not endings (「職員」とは、役員をいう、という解釈は採らない),
 //   nor is をいう cut off by the end of a line.
 const DEFINITION_START = /^とは[、，]/;
@@ -43,11 +44,11 @@ const DEFINITION_END = /^をいう。/;
 // 又は is the one は a definition body may hold.
 const CONJUNCTION_OR_HEAD = "又";
 const OWN_START = "とは";
-// Outside parentheses the body is one run of words: any punctuation, symbol or space but an opening
-// bracket or ・ stops it (…ものとし、本条で…という場合、…をいう; 誰を指すか？誤答例：買主をいう).
-const BODY_BREAK = /[\p{P}\p{S}\s]/u;
+// Checked per UTF-16 unit, so half of a surrogate pair is no word and stops the body.
+const BODY_WORD = /^[\p{L}\p{M}\p{N}・]$/u;
 const isBodyBreak = (unit: string): boolean =>
-  BODY_BREAK.test(unit) && unit !== "・" && !PAIRED_OPENERS.includes(unit);
+  !BODY_WORD.test(unit) && !PAIRED_OPENERS.includes(unit);
+const HAS_WORD = /[\p{L}\p{N}]/u;
 const ENDING_LENGTH = 3;
 const MAX_SCOPE_LENGTH = 20;
 const SCOPE_BEFORE_TERM = new RegExp(
@@ -92,7 +93,9 @@ const definitionEnd = (after: string): number | null => {
     scan.depth += OPEN_PARENTHESES.has(unit) ? 1 : CLOSE_PARENTHESES.has(unit) ? -1 : 0;
     return false;
   });
-  return scan.end < 0 ? null : scan.end;
+  if (scan.end < 0) return null;
+  const body = after.slice(0, scan.end - ENDING_LENGTH).replace(DEFINITION_START, "");
+  return HAS_WORD.test(body) ? scan.end : null;
 };
 
 const termAt = (text: string, match: RegExpExecArray): DefinedTerm | null => {
