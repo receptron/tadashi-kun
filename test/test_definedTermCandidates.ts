@@ -80,9 +80,10 @@ describe("defined term candidates: definitions", () => {
   });
 
   it("closes an unfinished とは、 at the end of its sentence", () => {
-    assert.deepEqual(excerpts("「申請」とは、何を指すか。次の条で「届出」とは、書面をいう。"), [
-      "「届出」とは、書面をいう",
-    ]);
+    assert.deepEqual(
+      excerpts("「申請」とは、何を指すか。この規程において「届出」とは、書面をいう。"),
+      ["「届出」とは、書面をいう"],
+    );
   });
 
   it("ends a definition at をいい before the next one", () => {
@@ -106,6 +107,7 @@ describe("defined term candidates: two とは in one clause", () => {
       "本条は第三者（第三者とは、契約当事者である「甲」及び「乙」とは、一切の利害関係を有しない者をいう。）に適用する。",
       "第三者とは契約当事者である「甲」及び「乙」とは、一切の利害関係を有しない者をいう。",
       "「甲」とは、直接取引を行わないものとし、本条において直接取引とは仲介者を介さない取引をいう。",
+      "「第三者」とは、契約当事者（本契約を締結した者をいう。）である「甲」及び「乙」とは、一切の利害関係を有しない者をいう。",
     ].forEach((text) => assert.deepEqual(terms(text), [], text));
     assert.deepEqual(
       terms(
@@ -113,6 +115,30 @@ describe("defined term candidates: two とは in one clause", () => {
       ),
       ["丙"],
     );
+  });
+});
+
+describe("defined term candidates: a definition opens its clause", () => {
+  it("does not take a term in the middle of a clause, or a rejected reading", () => {
+    [
+      "第三者とは、契約当事者（本契約を締結した者をいう。）である「甲」及び「乙」とは、一切の利害関係を有しない者をいう。",
+      "「甲」及び「乙」とは、それぞれ売主及び買主をいう。",
+      "第三者（「甲」及び「乙」とは、一切の利害関係を有しない者をいう。）に通知する。",
+      "「職員」とは、役員をいう、という解釈は採らない。",
+      "「職員」とは、役員をいう，という解釈は採らない。",
+      "画面に《「管理者」とは、責任者をいう。》と表示する。",
+      "画面に《当社（以下「甲」という。）》と表示する。",
+    ].forEach((text) => assert.deepEqual(terms(text), [], text));
+  });
+
+  it("takes a definition after a sentence, a chain, a scope phrase, or a quotation that closed", () => {
+    assert.deepEqual(
+      terms(
+        "画面に《「管理者」とは、責任者をいう。》と表示する。この規程において「職員」とは、社員をいう。",
+      ),
+      ["職員"],
+    );
+    assert.deepEqual(terms("本条において、「職員」とは、社員をいう。"), ["職員"]);
   });
 });
 
@@ -195,6 +221,11 @@ before(async () => {
   state.tokenize = await createTokenizer();
 });
 
+const definitionQuestions = (text: string): string[] =>
+  detectCandidates(splitArticles(text), state.tokenize)
+    .filter(({ kind }) => kind === "defined_term")
+    .map(({ question }) => question);
+
 describe("defined term candidates in the detector", () => {
   it("reach the questions asked without a language model, with their article", () => {
     const text = [
@@ -220,22 +251,49 @@ describe("defined term candidates in the detector", () => {
       "第1条 第三者とは、契約当事者である「甲」及び",
       "「乙」とは、一切の利害関係を有しない者をいう。「丙」とは、仲介者をいう。",
     ].join("\n");
-    const terms = detectCandidates(splitArticles(text), state.tokenize)
-      .filter(({ kind }) => kind === "defined_term")
-      .map(({ question }) => question);
+    const terms = definitionQuestions(text);
     assert.equal(terms.length, 1);
     assert.match(terms[0], /「丙」/);
+  });
+});
+
+describe("defined term candidates across lines", () => {
+  it("does not start a sentence at a wrapped line", () => {
+    [
+      [
+        "第1条 第三者とは、契約当事者（法人を",
+        "含む。）である「甲」及び「乙」とは、一切の利害関係を有しない者をいう。",
+      ],
+      [
+        "第1条 第三者と",
+        "は、契約当事者である「甲」及び「乙」とは、一切の利害関係を有しない者をいう。",
+      ],
+      ["第1条 「第三者」とは、当事者である", "「乙」とは、一切の利害関係を有しない者をいう。"],
+    ].forEach((lines) => {
+      const text = [...lines, "第2条 「丙」とは、仲介者をいう。"].join("\n");
+      const questions = detectCandidates(splitArticles(text), state.tokenize)
+        .filter(({ kind }) => kind === "defined_term")
+        .map(({ question }) => question);
+      assert.equal(questions.length, 1, text);
+      assert.match(questions[0], /「丙」/);
+    });
+  });
+
+  it("starts a sentence after a heading line or a line that ended one", () => {
+    const text = ["（定義）", "「職員」とは、社員をいう。", "「役員」とは、取締役をいう。"].join(
+      "\n",
+    );
+    const questions = definitionQuestions(text);
+    assert.equal(questions.length, 2);
   });
 
   it("skips a definition inside a quotation spanning three lines", () => {
     const text = [
       "第1条 画面には次の説明を表示する。『用語の説明",
       "「管理者」とは、責任者をいう。",
-      "以上』「職員」とは、社員をいう。",
+      "以上』と表示する。「職員」とは、社員をいう。",
     ].join("\n");
-    const questions = detectCandidates(splitArticles(text), state.tokenize)
-      .filter(({ kind }) => kind === "defined_term")
-      .map(({ question }) => question);
+    const questions = definitionQuestions(text);
     assert.deepEqual(questions, [
       "「職員」は、決めた文に書いてある範囲では、ここで決めた意味で使いますか？",
     ]);
@@ -244,11 +302,9 @@ describe("defined term candidates in the detector", () => {
   it("skips a definition inside a quotation continued from the line before", () => {
     const text = [
       "第1条 画面には次の説明を表示する。『用語の説明",
-      "「管理者」とは、責任者をいう。』「職員」とは、社員をいう。",
+      "「管理者」とは、責任者をいう。』と表示する。「職員」とは、社員をいう。",
     ].join("\n");
-    const questions = detectCandidates(splitArticles(text), state.tokenize)
-      .filter(({ kind }) => kind === "defined_term")
-      .map(({ question }) => question);
+    const questions = definitionQuestions(text);
     assert.deepEqual(questions, [
       "「職員」は、決めた文に書いてある範囲では、ここで決めた意味で使いますか？",
     ]);

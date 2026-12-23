@@ -490,7 +490,7 @@ export const detectCandidatesByArticle = (
 ): Candidate[][] => {
   const actors = actorOptions(articles.map((article) => article.text).join("\n"));
   const notes = sameLabelNotes(articles);
-  const contexts = definitionContextsAtLineStarts(articles.map(({ text }) => text));
+  const contexts = definitionContextsAtLineStarts(articles);
   return articles.map((article, index) => {
     const note = notes[index];
     return articleCandidates(article, tokenize, actors, contexts[index]).map((candidate) => ({

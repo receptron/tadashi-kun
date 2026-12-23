@@ -1,4 +1,4 @@
-import type { Article } from "./articles.js";
+import { startsNumberedUnit, type Article } from "./articles.js";
 import type { Candidate } from "./detect.js";
 import {
   isInsideQuote,
@@ -22,21 +22,27 @@ const ALIAS_INTRO = /[（(]以下([^（）()「」。]*)$/;
 const ALIAS_END = /^という[。]?[）)]/;
 const ALIAS_BETWEEN =
   /^[、，\s]*(?:[^、，\s][^、，]*?において(?:は)?[、，\s]*)?(?:単に[、，\s]*)?$/;
-// Shapes are permitted, not rejected: a definition opens with とは and a comma (「職員」とは、), so
-// とは異なり and とは別に do not; it ends at をいう before 。、 or a closing parenthesis, or at をいい
-// before a comma (「本店」とは、東京の事務所をいい、「支店」とは…), so をいうものではない does not.
-// The character after the ending must be seen: an ending cut off by the length limit or by the end of
-// the line (「職員」とは、役員をいう / ものではない。) is not one.
+// Only these shapes are asked; anything else is left alone, so some real definitions are missed on purpose.
+// - A definition opens its clause: the term stands where a sentence begins (the start of a line that
+//   begins one, or right after a 。 or をいい、 outside parentheses and quotations), with at most a scope
+//   phrase before it (この規程において「職員」とは、). So 「甲」及び「乙」とは and 第三者（「乙」とは… are not.
+// - It opens with とは and a comma, and its clause (up to the next such 。 or をいい、) holds no other
+//   とは outside quotations, comma or not, because which とは an ending closes is not readable from
+//   characters. A comparison (とは異なり, とは別に) is not counted.
+// - It ends at をいう。, or at をいい、 going straight on to the next term 「…」. をいう、 is not an
+//   ending (「職員」とは、役員をいう、という解釈は採らない), nor is をいう cut off by the end of a line.
 const DEFINITION_START = /^とは[、，]/;
-// Permitted shape: a definition is asked only when its clause holds no other とは. Which とは an ending
-// closes is not readable from characters (「第三者」とは、「甲」及び「乙」とは、…をいう defines the first,
-// 「甲」とは、…直接取引とは…をいう the last), so a second one, with or without a comma, in or out of a
-// parenthesis, drops every definition in the clause. Only a comparison (とは異なり, とは別に) may stand
-// beside it, and a とは inside a quotation is cited text, not counted. This misses some real
-// definitions on purpose.
 const COMPARISON = /^とは(?:異な|別に)/;
-const DEFINITION_ENDS = [/^をいう[。、，）)]/, /^をいい[、，]/];
+const DEFINITION_ENDS = [/^をいう。/, /^をいい[、，]「/];
+const CHAIN_CUT = /^をいい[、，]/;
 const ENDING_LENGTH = 3;
+const ENDING_LOOKAHEAD = 5;
+const SCOPE_BEFORE_TERM =
+  /(?:(?:この|本)[^、。「」（）()]{0,20}において(?:は)?[、，]?)?[\s\u3000]*$/;
+const CLAUSE_CUT_LENGTH = 4;
+const CLAUSE_CUT_BEFORE = /(?:。|をいい[、，])$/;
+// A line that is only a bracketed heading, such as （定義）, ends no sentence and continues none.
+const HEADING = /^[（(【［[][^）)】］\]]*[）)】］\]]$/;
 const OPEN_PARENTHESES = new Set(["（", "("]);
 const CLOSE_PARENTHESES = new Set(["）", ")"]);
 
@@ -48,10 +54,13 @@ const isAlias = (before: string, after: string): boolean => {
 };
 
 const isEndingAt = (text: string, at: number): boolean =>
-  DEFINITION_ENDS.some((ending) => ending.test(text.slice(at, at + ENDING_LENGTH + 1)));
+  DEFINITION_ENDS.some((ending) => ending.test(text.slice(at, at + ENDING_LOOKAHEAD)));
 
 const isCompetingAt = (text: string, at: number): boolean =>
-  text.startsWith("とは", at) && !COMPARISON.test(text.slice(at, at + ENDING_LENGTH + 1));
+  text.startsWith("とは", at) && !COMPARISON.test(text.slice(at, at + ENDING_LOOKAHEAD));
+
+const isClauseCutAt = (text: string, at: number, depth: number): boolean =>
+  depth === 0 && (text[at] === "。" || CHAIN_CUT.test(text.slice(at, at + ENDING_LOOKAHEAD)));
 
 // Where 「…」とは…をいう ends, skipping をいう and 。 inside a parenthesis such as 社員（役員を除く。）
 // or inside a quotation (『「届出」とは、…をいう。』にいう). The scan stops at the first ending or 。
@@ -107,41 +116,58 @@ const definitionCandidate = (article: Article, { term, excerpt }: DefinedTerm): 
   reason: "決めた言葉が、決めた範囲の条文で同じものを指すかどうかで、条文どうしのつながりが変わる",
 });
 
-// A clause ends at a definition ending or at a 。 outside every parenthesis, never inside a quotation,
-// and runs on across a line end (第三者とは、…「甲」及び / 「乙」とは、…をいう). openCompeting is how many
-// とは the clause still open at the line start already holds.
-export type DefinitionContext = { quote: QuoteState; openCompeting: number };
-const DOCUMENT_START: DefinitionContext = { quote: NO_QUOTE, openCompeting: 0 };
+// What the lines before leave open at a line start: a quotation, a parenthesis, an unfinished sentence.
+export type DefinitionContext = { quote: QuoteState; depth: number; sentenceStart: boolean };
+const DOCUMENT_START: DefinitionContext = { quote: NO_QUOTE, depth: 0, sentenceStart: true };
 
-type ClauseScan = { depth: number; clauseOf: number[]; competing: number[] };
+type ClauseScan = { depth: number; depthBefore: number[]; clauseOf: number[]; competing: number[] };
 
-const readClauses = (text: string, before: QuoteState[], openCompeting: number): ClauseScan =>
+const readClauses = (text: string, before: QuoteState[], depth: number): ClauseScan =>
   text.split("").reduce<ClauseScan>(
     (scan, unit, at) => {
       const current = scan.competing.length - 1;
       scan.clauseOf.push(current);
+      scan.depthBefore.push(scan.depth);
       if (isInsideQuote(before[at])) return scan;
       if (isCompetingAt(text, at)) scan.competing[current] += 1;
-      const closes = isEndingAt(text, at) || (scan.depth === 0 && unit === "。");
+      const cuts = isClauseCutAt(text, at, scan.depth);
       const step = OPEN_PARENTHESES.has(unit) ? 1 : CLOSE_PARENTHESES.has(unit) ? -1 : 0;
       scan.depth = Math.max(0, scan.depth + step);
-      if (closes) scan.competing.push(0);
+      if (cuts) scan.competing.push(0);
       return scan;
     },
-    { depth: 0, clauseOf: [], competing: [openCompeting] },
+    { depth, depthBefore: [], clauseOf: [], competing: [0] },
   );
 
-export const definitionContextsAtLineStarts = (texts: string[]): DefinitionContext[] => {
-  const quotes = quoteStatesAtLineStarts(texts);
-  return texts.reduce<{ contexts: DefinitionContext[]; openCompeting: number }>(
-    (carry, text, index) => {
-      const quote = quotes[index];
-      carry.contexts.push({ quote, openCompeting: carry.openCompeting });
-      const { before } = quoteStates(text, quote);
-      const { competing } = readClauses(text, before, carry.openCompeting);
-      return { contexts: carry.contexts, openCompeting: competing[competing.length - 1] };
+// A numbered article or item begins anew; any other line begins a sentence only after a line that ended
+// one (。) or a heading line, so a wrapped line (…契約当事者（法人を / 含む。）…「乙」とは) is not one.
+const lineContext = (
+  article: Article,
+  previous: Article | undefined,
+  quote: QuoteState,
+  depth: number,
+) => {
+  const numbered = startsNumberedUnit(article);
+  const lineDepth = numbered ? 0 : depth;
+  const afterSentence =
+    previous === undefined || previous.text.endsWith("。") || HEADING.test(previous.text);
+  const sentenceStart = !isInsideQuote(quote) && lineDepth === 0 && (numbered || afterSentence);
+  return { quote, depth: lineDepth, sentenceStart };
+};
+
+export const definitionContextsAtLineStarts = (articles: Article[]): DefinitionContext[] => {
+  const quotes = quoteStatesAtLineStarts(articles.map(({ text }) => text));
+  return articles.reduce<{ contexts: DefinitionContext[]; depth: number }>(
+    (carry, article, index) => {
+      const context = lineContext(article, articles[index - 1], quotes[index], carry.depth);
+      carry.contexts.push(context);
+      const { before } = quoteStates(article.text, context.quote);
+      return {
+        contexts: carry.contexts,
+        depth: readClauses(article.text, before, context.depth).depth,
+      };
     },
-    { contexts: [], openCompeting: 0 },
+    { contexts: [], depth: 0 },
   ).contexts;
 };
 
@@ -153,11 +179,21 @@ const readArticle = (text: string, start: DefinitionContext) => {
   const lastStrayClose = text
     .split("")
     .reduce((last, unit, at) => (isStrayClose(unit, before[at]) ? at : last), -1);
-  const { clauseOf, competing } = readClauses(text, before, start.openCompeting);
+  const { depthBefore, clauseOf, competing } = readClauses(text, before, start.depth);
+  const isCutAt = (at: number) =>
+    !isInsideQuote(before[at]) &&
+    depthBefore[at] === 0 &&
+    CLAUSE_CUT_BEFORE.test(text.slice(Math.max(0, at - CLAUSE_CUT_LENGTH + 1), at + 1));
+  const opensClause = (index: number): boolean => {
+    const window = text.slice(Math.max(0, index - LOOKBACK_LENGTH), index);
+    const prefixEnd = index - (SCOPE_BEFORE_TERM.exec(window)?.[0].length ?? 0);
+    return prefixEnd === 0 ? start.sentenceStart : isCutAt(prefixEnd - 1);
+  };
   return {
     isQuoted: (match: RegExpExecArray) =>
       match.index < lastStrayClose || isInsideQuote(before[match.index]),
-    isAloneInClause: (match: RegExpExecArray) => competing[clauseOf[match.index]] === 1,
+    isDefinitionShape: (match: RegExpExecArray) =>
+      opensClause(match.index) && competing[clauseOf[match.index]] === 1,
   };
 };
 
@@ -167,12 +203,12 @@ export const definedTermCandidates = (
   article: Article,
   context: DefinitionContext = DOCUMENT_START,
 ): Candidate[] => {
-  const { isQuoted, isAloneInClause } = readArticle(article.text, context);
+  const { isQuoted, isDefinitionShape } = readArticle(article.text, context);
   const terms = Array.from(article.text.matchAll(TERM))
     .filter((match) => !isQuoted(match))
     .flatMap((match) => {
       const found = termAt(article.text, match);
-      return found === null || (found.isDefinition && !isAloneInClause(match)) ? [] : [found];
+      return found === null || (found.isDefinition && !isDefinitionShape(match)) ? [] : [found];
     });
   return firstOfEachTerm(terms).map((term) => definitionCandidate(article, term));
 };
