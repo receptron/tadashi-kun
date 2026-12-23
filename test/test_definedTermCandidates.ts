@@ -81,7 +81,9 @@ describe("defined term candidates: definitions", () => {
       ["「本店」とは、東京の事務所をいい", "「支店」とは、大阪の事務所をいう"],
     );
   });
+});
 
+describe("defined term candidates: what is not a definition", () => {
   it("does not take a comparison, a quotation, or とは without an ending in the sentence", () => {
     assert.deepEqual(terms("「対象者」とは、「職員」とは異なる者をいう。"), ["対象者"]);
     assert.deepEqual(
