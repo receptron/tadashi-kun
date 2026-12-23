@@ -64,6 +64,49 @@ const WORK_RULES = [
   "第5条 従業員は、規程を守る。",
 ].join("\n");
 
+const numbered = (title: string, lines: string[]): string =>
+  [title, ...lines.map((line, index) => `第${index + 1}条 ${line}`)].join("\n");
+
+const NEUTRAL_ARTICLES = [
+  "利用者は登録する。",
+  "利用者は料金を支払う。",
+  "転売を禁ずる。",
+  "退会は自由とする。",
+];
+
+describe("an agreement title", () => {
+  it("makes a numbered document a contract, however many articles follow", () => {
+    assert.equal(kindOf(numbered("利用規約", NEUTRAL_ARTICLES)), "contract");
+    assert.equal(kindOf(numbered("運送約款", NEUTRAL_ARTICLES)), "contract");
+    assert.equal(kindOf(numbered("業務委託契約書", NEUTRAL_ARTICLES)), "contract");
+  });
+
+  it("counts only as a title, not as a sentence or a word inside an article", () => {
+    assert.equal(kindOf(numbered("この規約。", NEUTRAL_ARTICLES)), "regulation");
+    assert.equal(kindOf(numbered("就業規則", NEUTRAL_ARTICLES)), "regulation");
+    assert.equal(kindOf(numbered("第1条 利用規約", NEUTRAL_ARTICLES)), "regulation");
+  });
+});
+
+describe("words a contract shares with other documents", () => {
+  it("does not turn work rules, association rules, steps, specifications or notices into a contract", () => {
+    const cases: [string, string][] = [
+      [
+        "就業規則\n第1条 当社の勤務時間は午前九時から午後五時までとする。\n第2条 休日は当社が定める。",
+        "regulation",
+      ],
+      [
+        "会員規程\n第1条 本会の会員は総会で議決権を有する。\n第2条 正会員は理事に立候補できる。",
+        "regulation",
+      ],
+      ["登録手順\n1. まず本サービスにログインする。\n2. 次に氏名を登録する。", "procedure"],
+      ["システム仕様書\n本サービスは入力値を検証する。", "specification"],
+      ["会員各位\n休館のお知らせ\n詳細をご覧ください。", "notice"],
+    ];
+    cases.forEach(([text, kind]) => assert.equal(kindOf(text), kind, text));
+  });
+});
+
 describe("terms of use and work rules", () => {
   it("calls terms of use a contract, though they are numbered by articles", () => {
     assert.equal(kindOf(TERMS_OF_USE), "contract");

@@ -30,11 +30,7 @@ const CONTRACT_WEIGHT = 3;
 const CLUE_WEIGHT = 1;
 
 const CLUES: [DocumentKind, RegExp, number][] = [
-  [
-    "contract",
-    new RegExp(`${PARTY.source}|契約|委託者|受託者|当事者|規約|約款|当社|会員|本サービス`),
-    CONTRACT_WEIGHT,
-  ],
+  ["contract", new RegExp(`${PARTY.source}|契約|委託者|受託者|当事者|規約|約款`), CONTRACT_WEIGHT],
   ["notice", /お知らせ|各位|ご案内|ご注意|ください/, CLUE_WEIGHT],
   ["specification", /仕様|要件|機能|画面|入力値|システム/, CLUE_WEIGHT],
   ["procedure", /手順|作業|まず|次に|操作|確認する/, CLUE_WEIGHT],
@@ -50,7 +46,22 @@ type Score = { kind: DocumentKind; count: number };
 
 const NO_CLUES: Score = { kind: "other", count: MIN_CLUE_COUNT - 1 };
 
+// A title naming an agreement (利用規約, 運送約款, 業務委託契約書) settles it: the articles that
+// follow would otherwise each count for a regulation. 当社 or 会員 alone do not, as work rules and
+// notices use them too.
+const AGREEMENT_TITLE = /(規約|約款|契約書?)$/;
+const NUMBERED = /^第[0-9０-９一二三四五六七八九十百千]+条/;
+const SENTENCE_END = "。";
+
+const hasAgreementTitle = (articles: readonly Article[]): boolean => {
+  const first = articles.at(0);
+  if (first === undefined || NUMBERED.test(first.label)) return false;
+  const title = first.text.trim();
+  return !title.includes(SENTENCE_END) && AGREEMENT_TITLE.test(title);
+};
+
 export const guessDocumentKind = (articles: readonly Article[]): DocumentKind => {
+  if (hasAgreementTitle(articles)) return "contract";
   const text = articles.map((article) => `${article.label} ${article.text}`).join("\n");
   return CLUES.map(([kind, clue, weight]) => ({
     kind,
