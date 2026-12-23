@@ -50,17 +50,24 @@ const NO_CLUES: Score = { kind: "other", count: MIN_CLUE_COUNT - 1 };
 // otherwise each count for a regulation. 規約 alone also titles bylaws (管理規約), and in a body a
 // notice or a manual mentions the terms of use, so neither counts.
 const AGREEMENT_TITLE = /(利用規約|約款|契約書?)$/;
-// A title is a plain first line of words only. Rather than listing what is not a title (第2章,
-// 1、, 画面名：, a sentence), anything with a digit, a mark or a leading 第 is left to the clues.
+// The shape this settles is a title line of words only, straight above 第1条: an agreement whose
+// numbered articles would otherwise outvote its name. Anything else (a field 画面名：, a heading
+// 第2章, a bullet ・, a notice line after the name) is left to the clues.
 const PLAIN_LINE = /^[0-9]+行目$/;
-const TITLE_WORDS = /^[一-鿿々〆ぁ-んァ-ヶー・\s\u3000]+$/;
+const TITLE_WORDS = /^[一-鿿々〆ぁ-んァ-ヶー][一-鿿々〆ぁ-んァ-ヶー・ \u3000]*$/;
 const NUMBERED_HEADING = /^第/;
+const ARTICLE_LABEL = /^第[0-9０-９一二三四五六七八九十百千]+条/;
+
+const isAgreementTitle = (text: string): boolean => {
+  const title = text.trim();
+  return TITLE_WORDS.test(title) && !NUMBERED_HEADING.test(title) && AGREEMENT_TITLE.test(title);
+};
 
 const hasAgreementTitle = (articles: readonly Article[]): boolean => {
-  const first = articles.at(0);
-  if (first === undefined || !PLAIN_LINE.test(first.label)) return false;
-  const title = first.text.trim();
-  return TITLE_WORDS.test(title) && !NUMBERED_HEADING.test(title) && AGREEMENT_TITLE.test(title);
+  const [first, second] = articles;
+  if (first === undefined || second === undefined) return false;
+  const titled = PLAIN_LINE.test(first.label) && isAgreementTitle(first.text);
+  return titled && ARTICLE_LABEL.test(second.label);
 };
 
 export const guessDocumentKind = (articles: readonly Article[]): DocumentKind => {

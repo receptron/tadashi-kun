@@ -114,6 +114,14 @@ describe("an agreement title", () => {
         "regulation",
       ],
       ["1、利用規約\nまず利用規約を確認する。\n2、会員登録\n次に氏名を入力する。", "procedure"],
+      [
+        "画面名\t利用規約\n機能概要\t本サービスの利用規約を表示する。\n同意ボタンを押すと登録画面に遷移する。",
+        "specification",
+      ],
+      ["・利用規約\nまず利用規約を確認する。\n次に同意ボタンを押す。", "procedure"],
+      ["本サービス利用規約\n改定のお知らせ\n会員各位\n変更点をご確認ください。", "notice"],
+      [numbered("画面名\t利用規約", NEUTRAL_ARTICLES), "regulation"],
+      [numbered("・利用規約", NEUTRAL_ARTICLES), "regulation"],
     ];
     cases.forEach(([text, kind]) => assert.equal(kindOf(text), kind, text));
   });
