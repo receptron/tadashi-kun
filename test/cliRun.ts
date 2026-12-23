@@ -11,9 +11,12 @@ export const cli = path.join(
 );
 
 // No API credentials reach the child; tests that need a model put a fake `claude` first on PATH.
+// FORCE_COLOR is dropped too: beside NO_COLOR it makes Node warn on stderr.
 export const childEnv = Object.fromEntries(
   Object.entries(process.env).filter(
-    ([name]) => !["ANTHROPIC_", "OPENAI_", "CODEX_"].some((prefix) => name.startsWith(prefix)),
+    ([name]) =>
+      name !== "FORCE_COLOR" &&
+      !["ANTHROPIC_", "OPENAI_", "CODEX_"].some((prefix) => name.startsWith(prefix)),
   ),
 );
 

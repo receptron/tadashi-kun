@@ -1,0 +1,190 @@
+import assert from "node:assert/strict";
+import { before, describe, it } from "node:test";
+import { splitArticles } from "../src/core/articles.js";
+import { detectCandidates, type Tokenize } from "../src/core/detect.js";
+import { createTokenizer } from "../src/node/tokenizer.js";
+
+const state: { tokenize: Tokenize } = { tokenize: () => [] };
+
+before(async () => {
+  state.tokenize = await createTokenizer();
+});
+
+const candidatesOf = (text: string, kind: string) =>
+  detectCandidates(splitArticles(`第1条 ${text}`), state.tokenize).filter(
+    (candidate) => candidate.kind === kind,
+  );
+
+const excerptsOf = (text: string, kind: string): string[] =>
+  candidatesOf(text, kind).map((candidate) => candidate.excerpt);
+
+const ALLOWING_OPTIONS = ["いつでもしてよい（条件はない）", "してよい条件を書き足す"];
+const OPTIONAL_OPTIONS = ["手続きや行為そのものがなく、誰もしない", "してもしなくてもよい"];
+
+const expectExcerpts = (cases: [string, string[]][], kind: string): void => {
+  cases.forEach(([text, excerpts]) => {
+    assert.deepEqual(excerptsOf(text, kind), excerpts, text);
+  });
+};
+
+describe("what sets something aside (exception)", () => {
+  it("asks about the written exceptions", () => {
+    expectExcerpts(
+      [
+        ["社長が認めた場合は、この限りでない。", ["この限りでない"]],
+        ["前項の場合は、その限りではない。", ["その限りではない"]],
+        ["承認した場合は、この限りにあらず。", ["この限りにあらず"]],
+        ["日帰りを除き、申請する。", ["除き"]],
+        ["申請する。ただし、日帰りは申請しない。", ["ただし"]],
+      ],
+      "exception",
+    );
+  });
+
+  it("takes every other 限り as limiting the rule, on purpose", () => {
+    expectExcerpts(
+      [
+        ["緊急の場合に限り、事後申請を認める。", ["限り"]],
+        ["支障のない限りにおいて、兼業を認める。", ["限り"]],
+        ["法令が認める限りにおいて、第三者に提供する。", ["限り"]],
+        ["本契約が有効である限り、利用できる。", ["限り"]],
+        ["本人確認を行うことができる限りにおいて、代理の申請を認める。", ["限り"]],
+        ["本人確認ができる限りは、代理の申請を受け付ける。", ["限り"]],
+        ["本人確認を行うことができる限り、代理の申請を認める。", ["限り"]],
+        ["本人確認ができる限り、代理人による申請を認める。", ["限り"]],
+        ["本人の同意を確認できる限りで、第三者への提供を認める。", ["限り"]],
+        ["本特例は、一回限りの措置とする。", ["限り"]],
+      ],
+      "exception",
+    );
+  });
+
+  it("does not take 「できる限り」 and its kind for an exception", () => {
+    expectExcerpts(
+      [
+        ["利用者はできる限り正確な情報を登録する。", []],
+        ["出来る限り早く報告する。", []],
+        ["利用者はできる限り、正確な情報を登録する。", []],
+        ["可能な限り早く報告する。", []],
+        ["限りなく早く報告する。", []],
+        ["募集人数には限りがある。", []],
+        ["数に限りのある商品は先着順とする。", []],
+        ["記載事項をできる限りはっきりと記入する。", []],
+      ],
+      "exception",
+    );
+  });
+});
+
+const ALLOWING_SENTENCES: [string, string[]][] = [
+  ["当社は料金を変更することができる。", ["ことができる"]],
+  ["当社は料金を変更できるものとする。", ["できるものとする"]],
+  ["社員は休暇を取得できる。", ["できる"]],
+  ["社員は申請してもよい。", ["てもよい"]],
+  ["社員は休憩時間中に外出してもよいです。", ["てもよいです"]],
+  ["当社は料金を変更することができるものとします。", ["ことができるものとします"]],
+  ["当社は料金を変更できるものとします。", ["できるものとします"]],
+  ["利用者は退会することができます。", ["ことができます"]],
+  ["社員は有給休暇を取得することができる（半日単位を含む）。", ["ことができる"]],
+  ["社員は有給休暇を取得することができる(年5日まで)。", ["ことができる"]],
+];
+
+const NOT_ALLOWING_SENTENCES: [string, string[]][] = [
+  ["利用者はできる限り正確な情報を登録する。", []],
+  ["できるだけ早く報告する。", []],
+  ["社員は休暇を取得できない。", []],
+  ["申請できる者は社員とする。", []],
+  ["申請できます者", []],
+  ["変更することができますので、ご確認ください。", []],
+  ["申請できる（本人確認済みの）者に限る。", []],
+  ["申請できる(本人確認済みの)者に限る。", []],
+  ["申請することができる者は社員とする。", []],
+  ["本人を確認することができる書類を提出する。", []],
+  ["記録を閲覧することができるようにする。", []],
+  ["本人確認ができる、写真付きの書類を出す。", []],
+  ["申請することができ、承認を受ける。", []],
+];
+
+describe("what allows something (permission)", () => {
+  it("asks about a sentence that ends in allowing something", () => {
+    expectExcerpts(ALLOWING_SENTENCES, "permission");
+  });
+
+  it("takes only a sentence that ends in it as a permission, on purpose", () => {
+    expectExcerpts(NOT_ALLOWING_SENTENCES, "permission");
+  });
+
+  it("asks about what a thing must allow too, on purpose (the question may not fit)", () => {
+    expectExcerpts(
+      [
+        ["領収書は、支払日及び金額が確認できるものとする。", ["できるものとする"]],
+        ["本人確認書類は、住所を確認することができるものとする。", ["ことができるものとする"]],
+      ],
+      "permission",
+    );
+  });
+
+  it("asks about every permission in a line, whichever comes first", () => {
+    expectExcerpts(
+      [
+        ["社員は休暇を取得できる。会社は申請を拒否することができる。", ["できる", "ことができる"]],
+        ["会社は申請を拒否することができる。社員は休暇を取得できる。", ["ことができる", "できる"]],
+        ["日帰りは申請を要しない。私用は報告しなくてよい。", ["要しない", "しなくてよい"]],
+        ["社員は欠勤の理由を述べなくてもよい。", ["なくてもよい"]],
+      ],
+      "permission",
+    );
+  });
+
+  it("asks when an allowing sentence holds, not whether it forbids", () => {
+    const [candidate] = candidatesOf("当社は料金を変更できるものとする。", "permission");
+    assert.equal(candidate.question, "「できるものとする」は、いつでもそうしてよいのですか？");
+    assert.deepEqual(candidate.options, ALLOWING_OPTIONS);
+    const [allowed] = candidatesOf("社員は申請してもよい。", "permission");
+    assert.deepEqual(allowed.options, ALLOWING_OPTIONS);
+  });
+
+  it("asks once, whether it forbids, about what need not be done", () => {
+    const candidates = candidatesOf("社員は申請しなくてもよい。", "permission");
+    assert.deepEqual(
+      candidates.map((candidate) => [candidate.excerpt, candidate.options]),
+      [["しなくてもよい", OPTIONAL_OPTIONS]],
+    );
+    const polite = candidatesOf("社員は外出しなくてもよいです。", "permission");
+    assert.deepEqual(
+      polite.map((candidate) => candidate.excerpt),
+      ["しなくてもよい"],
+    );
+  });
+});
+
+describe("what is left to someone's judgement (discretion)", () => {
+  it("asks when someone does what they may do", () => {
+    expectExcerpts(
+      [
+        ["当社は利用を停止することがある。", ["することがある"]],
+        ["会社は社員を退職させることがある。", ["させることがある"]],
+        ["当社は点検を行うことがある。", ["行うことがある"]],
+      ],
+      "discretion",
+    );
+    const [candidate] = candidatesOf("当社は利用を停止することがある。", "discretion");
+    assert.equal(candidate.question, "「することがある」は、どんなときにそうしますか？");
+    assert.deepEqual(candidate.options, [
+      "条件を書き足す",
+      "決めた条件はない（その時の判断に任せる）",
+    ]);
+  });
+
+  it("does not ask about a past or a mishap", () => {
+    expectExcerpts(
+      [
+        ["当社は利用を停止する。", []],
+        ["懲戒処分を受けたことがある者は申告する。", []],
+        ["通信環境により、接続が切れることがある。", []],
+        ["", []],
+      ],
+      "discretion",
+    );
+  });
+});
