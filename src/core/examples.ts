@@ -51,7 +51,11 @@ const assumptionOf = (literals: Literal[]): Assumption => ({
   literals,
 });
 
-const opposite = (literal: Literal): Literal => ({ ...literal, negated: !literal.negated });
+// Spelled out rather than spread: a literal read through getters has nothing for a spread to copy.
+const opposite = (literal: Literal): Literal => ({
+  predicate: literal.predicate,
+  negated: !literal.negated,
+});
 
 // Passes only when the situation can happen under the rules and every result is unavoidable in it.
 export const checkExample = (rules: Rule[], example: ExampleFormula): ExampleResult => {

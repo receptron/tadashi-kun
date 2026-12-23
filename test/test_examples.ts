@@ -9,6 +9,7 @@ import {
 } from "../src/core/examples.js";
 import type { Literal, Rule } from "../src/core/schema.js";
 import type { Assignment } from "../src/core/search.js";
+import { MAX_SEARCH_PREDICATES } from "../src/core/search.js";
 import { literalHolds, ruleHolds } from "../src/core/solve.js";
 import {
   createRandom,
@@ -141,9 +142,60 @@ const RANDOM_CASES = 400;
 const MAX_PREMISE = 3;
 const MAX_EXPECTED = 2;
 
+const satisfiesAll = (rules: Rule[], literals: Literal[], world: Assignment): boolean =>
+  rules.every((candidate) => ruleHolds(candidate, world)) &&
+  literals.every((literal) => literalHolds(literal, world));
+
+describe("checkExample evidence", () => {
+  it("gives every unforced result its own counterexample, and a witness of the situation", () => {
+    const rules = [rule("r1", [], "any", [lit("A"), lit("B")])];
+    const result = checkExample(rules, { premise: [], expected: [lit("A"), lit("B")] });
+    assert.equal(result.kind, "failed");
+    if (result.kind !== "failed") return;
+    assert.ok(satisfiesAll(rules, [], result.witness));
+    assert.deepEqual(
+      result.failures.map((failure) => failure.expected),
+      [lit("A"), lit("B")],
+    );
+    result.failures.forEach((failure) => {
+      assert.ok(satisfiesAll(rules, [], failure.counterexample));
+      assert.equal(literalHolds(failure.expected, failure.counterexample), false);
+    });
+  });
+
+  it("reads a literal by its predicate and sign alone", () => {
+    class Getter {
+      constructor(private readonly id: string) {}
+      get predicate(): string {
+        return this.id;
+      }
+      get negated(): boolean {
+        return false;
+      }
+    }
+    assert.equal(kindOf([], [lit("A")], [new Getter("A")]), "passed");
+  });
+
+  it("gives a witness of the situation when it passes", () => {
+    const premise = [lit("DayTrip"), lit("Applied", true)];
+    const result = checkExample(PAID_RULES, { premise, expected: [lit("Paid", true)] });
+    assert.equal(result.kind, "passed");
+    if (result.kind !== "passed") return;
+    assert.ok(satisfiesAll(PAID_RULES, premise, result.witness));
+  });
+
+  it("lets a search that is too large throw, never pass", () => {
+    const ids = Array.from({ length: MAX_SEARCH_PREDICATES }, (__, index) => `P${index}`);
+    const premise = ids.map((id) => lit(id));
+    assert.throws(() => checkExample([], { premise, expected: [lit("Extra")] }), /上限/);
+    const tooMany = [...premise, lit("Extra")];
+    assert.throws(() => checkExample([], { premise: tooMany, expected: [lit("P0")] }), /上限/);
+  });
+});
+
 describe("checkExample against every assignment", () => {
-  it("agrees with the truth table on random rules and examples", () => {
-    const seed = seedFromEnv();
+  const seed = seedFromEnv();
+  it(`agrees with the truth table on random rules and examples (seed ${seed})`, () => {
     const random = createRandom(seed);
     Array.from({ length: RANDOM_CASES }).forEach(() => {
       const formalization = randomFormalization(random);
