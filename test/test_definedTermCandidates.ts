@@ -177,6 +177,14 @@ describe("defined term candidates: what a body may hold", () => {
   it("does not take a body with a symbol, no words, or a quotation closed by another mark", () => {
     [
       "「甲」とは、誰を指すか★誤答例買主をいう。",
+      "画面に‘用語の説明。「管理者」とは、責任者をいう。’と表示する。",
+      "画面に‘当社（以下「甲」という。）’と表示する。",
+      "画面に〖用語の説明。「管理者」とは、責任者をいう。〗と表示する。",
+      "画面に«当社（以下「甲」という。）»と表示する。",
+      "株式会社山田（以下「\u200B」という。）",
+      "「\u200B」とは、正社員をいう。",
+      "「・」とは、正社員をいう。",
+      "「対象者」とは、社員（職員とは別に定める者）をいう。",
       "「甲」とは、誰を指すか🆖買主をいう。",
       "「職員」とは、をいう。",
       "「職員」とは、（　）をいう。",
@@ -203,6 +211,7 @@ describe("defined term candidates: where a definition may open", () => {
     assert.deepEqual(terms('画面に＂引用符"＂と表示する。「職員」とは、社員をいう。'), ["職員"]);
     assert.deepEqual(terms("「職員」とは、正社員・契約社員をいう。"), ["職員"]);
     assert.deepEqual(terms("「職員」とは，正社員をいう。"), ["職員"]);
+    assert.deepEqual(terms("画面に‘説明’と表示する。「職員」とは、社員をいう。"), ["職員"]);
     assert.deepEqual(terms("画面に【用語の説明】と表示する。「職員」とは、社員をいう。"), ["職員"]);
   });
 });
@@ -359,6 +368,17 @@ describe("defined term candidates across lines", () => {
 });
 
 describe("defined term candidates inside quotations across lines", () => {
+  it("does not start a sentence at an item that continues the line before", () => {
+    const text = [
+      "第1条 第三者とは、契約当事者である①「甲」及び",
+      "②「乙」とは、一切の利害関係を有しない者をいう。",
+      "③「職員」とは、社員をいう。",
+    ].join("\n");
+    assert.deepEqual(definitionQuestions(text), [
+      "「職員」は、決めた文に書いてある範囲では、ここで決めた意味で使いますか？",
+    ]);
+  });
+
   it("keeps a quotation open past a closer of another kind", () => {
     const text = [
       "第1条 画面に『閉じ角括弧「]」を入力する。",

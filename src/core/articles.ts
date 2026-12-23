@@ -26,8 +26,10 @@ export const splitArticleLines = (text: string): Article[] =>
     .filter((line) => line.length > 0)
     .map(byArticleNumber);
 
-// An article (第3条) or a numbered item begins a new unit; any other line may continue the one before.
-export const startsNumberedUnit = (article: Article): boolean => !LINE_LABEL.test(article.label);
+// An article (第3条) begins a new unit. A numbered item may still continue a sentence (…①「甲」及び /
+// ②「乙」とは…), so it is not one by its number alone.
+export const startsArticle = (article: Article): boolean =>
+  !LINE_LABEL.test(article.label) && !article.label.endsWith("行目）");
 
 // Item numbers repeat from section to section, so the line keeps the label unique.
 const withItemNumber = (article: Article): Article => {

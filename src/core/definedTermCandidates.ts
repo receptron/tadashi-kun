@@ -1,4 +1,4 @@
-import { startsNumberedUnit, type Article } from "./articles.js";
+import { startsArticle, type Article } from "./articles.js";
 import { PAIRED_OPENERS } from "./brackets.js";
 import type { Candidate } from "./detect.js";
 import {
@@ -100,8 +100,8 @@ const definitionEnd = (after: string): number | null => {
 
 const termAt = (text: string, match: RegExpExecArray): DefinedTerm | null => {
   const [quoted, term] = match;
-  // A blank template field （以下「（空白）」という。） names nothing.
-  if (term.trim().length === 0) return null;
+  // A term with no letter or digit (a blank or zero-width template field) names nothing.
+  if (!HAS_WORD.test(term)) return null;
   const before = text.slice(Math.max(0, match.index - LOOKBACK_LENGTH), match.index);
   const limit = match.index + MAX_DEFINITION_LENGTH;
   const after = text.slice(match.index + quoted.length, limit);
@@ -157,8 +157,8 @@ const readClauses = (text: string, before: QuoteState[], depth: number): ClauseS
     { depth, depthBefore: [], clauseOf: [], competing: [0] },
   );
 
-// A numbered article or item begins anew; any other line begins a sentence only after a line that ended
-// one (。) or a heading line that itself began one, so a wrapped line (…契約当事者（法人を / 含む。）…
+// An article begins anew; any other line, a numbered item included, begins a sentence only after a line
+// that ended one (。) or a heading line that itself began one, so a wrapped line (…契約当事者（法人を / 含む。）…
 // 「乙」とは) is not one, nor is a line after a wrapped parenthesis (「第三者」とは、 / （…現在） / 「乙」とは).
 type PreviousLine = { article: Article; context: DefinitionContext };
 
@@ -168,7 +168,7 @@ const lineContext = (
   quote: QuoteState,
   depth: number,
 ) => {
-  const numbered = startsNumberedUnit(article);
+  const numbered = startsArticle(article);
   const lineDepth = numbered ? 0 : depth;
   const afterSentence =
     previous === undefined ||

@@ -8,6 +8,16 @@ const CLOSER_OF = new Map(
     .filter(([opener]) => isQuoteMark(opener)),
 );
 const CLOSE_QUOTES = new Set(CLOSER_OF.values());
+// Any other opening punctuation (‘ « 〖 …) is a quotation too, closed by any closing punctuation; an
+// apostrophe (’) outside every quotation then counts as a stray close, which only ever skips text.
+const OTHER_OPEN = /^[\p{Ps}\p{Pi}]$/u;
+const OTHER_CLOSE = /^[\p{Pe}\p{Pf}]$/u;
+const ANY_CLOSER = "";
+const closerOf = (unit: string): string | undefined =>
+  CLOSER_OF.get(unit) ?? (OTHER_OPEN.test(unit) && isQuoteMark(unit) ? ANY_CLOSER : undefined);
+const isOtherClose = (unit: string): boolean => OTHER_CLOSE.test(unit) && isQuoteMark(unit);
+const closes = (awaited: Awaited, unit: string): boolean =>
+  unit === awaited.closer || (awaited.closer === ANY_CLOSER && isOtherClose(unit));
 const STRAIGHT_QUOTES = new Set(['"', "＂"]);
 
 // The closers still awaited, innermost first. Shared, never mutated, so a step costs the same however
@@ -23,9 +33,9 @@ export const NO_QUOTE: QuoteState = { awaited: null, straight: null };
 // plain text too (『閉じ角括弧「]」を入力する』 stays open after the ]).
 const stepQuote = (state: QuoteState, unit: string): QuoteState => {
   if (state.straight !== null) return unit === state.straight ? NO_QUOTE : state;
-  const closer = CLOSER_OF.get(unit);
+  const closer = closerOf(unit);
   if (closer !== undefined) return { ...state, awaited: { closer, outer: state.awaited } };
-  if (state.awaited !== null && unit === state.awaited.closer) {
+  if (state.awaited !== null && closes(state.awaited, unit)) {
     return { ...state, awaited: state.awaited.outer };
   }
   return STRAIGHT_QUOTES.has(unit) && state.awaited === null ? { ...state, straight: unit } : state;
@@ -37,7 +47,7 @@ export const isInsideQuote = (state: QuoteState): boolean =>
 // A closing mark met outside every quotation closes one opened before the text began: an article line
 // that starts midway through quoted text (…証明書」と表示する).
 export const isStrayClose = (unit: string, stateBefore: QuoteState): boolean =>
-  CLOSE_QUOTES.has(unit) && !isInsideQuote(stateBefore);
+  (CLOSE_QUOTES.has(unit) || isOtherClose(unit)) && !isInsideQuote(stateBefore);
 
 // The state before each UTF-16 unit of the text, in one pass, and the state after its last unit.
 export type QuoteStates = { before: QuoteState[]; end: QuoteState };
