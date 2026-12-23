@@ -79,6 +79,12 @@ describe("defined term candidates: definitions", () => {
     );
   });
 
+  it("closes an unfinished とは、 at the end of its sentence", () => {
+    assert.deepEqual(excerpts("「申請」とは、何を指すか。次の条で「届出」とは、書面をいう。"), [
+      "「届出」とは、書面をいう",
+    ]);
+  });
+
   it("ends a definition at をいい before the next one", () => {
     assert.deepEqual(
       excerpts("「本店」とは、東京の事務所をいい、「支店」とは、大阪の事務所をいう。"),
