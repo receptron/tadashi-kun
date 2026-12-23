@@ -6,7 +6,7 @@ import { unformalizedArticles } from "../core/coverage.js";
 import { detectCandidatesByArticle, type Candidate, type Tokenize } from "../core/detect.js";
 import { canContinue, isUnfinished, UNFINISHED_MESSAGE } from "../core/plan.js";
 import { DOCUMENT_KIND_NAMES, guessDocumentKind, type DocumentKind } from "../core/documentKind.js";
-import { describeAnalysis, describeFormalization } from "../core/explain.js";
+import { describeAnalysis, describeFormalization, describeLimitations } from "../core/explain.js";
 import { generateLean, type LeanSkip } from "../core/lean.js";
 import { judgeLeanRun, type LeanRun, type LeanVerdict } from "../core/leanOutput.js";
 import { LEAN_RUNNING_MESSAGE, resultSummary, type LeanOutcome } from "../core/resultSummary.js";
@@ -553,6 +553,7 @@ const printResult = (
   resultSummary(formalization, analysis, lean).forEach((line) => io.print(line));
   io.print("");
   describeAnalysis(formalization, analysis).forEach((line) => io.print(line));
+  describeLimitations(formalization).forEach((line) => io.print(line));
 };
 
 // A Lean run that throws still leaves a finished analysis worth showing before the error.
