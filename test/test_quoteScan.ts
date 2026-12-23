@@ -24,6 +24,8 @@ describe("quote scan", () => {
       "［申請］",
       "〔申請〕",
       "[申請]",
+      "{申請}",
+      "｛申請｝",
       '"申請"',
       "＂申請＂",
       "「『申請』」",
@@ -40,12 +42,16 @@ describe("quote scan", () => {
       "［申請",
       "〔申請",
       "[申請",
+      "{申請",
+      "｛申請",
       "＂申請",
       '"申請',
       "「『申請』",
     ].forEach((text) => assert.equal(insideAfter(text), true, text));
   });
+});
 
+describe("quote scan inside a quotation", () => {
   it("reads the other kind of quotation mark inside a quotation as plain text", () => {
     assert.equal(insideAfter('入力欄に「"」を入力する。'), false);
     assert.equal(insideAfter('画面に"「"と表示する。'), false);

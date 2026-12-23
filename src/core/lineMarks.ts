@@ -1,4 +1,5 @@
 import type { Article } from "./articles.js";
+import { PAIRED_CLOSERS, PAIRED_OPENERS } from "./brackets.js";
 import { shortDigest } from "./sourceChange.js";
 import type { LineMark } from "./state.js";
 
@@ -6,10 +7,7 @@ import type { LineMark } from "./state.js";
 // purpose: some safe edits are refused rather than one definition missed.
 const DEFINING_WORD = /とは|いう|いいます|以下|同じ|定義|称する|指す/;
 const CLOSER_OF = new Map(
-  [..."（(「『【［[〔｛{〈《“｢〝"].map((opener, index) => [
-    opener,
-    [..."）)」』】］]〕｝}〉》”｣〟"][index],
-  ]),
+  [...PAIRED_OPENERS].map((opener, index) => [opener, [...PAIRED_CLOSERS][index]]),
 );
 // 「1）」 after a space, a mark or the start of the text numbers a list item and closes nothing.
 const LIST_MARK_BEFORE = /(?:^|[\s\u3000、。，,：:；;「『])[0-9０-９]{1,2}$/;

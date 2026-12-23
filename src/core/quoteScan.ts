@@ -1,5 +1,9 @@
-const OPEN_QUOTES = new Set(["「", "『", "“", "｢", "〝", "《", "〈", "【", "［", "〔", "["]);
-const CLOSE_QUOTES = new Set(["」", "』", "”", "｣", "〟", "》", "〉", "】", "］", "〕", "]"]);
+import { PAIRED_CLOSERS, PAIRED_OPENERS, PARENTHESES } from "./brackets.js";
+
+// Every paired bracket but a parenthesis encloses text shown or cited (画面に【…】と表示する).
+const isQuoteMark = (unit: string): boolean => !PARENTHESES.includes(unit);
+const OPEN_QUOTES = new Set([...PAIRED_OPENERS].filter(isQuoteMark));
+const CLOSE_QUOTES = new Set([...PAIRED_CLOSERS].filter(isQuoteMark));
 const STRAIGHT_QUOTES = new Set(['"', "＂"]);
 
 export type QuoteState = { depth: number; straight: boolean };

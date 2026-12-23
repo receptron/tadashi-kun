@@ -41,7 +41,7 @@ const DEFINITION_END = /^をいう。/;
 // 又は is the one は a definition body may hold.
 const CONJUNCTION_OR_HEAD = "又";
 const OWN_START = "とは";
-const BODY_COMMAS = new Set(["、", "，"]);
+const BODY_COMMAS = new Set(["、", "，", ",", "､"]);
 const ENDING_LENGTH = 3;
 const MAX_SCOPE_LENGTH = 20;
 const SCOPE_BEFORE_TERM = new RegExp(
