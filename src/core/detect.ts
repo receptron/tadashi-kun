@@ -1,6 +1,11 @@
 import type { Article } from "./articles.js";
 import { splitSentences } from "./articles.js";
 import { PARTY } from "./documentKind.js";
+import {
+  definedTermCandidates,
+  definitionContextsAtLineStarts,
+  type DefinitionContext,
+} from "./definedTermCandidates.js";
 
 export type Token = {
   surface: string;
@@ -450,11 +455,17 @@ const sentencesCandidates = (
   ];
 };
 
-const articleCandidates = (article: Article, tokenize: Tokenize, actors: string[]): Candidate[] => {
+const articleCandidates = (
+  article: Article,
+  tokenize: Tokenize,
+  actors: string[],
+  definitionContext: DefinitionContext,
+): Candidate[] => {
   const sentences = tokenizeSentences(article.text, tokenize);
   return distinguishRepeats([
     ...sentencesCandidates(article, sentences, tokenize, actors),
     ...openListCandidates(article, sentences),
+    ...definedTermCandidates(article, definitionContext),
     ...textCandidates(article),
   ]);
 };
@@ -479,9 +490,10 @@ export const detectCandidatesByArticle = (
 ): Candidate[][] => {
   const actors = actorOptions(articles.map((article) => article.text).join("\n"));
   const notes = sameLabelNotes(articles);
+  const contexts = definitionContextsAtLineStarts(articles);
   return articles.map((article, index) => {
     const note = notes[index];
-    return articleCandidates(article, tokenize, actors).map((candidate) => ({
+    return articleCandidates(article, tokenize, actors, contexts[index]).map((candidate) => ({
       ...candidate,
       question: `${note}${candidate.question}`,
     }));

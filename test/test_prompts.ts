@@ -25,6 +25,19 @@ describe("buildRefinePrompt", () => {
     assert.match(system, /許可は許可のまま読んでください/);
   });
 
+  it("asks about how far connectors reach and about defined terms only when the logic changes", () => {
+    const { system } = buildRefinePrompt(contract, []);
+    assert.match(
+      system,
+      /「若しくは」がどこまでを結ぶかの候補は、区切り方で条件の組み合わせ（全部か、少なくとも一つか）/,
+    );
+    assert.match(system, /区切り方を変えても論理が同じなら捨てて/);
+    assert.match(
+      system,
+      /定義した言葉の候補は、決めた範囲の条文（同じ条文も含む）で、同じ言葉や似た言葉が同じものを指すかどうかで論理が変わるときだけ/,
+    );
+  });
+
   it("tells the model in the schema which option comes first", () => {
     const options = questionSchema.shape.options.description ?? "";
     assert.match(options, /文面から読みが決まる場合、一つ目は書いてあるとおりに読む答え/);
