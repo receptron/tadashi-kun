@@ -18,87 +18,139 @@ const candidatesOf = (text: string, kind: string) =>
 const excerptsOf = (text: string, kind: string): string[] =>
   candidatesOf(text, kind).map((candidate) => candidate.excerpt);
 
+const ALLOWING_OPTIONS = ["いつでもしてよい（条件はない）", "してよい条件を書き足す"];
+const OPTIONAL_OPTIONS = ["手続きや行為そのものがなく、誰もしない", "してもしなくてもよい"];
+
+const expectExcerpts = (cases: [string, string[]][], kind: string): void => {
+  cases.forEach(([text, excerpts]) => {
+    assert.deepEqual(excerptsOf(text, kind), excerpts, text);
+  });
+};
+
 describe("what sets something aside (exception)", () => {
   it("asks about the written exceptions", () => {
-    assert.deepEqual(excerptsOf("社長が認めた場合は、この限りでない。", "exception"), [
-      "この限りでない",
-    ]);
-    assert.deepEqual(excerptsOf("前項の場合は、その限りではない。", "exception"), [
-      "その限りではない",
-    ]);
-    assert.deepEqual(excerptsOf("承認した場合は、この限りにあらず。", "exception"), [
-      "この限りにあらず",
-    ]);
-    assert.deepEqual(excerptsOf("緊急の場合に限り、事後申請を認める。", "exception"), ["に限り"]);
-    assert.deepEqual(excerptsOf("支障のない限りにおいて、兼業を認める。", "exception"), [
-      "ない限り",
-    ]);
-    assert.deepEqual(excerptsOf("日帰りを除き、申請する。", "exception"), ["除き"]);
-    assert.deepEqual(excerptsOf("申請する。ただし、日帰りは申請しない。", "exception"), ["ただし"]);
+    expectExcerpts(
+      [
+        ["社長が認めた場合は、この限りでない。", ["この限りでない"]],
+        ["前項の場合は、その限りではない。", ["その限りではない"]],
+        ["承認した場合は、この限りにあらず。", ["この限りにあらず"]],
+        ["日帰りを除き、申請する。", ["除き"]],
+        ["申請する。ただし、日帰りは申請しない。", ["ただし"]],
+      ],
+      "exception",
+    );
   });
 
-  it("does not take 「できる限り」 or 「限りなく」 for an exception", () => {
-    assert.deepEqual(excerptsOf("利用者はできる限り正確な情報を登録する。", "exception"), []);
-    assert.deepEqual(excerptsOf("限りなく早く報告する。", "exception"), []);
-    assert.deepEqual(excerptsOf("可能な限り早く報告する。", "exception"), []);
+  it("takes every other 限り as limiting the rule, on purpose", () => {
+    expectExcerpts(
+      [
+        ["緊急の場合に限り、事後申請を認める。", ["限り"]],
+        ["支障のない限りにおいて、兼業を認める。", ["限り"]],
+        ["法令が認める限りにおいて、第三者に提供する。", ["限り"]],
+        ["本契約が有効である限り、利用できる。", ["限り"]],
+      ],
+      "exception",
+    );
+  });
+
+  it("does not take 「できる限り」 and its kind for an exception", () => {
+    expectExcerpts(
+      [
+        ["利用者はできる限り正確な情報を登録する。", []],
+        ["出来る限り早く報告する。", []],
+        ["可能な限り早く報告する。", []],
+        ["限りなく早く報告する。", []],
+      ],
+      "exception",
+    );
   });
 });
 
 describe("what allows something (permission)", () => {
-  it("asks about 「できる」 however the sentence ends it", () => {
-    assert.deepEqual(excerptsOf("当社は料金を変更することができる。", "permission"), [
-      "ことができる",
-    ]);
-    assert.deepEqual(excerptsOf("当社は料金を変更できるものとする。", "permission"), [
-      "できるものとする",
-    ]);
-    assert.deepEqual(excerptsOf("社員は休暇を取得できる。", "permission"), ["できる"]);
+  it("asks about a sentence that ends in allowing something", () => {
+    expectExcerpts(
+      [
+        ["当社は料金を変更することができる。", ["ことができる"]],
+        ["当社は料金を変更できるものとする。", ["できるものとする"]],
+        ["社員は休暇を取得できる。", ["できる"]],
+        ["社員は申請してもよい。", ["てもよい"]],
+      ],
+      "permission",
+    );
   });
 
-  it("does not take 「できる限り」「できるだけ」「できない」 for a permission", () => {
-    assert.deepEqual(excerptsOf("利用者はできる限り正確な情報を登録する。", "permission"), []);
-    assert.deepEqual(excerptsOf("できるだけ早く報告する。", "permission"), []);
-    assert.deepEqual(excerptsOf("社員は休暇を取得できない。", "permission"), []);
-    assert.deepEqual(excerptsOf("申請できる者は社員とする。", "permission"), []);
-    assert.deepEqual(excerptsOf("本人確認ができる、写真付きの書類を出す。", "permission"), []);
+  it("takes only a sentence that ends in it as a permission, on purpose", () => {
+    expectExcerpts(
+      [
+        ["利用者はできる限り正確な情報を登録する。", []],
+        ["できるだけ早く報告する。", []],
+        ["社員は休暇を取得できない。", []],
+        ["申請できる者は社員とする。", []],
+        ["申請することができる者は社員とする。", []],
+        ["本人を確認することができる書類を提出する。", []],
+        ["記録を閲覧することができるようにする。", []],
+        ["本人確認ができる、写真付きの書類を出す。", []],
+        ["申請することができ、承認を受ける。", []],
+      ],
+      "permission",
+    );
   });
 
   it("asks about every permission in a line, whichever comes first", () => {
-    const both = "社員は休暇を取得できる。会社は申請を拒否することができる。";
-    assert.deepEqual(excerptsOf(both, "permission"), ["できる", "ことができる"]);
-    const reversed = "会社は申請を拒否することができる。社員は休暇を取得できる。";
-    assert.deepEqual(excerptsOf(reversed, "permission"), ["ことができる", "できる"]);
+    expectExcerpts(
+      [
+        ["社員は休暇を取得できる。会社は申請を拒否することができる。", ["できる", "ことができる"]],
+        ["会社は申請を拒否することができる。社員は休暇を取得できる。", ["ことができる", "できる"]],
+        ["日帰りは申請を要しない。私用は報告しなくてよい。", ["要しない", "しなくてよい"]],
+      ],
+      "permission",
+    );
   });
 
-  it("asks when a permission holds, not whether it forbids", () => {
+  it("asks when an allowing sentence holds, not whether it forbids", () => {
     const [candidate] = candidatesOf("当社は料金を変更できるものとする。", "permission");
     assert.equal(candidate.question, "「できるものとする」は、いつでもそうしてよいのですか？");
-    assert.deepEqual(candidate.options, [
-      "いつでもしてよい（条件はない）",
-      "してよい条件を書き足す",
-    ]);
-    const [optional] = candidatesOf("日帰りの出張は、申請を要しない。", "permission");
-    assert.deepEqual(optional.options, [
-      "手続きや行為そのものがなく、誰もしない",
-      "してもしなくてもよい",
-    ]);
+    assert.deepEqual(candidate.options, ALLOWING_OPTIONS);
+    const [allowed] = candidatesOf("社員は申請してもよい。", "permission");
+    assert.deepEqual(allowed.options, ALLOWING_OPTIONS);
+  });
+
+  it("asks once, whether it forbids, about what need not be done", () => {
+    const candidates = candidatesOf("社員は申請しなくてもよい。", "permission");
+    assert.deepEqual(
+      candidates.map((candidate) => [candidate.excerpt, candidate.options]),
+      [["しなくてもよい", OPTIONAL_OPTIONS]],
+    );
   });
 });
 
 describe("what is left to someone's judgement (discretion)", () => {
-  it("asks when 「ことがある」 happens", () => {
-    assert.deepEqual(excerptsOf("当社は利用を停止することがある。", "discretion"), [
-      "することがある",
-    ]);
-    assert.deepEqual(excerptsOf("会社は社員を懲戒することがある。", "discretion"), [
-      "することがある",
+  it("asks when someone does what they may do", () => {
+    expectExcerpts(
+      [
+        ["当社は利用を停止することがある。", ["することがある"]],
+        ["会社は社員を退職させることがある。", ["させることがある"]],
+        ["当社は点検を行うことがある。", ["行うことがある"]],
+      ],
+      "discretion",
+    );
+    const [candidate] = candidatesOf("当社は利用を停止することがある。", "discretion");
+    assert.equal(candidate.question, "「することがある」は、どんなときにそうしますか？");
+    assert.deepEqual(candidate.options, [
+      "条件を書き足す",
+      "決めた条件はない（その時の判断に任せる）",
     ]);
   });
 
-  it("does not ask when nothing is left to judgement", () => {
-    assert.deepEqual(excerptsOf("当社は利用を停止する。", "discretion"), []);
-    assert.deepEqual(excerptsOf("懲戒処分を受けたことがある者は申告する。", "discretion"), []);
-    assert.deepEqual(excerptsOf("通信環境により、接続が切れることがある。", "discretion"), []);
-    assert.deepEqual(excerptsOf("", "discretion"), []);
+  it("does not ask about a past or a mishap", () => {
+    expectExcerpts(
+      [
+        ["当社は利用を停止する。", []],
+        ["懲戒処分を受けたことがある者は申告する。", []],
+        ["通信環境により、接続が切れることがある。", []],
+        ["", []],
+      ],
+      "discretion",
+    );
   });
 });

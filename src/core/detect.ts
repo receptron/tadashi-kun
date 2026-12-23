@@ -91,16 +91,17 @@ const TEXT_PATTERNS: TextPattern[] = [
   },
   {
     kind: "permission",
-    // A sentence-final できる allows something; 「できる限り」「できる者」「できる、書類」 do not.
-    pattern: /てもよい|ことができる|できる(?:ものとする)?(?=。|$)/g,
+    // Only a sentence that ends in it allows something: 「できる者」「できる書類」「できる限り」 do not.
+    pattern: /(?:(?<!なく)てもよい|ことができる|できる)(?:ものとする)?(?=。|$)/g,
     question: (match) => `「${match}」は、いつでもそうしてよいのですか？`,
     options: ["いつでもしてよい（条件はない）", "してよい条件を書き足す"],
     reason: "してよいときの条件が書かれていない",
   },
   {
     kind: "exception",
-    // 限り alone is also 「できる限り」「可能な限り」「限りなく」, which set nothing aside.
-    pattern: /除き|除く|(?:この|その)限り(?:で(?:は)?ない|にあらず)?|(?:に|ない)限り|ただし|但し/,
+    // Every 限り limits a rule except the few that mean "as far as possible".
+    pattern:
+      /除き|除く|(?:この|その)限り(?:で(?:は)?ない|にあらず)?|(?<!できる|出来る|可能な|能う)限り(?!なく)|ただし|但し/,
     question: (match) => `「${match}」で外す範囲は、この条文だけですか？ほかの条文にも及びますか？`,
     options: ["この条文だけ", "ほかの条文にも及ぶ"],
     reason: "例外がどの条文まで及ぶかが書かれていない",
