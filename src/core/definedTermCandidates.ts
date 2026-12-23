@@ -23,24 +23,24 @@ const ALIAS_END = /^という[。]?[）)]/;
 const ALIAS_BETWEEN =
   /^[、，\s]*(?:[^、，\s][^、，]*?において(?:は)?[、，\s]*)?(?:単に[、，\s]*)?$/;
 // Only these shapes are asked; anything else is left alone, so some real definitions are missed on purpose.
-// - A definition opens its clause: the term stands where a sentence begins (the start of a line that
-//   begins one, or right after a 。 or をいい、 outside parentheses and quotations), with at most a scope
-//   phrase before it (この規程において「職員」とは、). So 「甲」及び「乙」とは and 第三者（「乙」とは… are not.
-// - It opens with とは and a comma, and its clause (up to the next such 。 or をいい、) holds no other
-//   とは outside quotations, comma or not, because which とは an ending closes is not readable from
-//   characters. A comparison (とは異なり, とは別に) is not counted.
-// - It ends at をいう。, or at をいい、 going straight on to the next term 「…」. をいう、 is not an
-//   ending (「職員」とは、役員をいう、という解釈は採らない), nor is をいう cut off by the end of a line.
+// - A definition opens its sentence: the term stands where a sentence begins (the start of a line that
+//   begins one, or right after a 。 outside parentheses and quotations), with at most a scope phrase
+//   before it (この規程において「職員」とは、). So 「甲」及び「乙」とは and 第三者（「乙」とは… are not.
+// - It opens with とは and a comma, and its sentence holds no other とは outside quotations, comma or
+//   not, because which とは an ending closes is not readable from characters. A comparison (とは異なり,
+//   とは別に) is not counted. Two definitions chained in one sentence (…をいい、「支店」とは…) are not read.
+// - Its body names no other topic (本条において「直接取引」は、…をいう defines 直接取引, not the term), so a
+//   は right after a kanji, katakana or closing quotation stops it.
+// - It ends at をいう。; をいう、 and をいい、 are not endings (「職員」とは、役員をいう、という解釈は採らない),
+//   nor is をいう cut off by the end of a line.
 const DEFINITION_START = /^とは[、，]/;
 const COMPARISON = /^とは(?:異な|別に)/;
-const DEFINITION_ENDS = [/^をいう。/, /^をいい[、，]「/];
-const CHAIN_CUT = /^をいい[、，]/;
+const DEFINITION_END = /^をいう。/;
+const TOPIC_BEFORE = /[\u4E00-\u9FFF\u30A0-\u30FF」』]/;
 const ENDING_LENGTH = 3;
 const ENDING_LOOKAHEAD = 5;
 const SCOPE_BEFORE_TERM =
   /(?:(?:この|本)[^、。「」（）()]{0,20}において(?:は)?[、，]?)?[\s\u3000]*$/;
-const CLAUSE_CUT_LENGTH = 4;
-const CLAUSE_CUT_BEFORE = /(?:。|をいい[、，])$/;
 // A line that is only a bracketed heading, such as （定義）, ends no sentence and continues none.
 const HEADING = /^[（(【［[][^）)】］\]]*[）)】］\]]$/;
 const OPEN_PARENTHESES = new Set(["（", "("]);
@@ -54,13 +54,13 @@ const isAlias = (before: string, after: string): boolean => {
 };
 
 const isEndingAt = (text: string, at: number): boolean =>
-  DEFINITION_ENDS.some((ending) => ending.test(text.slice(at, at + ENDING_LOOKAHEAD)));
+  DEFINITION_END.test(text.slice(at, at + ENDING_LENGTH + 1));
+
+const isTopicAt = (text: string, at: number): boolean =>
+  text[at] === "は" && at > 0 && TOPIC_BEFORE.test(text[at - 1]);
 
 const isCompetingAt = (text: string, at: number): boolean =>
   text.startsWith("とは", at) && !COMPARISON.test(text.slice(at, at + ENDING_LOOKAHEAD));
-
-const isClauseCutAt = (text: string, at: number, depth: number): boolean =>
-  depth === 0 && (text[at] === "。" || CHAIN_CUT.test(text.slice(at, at + ENDING_LOOKAHEAD)));
 
 // Where 「…」とは…をいう ends, skipping をいう and 。 inside a parenthesis such as 社員（役員を除く。）
 // or inside a quotation (『「届出」とは、…をいう。』にいう). The scan stops at the first ending or 。
@@ -73,7 +73,7 @@ const definitionEnd = (after: string): number | null => {
     if (isInsideQuote(before[at])) return false;
     const ending = scan.depth === 0 && isEndingAt(after, at);
     if (ending) scan.end = at + ENDING_LENGTH;
-    if (scan.depth === 0 && (ending || unit === "。")) return true;
+    if (scan.depth === 0 && (ending || unit === "。" || isTopicAt(after, at))) return true;
     // A parenthesis that opened before the term closes here: the definition did not end inside it.
     if (scan.depth === 0 && CLOSE_PARENTHESES.has(unit)) return true;
     scan.depth += OPEN_PARENTHESES.has(unit) ? 1 : CLOSE_PARENTHESES.has(unit) ? -1 : 0;
@@ -130,7 +130,7 @@ const readClauses = (text: string, before: QuoteState[], depth: number): ClauseS
       scan.depthBefore.push(scan.depth);
       if (isInsideQuote(before[at])) return scan;
       if (isCompetingAt(text, at)) scan.competing[current] += 1;
-      const cuts = isClauseCutAt(text, at, scan.depth);
+      const cuts = scan.depth === 0 && unit === "。";
       const step = OPEN_PARENTHESES.has(unit) ? 1 : CLOSE_PARENTHESES.has(unit) ? -1 : 0;
       scan.depth = Math.max(0, scan.depth + step);
       if (cuts) scan.competing.push(0);
@@ -181,9 +181,7 @@ const readArticle = (text: string, start: DefinitionContext) => {
     .reduce((last, unit, at) => (isStrayClose(unit, before[at]) ? at : last), -1);
   const { depthBefore, clauseOf, competing } = readClauses(text, before, start.depth);
   const isCutAt = (at: number) =>
-    !isInsideQuote(before[at]) &&
-    depthBefore[at] === 0 &&
-    CLAUSE_CUT_BEFORE.test(text.slice(Math.max(0, at - CLAUSE_CUT_LENGTH + 1), at + 1));
+    !isInsideQuote(before[at]) && depthBefore[at] === 0 && text[at] === "。";
   const opensClause = (index: number): boolean => {
     const window = text.slice(Math.max(0, index - LOOKBACK_LENGTH), index);
     const prefixEnd = index - (SCOPE_BEFORE_TERM.exec(window)?.[0].length ?? 0);

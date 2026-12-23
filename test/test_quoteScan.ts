@@ -19,13 +19,22 @@ describe("quote scan", () => {
       "｢申請｣",
       "〝申請〟",
       "《申請》",
+      "〈申請〉",
       '"申請"',
       "＂申請＂",
       "「『申請』」",
     ].forEach((text) => assert.equal(insideAfter(text), false, text));
-    ["「申請", "『申請", "“申請", "｢申請", "〝申請", "《申請", '"申請', "「『申請』"].forEach(
-      (text) => assert.equal(insideAfter(text), true, text),
-    );
+    [
+      "「申請",
+      "『申請",
+      "“申請",
+      "｢申請",
+      "〝申請",
+      "《申請",
+      "〈申請",
+      '"申請',
+      "「『申請』",
+    ].forEach((text) => assert.equal(insideAfter(text), true, text));
   });
 
   it("reads the other kind of quotation mark inside a quotation as plain text", () => {
