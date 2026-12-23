@@ -97,6 +97,7 @@ describe("defined term candidates: definitions", () => {
       "対象者",
     ]);
     assert.deepEqual(terms("「職員」とは、役員をいうものではない。"), []);
+    assert.deepEqual(terms("「職員」とは、社員をいいかえた言葉である。"), []);
     [
       "「申請」とは何か。次の条で定めるものをいう。",
       "「申請」の欄に記入する。",
