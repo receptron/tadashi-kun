@@ -32,7 +32,8 @@ const ALIAS_BETWEEN =
 //   (…をいい、「支店」とは…): neither is read.
 // - Its body holds no は outside parentheses and quotations except in 又は: a second topic (本条において
 //   APIは…をいう, …"直接取引"は…, …というときは…) means the ending defines that, not the term. Bodies with
-//   another は (ことは, には) are missed too.
+//   another は (ことは, には) are missed too. Nor does it hold a comma outside parentheses: a second clause
+//   (…ものとし、本条で「直接取引」という場合、…をいう) may be what the ending defines.
 // - It ends at をいう。; をいう、 and をいい、 are not endings (「職員」とは、役員をいう、という解釈は採らない),
 //   nor is をいう cut off by the end of a line.
 const DEFINITION_START = /^とは[、，]/;
@@ -40,6 +41,7 @@ const DEFINITION_END = /^をいう。/;
 // 又は is the one は a definition body may hold.
 const CONJUNCTION_OR_HEAD = "又";
 const OWN_START = "とは";
+const BODY_COMMAS = new Set(["、", "，"]);
 const ENDING_LENGTH = 3;
 const MAX_SCOPE_LENGTH = 20;
 const SCOPE_BEFORE_TERM = new RegExp(
@@ -77,7 +79,8 @@ const definitionEnd = (after: string): number | null => {
     const ending = scan.depth === 0 && isEndingAt(after, at);
     if (ending) scan.end = at + ENDING_LENGTH;
     const topic = at >= OWN_START.length && isTopicAt(after, at);
-    if (scan.depth === 0 && (ending || unit === "。" || topic)) return true;
+    const clause = at > OWN_START.length && BODY_COMMAS.has(unit);
+    if (scan.depth === 0 && (ending || unit === "。" || topic || clause)) return true;
     // A parenthesis that opened before the term closes here: the definition did not end inside it.
     if (scan.depth === 0 && CLOSE_PARENTHESES.has(unit)) return true;
     scan.depth += OPEN_PARENTHESES.has(unit) ? 1 : CLOSE_PARENTHESES.has(unit) ? -1 : 0;
