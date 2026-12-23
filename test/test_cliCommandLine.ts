@@ -23,9 +23,10 @@ describe("a command line the CLI cannot run", () => {
     });
   });
 
-  it("shows the usage for --help whatever else is on the line", () => {
+  it("shows the usage for --help even with a wrong command or extra files", () => {
     const result = runCli("chek", "a.txt", "b.txt", "--help");
     assert.equal(result.status, 0);
     assert.match(result.stdout, /^使い方: tadashi-kun/);
+    assert.equal(result.stderr, "");
   });
 });

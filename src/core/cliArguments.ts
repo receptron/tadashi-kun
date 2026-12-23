@@ -20,7 +20,7 @@ const missingValue = (option: string): string => {
 };
 
 // An unknown option is quoted whole ('--yes,' or '--llm api'), so it is taken up to the closing quote.
-const UNKNOWN_OPTION_IN_MESSAGE = /^Unknown option '(.*)'\. /;
+const UNKNOWN_OPTION_IN_MESSAGE = /^Unknown option '(.*)'\. /s;
 
 const optionNamed = (message: string): string =>
   (UNKNOWN_OPTION_IN_MESSAGE.exec(message) ?? OPTION_IN_MESSAGE.exec(message))?.[1] ?? "";

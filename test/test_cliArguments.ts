@@ -38,6 +38,11 @@ describe("argumentErrorMessage", () => {
       firstLine(argumentErrorMessage(parseError(["--llm api"]))),
       "知らないオプションです: --llm api",
     );
+    assert.ok(
+      (argumentErrorMessage(parseError(["--yes,\r"])) ?? "").startsWith(
+        "知らないオプションです: --yes,\r",
+      ),
+    );
   });
 
   it("asks for the value an option needs, with an example that fits it", () => {
