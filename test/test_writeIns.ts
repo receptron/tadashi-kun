@@ -10,6 +10,38 @@ const answer = (articles: string[], question: string, text: string): Answer => (
   answer: text,
 });
 
+// Every option in src/ that chooses to add text (grep 書き足す there when adding one).
+const BUILT_IN_WRITE_IN_OPTIONS = [
+  "いいえ、指すものか使う範囲が違う（どう違うかを書き足す）",
+  "してよい条件を書き足す",
+  "期限を書き足す（例: 3営業日以内）",
+  "挙げたもの以外も入る（何が入るかを書き足す）",
+  "条件を書き足す",
+  "数を書き足す",
+  "例外を条文に書き足す",
+];
+
+// Answers that do not choose to add text, and free text going on after 書き足す, left out on purpose
+// because yes or no cannot be told from the words.
+const NOT_WRITE_INS = [
+  "期限は決めない（目安でよい）",
+  "書き足す必要はない",
+  "期限を書き足すつもりはない",
+  "書き足す必要はありません",
+  "書き足すのは不要",
+  "期限を書き足す必要なし",
+  "期限を書き足すしかない",
+  "期限を書き足す必要がある",
+  "期限を書き足す 必要はない",
+  "期限を書き足す、という対応は不要です",
+  "期限を書き足す、例外は書き足さない",
+  "期限を書き足すことにする",
+  "期限の明記（期限を書き足す）は不要です",
+  "期限を書き足す（例: 3営業日以内）必要はありません",
+  "期限を書き足す。例外を書き足す必要はない",
+  "",
+];
+
 describe("writeInLines", () => {
   it("lists every answer that chose to add something in the saved order, with its lines and question", () => {
     const lines = writeInLines([
@@ -38,33 +70,30 @@ describe("writeInLines", () => {
       "数を書き足す",
       "挙げたもの以外も入る（何が入るかを書き足す）",
       "いいえ、指すものか使う範囲が違う（どう違うかを書き足す）",
-      "期限を書き足す。例外を書き足す必要はない",
       "例外を書き足す必要はない。期限を書き足す",
       "書き足します",
+      " 数を書き足す。 ",
     ].forEach((text) => {
       assert.equal(writeInLines([answer(["第1条"], "？", text)]).length, 3, text);
     });
   });
 
+  it("lists every option tadashi-kun itself offers for adding text", () => {
+    BUILT_IN_WRITE_IN_OPTIONS.forEach((option) => {
+      assert.equal(writeInLines([answer(["第1条"], "？", option)]).length, 3, option);
+    });
+  });
+
+  it("names the whole text when the answer is about no one line", () => {
+    assert.deepEqual(writeInLines([answer([], "対象は？", "対象を書き足す")]).slice(2), [
+      "  - [文章全体] 対象は？ → 対象を書き足す",
+    ]);
+  });
+
   it("prints nothing when no answer adds anything", () => {
     assert.deepEqual(writeInLines([]), []);
     assert.deepEqual(
-      writeInLines([
-        answer(["第1条"], "？", "期限は決めない（目安でよい）"),
-        answer(["第1条"], "？", "書き足す必要はない"),
-        answer(["第1条"], "？", "期限を書き足すつもりはない"),
-        answer(["第1条"], "？", "書き足す必要はありません"),
-        answer(["第1条"], "？", "書き足すのは不要"),
-        answer(["第1条"], "？", "期限を書き足す必要なし"),
-        // Left out on purpose: free text going on after 書き足す is not read for yes or no.
-        answer(["第1条"], "？", "期限を書き足すしかない"),
-        answer(["第1条"], "？", "期限を書き足す必要がある"),
-        answer(["第1条"], "？", "期限を書き足す 必要はない"),
-        answer(["第1条"], "？", "期限を書き足す、という対応は不要です"),
-        answer(["第1条"], "？", "期限を書き足す、例外は書き足さない"),
-        answer(["第1条"], "？", "期限を書き足すことにする"),
-        answer(["第1条"], "？", ""),
-      ]),
+      writeInLines([...NOT_WRITE_INS.map((text) => answer(["第1条"], "？", text))]),
       [],
     );
   });
