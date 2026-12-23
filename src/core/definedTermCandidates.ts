@@ -1,80 +1,58 @@
 import type { Article } from "./articles.js";
 import type { Candidate } from "./detect.js";
+import { isInsideQuote, NO_QUOTE, quoteStates } from "./quoteScan.js";
 
 // Every search below is bounded by these, so a long line without a definition stays linear.
 const MAX_TERM_LENGTH = 40;
 const LOOKBACK_LENGTH = 40;
 const MAX_DEFINITION_LENGTH = 300;
 const TERM = new RegExp(`「([^「」]{1,${MAX_TERM_LENGTH}})」`, "g");
-const ALIAS_MARK = "以下";
-const DEFINITION_END = "をいう";
-const WHOLE_DOCUMENT = "この文章";
-const UNNAMED_SCOPE = "書いてある範囲";
-
-// Scopes are read from a list of permitted shapes, not by cutting whatever stands before において:
-// この規程, 本章, この号及び次項, この条並びに同章. A scope written in any other shape, or a clause with
-// anything else before the term, gets 書いてある範囲 — never widened to the whole document.
-const SCOPE_UNIT =
-  "(?:規程|規則|規約|約款|契約書|契約|要綱|要領|細則|条例|法律|法|編|章|節|款|目|条|項|号|別表|表)";
-const SCOPE_ITEM = `(?:この|本|当該|同|次|前)${SCOPE_UNIT}`;
-const SCOPE_LIST = `${SCOPE_ITEM}(?:(?:及び|並びに)${SCOPE_ITEM})*`;
-const NAMED_SCOPE_BEFORE_TERM = new RegExp(`(${SCOPE_LIST})において(?:は)?$`);
-const WHOLE_SCOPE = new RegExp(`^${SCOPE_LIST}$`);
-// What may stand between 以下 and the term: separators, a scope with において, and 単に.
-const ALIAS_BETWEEN =
-  /^[、，\s]*(?:([^、，\s（）()「」。][^（）()「」。]*?)において(?:は)?[、，\s]*)?(?:単に[、，\s]*)?$/;
-// A clause that starts with only an item number or a heading in parentheses: ２ 「職員」とは / （定義）「職員」とは.
-const CLAUSE_START = /^(?:[0-9０-９一二三四五六七八九十]+|[（(][^（）()]*[）)])?$/;
-
-type DefinedTerm = { term: string; scope: string; excerpt: string };
-
-const trimSeparators = (text: string): string => text.replace(/[、，\s]+$/, "");
-
-const definitionScope = (before: string): string => {
-  const clause = trimSeparators(before.slice(before.lastIndexOf("。") + 1)).replace(/^\s+/, "");
-  if (CLAUSE_START.test(clause)) return WHOLE_DOCUMENT;
-  const named = NAMED_SCOPE_BEFORE_TERM.exec(clause);
-  return named?.[1] ?? UNNAMED_SCOPE;
-};
-
-// 以下この号及び次項において「退職等」という: an alias only when nothing else stands after 以下, so
+// An alias sits in a parenthesis that opens with 以下: （以下この号において「退職等」という。）. Between
+// 以下 and the term only separators, a clause ending in において and 単に may stand, so
 // 一万円以下の場合、「少額」という is not one.
-const aliasScope = (before: string): string | null => {
-  const at = before.lastIndexOf(ALIAS_MARK);
-  if (at < 0) return null;
-  const between = ALIAS_BETWEEN.exec(before.slice(at + ALIAS_MARK.length));
-  if (between === null) return null;
-  const scope = between[1];
-  if (scope === undefined) return WHOLE_DOCUMENT;
-  return WHOLE_SCOPE.test(scope) ? scope : UNNAMED_SCOPE;
-};
-
+const ALIAS_INTRO = /[（(]以下([^（）()「」。]*)$/;
+const ALIAS_BETWEEN =
+  /^[、，\s]*(?:[^、，\s][^、，]*?において(?:は)?[、，\s]*)?(?:単に[、，\s]*)?$/;
+// とは that compares (「職員」とは異なる者) does not define.
+const COMPARISON = /^[、，]?とは(?:異なる|違う|別の|関係なく|限らない)/;
+const DEFINITION_START = /^[、，]?とは/;
+// 「本店」とは、東京の事務所をいい、「支店」とは… ends the first definition at をいい.
+const DEFINITION_ENDS = ["をいう", "をいい"];
 const OPEN_PARENTHESES = new Set(["（", "("]);
 const CLOSE_PARENTHESES = new Set(["）", ")"]);
 
+type DefinedTerm = { term: string; excerpt: string };
+
+const isAlias = (before: string, after: string): boolean => {
+  const intro = ALIAS_INTRO.exec(before);
+  return after.startsWith("という") && intro !== null && ALIAS_BETWEEN.test(intro[1]);
+};
+
+const endingAt = (text: string, at: number): string | undefined =>
+  DEFINITION_ENDS.find((ending) => text.startsWith(ending, at));
+
 // Where 「…」とは…をいう ends, skipping をいう and 。 inside a parenthesis such as 社員（役員を除く。）.
-// The scan stops at the first をいう or 。 outside every parenthesis.
+// The scan stops at the first ending or 。 outside every parenthesis.
 const definitionEnd = (after: string): number | null => {
-  if (!/^[、，]?とは/.test(after)) return null;
+  if (!DEFINITION_START.test(after) || COMPARISON.test(after)) return null;
   const scan = { depth: 0, end: -1 };
   after.split("").some((unit, at) => {
-    if (scan.depth === 0 && after.startsWith(DEFINITION_END, at)) scan.end = at;
-    if (scan.depth === 0 && (scan.end >= 0 || unit === "。")) return true;
+    const ending = scan.depth === 0 ? endingAt(after, at) : undefined;
+    if (ending !== undefined) scan.end = at + ending.length;
+    if (scan.depth === 0 && (ending !== undefined || unit === "。")) return true;
     scan.depth += OPEN_PARENTHESES.has(unit) ? 1 : CLOSE_PARENTHESES.has(unit) ? -1 : 0;
     return false;
   });
-  return scan.end < 0 ? null : scan.end + DEFINITION_END.length;
+  return scan.end < 0 ? null : scan.end;
 };
 
 const termAt = (text: string, match: RegExpExecArray): DefinedTerm | null => {
   const [quoted, term] = match;
   const before = text.slice(Math.max(0, match.index - LOOKBACK_LENGTH), match.index);
   const after = text.slice(match.index + quoted.length, match.index + MAX_DEFINITION_LENGTH);
-  const alias = after.startsWith("という") ? aliasScope(before) : null;
-  if (alias !== null) return { term, scope: alias, excerpt: `${quoted}という` };
+  if (isAlias(before, after)) return { term, excerpt: `${quoted}という` };
   const end = definitionEnd(after);
-  if (end === null) return null;
-  return { term, scope: definitionScope(before), excerpt: `${quoted}${after.slice(0, end)}` };
+  return end === null ? null : { term, excerpt: `${quoted}${after.slice(0, end)}` };
 };
 
 const firstOfEachTerm = (terms: DefinedTerm[]): DefinedTerm[] => {
@@ -86,24 +64,32 @@ const firstOfEachTerm = (terms: DefinedTerm[]): DefinedTerm[] => {
   });
 };
 
-const definitionCandidate = (
-  article: Article,
-  { term, scope, excerpt }: DefinedTerm,
-): Candidate => ({
+// The question names no scope: where a definition applies is read from the sentence that makes it,
+// and every rule that tried to cut that scope out of the text widened some scope to the whole document.
+const definitionCandidate = (article: Article, { term, excerpt }: DefinedTerm): Candidate => ({
   articles: [article.label],
   kind: "defined_term",
   excerpt,
-  question: `「${term}」は、${scope}の中では、ここで決めた意味で使いますか？`,
+  question: `「${term}」は、決めた文に書いてある範囲では、ここで決めた意味で使いますか？`,
   options: [
     "はい、ここで決めた意味で使う",
     "いいえ、指すものか使う範囲が違う（どう違うかを書き足す）",
   ],
-  reason: "決めた言葉がほかの条文で同じものを指すかどうかで、条文どうしのつながりが変わる",
+  reason: "決めた言葉が、決めた範囲の条文で同じものを指すかどうかで、条文どうしのつながりが変わる",
 });
+
+// A term inside another quotation is part of a text shown or cited (画面に『「甲」とは…』と表示する).
+const isOuterQuoted = (text: string): ((match: RegExpExecArray) => boolean) => {
+  const { before } = quoteStates(text, NO_QUOTE);
+  return (match) => isInsideQuote(before[match.index]);
+};
 
 // Read over the whole article rather than sentence by sentence: 「職員」とは、社員（役員を除く。）をいう。
 // is one definition, though a sentence splitter cuts it at the inner 。.
-export const definedTermCandidates = (article: Article): Candidate[] =>
-  firstOfEachTerm(
-    Array.from(article.text.matchAll(TERM)).flatMap((match) => termAt(article.text, match) ?? []),
-  ).map((term) => definitionCandidate(article, term));
+export const definedTermCandidates = (article: Article): Candidate[] => {
+  const outerQuoted = isOuterQuoted(article.text);
+  const terms = Array.from(article.text.matchAll(TERM))
+    .filter((match) => !outerQuoted(match))
+    .flatMap((match) => termAt(article.text, match) ?? []);
+  return firstOfEachTerm(terms).map((term) => definitionCandidate(article, term));
+};

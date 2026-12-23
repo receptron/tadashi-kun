@@ -1,5 +1,6 @@
 import type { Article } from "./articles.js";
 import type { Candidate } from "./detect.js";
+import { isInsideQuote, NO_QUOTE, quoteStates, type QuoteState } from "./quoteScan.js";
 
 const AND_WORDS = new Set(["及び", "並びに"]);
 const CONNECTORS = /及び|並びに|又は|若しくは/g;
@@ -8,41 +9,23 @@ const CONNECTORS = /及び|並びに|又は|若しくは/g;
 const PHRASE_BREAK = /[、，,。はがをにでも（）()]/;
 // に that modifies a noun inside the listed items (各号に掲げる事由) does not end the phrase.
 const NOUN_MODIFIER = /に(?=掲げる|定める|規定する)/g;
-const OPEN_QUOTES = new Set(["「", "『"]);
-const CLOSE_QUOTES = new Set(["」", "』"]);
-const STRAIGHT_QUOTES = new Set(['"', "＂"]);
 const QUOTED_OPERAND = /^(?:「[^「」]*」|"[^"]*"|＂[^＂]*＂)$/;
 const PAIR = 2;
-
-type QuoteState = { depth: number; straight: boolean };
-
-const NO_QUOTE: QuoteState = { depth: 0, straight: false };
-
-const stepQuote = (state: QuoteState, unit: string): QuoteState => {
-  if (OPEN_QUOTES.has(unit)) return { ...state, depth: state.depth + 1 };
-  if (CLOSE_QUOTES.has(unit)) return { ...state, depth: Math.max(0, state.depth - 1) };
-  return STRAIGHT_QUOTES.has(unit) ? { ...state, straight: !state.straight } : state;
-};
-
-const isInside = (state: QuoteState): boolean => state.depth > 0 || state.straight;
 
 // Per UTF-16 unit of one sentence: inside a quotation (its marks included), and a phrase boundary.
 type Layout = { quoted: boolean[]; breaks: boolean[]; end: QuoteState };
 
 const layoutOf = (sentence: string, start: QuoteState): Layout => {
   const units = sentence.split("");
-  const after = units.reduce<QuoteState[]>((states, unit) => {
-    states.push(stepQuote(states.at(-1) ?? start, unit));
-    return states;
-  }, []);
+  const { before, end } = quoteStates(sentence, start);
   const quoted = units.map(
-    (__unit, at) => isInside(at === 0 ? start : after[at - 1]) || isInside(after[at]),
+    (__unit, at) => isInsideQuote(before[at]) || isInsideQuote(before[at + 1] ?? end),
   );
   const modifiers = new Set(Array.from(sentence.matchAll(NOUN_MODIFIER), (match) => match.index));
   const breaks = units.map(
     (unit, at) => !quoted[at] && !modifiers.has(at) && PHRASE_BREAK.test(unit),
   );
-  return { quoted, breaks, end: after.at(-1) ?? start };
+  return { quoted, breaks, end };
 };
 
 type Connector = { word: string; start: number; end: number };
