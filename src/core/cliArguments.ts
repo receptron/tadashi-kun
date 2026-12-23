@@ -27,13 +27,20 @@ export type ArgumentToken = {
 
 export type OptionTypes = Record<string, { type: "string" | "boolean" }>;
 
-// A value that starts with - and was not written as --llm=… is the next option, not a value.
+// As parseArgs decides it: a value after a space that starts with - (and is not - alone) is the
+// next option, not a value.
 const takesNextOption = (token: ArgumentToken): boolean =>
-  token.inlineValue !== true && (token.value?.startsWith("-") ?? false);
+  token.inlineValue !== true &&
+  token.value !== undefined &&
+  token.value.length > 1 &&
+  token.value.startsWith("-");
 
 const tokenProblem = (token: ArgumentToken, options: OptionTypes): string | null => {
   const option = token.rawName ?? "";
-  const declared = token.name === undefined ? undefined : options[token.name];
+  const declared =
+    token.name !== undefined && Object.hasOwn(options, token.name)
+      ? options[token.name]
+      : undefined;
   if (declared === undefined) return `知らないオプションです: ${option}`;
   if (declared.type === "boolean")
     return token.value === undefined ? null : `${option} には値を付けません`;

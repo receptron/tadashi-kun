@@ -41,9 +41,39 @@ const MISSING_VALUE: [string[], string][] = [
   ],
 ];
 
+const UNKNOWN_OPTIONS = [
+  "--yess",
+  "-x",
+  "--yes,",
+  "--llm api",
+  "--yes,\r",
+  "--bad'. name",
+  "--constructor",
+  "--toString",
+  "--__proto__",
+];
+
+const STRICT_PARITY_LINES: string[][] = [
+  ...MISSING_VALUE.map(([args]) => args),
+  ["--yess"],
+  ["--yes=1"],
+  ["--help=1"],
+  ["check", "a.txt", "--llm", "api", "--yes"],
+  ["--llm=-x"],
+  ["--lean-out", "-"],
+  ["--constructor"],
+  ["--constructor=x"],
+  ["--toString=x"],
+  ["--__proto__=x"],
+  ["-h"],
+  ["--", "--yes"],
+  ["check", "a.txt"],
+  [],
+];
+
 describe("optionProblem", () => {
   it("names an option it does not know, whole", () => {
-    ["--yess", "-x", "--yes,", "--llm api", "--yes,\r", "--bad'. name"].forEach((option) => {
+    UNKNOWN_OPTIONS.forEach((option) => {
       assert.equal(firstLine(problemOf([option])), `知らないオプションです: ${option}`, option);
     });
   });
@@ -56,6 +86,20 @@ describe("optionProblem", () => {
     });
   });
 
+  it("names an inherited object property given a value as an unknown option", () => {
+    ["--constructor=x", "--toString=x", "--__proto__=x"].forEach((args) => {
+      assert.equal(
+        firstLine(problemOf([args])),
+        `知らないオプションです: ${args.split("=")[0]}`,
+        args,
+      );
+    });
+  });
+
+  it("takes - alone as a value, as parseArgs does", () => {
+    assert.equal(problemOf(["--lean-out", "-"]), null);
+  });
+
   it("says when an option takes no value, by its long or short name", () => {
     assert.equal(firstLine(problemOf(["--yes=1"])), "--yes には値を付けません");
     assert.equal(firstLine(problemOf(["--help=1"])), "--help には値を付けません");
@@ -66,19 +110,7 @@ describe("optionProblem", () => {
   });
 
   it("finds a problem exactly when the strict parse refuses the line", () => {
-    const lines = [
-      ...MISSING_VALUE.map(([args]) => args),
-      ["--yess"],
-      ["--yes=1"],
-      ["--help=1"],
-      ["check", "a.txt", "--llm", "api", "--yes"],
-      ["--llm=-x"],
-      ["-h"],
-      ["--", "--yes"],
-      ["check", "a.txt"],
-      [],
-    ];
-    lines.forEach((args) => {
+    STRICT_PARITY_LINES.forEach((args) => {
       assert.equal(problemOf(args) === null, strictAccepts(args), args.join(" "));
     });
   });
