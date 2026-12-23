@@ -96,32 +96,37 @@ const scopeCandidate = (article: Article, sentence: string, layout: Layout): Can
 
 const PARENTHESIS_DEPTH: Record<string, number> = { "（": 1, "(": 1, "）": -1, ")": -1 };
 
-type Joined = { sentences: string[]; open: string[]; depth: number };
+type Joined = { sentences: string[]; open: string[]; depth: number; quote: QuoteState };
 
-// A sentence splitter cuts 申請書（写しを含む。）又は… at the inner 。; join the pieces back while a
-// parenthesis is open, so the question quotes the whole sentence.
-const joinParenthesized = (sentences: string[]): string[] => {
-  const joined = sentences.reduce<Joined>(
-    ({ sentences: done, open, depth }, sentence) => {
+// A sentence splitter cuts 申請書（写しを含む。）又は… and 「原本を提出する。写しは認めない。」 at the
+// inner 。; join the pieces back while a parenthesis or a quotation is open, counting parentheses
+// only outside quotations (入力欄に「（」を入力する). A piece still open at the article end is dropped:
+// its sentence is not known, so no question quotes it.
+const joinOpenPieces = (sentences: string[]): string[] =>
+  sentences.reduce<Joined>(
+    ({ sentences: done, open, depth, quote }, sentence) => {
+      const { before, end } = quoteStates(sentence, quote);
       const next = sentence
         .split("")
-        .reduce((level, unit) => Math.max(0, level + (PARENTHESIS_DEPTH[unit] ?? 0)), depth);
+        .reduce(
+          (level, unit, at) =>
+            isInsideQuote(before[at]) ? level : Math.max(0, level + (PARENTHESIS_DEPTH[unit] ?? 0)),
+          depth,
+        );
       open.push(sentence);
-      if (next > 0) return { sentences: done, open, depth: next };
+      if (next > 0 || isInsideQuote(end)) return { sentences: done, open, depth: next, quote: end };
       done.push(open.join(""));
-      return { sentences: done, open: [], depth: 0 };
+      return { sentences: done, open: [], depth: 0, quote: end };
     },
-    { sentences: [], open: [], depth: 0 },
-  );
-  return joined.open.length > 0 ? [...joined.sentences, joined.open.join("")] : joined.sentences;
-};
+    { sentences: [], open: [], depth: 0, quote: NO_QUOTE },
+  ).sentences;
 
 type Scan = { candidates: Candidate[]; quote: QuoteState };
 
 // One question per sentence, about its first phrase that joins two different connectors. Whether a
 // quotation is open carries over from the sentences before: 「次のいずれか。A及びB又はC」.
 export const conjunctionCandidates = (article: Article, sentences: string[]): Candidate[] =>
-  joinParenthesized(sentences).reduce<Scan>(
+  joinOpenPieces(sentences).reduce<Scan>(
     ({ candidates, quote }, sentence) => {
       const layout = layoutOf(sentence, quote);
       candidates.push(...scopeCandidate(article, sentence, layout));

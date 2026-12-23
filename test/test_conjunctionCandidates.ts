@@ -150,6 +150,24 @@ before(async () => {
   state.tokenize = await createTokenizer();
 });
 
+describe("conjunction scope candidates: sentences cut inside a quotation", () => {
+  it("joins the pieces of a quoted sentence and ignores a parenthesis inside a quotation", () => {
+    const questions = (text: string): string[] =>
+      detectCandidates(splitArticles(`第1条 ${text}`), state.tokenize)
+        .filter(({ kind }) => kind === "conjunction_scope")
+        .map(({ question }) => question);
+    const quotedRule =
+      "申請書及び領収書又は「原本を提出する。写しは認めない。」と記載した証明書のいずれか一方を提出する。";
+    assert.deepEqual(questions(quotedRule), [
+      `「${quotedRule}」で、「及び」「又は」は、どこで区切って読みますか？`,
+    ]);
+    assert.deepEqual(questions("入力欄に「（」を入力する。A及びB又はCを提出する。次に進む。"), [
+      "「A及びB又はCを提出する。」で、「及び」「又は」は、どこで区切って読みますか？",
+    ]);
+    assert.deepEqual(questions("申請書（写しを含む。A及びB又はCを提出する。"), []);
+  });
+});
+
 describe("connector and definition candidates in the detector", () => {
   it("reach the questions asked without a language model, with their article", () => {
     const text = [

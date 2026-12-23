@@ -49,6 +49,8 @@ const definitionEnd = (after: string): number | null => {
     const ending = scan.depth === 0 && isEndingAt(after, at);
     if (ending) scan.end = at + ENDING_LENGTH;
     if (scan.depth === 0 && (ending || unit === "。")) return true;
+    // A parenthesis that opened before the term closes here: the definition did not end inside it.
+    if (scan.depth === 0 && CLOSE_PARENTHESES.has(unit)) return true;
     scan.depth += OPEN_PARENTHESES.has(unit) ? 1 : CLOSE_PARENTHESES.has(unit) ? -1 : 0;
     return false;
   });
