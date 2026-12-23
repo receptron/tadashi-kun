@@ -192,6 +192,7 @@ describe("verifyStep write-in list", () => {
     );
     assertInOrder(text, ["矛盾 1: ", "Lean: 検査を通りました", WRITE_INS_HEADING, line]);
     assert.ok(text.endsWith(line), text);
+    assert.ok((await printedBy(state, null)).endsWith(line));
     const io = fakeIo();
     const runLean = async (): Promise<LeanRun> => {
       throw new Error("用意できませんでした");
