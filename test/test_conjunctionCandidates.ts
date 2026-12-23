@@ -82,6 +82,10 @@ describe("conjunction scope candidates: what is not asked, and order", () => {
       asked('入力欄に「"」を入力する。', "申請書及び領収書又は証明書を提出する。").length,
       1,
     );
+    assert.equal(
+      asked('画面に"「"と表示する。', "申請書及び領収書又は証明書を提出する。").length,
+      1,
+    );
   });
 
   it("puts the or inside the and first only for 並びに with 若しくは", () => {
