@@ -27,17 +27,12 @@ const ALIAS_BETWEEN =
 // The character after the ending must be seen: an ending cut off by the length limit or by the end of
 // the line (「職員」とは、役員をいう / ものではない。) is not one.
 const DEFINITION_START = /^とは[、，]/;
-// A とは earlier in the same sentence, not yet closed by をいい、, opens a definition the term sits
-// inside, quoted or not (第三者とは、契約当事者である「甲」及び「乙」とは、…).
-const OPEN_DEFINITION = /とは(?:(?!をいい[、，]|とは)[^。])*$/;
 const DEFINITION_ENDS = [/^をいう[。、，）)]/, /^をいい[、，]/];
 const ENDING_LENGTH = 3;
 const OPEN_PARENTHESES = new Set(["（", "("]);
 const CLOSE_PARENTHESES = new Set(["）", ")"]);
 
-// endsAt: where a definition ends in the article text, or null for an alias, which ends in itself.
-// insideAnother: a とは earlier in the sentence is still open, so the term may sit inside that definition.
-type DefinedTerm = { term: string; excerpt: string; endsAt: number | null; insideAnother: boolean };
+type DefinedTerm = { term: string; excerpt: string };
 
 const isAlias = (before: string, after: string): boolean => {
   const intro = ALIAS_INTRO.exec(before);
@@ -47,9 +42,13 @@ const isAlias = (before: string, after: string): boolean => {
 const isEndingAt = (text: string, at: number): boolean =>
   DEFINITION_ENDS.some((ending) => ending.test(text.slice(at, at + ENDING_LENGTH + 1)));
 
+const isDefinitionStartAt = (text: string, at: number): boolean =>
+  DEFINITION_START.test(text.slice(at, at + ENDING_LENGTH));
+
 // Where 「…」とは…をいう ends, skipping をいう and 。 inside a parenthesis such as 社員（役員を除く。）
 // or inside a quotation (『「届出」とは、…をいう。』にいう). The scan stops at the first ending or 。
-// outside every parenthesis and quotation.
+// outside every parenthesis and quotation. Another とは、 before the ending, quoted term or not, means
+// the ending may be that one's (「甲」とは、…、本条において直接取引とは、…をいう), so nothing is defined.
 const definitionEnd = (after: string): number | null => {
   if (!DEFINITION_START.test(after)) return null;
   const { before } = quoteStates(after, NO_QUOTE);
@@ -59,6 +58,7 @@ const definitionEnd = (after: string): number | null => {
     const ending = scan.depth === 0 && isEndingAt(after, at);
     if (ending) scan.end = at + ENDING_LENGTH;
     if (scan.depth === 0 && (ending || unit === "。")) return true;
+    if (scan.depth === 0 && at > 0 && isDefinitionStartAt(after, at)) return true;
     // A parenthesis that opened before the term closes here: the definition did not end inside it.
     if (scan.depth === 0 && CLOSE_PARENTHESES.has(unit)) return true;
     scan.depth += OPEN_PARENTHESES.has(unit) ? 1 : CLOSE_PARENTHESES.has(unit) ? -1 : 0;
@@ -72,31 +72,9 @@ const termAt = (text: string, match: RegExpExecArray): DefinedTerm | null => {
   const before = text.slice(Math.max(0, match.index - LOOKBACK_LENGTH), match.index);
   const limit = match.index + MAX_DEFINITION_LENGTH;
   const after = text.slice(match.index + quoted.length, limit);
-  if (isAlias(before, after)) {
-    return { term, excerpt: `${quoted}という`, endsAt: null, insideAnother: false };
-  }
+  if (isAlias(before, after)) return { term, excerpt: `${quoted}という` };
   const end = definitionEnd(after);
-  if (end === null) return null;
-  return {
-    term,
-    excerpt: `${quoted}${after.slice(0, end)}`,
-    endsAt: match.index + quoted.length + end,
-    insideAnother: OPEN_DEFINITION.test(before),
-  };
-};
-
-// One ending closes one definition, and which とは、 it belongs to is not readable from characters:
-// 「第三者」とは、「甲」及び「乙」とは、…をいう defines the first, 「甲」とは、…、「直接取引」とは、…をいう the
-// last. So two claims on one ending drop both, and so does a term inside an open definition (第三者とは、
-// …「乙」とは、…をいう), whose ending belongs to the definition around it.
-const oneDefinitionPerEnding = (terms: DefinedTerm[]): DefinedTerm[] => {
-  const claims = new Map<number, number>();
-  terms.forEach(({ endsAt }) => {
-    if (endsAt !== null) claims.set(endsAt, (claims.get(endsAt) ?? 0) + 1);
-  });
-  return terms.filter(
-    ({ endsAt, insideAnother }) => endsAt === null || (!insideAnother && claims.get(endsAt) === 1),
-  );
+  return end === null ? null : { term, excerpt: `${quoted}${after.slice(0, end)}` };
 };
 
 const firstOfEachTerm = (terms: DefinedTerm[]): DefinedTerm[] => {
@@ -125,12 +103,27 @@ const definitionCandidate = (article: Article, { term, excerpt }: DefinedTerm): 
 // A term inside another quotation is part of a text shown or cited (画面に『「甲」とは…』と表示する).
 // The quotation state at the article start comes from the lines before it; when the text begins
 // midway through a quotation anyway, everything before a closing mark that closes nothing is inside it.
-const isOuterQuoted = (text: string, start: QuoteState): ((match: RegExpExecArray) => boolean) => {
+// A term inside a definition still open in its sentence (第三者とは、…「乙」とは、…をいう) is part of
+// that definition. Both are read in one forward pass, so a long article stays linear.
+type Reading = { depth: number; open: boolean; inside: boolean[]; lastStrayClose: number };
+
+const readArticle = (text: string, start: QuoteState): ((match: RegExpExecArray) => boolean) => {
   const { before } = quoteStates(text, start);
-  const lastStrayClose = text
-    .split("")
-    .reduce((last, unit, at) => (isStrayClose(unit, before[at]) ? at : last), -1);
-  return (match) => match.index < lastStrayClose || isInsideQuote(before[match.index]);
+  const read = text.split("").reduce<Reading>(
+    (state, unit, at) => {
+      const quoted = isInsideQuote(before[at]);
+      state.inside.push(quoted || state.open);
+      if (isStrayClose(unit, before[at])) state.lastStrayClose = at;
+      if (quoted) return state;
+      if (state.depth === 0 && isDefinitionStartAt(text, at)) state.open = true;
+      if (state.depth === 0 && (unit === "。" || isEndingAt(text, at))) state.open = false;
+      const step = OPEN_PARENTHESES.has(unit) ? 1 : CLOSE_PARENTHESES.has(unit) ? -1 : 0;
+      state.depth = Math.max(0, state.depth + step);
+      return state;
+    },
+    { depth: 0, open: false, inside: [], lastStrayClose: -1 },
+  );
+  return (match) => match.index < read.lastStrayClose || read.inside[match.index];
 };
 
 // Read over the whole article rather than sentence by sentence: 「職員」とは、社員（役員を除く。）をいう。
@@ -139,11 +132,9 @@ export const definedTermCandidates = (
   article: Article,
   quoteAtStart: QuoteState = NO_QUOTE,
 ): Candidate[] => {
-  const outerQuoted = isOuterQuoted(article.text, quoteAtStart);
+  const isInsideAnother = readArticle(article.text, quoteAtStart);
   const terms = Array.from(article.text.matchAll(TERM))
-    .filter((match) => !outerQuoted(match))
+    .filter((match) => !isInsideAnother(match))
     .flatMap((match) => termAt(article.text, match) ?? []);
-  return firstOfEachTerm(oneDefinitionPerEnding(terms)).map((term) =>
-    definitionCandidate(article, term),
-  );
+  return firstOfEachTerm(terms).map((term) => definitionCandidate(article, term));
 };

@@ -24,13 +24,14 @@ const excerpts = (text: string): string[] =>
 describe("defined term candidates: aliases", () => {
   it("finds an alias in a parenthesis that opens with 以下, with or without a scope", () => {
     [
-      "退職又は休職（以下この号及び次項において「退職等」という。）",
-      "この会社（以下、この規程において「会社」という。）",
-      "出張（以下この章において、「対象出張」という。）",
-      "退職（以下この条において単に「退職」という。）",
-      "（以下この規程の第3章において「対象」という。）",
-      "株式会社甲（以下「甲」という。）",
-    ].forEach((text) => assert.equal(terms(text).length, 1, text));
+      ["退職又は休職（以下この号及び次項において「退職等」という。）", "退職等"],
+      ["この会社（以下、この規程において「会社」という。）", "会社"],
+      ["出張（以下この章において、「対象出張」という。）", "対象出張"],
+      ["退職（以下この条において単に「退職」という。）", "退職"],
+      ["（以下この規程の第3章において「対象」という。）", "対象"],
+      ["株式会社甲（以下「甲」という。）", "甲"],
+    ].forEach(([text, term]) => assert.deepEqual(terms(text), [term], text));
+    assert.deepEqual(excerpts("株式会社甲（以下「甲」という。）"), ["「甲」という"]);
   });
 
   it("takes an alias only after （以下 with nothing else before the term", () => {
@@ -107,6 +108,9 @@ describe("defined term candidates: what is not a definition", () => {
       "第三者とは、契約当事者である「甲」及び「乙」とは、一切の利害関係を有しない者をいう。",
       "「甲」とは、直接取引を行わないものとし、本条において「直接取引」とは、仲介者を介さない取引をいう。",
       "「職員」とは、役員をいう",
+      "第三者とは、本契約に基づき商品の販売又は役務の提供に関する取引を継続して行う契約当事者である「甲」及び「乙」とは、一切の利害関係を有しない者をいう。",
+      "第三者とは、契約当事者（法人を含む。）である「甲」及び「乙」とは、一切の利害関係を有しない者をいう。",
+      "「甲」とは、直接取引を行わないものとし、本条において直接取引とは、仲介者を介さない取引をいう。",
     ].forEach((text) => assert.deepEqual(terms(text), [], text));
     assert.deepEqual(terms(`「甲」とは、${"あ".repeat(291)}をいうものではない。`), []);
     assert.deepEqual(
@@ -131,6 +135,8 @@ describe("defined term candidates: what is not a definition", () => {
       "画面に『会社（以下「甲」という。）』と表示する。",
       '画面に"「管理者」とは、責任者をいう。"と表示する。',
       "画面に“「管理者」とは、責任者をいう。”と表示する。",
+      "画面に｢用語の説明。「管理者」とは、責任者をいう。｣と表示する。",
+      "画面に〝「管理者」とは、責任者をいう。〟と表示する。",
       "「管理者」とは、責任者をいう。』",
       "「管理者」とは、責任者をいう。」と表示する。",
     ].forEach((text) => assert.deepEqual(terms(text), [], text));

@@ -12,10 +12,17 @@ const insideAfter = (text: string): boolean => isInsideQuote(quoteStates(text, N
 
 describe("quote scan", () => {
   it("closes every kind of quotation it opens", () => {
-    ["「申請」", "『申請』", "“申請”", '"申請"', "＂申請＂", "「『申請』」"].forEach((text) =>
-      assert.equal(insideAfter(text), false, text),
-    );
-    ["「申請", "『申請", "“申請", '"申請', "「『申請』"].forEach((text) =>
+    [
+      "「申請」",
+      "『申請』",
+      "“申請”",
+      "｢申請｣",
+      "〝申請〟",
+      '"申請"',
+      "＂申請＂",
+      "「『申請』」",
+    ].forEach((text) => assert.equal(insideAfter(text), false, text));
+    ["「申請", "『申請", "“申請", "｢申請", "〝申請", '"申請', "「『申請』"].forEach((text) =>
       assert.equal(insideAfter(text), true, text),
     );
   });
