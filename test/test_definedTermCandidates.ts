@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
-import type { Article } from "../src/core/articles.js";
+import { before, describe, it } from "node:test";
+import { splitArticles, type Article } from "../src/core/articles.js";
 import { definedTermCandidates } from "../src/core/definedTermCandidates.js";
+import { detectCandidates, type Tokenize } from "../src/core/detect.js";
 import { candidatesToQuestions } from "../src/core/questions.js";
+import { createTokenizer } from "../src/node/tokenizer.js";
 
 const LONG_TEXT_LENGTH = 200_000;
 const LONG_TEXT_REPEATS = 5_000;
@@ -123,6 +125,8 @@ describe("defined term candidates: what is not a definition", () => {
       "画面に『会社（以下「甲」という。）』と表示する。",
       '画面に"「管理者」とは、責任者をいう。"と表示する。',
       "画面に“「管理者」とは、責任者をいう。”と表示する。",
+      "「管理者」とは、責任者をいう。』",
+      "「管理者」とは、責任者をいう。」と表示する。",
     ].forEach((text) => assert.deepEqual(terms(text), [], text));
   });
 });
@@ -150,5 +154,39 @@ describe("defined term candidates: repeats and long text", () => {
     definedTermCandidates(article("（以下".repeat(LONG_TEXT_LENGTH)));
     definedTermCandidates(article("「甲」とは".repeat(LONG_TEXT_REPEATS)));
     assert.ok(performance.now() - started < LONG_TEXT_BUDGET_MS);
+  });
+});
+
+const state: { tokenize: Tokenize } = { tokenize: () => [] };
+
+before(async () => {
+  state.tokenize = await createTokenizer();
+});
+
+describe("defined term candidates in the detector", () => {
+  it("reach the questions asked without a language model, with their article", () => {
+    const text = [
+      "第1条 「対象者」とは、正社員及び契約社員をいう。",
+      "第2条 社員は、申請書及び領収書又は証明書を会社に提出する。",
+    ].join("\n");
+    const questions = candidatesToQuestions(detectCandidates(splitArticles(text), state.tokenize))
+      .filter(({ kind }) => kind === "defined_term")
+      .map((question) => [question.articles.join(","), question.question]);
+    assert.deepEqual(questions, [
+      ["第1条", "「対象者」は、決めた文に書いてある範囲では、ここで決めた意味で使いますか？"],
+    ]);
+  });
+
+  it("skips a definition inside a quotation continued from the line before", () => {
+    const text = [
+      "第1条 画面には次の説明を表示する。『用語の説明",
+      "「管理者」とは、責任者をいう。』「職員」とは、社員をいう。",
+    ].join("\n");
+    const questions = detectCandidates(splitArticles(text), state.tokenize)
+      .filter(({ kind }) => kind === "defined_term")
+      .map(({ question }) => question);
+    assert.deepEqual(questions, [
+      "「職員」は、決めた文に書いてある範囲では、ここで決めた意味で使いますか？",
+    ]);
   });
 });

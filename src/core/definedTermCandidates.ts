@@ -1,6 +1,6 @@
 import type { Article } from "./articles.js";
 import type { Candidate } from "./detect.js";
-import { isInsideQuote, NO_QUOTE, quoteStates } from "./quoteScan.js";
+import { isInsideQuote, isStrayClose, NO_QUOTE, quoteStates } from "./quoteScan.js";
 
 // Every search below is bounded by these, so a long line without a definition stays linear.
 const MAX_TERM_LENGTH = 40;
@@ -91,9 +91,14 @@ const definitionCandidate = (article: Article, { term, excerpt }: DefinedTerm): 
 });
 
 // A term inside another quotation is part of a text shown or cited (画面に『「甲」とは…』と表示する).
+// Everything before a closing mark that closes nothing in the article is inside a quotation that
+// opened on an earlier line.
 const isOuterQuoted = (text: string): ((match: RegExpExecArray) => boolean) => {
   const { before } = quoteStates(text, NO_QUOTE);
-  return (match) => isInsideQuote(before[match.index]);
+  const lastStrayClose = text
+    .split("")
+    .reduce((last, unit, at) => (isStrayClose(unit, before[at]) ? at : last), -1);
+  return (match) => match.index < lastStrayClose || isInsideQuote(before[match.index]);
 };
 
 // Read over the whole article rather than sentence by sentence: 「職員」とは、社員（役員を除く。）をいう。

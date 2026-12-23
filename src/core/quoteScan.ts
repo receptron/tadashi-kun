@@ -17,6 +17,11 @@ const stepQuote = (state: QuoteState, unit: string): QuoteState => {
 
 export const isInsideQuote = (state: QuoteState): boolean => state.depth > 0 || state.straight;
 
+// A closing mark met outside every quotation closes one opened before the text began: an article line
+// that starts midway through quoted text (…証明書」と表示する).
+export const isStrayClose = (unit: string, stateBefore: QuoteState): boolean =>
+  CLOSE_QUOTES.has(unit) && !isInsideQuote(stateBefore);
+
 // The state before each UTF-16 unit of the text, in one pass, and the state after its last unit.
 export type QuoteStates = { before: QuoteState[]; end: QuoteState };
 
