@@ -124,6 +124,15 @@ describe("an agreement title", () => {
     assert.equal(kindOf(numbered("業務委託契約", NEUTRAL_ARTICLES)), "contract");
   });
 
+  it("counts for an agreement written without article numbers too", () => {
+    const booking = [
+      "予約・決済サービス利用規約",
+      "予約は決済画面で支払を完了した時点で成立します。",
+      "システムの保守中は予約できません。",
+    ].join("\n");
+    assert.equal(kindOf(booking), "contract");
+  });
+
   it("counts only as a title, not as a sentence or a word inside an article", () => {
     assert.equal(
       kindOf(numbered("登録前に確認すること。利用規約", NEUTRAL_ARTICLES)),
