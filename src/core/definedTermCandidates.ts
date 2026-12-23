@@ -132,7 +132,8 @@ const definitionCandidate = (article: Article, { term, excerpt }: DefinedTerm): 
   excerpt,
   question: `「${term}」は、決めた文に書いてある範囲では、ここで決めた意味で使いますか？`,
   options: [
-    "はい、ここで決めた意味で使う",
+    // The first answer is the one --yes saves, so it does not assert that a definition exists.
+    "この文が言葉の意味を決めているなら、書いてある範囲でその意味で使う",
     "いいえ、指すものか使う範囲が違う（どう違うかを書き足す）",
     // とは…をいう。 can also describe an act (「お客様」とは、…お礼をいう。); only the reader can tell.
     "この文は言葉の意味を決める文ではない",

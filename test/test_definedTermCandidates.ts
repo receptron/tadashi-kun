@@ -59,13 +59,22 @@ describe("defined term candidates: definitions", () => {
         [
           "「出張」は、決めた文に書いてある範囲では、ここで決めた意味で使いますか？",
           [
-            "はい、ここで決めた意味で使う",
+            "この文が言葉の意味を決めているなら、書いてある範囲でその意味で使う",
             "いいえ、指すものか使う範囲が違う（どう違うかを書き足す）",
             "この文は言葉の意味を決める文ではない",
           ],
         ],
       ],
     );
+  });
+
+  it("does not affirm a definition by default for a sentence that describes an act", () => {
+    const [candidate] = definedTermCandidates(article("「お客様」とは、別れ際に必ずお礼をいう。"));
+    assert.equal(
+      candidate.options[0],
+      "この文が言葉の意味を決めているなら、書いてある範囲でその意味で使う",
+    );
+    assert.equal(candidate.options.at(-1), "この文は言葉の意味を決める文ではない");
   });
 
   it("reads past a parenthesis that holds its own sentence or its own をいう", () => {
