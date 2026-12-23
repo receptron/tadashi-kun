@@ -3,7 +3,8 @@ import type { Candidate } from "./detect.js";
 import { isInsideQuote, NO_QUOTE, quoteStates, type QuoteState } from "./quoteScan.js";
 
 const AND_WORDS = new Set(["及び", "並びに"]);
-const CONNECTORS = /及び|並びに|又は|若しくは/g;
+// の並びに is the noun 並び (文字の並びに誤りがある), not the connector.
+const CONNECTORS = /及び|(?<!の)並びに|又は|若しくは/g;
 // A heuristic phrase boundary, read character by character: punctuation, brackets, and kana that
 // are usually particles. It is an approximation — 子ども is cut at も and から is not a boundary.
 const PHRASE_BREAK = /[、，,。はがをにでも（）()]/;
@@ -93,12 +94,34 @@ const scopeCandidate = (article: Article, sentence: string, layout: Layout): Can
   ];
 };
 
+const PARENTHESIS_DEPTH: Record<string, number> = { "（": 1, "(": 1, "）": -1, ")": -1 };
+
+type Joined = { sentences: string[]; open: string[]; depth: number };
+
+// A sentence splitter cuts 申請書（写しを含む。）又は… at the inner 。; join the pieces back while a
+// parenthesis is open, so the question quotes the whole sentence.
+const joinParenthesized = (sentences: string[]): string[] => {
+  const joined = sentences.reduce<Joined>(
+    ({ sentences: done, open, depth }, sentence) => {
+      const next = sentence
+        .split("")
+        .reduce((level, unit) => Math.max(0, level + (PARENTHESIS_DEPTH[unit] ?? 0)), depth);
+      open.push(sentence);
+      if (next > 0) return { sentences: done, open, depth: next };
+      done.push(open.join(""));
+      return { sentences: done, open: [], depth: 0 };
+    },
+    { sentences: [], open: [], depth: 0 },
+  );
+  return joined.open.length > 0 ? [...joined.sentences, joined.open.join("")] : joined.sentences;
+};
+
 type Scan = { candidates: Candidate[]; quote: QuoteState };
 
 // One question per sentence, about its first phrase that joins two different connectors. Whether a
 // quotation is open carries over from the sentences before: 「次のいずれか。A及びB又はC」.
 export const conjunctionCandidates = (article: Article, sentences: string[]): Candidate[] =>
-  sentences.reduce<Scan>(
+  joinParenthesized(sentences).reduce<Scan>(
     ({ candidates, quote }, sentence) => {
       const layout = layoutOf(sentence, quote);
       candidates.push(...scopeCandidate(article, sentence, layout));

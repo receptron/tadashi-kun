@@ -18,8 +18,11 @@ const ALIAS_BETWEEN =
 // Shapes are permitted, not rejected: a definition opens with とは and a comma (「職員」とは、), so
 // とは異なり and とは別に do not; it ends at をいう before 。、 or a closing parenthesis, or at をいい
 // before a comma (「本店」とは、東京の事務所をいい、「支店」とは…), so をいうものではない does not.
+// The character after the ending must be seen: an ending cut off by the length limit is not one.
 const DEFINITION_START = /^とは[、，]/;
-const DEFINITION_ENDS = [/^をいう(?:[。、，）)]|$)/, /^をいい[、，]/];
+const DEFINITION_ENDS = [/^をいう[。、，）)]/, /^をいい[、，]/];
+// Stands for the end of the article, so an article ending in をいう still ends a definition.
+const TEXT_END = "。";
 const ENDING_LENGTH = 3;
 const OPEN_PARENTHESES = new Set(["（", "("]);
 const CLOSE_PARENTHESES = new Set(["）", ")"]);
@@ -34,12 +37,15 @@ const isAlias = (before: string, after: string): boolean => {
 const isEndingAt = (text: string, at: number): boolean =>
   DEFINITION_ENDS.some((ending) => ending.test(text.slice(at, at + ENDING_LENGTH + 1)));
 
-// Where 「…」とは…をいう ends, skipping をいう and 。 inside a parenthesis such as 社員（役員を除く。）.
-// The scan stops at the first ending or 。 outside every parenthesis.
+// Where 「…」とは…をいう ends, skipping をいう and 。 inside a parenthesis such as 社員（役員を除く。）
+// or inside a quotation (『「届出」とは、…をいう。』にいう). The scan stops at the first ending or 。
+// outside every parenthesis and quotation.
 const definitionEnd = (after: string): number | null => {
   if (!DEFINITION_START.test(after)) return null;
+  const { before } = quoteStates(after, NO_QUOTE);
   const scan = { depth: 0, end: -1 };
   after.split("").some((unit, at) => {
+    if (isInsideQuote(before[at])) return false;
     const ending = scan.depth === 0 && isEndingAt(after, at);
     if (ending) scan.end = at + ENDING_LENGTH;
     if (scan.depth === 0 && (ending || unit === "。")) return true;
@@ -52,7 +58,8 @@ const definitionEnd = (after: string): number | null => {
 const termAt = (text: string, match: RegExpExecArray): DefinedTerm | null => {
   const [quoted, term] = match;
   const before = text.slice(Math.max(0, match.index - LOOKBACK_LENGTH), match.index);
-  const after = text.slice(match.index + quoted.length, match.index + MAX_DEFINITION_LENGTH);
+  const limit = match.index + MAX_DEFINITION_LENGTH;
+  const after = `${text.slice(match.index + quoted.length, limit)}${limit >= text.length ? TEXT_END : ""}`;
   if (isAlias(before, after)) return { term, excerpt: `${quoted}という` };
   const end = definitionEnd(after);
   return end === null ? null : { term, excerpt: `${quoted}${after.slice(0, end)}` };

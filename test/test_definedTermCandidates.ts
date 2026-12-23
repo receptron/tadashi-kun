@@ -99,6 +99,18 @@ describe("defined term candidates: what is not a definition", () => {
       "対象者",
     ]);
     assert.deepEqual(terms("「職員」とは、役員をいうものではない。"), []);
+    assert.deepEqual(terms(`「甲」とは、${"あ".repeat(291)}をいうものではない。`), []);
+    assert.deepEqual(
+      terms(
+        "「申請」とは、『「届出」とは、書面による通知をいう。』にいう「届出」と同じ意味ではない。",
+      ),
+      [],
+    );
+    assert.deepEqual(
+      excerpts("「申請」とは、『「届出」とは、書面による通知をいう。』と書いた書面をいう。"),
+      ["「申請」とは、『「届出」とは、書面による通知をいう。』と書いた書面をいう"],
+    );
+    assert.deepEqual(terms("第1条 「職員」とは、社員をいう"), ["職員"]);
     assert.deepEqual(terms("「職員」とは、社員をいいかえた言葉である。"), []);
     [
       "「申請」とは何か。次の条で定めるものをいう。",

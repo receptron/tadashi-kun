@@ -69,6 +69,7 @@ describe("conjunction scope candidates: what is not asked", () => {
       "社員及び契約社員は、出張又は研修のときに申請する。",
       "社員及び契約社員が出張又は研修をする。",
       "退職又は休職（以下この号及び次項において「退職等」という。）",
+      "氏名又は住所の文字の並びに誤りがある場合は、訂正する。",
     ].forEach((sentence) => assert.deepEqual(asked(sentence), [], sentence));
   });
 
@@ -93,6 +94,27 @@ describe("conjunction scope candidates: what is not asked", () => {
 });
 
 describe("conjunction scope candidates: longer phrases", () => {
+  it("quotes the whole sentence when a parenthesis holds its own 。", () => {
+    const questions = (...sentences: string[]): string[] =>
+      asked(...sentences).map(([question]) => question);
+    assert.deepEqual(
+      questions("社員は、申請書（写しを含む。", "）又は領収書及び証明書を提出する。"),
+      [
+        "「社員は、申請書（写しを含む。）又は領収書及び証明書を提出する。」で、「又は」「及び」は、どこで区切って読みますか？",
+      ],
+    );
+    assert.deepEqual(
+      questions(
+        "申請書及び領収書又は証明書（原本に限る。",
+        "）のいずれか一方を提出する。",
+        "次に進む。",
+      ),
+      [
+        "「申請書及び領収書又は証明書（原本に限る。）のいずれか一方を提出する。」で、「及び」「又は」は、どこで区切って読みますか？",
+      ],
+    );
+  });
+
   it("reads past に掲げる and に準ずる inside the listed items", () => {
     const sentence =
       "法第16条各号若しくは法第29条第1項各号に掲げる事由又はこれらに準ずる事由により退職した場合。";
@@ -103,6 +125,12 @@ describe("conjunction scope candidates: longer phrases", () => {
   it("asks once per sentence, about its first phrase", () => {
     assert.equal(asked("A及びB又はC。").length, 1);
     assert.equal(asked("A及びB又はC。", "D並びにE及びF。").length, 2);
+    assert.deepEqual(asked("A及びB又はC、D並びにE若しくはF。"), [
+      [
+        "「A及びB又はC、D並びにE若しくはF。」で、「及び」「又は」は、どこで区切って読みますか？",
+        [GROUP_FIRST("及び"), GROUP_FIRST("又は")],
+      ],
+    ]);
     assert.equal(
       asked("A及びB、C並びにD若しくはE。")[0]?.[0],
       "「A及びB、C並びにD若しくはE。」で、「並びに」「若しくは」は、どこで区切って読みますか？",
