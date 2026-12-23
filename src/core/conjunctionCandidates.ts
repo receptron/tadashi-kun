@@ -51,52 +51,60 @@ const chainsIn = (sentence: string, layout: Layout): Connector[][] =>
 
 const isAnd = (word: string): boolean => AND_WORDS.has(word);
 
-// The options name the connectors, not the words they join: a boundary read from characters cuts
-// operands (これらに代わる書類 → これら), and a grouping written out in words claims an inclusive or
-// exclusive reading the sentence may not make.
-const mixedOptions = (words: string[]): string[] => {
-  const andWord = words.find(isAnd) ?? "";
-  const orWord = words.find((word) => !isAnd(word)) ?? "";
-  const groupings = [
-    `「${andWord}」でつないだものを先にひとまとまりにする`,
-    `「${orWord}」でつないだものを先にひとまとまりにする`,
-  ];
-  // Only 並びに with 若しくは has a drafting rule deciding which is the larger break: 並びに.
-  return andWord === "並びに" && orWord === "若しくは" ? [groupings[1], groupings[0]] : groupings;
-};
-
 // In Japanese drafting 並びに and 又は join the larger groups, 及び and 若しくは the smaller ones.
+const SMALL_WORDS = new Set(["及び", "若しくは"]);
 const DRAFTING_RULE =
   "「並びに」「又は」を大きな区切り、「及び」「若しくは」を小さな区切りとして読む";
 const OTHER_GROUPING = "別の区切り方で読む（どこで区切るかを書き足す）";
 
-const optionsFor = (words: string[]): string[] =>
-  isAnd(words[0]) !== isAnd(words[1]) ? mixedOptions(words) : [DRAFTING_RULE, OTHER_GROUPING];
+const groupFirst = (word: string): string => `「${word}」でつないだものを先にひとまとまりにする`;
+
+// The options name the connectors, not the words they join: a boundary read from characters cuts
+// operands (これらに代わる書類 → これら), and a grouping written out in words claims an inclusive or
+// exclusive reading the sentence may not make. The first option, taken by --yes, is the drafting
+// rule's reading: the smaller connector groups first. A pair of one size (及び with 若しくは, 並びに
+// with 又は) has no such reading, so it is not asked about.
+const optionsFor = (words: string[]): string[] | null => {
+  const small = words.filter((word) => SMALL_WORDS.has(word));
+  if (small.length !== 1) return null;
+  if (isAnd(words[0]) === isAnd(words[1])) return [DRAFTING_RULE, OTHER_GROUPING];
+  const large = words.find((word) => !SMALL_WORDS.has(word)) ?? "";
+  return [groupFirst(small[0]), groupFirst(large)];
+};
+
+// いずれか一方 / いずれか一つ groups a choice explicitly, against the drafting rule as often as with it
+// (免許証又は旅券のいずれか一方及び申請書), so a sentence carrying it is not asked about.
+const EXPLICIT_CHOICE = /いずれか/;
 
 const distinctWords = (chain: Connector[]): number => new Set(chain.map(({ word }) => word)).size;
 
-// Asked only in a shape whose answers settle the grouping: exactly one phrase in the sentence joins
+// Asked only in a shape the answers can settle, as far as characters show it: exactly one phrase in the sentence joins
 // different connectors, and it has exactly two. With three (A及びB若しくはC及びD) the drafting rule
 // leaves groupings open, and with two such phrases the question could not say which one it means.
 const scopeCandidate = (article: Article, sentence: string): Candidate[] => {
   const chains = chainsIn(sentence, layoutOf(sentence, NO_QUOTE)).filter(
     (chain) => distinctWords(chain) > 1,
   );
-  if (chains.length !== 1 || chains[0].length !== PAIR) return [];
+  if (chains.length !== 1 || chains[0].length !== PAIR || EXPLICIT_CHOICE.test(sentence)) return [];
   const words = chains[0].map(({ word }) => word);
+  const options = optionsFor(words);
+  if (options === null) return [];
   return [
     {
       articles: [article.label],
       kind: "conjunction_scope",
       excerpt: sentence,
       question: `「${sentence}」で、「${words[0]}」「${words[1]}」は、どこで区切って読みますか？`,
-      options: optionsFor(words),
+      options,
       reason: "どこで区切るかで、条件の組み合わせや、どの語に何がかかるかが変わる",
     },
   ];
 };
 
 const PARENTHESIS_DEPTH: Record<string, number> = { "（": 1, "(": 1, "）": -1, ")": -1 };
+// A closing mark met outside every quotation closes one that opened before the piece (an article line
+// that starts midway through quoted text: 申請書及び領収書又は証明書」と表示する).
+const CLOSING_QUOTES = new Set(["」", "』", "”"]);
 
 type Bracketing = { depth: number; quote: QuoteState; dipped: boolean };
 const CLOSED: Bracketing = { depth: 0, quote: NO_QUOTE, dipped: false };
@@ -106,8 +114,10 @@ const bracketingAfter = (sentence: string, start: Bracketing): Bracketing => {
   const { before, end } = quoteStates(sentence, start.quote);
   return sentence.split("").reduce<Bracketing>(
     ({ depth, dipped }, unit, at) => {
-      const next = isInsideQuote(before[at]) ? depth : depth + (PARENTHESIS_DEPTH[unit] ?? 0);
-      return { depth: Math.max(0, next), quote: end, dipped: dipped || next < 0 };
+      const outside = !isInsideQuote(before[at]);
+      const next = outside ? depth + (PARENTHESIS_DEPTH[unit] ?? 0) : depth;
+      const strayClose = outside && CLOSING_QUOTES.has(unit);
+      return { depth: Math.max(0, next), quote: end, dipped: dipped || next < 0 || strayClose };
     },
     { ...start, quote: end, dipped: false },
   );
@@ -127,7 +137,7 @@ export const conjunctionCandidates = (article: Article, sentences: string[]): Ca
       if (isClosed(state) && isClosed(next) && !next.dipped) {
         candidates.push(...scopeCandidate(article, sentence));
       }
-      return { candidates, state: next.dipped ? { ...next, depth: 0 } : next };
+      return { candidates, state: next };
     },
     { candidates: [], state: CLOSED },
   ).candidates;

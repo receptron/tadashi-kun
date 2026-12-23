@@ -18,8 +18,8 @@ const asked = (...sentences: string[]): [string, string[]][] =>
   conjunctionCandidates(ARTICLE, sentences).map(({ question, options }) => [question, options]);
 
 describe("conjunction scope candidates", () => {
-  it("quotes the whole sentence and offers to group either connector first", () => {
-    const sentence = "社員は、申請書及び領収書又はこれらに代わる書類のいずれか一方を提出する。";
+  it("quotes the whole sentence and offers the smaller connector first", () => {
+    const sentence = "社員は、申請書及び領収書又はこれらに代わる書類を提出する。";
     assert.deepEqual(asked(sentence), [
       [
         `「${sentence}」で、「及び」「又は」は、どこで区切って読みますか？`,
@@ -94,6 +94,36 @@ describe("conjunction scope candidates: what is not asked", () => {
     assert.equal(asked('入力欄に「"」を入力する。', next).length, 1);
     assert.equal(asked('画面に"「"と表示する。', next).length, 1);
     assert.equal(asked("画面に“申請”と表示する。", next).length, 1);
+  });
+});
+
+describe("conjunction scope candidates: no reading to offer first", () => {
+  it("does not ask about a pair of one size or a sentence with an explicit choice", () => {
+    [
+      "A及びB若しくはCを提出する。",
+      "A並びにB又はCを提出する。",
+      "社員は、免許証又は旅券のいずれか一方及び申請書を提出する。",
+      "社員は、申請書及び領収書又はこれらに代わる書類のいずれか一方を提出する。",
+    ].forEach((sentence) => assert.deepEqual(asked(sentence), [], sentence));
+  });
+
+  it("does not ask about a piece that closes a quotation or parenthesis opened before it", () => {
+    ["」", "』", "”"].forEach((mark) =>
+      assert.deepEqual(asked(`申請書及び領収書又は証明書${mark}と表示する。`), [], mark),
+    );
+    assert.deepEqual(
+      asked("申請書及び領収書又は証明書」と表示する。", "D及びE又はFを出す。").length,
+      1,
+    );
+    assert.deepEqual(
+      asked(
+        "）説明（補足。",
+        "申請書及び領収書又は証明書を提出する。",
+        "その後に閉じる。）",
+        "D及びE又はFを出す。",
+      ).map(([question]) => question),
+      ["「D及びE又はFを出す。」で、「及び」「又は」は、どこで区切って読みますか？"],
+    );
   });
 });
 
