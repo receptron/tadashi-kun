@@ -464,15 +464,30 @@ const keepAll = (pairing: Pairing, saved: SavedWork, formalization: Formalizatio
   return { rules, answers };
 };
 
+const oldTargetsOf = (pairing: Pairing, mark: LineMark): number[] => {
+  const last = pairing.lines.old.length - 1;
+  return (mark.leansOn ?? []).flatMap((span) =>
+    indexesIn({ from: span.from, to: Math.min(span.to, last) }),
+  );
+};
+
+// A kept line whose words still point somewhere may no longer point at what it did (a heading above
+// it was removed, so 前条 now names another article): it no longer says the same thing.
+const lostTarget = (pairing: Pairing, oldIndex: number, mark: LineMark): boolean => {
+  const next = pairing.oldToNew.get(oldIndex) ?? -1;
+  const now = new Set((pairing.dependencies[next] ?? []).flatMap(indexesIn));
+  return oldTargetsOf(pairing, mark).some((target) => {
+    const moved = pairing.oldToNew.get(target);
+    return moved === undefined || !now.has(moved);
+  });
+};
+
 // A line read again or gone may no longer point where it did (前条の規定にかかわらず taken out), so
 // what it pointed at before is read again too. A save from before this was recorded has no leansOn.
 const spreadOverOldReferences = (pairing: Pairing): void => {
   pairing.lines.old.forEach((mark, index) => {
-    if (isKept(pairing, index)) return;
-    const last = pairing.lines.old.length - 1;
-    (mark.leansOn ?? []).forEach((span) =>
-      redoOld(pairing, indexesIn({ from: span.from, to: Math.min(span.to, last) })),
-    );
+    if (isKept(pairing, index) && lostTarget(pairing, index, mark)) redoOld(pairing, [index]);
+    if (!isKept(pairing, index)) redoOld(pairing, oldTargetsOf(pairing, mark));
   });
 };
 

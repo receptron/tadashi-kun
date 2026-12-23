@@ -38,6 +38,20 @@ describe("carryOver: a line that no longer points where it did", () => {
     assert.deepEqual(redoLabels(carriedOrFail(savedFor(before), after)), ["2行目"]);
   });
 
+  it("reads a kept line and what it pointed at again when a heading above it was removed", () => {
+    const before =
+      "第1条 出張には旅費を支給する。\n第2条 私用を兼ねる出張について定める。\n前条の規定にかかわらず、私用を兼ねる出張には支給しない。\n第3条 精算する。";
+    const after =
+      "第1条 出張には旅費を支給する。\n前条の規定にかかわらず、私用を兼ねる出張には支給しない。\n第3条 精算する。";
+    assert.deepEqual(redoLabels(carriedOrFail(savedFor(before), after)), ["第1条", "2行目"]);
+  });
+
+  it("reads a kept line again when the article it named was removed", () => {
+    const before = "第1条 申請する。\n第2条 精算する。\n第3条 第2条の場合は報告する。";
+    const after = "第1条 申請する。\n第3条 第2条の場合は報告する。";
+    assert.deepEqual(redoLabels(carriedOrFail(savedFor(before), after)), ["第3条"]);
+  });
+
   it("leaves the article alone when the line pointing at it is kept", () => {
     const after = EXCEPTION.replace("精算する", "清算する");
     assert.deepEqual(redoLabels(carriedOrFail(savedFor(EXCEPTION), after)), ["第3条"]);
