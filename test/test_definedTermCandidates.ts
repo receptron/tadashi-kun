@@ -39,6 +39,7 @@ describe("defined term candidates: aliases", () => {
       "（金額は一万円以下）「少額」という表示を付す。",
       "金額が一万円以下の場合において「少額」という表示を付す。",
       "金額が一万円以下、「少額」という表示を付す。",
+      "（以下に該当する場合、「対象」という表示を付す。）",
     ].forEach((text) => assert.deepEqual(terms(text), [], text));
   });
 });
