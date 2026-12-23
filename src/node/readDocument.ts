@@ -25,10 +25,11 @@ import {
   joinWrappedLines,
   mergePdfPages,
   withPageNumberNote,
-  scannedPageNumbers,
+  scannedPageNumbersKept,
   scannedPagesMessage,
   TEXT_BOX_MESSAGE,
 } from "../core/pdfText.js";
+import { isUpright, isSquare, pageTextWithoutRuby, type PdfTextRun } from "../core/pdfRuby.js";
 import {
   addTally,
   type CheckboxTally,
@@ -131,14 +132,62 @@ const hasTextBox = async (pdf: PdfDocument): Promise<boolean> => {
   return annotations.flat().some((annotation: unknown) => freeTextContents(annotation) !== null);
 };
 
-const refusePartialPdf = async (pdf: PdfDocument): Promise<void> => {
+// Scans are judged on the text as read and on the text kept: furigana that is left out must not be
+// what makes a scanned page look like text.
+const refusePartialPdf = async (pdf: PdfDocument, keptTexts: readonly string[]): Promise<void> => {
   const filled = filledFieldNames(await extractFormFields(pdf));
   if (filled.length > 0) throw new DocumentProblem(filledFieldsMessage(filled));
   if (await hasTextBox(pdf)) throw new DocumentProblem(TEXT_BOX_MESSAGE);
   const { pages } = await inspectPages(pdf);
   const { text } = await extractText(pdf);
-  const scanned = scannedPageNumbers(pages.map((page, i) => ({ ...page, text: text[i] ?? "" })));
+  const asRead = pages.map((page, i) => ({ ...page, text: text[i] ?? "" }));
+  const scanned = scannedPageNumbersKept(asRead, keptTexts);
   if (scanned.length > 0) throw new DocumentProblem(scannedPagesMessage(scanned));
+};
+
+// A text item's transform is [a, b, c, d, x, y].
+const TRANSFORM_X = 4;
+const TRANSFORM_Y = 5;
+const FULL_TURN_DEGREES = 360;
+
+const transformValues = (transform: unknown): number[] =>
+  Array.isArray(transform)
+    ? transform.map((value: unknown) => (typeof value === "number" ? value : Number.NaN))
+    : [];
+
+const pageRuns = async (pdf: PdfDocument, pageNumber: number): Promise<PdfTextRun[]> => {
+  const page = await pdf.getPage(pageNumber);
+  const content = await page.getTextContent();
+  // The transforms pdf.js reports leave out the page's own /Rotate.
+  const pageUpright = page.rotate % FULL_TURN_DEGREES === 0;
+  return content.items.flatMap((item) => {
+    if (!("str" in item)) return [];
+    const transform = transformValues(item.transform);
+    return [
+      {
+        str: item.str,
+        x: transform[TRANSFORM_X] ?? Number.NaN,
+        y: transform[TRANSFORM_Y] ?? Number.NaN,
+        width: item.width,
+        height: item.height,
+        hasEOL: item.hasEOL,
+        upright: pageUpright && isUpright(item.dir, transform),
+        square: isSquare(transform),
+        pointsPerUnit: page.userUnit,
+      },
+    ];
+  });
+};
+
+// One page at a time, as unpdf's extractText does: reading every page at once only raises the
+// memory a long document needs.
+const pageTexts = async (pdf: PdfDocument): Promise<string[]> => {
+  const pageNumbers = Array.from({ length: pdf.numPages }, (_, index) => index + 1);
+  return pageNumbers.reduce<Promise<string[]>>(async (done, pageNumber) => {
+    const texts = await done;
+    texts.push(pageTextWithoutRuby(await pageRuns(pdf, pageNumber)));
+    return texts;
+  }, Promise.resolve([]));
 };
 
 // pdf.js warns on the console with names taken from the file, past the escaping terminal writer.
@@ -151,9 +200,9 @@ const pdfText = async (bytes: Uint8Array): Promise<string> => {
     verbosity: PDF_ERRORS_ONLY,
   });
   try {
-    await refusePartialPdf(pdf);
-    const { text } = await extractText(pdf);
-    const merged = mergePdfPages(text);
+    const texts = await pageTexts(pdf);
+    await refusePartialPdf(pdf, texts);
+    const merged = mergePdfPages(texts);
     return withPageNumberNote(joinWrappedLines(merged.text), merged.pageNumbers);
   } finally {
     await pdf.loadingTask.destroy();

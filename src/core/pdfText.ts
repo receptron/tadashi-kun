@@ -198,6 +198,23 @@ const looksScanned = (page: PageContent): boolean =>
 export const scannedPageNumbers = (pages: readonly PageContent[]): number[] =>
   pages.flatMap((page, index) => (looksScanned(page) ? [index + 1] : []));
 
+// Characters as unpdf's inspectPages counts them.
+const countTextCharacters = (text: string): number => Array.from(text.replace(/\s/gu, "")).length;
+
+// Scans are judged on the text as read and again on the text kept, so that furigana left out of
+// the text cannot be what makes a scanned page look like text.
+export const scannedPageNumbersKept = (
+  pages: readonly PageContent[],
+  keptTexts: readonly string[],
+): number[] => {
+  const kept = pages.map((page, index) => {
+    const text = keptTexts[index] ?? "";
+    return { ...page, text, textLength: countTextCharacters(text) };
+  });
+  const both = new Set([...scannedPageNumbers(pages), ...scannedPageNumbers(kept)]);
+  return [...both].sort((a, b) => a - b);
+};
+
 export const scannedPagesMessage = (pageNumbers: readonly number[]): string =>
   `${pageNumbers.join("・")} ページ目に画像があり、文字がほとんどありません（紙をスキャンしたページかもしれません）。文字を読み取る機能（OCR）のある道具で文字にしてから使ってください`;
 
