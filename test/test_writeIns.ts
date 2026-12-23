@@ -41,7 +41,6 @@ describe("writeInLines", () => {
       "期限を書き足す。例外を書き足す必要はない",
       "例外を書き足す必要はない。期限を書き足す",
       "書き足します",
-      "期限を書き足す、例外は書き足さない",
     ].forEach((text) => {
       assert.equal(writeInLines([answer(["第1条"], "？", text)]).length, 3, text);
     });
@@ -60,6 +59,10 @@ describe("writeInLines", () => {
         // Left out on purpose: free text going on after 書き足す is not read for yes or no.
         answer(["第1条"], "？", "期限を書き足すしかない"),
         answer(["第1条"], "？", "期限を書き足す必要がある"),
+        answer(["第1条"], "？", "期限を書き足す 必要はない"),
+        answer(["第1条"], "？", "期限を書き足す、という対応は不要です"),
+        answer(["第1条"], "？", "期限を書き足す、例外は書き足さない"),
+        answer(["第1条"], "？", "期限を書き足すことにする"),
         answer(["第1条"], "？", ""),
       ]),
       [],
