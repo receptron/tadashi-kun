@@ -1,6 +1,7 @@
 import type { Article } from "./articles.js";
 import { splitSentences } from "./articles.js";
 import { PARTY } from "./documentKind.js";
+import { wordingCandidates } from "./wordingCandidates.js";
 
 export type Token = {
   surface: string;
@@ -455,6 +456,10 @@ const articleCandidates = (article: Article, tokenize: Tokenize, actors: string[
   return distinguishRepeats([
     ...sentencesCandidates(article, sentences, tokenize, actors),
     ...openListCandidates(article, sentences),
+    ...wordingCandidates(
+      article,
+      sentences.map(({ sentence }) => sentence),
+    ),
     ...textCandidates(article),
   ]);
 };
