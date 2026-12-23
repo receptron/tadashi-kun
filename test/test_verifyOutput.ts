@@ -7,6 +7,7 @@ import {
   LEAN_STOPPED_SUMMARY,
 } from "../src/core/resultSummary.js";
 import { emptyState, type State } from "../src/core/state.js";
+import { WRITE_INS_HEADING } from "../src/core/writeIns.js";
 import type { LeanRun } from "../src/core/leanOutput.js";
 import { verifyStep } from "../src/node/pipeline.js";
 import { assertInOrder } from "./cliFakes.js";
@@ -172,5 +173,31 @@ describe("verifyStep output around the Lean run", () => {
     const plain = formalizationOf(["P"], [rule("r1", [], "all", [lit("P")])]);
     const text = await printedBy({ ...emptyState("x"), formalization: plain }, null);
     assert.equal(text.includes("式に入れていないこと"), false);
+  });
+});
+
+describe("verifyStep write-in list", () => {
+  it("ends with the answers that chose to add something, even when Lean stops", async () => {
+    const writeIn = {
+      questionId: "q9",
+      articles: ["第2条"],
+      question: "「速やかに」は、具体的にいつまでですか？",
+      answer: "期限を書き足す（例: 3営業日以内）",
+    };
+    const state = { ...example, answers: [...example.answers, writeIn] };
+    const line = `  - [第2条] ${writeIn.question} → ${writeIn.answer}`;
+    const text = await printedBy(
+      state,
+      leanAnswering("'conflict_1' depends on axioms: [propext]\n"),
+    );
+    assertInOrder(text, ["矛盾 1: ", "Lean: 検査を通りました", WRITE_INS_HEADING, line]);
+    assert.ok(text.endsWith(line), text);
+    assert.ok((await printedBy(state, null)).endsWith(line));
+    const io = fakeIo();
+    const runLean = async (): Promise<LeanRun> => {
+      throw new Error("用意できませんでした");
+    };
+    await assert.rejects(verifyStep(state, deps({ io, runLean })), /用意できませんでした/);
+    assert.ok(io.lines.join("\n").endsWith(line));
   });
 });
