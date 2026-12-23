@@ -6,6 +6,7 @@ import { unformalizedArticles } from "../core/coverage.js";
 import { detectCandidatesByArticle, type Candidate, type Tokenize } from "../core/detect.js";
 import { canContinue, isUnfinished, UNFINISHED_MESSAGE } from "../core/plan.js";
 import { DOCUMENT_KIND_NAMES, guessDocumentKind, type DocumentKind } from "../core/documentKind.js";
+import { writeInLines } from "../core/writeIns.js";
 import { describeAnalysis, describeFormalization, describeLimitations } from "../core/explain.js";
 import { generateLean, type LeanSkip } from "../core/lean.js";
 import { judgeLeanRun, type LeanRun, type LeanVerdict } from "../core/leanOutput.js";
@@ -568,10 +569,10 @@ export const verifyStep = async (state: State, deps: Deps): Promise<VerifyResult
   const analysis = analyze(state.formalization);
   const lean = await checkWithLean(state.formalization, analysis, deps);
   printResult(state.formalization, analysis, leanOutcomeOf(lean), deps.io);
-  if (lean === null) return { analysis, lean: null };
-  if ("stopped" in lean) throw lean.stopped;
-  printLeanDetails(lean, deps.io);
-  return { analysis, lean: lean.verdict };
+  if (lean !== null && !("stopped" in lean)) printLeanDetails(lean, deps.io);
+  writeInLines(state.answers).forEach((line) => deps.io.print(line));
+  if (lean !== null && "stopped" in lean) throw lean.stopped;
+  return { analysis, lean: lean === null ? null : lean.verdict };
 };
 
 export const exitCodeFor = (result: VerifyResult): number => {
