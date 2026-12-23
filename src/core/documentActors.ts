@@ -3,24 +3,38 @@ import type { Token } from "./detect.js";
 // Endings of words that name someone who acts: 申請者, 部長, 総務部, 経理課, 社員, 当社.
 export const ACTOR_SUFFIX = /(者|長|部|課|員|社)$/;
 
-// A listed word is offered as the whole kanji word it ends: 正社員 rather than 社員, 所属上長
-// rather than 上長. A word it only begins (会社 in 会社員) names someone else. 等 is a list mark.
-const KANJI = "[一-鿿々]";
-const NOT_A_LIST_MARK = "(?!等)";
-
-const wholeWords = (text: string, noun: string): string[] =>
-  Array.from(
-    text.matchAll(new RegExp(`${KANJI}*${noun}(?!${NOT_A_LIST_MARK}${KANJI})`, "g")),
-    (match) => match[0],
-  );
-
-export const listedActorsIn = (text: string, nouns: readonly string[]): string[] => [
-  ...new Set(nouns.flatMap((noun) => wholeWords(text, noun))),
-];
-
 const TOPIC_PARTICLES = new Set(["は", "が"]);
 const COMPOUND_PARTS = new Set(["名詞", "接頭詞"]);
 const LIST_MARK = "等";
+
+const nounRuns = (tokens: readonly Token[]): Token[][] => {
+  const runs: Token[][] = [[]];
+  tokens.forEach((token) => {
+    if (COMPOUND_PARTS.has(token.pos)) runs[runs.length - 1].push(token);
+    else runs.push([]);
+  });
+  return runs.filter((run) => run.length > 0);
+};
+
+const attaches = (token: Token | undefined): boolean =>
+  token?.posDetail1 === "接尾" && token.surface !== LIST_MARK;
+
+// The word ends where the next token does not attach to it: 所属上長 in 所属上長宛, 社員 in
+// 社員各位 or 社員等, but not 会社 in 会社員, whose 員 belongs to the word.
+const wordsIn = (run: readonly Token[]): string[] =>
+  run
+    .map((_, index) => run.slice(0, index + 1))
+    .filter((_, index) => !attaches(run[index + 1]))
+    .map((head) => head.map((token) => token.surface).join(""));
+
+// A listed word is offered as the whole word it ends, 正社員 rather than 社員.
+export const listedActorsIn = (
+  sentences: readonly Token[][],
+  nouns: readonly string[],
+): string[] => {
+  const words = sentences.flatMap((tokens) => nounRuns(tokens).flatMap(wordsIn));
+  return [...new Set(nouns.flatMap((noun) => words.filter((word) => word.endsWith(noun))))];
+};
 // 一部・全部 (副詞可能) and 延長 (サ変接続) end like 部 and 長 but name no one.
 const PERSON_ENDINGS = new Set(["一般", "接尾", "固有名詞"]);
 

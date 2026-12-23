@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { before, describe, it } from "node:test";
 import { splitArticles } from "../src/core/articles.js";
-import { actorOptions, detectCandidates, type Tokenize } from "../src/core/detect.js";
+import { actorChoices, detectCandidates, type Tokenize } from "../src/core/detect.js";
 import { documentSubjects, listedActorsIn } from "../src/core/documentActors.js";
 import { createTokenizer } from "../src/node/tokenizer.js";
 
@@ -11,13 +11,18 @@ before(async () => {
   state.tokenize = await createTokenizer();
 });
 
-const subjectsOf = (text: string): string[] =>
-  documentSubjects(
-    text
-      .split("。")
-      .filter((sentence) => sentence !== "")
-      .map((sentence) => state.tokenize(`${sentence}。`)),
-  );
+const sentencesOf = (text: string) =>
+  text
+    .split("。")
+    .filter((sentence) => sentence !== "")
+    .map((sentence) => state.tokenize(`${sentence}。`));
+
+const choicesOf = (text: string) => actorChoices(text, sentencesOf(text));
+
+const listedIn = (text: string, nouns: string[]): string[] =>
+  listedActorsIn([state.tokenize(text)], nouns);
+
+const subjectsOf = (text: string): string[] => documentSubjects(sentencesOf(text));
 
 const optionsOf = (text: string, kind: string): string[] =>
   detectCandidates(splitArticles(text), state.tokenize).find((candidate) => candidate.kind === kind)
@@ -27,20 +32,34 @@ const subjectOptions = (text: string): string[] => optionsOf(text, "missing_subj
 
 describe("listedActorsIn", () => {
   it("offers the whole word a listed word ends, and never a word it only begins", () => {
-    assert.deepEqual(listedActorsIn("正社員は申請する。", ["社員"]), ["正社員"]);
-    assert.deepEqual(listedActorsIn("所属上長に提出する。", ["上長"]), ["所属上長"]);
-    assert.deepEqual(listedActorsIn("会社員は申請する。", ["会社"]), []);
-    assert.deepEqual(listedActorsIn("社員は申請する。", ["社員"]), ["社員"]);
-    assert.deepEqual(listedActorsIn("社員、上長", ["上長", "社員"]), ["上長", "社員"]);
+    assert.deepEqual(listedIn("正社員は申請する。", ["社員"]), ["正社員"]);
+    assert.deepEqual(listedIn("所属上長に提出する。", ["上長"]), ["所属上長"]);
+    assert.deepEqual(listedIn("会社員は申請する。", ["会社"]), []);
+    assert.deepEqual(listedIn("社員は申請する。", ["社員"]), ["社員"]);
+    assert.deepEqual(listedIn("社員、上長", ["上長", "社員"]), ["上長", "社員"]);
   });
 
   it("reads 等 as a list mark, not as part of the word", () => {
-    assert.deepEqual(listedActorsIn("社員等に通知する。", ["社員"]), ["社員"]);
+    assert.deepEqual(listedIn("社員等に通知する。", ["社員"]), ["社員"]);
+  });
+
+  it("ends a word at a conjunction, a form of address or 宛", () => {
+    assert.deepEqual(listedIn("社員又は職員に通知する。", ["社員", "職員"]), ["社員", "職員"]);
+    assert.deepEqual(listedIn("委託者及び受託者に通知する。", ["委託者", "受託者"]), [
+      "委託者",
+      "受託者",
+    ]);
+    assert.deepEqual(listedIn("正社員並びに契約社員を対象とする。", ["社員"]), [
+      "正社員",
+      "契約社員",
+    ]);
+    assert.deepEqual(listedIn("社員各位", ["社員"]), ["社員"]);
+    assert.deepEqual(listedIn("所属上長宛に提出する。", ["上長"]), ["所属上長"]);
   });
 
   it("finds nothing in empty text or with no words to look for", () => {
-    assert.deepEqual(listedActorsIn("", ["社員"]), []);
-    assert.deepEqual(listedActorsIn("社員は申請する。", []), []);
+    assert.deepEqual(listedIn("", ["社員"]), []);
+    assert.deepEqual(listedIn("社員は申請する。", []), []);
   });
 });
 
@@ -86,9 +105,9 @@ describe("who is offered as the one who acts", () => {
   });
 
   it("puts what the text names before the listed words, without repeating one", () => {
-    assert.deepEqual(actorOptions("部長は社員を指導する。", ["部長"]), ["部長", "社員"]);
-    assert.deepEqual(actorOptions("社員は上長へ申請する。", ["社員"]), ["社員", "上長"]);
-    assert.deepEqual(actorOptions("出張する。", []), ["会社", "本人"]);
+    assert.deepEqual(choicesOf("部長は社員を指導する。").subject, ["部長", "社員"]);
+    assert.deepEqual(choicesOf("社員は上長へ申請する。").subject, ["社員", "上長"]);
+    assert.deepEqual(choicesOf("出張する。").subject, ["会社", "本人"]);
   });
 
   it("keeps both contract parties however many others the text names", () => {
@@ -109,6 +128,10 @@ describe("who is offered as the one who acts", () => {
       "missing_recipient",
     );
     assert.equal(recipients[0], "上長", recipients.join(","));
+  });
+
+  it("offers who a notice is addressed to", () => {
+    assert.deepEqual(subjectOptions("社員各位\n期限までに申請する。"), ["社員", "会社"]);
   });
 
   it("offers students named in a notice", () => {

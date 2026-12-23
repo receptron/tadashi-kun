@@ -339,17 +339,24 @@ const PARTIES = ["甲", "乙", "丙"];
 const namedParties = (text: string): string[] =>
   PARTIES.filter((party) => new RegExp(PARTY.source.replace("[甲乙丙]", party)).test(text));
 
-// 甲・乙・丙 come first so a contract's parties are never crowded out, then who the text names as
-// acting (subjects), then the listed words found in it.
-export const actorOptions = (text: string, subjects: readonly string[] = []): string[] => {
-  const named = [...namedParties(text), ...subjects, ...listedActorsIn(text, ACTOR_NOUNS)];
-  const found = [...new Set(named)];
+// 甲・乙・丙 come first so a contract's parties are never crowded out.
+const actorOptions = (text: string, names: readonly string[]): string[] => {
+  const found = [...new Set([...namedParties(text), ...names])];
   const padded = [...found, ...["会社", "本人"].filter((noun) => !found.includes(noun))];
   return padded.slice(0, Math.max(MIN_OPTIONS, Math.min(MAX_OPTIONS, found.length)));
 };
 
-// Who acts and to whom are offered apart: the one who reports is rarely the one reported to.
-type Actors = { subject: string[]; recipient: string[] };
+// Who acts and to whom are offered apart: the one who reports is rarely the one reported to, so
+// only the answers to 「誰が」 put the text's subjects before the listed words.
+export type Actors = { subject: string[]; recipient: string[] };
+
+export const actorChoices = (text: string, sentences: readonly Token[][]): Actors => {
+  const listed = listedActorsIn(sentences, ACTOR_NOUNS);
+  return {
+    subject: actorOptions(text, [...documentSubjects(sentences), ...listed]),
+    recipient: actorOptions(text, listed),
+  };
+};
 
 const sentenceCandidates = (
   article: Article,
@@ -498,9 +505,11 @@ export const detectCandidatesByArticle = (
   tokenize: Tokenize,
 ): Candidate[][] => {
   const read = articles.map((article) => tokenizeSentences(article.text, tokenize));
-  const subjects = documentSubjects(read.flat().map((sentence) => sentence.tokens));
   const text = articles.map((article) => article.text).join("\n");
-  const actors = { subject: actorOptions(text, subjects), recipient: actorOptions(text) };
+  const actors = actorChoices(
+    text,
+    read.flat().map((sentence) => sentence.tokens),
+  );
   const notes = sameLabelNotes(articles);
   const contexts = definitionContextsAtLineStarts(articles);
   return articles.map((article, index) => {
