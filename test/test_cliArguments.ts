@@ -55,6 +55,10 @@ describe("argumentErrorMessage", () => {
       firstLine(argumentErrorMessage(parseError(["--yes=1"]))),
       "--yes には値を付けません",
     );
+    assert.equal(
+      firstLine(argumentErrorMessage(parseError(["--help=1"]))),
+      "--help には値を付けません",
+    );
   });
 
   it("points to the help", () => {
