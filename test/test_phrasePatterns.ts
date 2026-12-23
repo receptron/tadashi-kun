@@ -51,6 +51,7 @@ describe("what sets something aside (exception)", () => {
         ["本人確認を行うことができる限りにおいて、代理の申請を認める。", ["限り"]],
         ["本人確認ができる限りは、代理の申請を受け付ける。", ["限り"]],
         ["本人確認を行うことができる限り、代理の申請を認める。", ["限り"]],
+        ["本人確認ができる限り、代理人による申請を認める。", ["限り"]],
         ["本人の同意を確認できる限りで、第三者への提供を認める。", ["限り"]],
         ["本特例は、一回限りの措置とする。", ["限り"]],
       ],
@@ -80,6 +81,7 @@ const ALLOWING_SENTENCES: [string, string[]][] = [
   ["当社は料金を変更できるものとする。", ["できるものとする"]],
   ["社員は休暇を取得できる。", ["できる"]],
   ["社員は申請してもよい。", ["てもよい"]],
+  ["社員は休憩時間中に外出してもよいです。", ["てもよいです"]],
   ["当社は料金を変更することができるものとします。", ["ことができるものとします"]],
   ["当社は料金を変更できるものとします。", ["できるものとします"]],
   ["利用者は退会することができます。", ["ことができます"]],
@@ -147,6 +149,11 @@ describe("what allows something (permission)", () => {
     assert.deepEqual(
       candidates.map((candidate) => [candidate.excerpt, candidate.options]),
       [["しなくてもよい", OPTIONAL_OPTIONS]],
+    );
+    const polite = candidatesOf("社員は外出しなくてもよいです。", "permission");
+    assert.deepEqual(
+      polite.map((candidate) => candidate.excerpt),
+      ["しなくてもよい"],
     );
   });
 });
