@@ -27,7 +27,7 @@ const owner = (overrides: Partial<AnswersOwner>): AnswersOwner => ({
   stateName: "規程.tadashi.json",
   savedFor: "規程.md",
   current: "規程.txt",
-  savedForExists: true,
+  savedForExists: () => true,
   status: "changed",
   ...overrides,
 });
@@ -37,7 +37,7 @@ describe("otherDocumentsAnswers", () => {
     const message = otherDocumentsAnswers(owner({})) ?? "";
     assert.match(
       message,
-      /^規程\.tadashi\.json は 規程\.md の答えのファイルで、規程\.txt とは文章が違います/,
+      /^規程\.tadashi\.json は 規程\.md の答えのファイルです。規程\.txt は、答えを保存したときと文章か並び方が違います/,
     );
     assert.match(message, /取り違えないように止めました/);
     assert.match(message, /名前を 規程-2\.txt などに変えて、もう一度実行してください/);
@@ -46,6 +46,21 @@ describe("otherDocumentsAnswers", () => {
   it("goes on for the same text saved under another extension, or when it cannot tell", () => {
     assert.equal(otherDocumentsAnswers(owner({ status: "unchanged" })), null);
     assert.equal(otherDocumentsAnswers(owner({ status: "unknown" })), null);
+  });
+
+  it("looks the old document up only when the name and the text leave it open", () => {
+    const lookedUp = { count: 0 };
+    const counting = () => {
+      lookedUp.count += 1;
+      return true;
+    };
+    otherDocumentsAnswers(owner({ status: "unchanged", savedForExists: counting }));
+    otherDocumentsAnswers(owner({ status: "unknown", savedForExists: counting }));
+    otherDocumentsAnswers(owner({ current: "規程.md", savedForExists: counting }));
+    otherDocumentsAnswers(owner({ savedFor: "", savedForExists: counting }));
+    assert.equal(lookedUp.count, 0);
+    otherDocumentsAnswers(owner({ savedForExists: counting }));
+    assert.equal(lookedUp.count, 1);
   });
 
   it("goes on for the same document, however its name is spelled", () => {
@@ -60,7 +75,7 @@ describe("otherDocumentsAnswers", () => {
   });
 
   it("goes on when the other document is gone, so a renamed document keeps its answers", () => {
-    assert.equal(otherDocumentsAnswers(owner({ savedForExists: false })), null);
+    assert.equal(otherDocumentsAnswers(owner({ savedForExists: () => false })), null);
   });
 
   it("goes on when the answers name no document", () => {
@@ -97,7 +112,8 @@ const placeExample = (dir: string): string => {
 };
 
 const OTHER_TEXT = "第1条 出張には、旅費を支給する。\n";
-const OWNER_MESSAGE = /e\.tadashi\.json は e\.txt の答えのファイルで、e\.md とは文章が違います/;
+const OWNER_MESSAGE =
+  /e\.tadashi\.json は e\.txt の答えのファイルです。e\.md は、答えを保存したときと文章か並び方が違います/;
 
 describe("a document beside another that owns the answers file", () => {
   const commands = ["ask", "formalize", "check", "verify", "rewrite"];
@@ -171,6 +187,20 @@ describe("a document that may share the answers file", () => {
         rmSync(path.join(dir, "e.txt"));
         writeFileSync(path.join(dir, "e.md"), OTHER_TEXT);
         symlinkSync(path.join(dir, "missing.txt"), path.join(dir, "e.txt"));
+        verifies(dir);
+      });
+    },
+  );
+
+  it(
+    "does not look at the old name when the text is the same, so a broken link there is no stop",
+    { skip: process.platform === "win32" ? "symlinks need extra rights on Windows" : false },
+    () => {
+      inTempDir((dir) => {
+        placeExample(dir);
+        copyFileSync(path.join(dir, "e.txt"), path.join(dir, "e.md"));
+        rmSync(path.join(dir, "e.txt"));
+        symlinkSync(path.join(dir, "e.txt"), path.join(dir, "e.txt"));
         verifies(dir);
       });
     },

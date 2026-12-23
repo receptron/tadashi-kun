@@ -6,7 +6,6 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
-  renameSync,
   rmSync,
   writeFileSync,
   symlinkSync,
@@ -287,12 +286,12 @@ describe("saved work", () => {
     }
   });
 
-  it("follows the source file that was last given, when it was renamed to another extension", () => {
+  it("follows the source file that was last given, when its extension changes", () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "tadashi-kun-test-"));
     try {
       copyFileSync(examplePath("出張規程.txt"), path.join(dir, "r.txt"));
       assert.equal(runCli("ask", path.join(dir, "r.txt"), "--no-llm", "--yes").status, 0);
-      renameSync(path.join(dir, "r.txt"), path.join(dir, "r.md"));
+      copyFileSync(examplePath("出張規程.txt"), path.join(dir, "r.md"));
       const result = runCliWithInput(replies("y"), "ask", path.join(dir, "r.md"), "--no-llm");
       assert.equal(result.status, 0, result.stderr);
       const saved: unknown = JSON.parse(readFileSync(path.join(dir, "r.tadashi.json"), "utf8"));

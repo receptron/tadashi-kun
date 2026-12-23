@@ -154,12 +154,12 @@ const refuseOtherDocumentsAnswers = (
   saved: { raw: string | null; status: SourceStatus },
 ): void => {
   if (saved.raw === null || paths.source === "") return;
-  const savedForPath = siblingSourcePath(paths.state, state.sourceFile, path, process.cwd());
   const refusal = otherDocumentsAnswers({
     stateName: path.basename(paths.state),
     savedFor: path.basename(state.sourceFile),
     current: path.basename(paths.source),
-    savedForExists: isDocument(savedForPath),
+    savedForExists: () =>
+      isDocument(siblingSourcePath(paths.state, state.sourceFile, path, process.cwd())),
     status: saved.status,
   });
   if (refusal !== null) throw new Error(refusal);

@@ -10,7 +10,7 @@ export type AnswersOwner = {
   stateName: string;
   savedFor: string;
   current: string;
-  savedForExists: boolean;
+  savedForExists: () => boolean;
   status: SourceStatus;
 };
 
@@ -18,13 +18,14 @@ export type AnswersOwner = {
 const sameName = (left: string, right: string): boolean =>
   left.normalize("NFC").toLowerCase() === right.normalize("NFC").toLowerCase();
 
-// The same text saved under another extension shares the answers safely, and a document that is
-// gone was renamed or replaced; only two different texts side by side would take each other's.
+// The saved reading may be shared by the same text under another extension, and a document that
+// is gone was renamed or replaced; the old name is looked up only when neither already decides.
 export const otherDocumentsAnswers = (owner: AnswersOwner): string | null => {
   if (owner.savedFor === "" || sameName(owner.savedFor, owner.current)) return null;
-  if (!owner.savedForExists || owner.status !== "changed") return null;
+  if (owner.status !== "changed" || !owner.savedForExists()) return null;
   return [
-    `${owner.stateName} は ${owner.savedFor} の答えのファイルで、${owner.current} とは文章が違います。`,
+    `${owner.stateName} は ${owner.savedFor} の答えのファイルです。`,
+    `${owner.current} は、答えを保存したときと文章か並び方が違います。`,
     "取り違えないように止めました。",
     `${owner.current} を調べるには、名前を ${renamedExample(owner.current)} などに変えて、もう一度実行してください。`,
   ].join("");
