@@ -43,6 +43,42 @@ describe("guessDocumentKind", () => {
   });
 });
 
+const TERMS_OF_USE = [
+  "本サービス利用規約",
+  "第1条 この規約は、当社が提供する本サービスの利用条件を定める。",
+  "第2条 会員は、登録した情報をできる限り正確に保つ。",
+  "第3条 当社は、会員の同意なく本サービスの内容を変更できるものとする。",
+  "第4条 会員は、第三者に本サービスを利用させてはならない。",
+  "第5条 当社は、会員が前条に違反したときは、利用を停止することがある。",
+  "第6条 この規約の解釈は、日本法による。",
+  "第7条 会員は、退会を申し出ることができる。",
+  "第8条 当社は、事前に通知して本サービスを終了できる。",
+].join("\n");
+
+const WORK_RULES = [
+  "就業規則",
+  "第1条 この規則は、社員の就業に関する事項を定める。",
+  "第2条 社員は、会社の指示に従う。",
+  "第3条 社員は、遅刻するときは上長に届け出る。",
+  "第4条 会社は、社員の健康に配慮する。",
+  "第5条 従業員は、規程を守る。",
+].join("\n");
+
+describe("terms of use and work rules", () => {
+  it("calls terms of use a contract, though they are numbered by articles", () => {
+    assert.equal(kindOf(TERMS_OF_USE), "contract");
+  });
+
+  it("keeps work rules a regulation", () => {
+    assert.equal(kindOf(WORK_RULES), "regulation");
+  });
+
+  it("calls an agreement by its own name a contract", () => {
+    assert.equal(kindOf("第1条 会員は規約を守る。\n第2条 会員は料金を払う。"), "contract");
+    assert.equal(kindOf("運送約款\n第1条 荷物を運ぶ。\n第2条 料金を受け取る。"), "contract");
+  });
+});
+
 describe("document kind names, focus and contract words", () => {
   it("names every kind and says what to look at for it", () => {
     DOCUMENT_KINDS.forEach((kind) => {

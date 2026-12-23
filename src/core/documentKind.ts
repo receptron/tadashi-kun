@@ -30,7 +30,11 @@ const CONTRACT_WEIGHT = 3;
 const CLUE_WEIGHT = 1;
 
 const CLUES: [DocumentKind, RegExp, number][] = [
-  ["contract", new RegExp(`${PARTY.source}|契約|委託者|受託者|当事者`), CONTRACT_WEIGHT],
+  [
+    "contract",
+    new RegExp(`${PARTY.source}|契約|委託者|受託者|当事者|規約|約款|当社|会員|本サービス`),
+    CONTRACT_WEIGHT,
+  ],
   ["notice", /お知らせ|各位|ご案内|ご注意|ください/, CLUE_WEIGHT],
   ["specification", /仕様|要件|機能|画面|入力値|システム/, CLUE_WEIGHT],
   ["procedure", /手順|作業|まず|次に|操作|確認する/, CLUE_WEIGHT],
