@@ -29,8 +29,10 @@ export const PARTY = /(?<![一-鿿々])[甲乙丙](?![一-鿿々])/;
 const CONTRACT_WEIGHT = 3;
 const CLUE_WEIGHT = 1;
 
+const CONTRACT_CLUE = new RegExp(`${PARTY.source}|契約|委託者|受託者|当事者`);
+
 const CLUES: [DocumentKind, RegExp, number][] = [
-  ["contract", new RegExp(`${PARTY.source}|契約|委託者|受託者|当事者`), CONTRACT_WEIGHT],
+  ["contract", CONTRACT_CLUE, CONTRACT_WEIGHT],
   ["notice", /お知らせ|各位|ご案内|ご注意|ください/, CLUE_WEIGHT],
   ["specification", /仕様|要件|機能|画面|入力値|システム/, CLUE_WEIGHT],
   ["procedure", /手順|作業|まず|次に|操作|確認する/, CLUE_WEIGHT],
@@ -62,18 +64,22 @@ const isAgreementTitle = (text: string): boolean => {
   return TITLE_WORDS.test(title) && !NUMBERED_HEADING.test(title) && AGREEMENT_TITLE.test(title);
 };
 
-const hasAgreementTitle = (articles: readonly Article[]): boolean => {
+const agreementTitle = (articles: readonly Article[]): string | null => {
   const first = articles.at(0);
-  return first !== undefined && PLAIN_LINE.test(first.label) && isAgreementTitle(first.text);
+  const titled =
+    first !== undefined && PLAIN_LINE.test(first.label) && isAgreementTitle(first.text);
+  return titled ? first.text : null;
 };
 
 export const guessDocumentKind = (articles: readonly Article[]): DocumentKind => {
-  const titled = hasAgreementTitle(articles);
+  const title = agreementTitle(articles);
+  const titled = title !== null;
   const text = articles
     .map((article) => (titled ? article.text : `${article.label} ${article.text}`))
     .join("\n");
+  // 業務委託契約書 already counts through 契約; only a title without such a word gets the bonus.
   const titleBonus = (kind: DocumentKind): number =>
-    titled && kind === "contract" ? AGREEMENT_TITLE_WEIGHT : 0;
+    titled && kind === "contract" && !CONTRACT_CLUE.test(title) ? AGREEMENT_TITLE_WEIGHT : 0;
   return CLUES.map(([kind, clue, weight]) => ({
     kind,
     count: clueCount(text, clue) * weight + titleBonus(kind),

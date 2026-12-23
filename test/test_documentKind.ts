@@ -127,6 +127,11 @@ describe("an agreement title", () => {
         "notice",
       ],
       ["会員各位\n運送約款改定のお知らせ\n4月から適用します。", "notice"],
+      [
+        "業務委託契約書\n第5条の改定のお知らせ\n受託先各位\n来月から報告期限を変更します。詳細は添付資料をご確認ください。\n提出先の変更にもご注意ください。",
+        "notice",
+      ],
+      ["1. 利用規約\n2. まず内容を読む。\n3. 次に同意する。", "procedure"],
     ];
     cases.forEach(([text, kind]) => assert.equal(kindOf(text), kind, text));
   });
