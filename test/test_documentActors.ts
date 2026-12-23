@@ -19,17 +19,23 @@ const subjectsOf = (text: string): string[] =>
       .map((sentence) => state.tokenize(`${sentence}。`)),
   );
 
-const subjectOptions = (text: string): string[] =>
-  detectCandidates(splitArticles(text), state.tokenize).find(
-    (candidate) => candidate.kind === "missing_subject",
-  )?.options ?? [];
+const optionsOf = (text: string, kind: string): string[] =>
+  detectCandidates(splitArticles(text), state.tokenize).find((candidate) => candidate.kind === kind)
+    ?.options ?? [];
+
+const subjectOptions = (text: string): string[] => optionsOf(text, "missing_subject");
 
 describe("listedActorsIn", () => {
-  it("finds a listed word only where it is a word of its own", () => {
-    assert.deepEqual(listedActorsIn("正社員は申請する。", ["社員"]), []);
-    assert.deepEqual(listedActorsIn("会社員は申請する。", ["社員", "会社"]), []);
+  it("offers the whole word a listed word ends, and never a word it only begins", () => {
+    assert.deepEqual(listedActorsIn("正社員は申請する。", ["社員"]), ["正社員"]);
+    assert.deepEqual(listedActorsIn("所属上長に提出する。", ["上長"]), ["所属上長"]);
+    assert.deepEqual(listedActorsIn("会社員は申請する。", ["会社"]), []);
     assert.deepEqual(listedActorsIn("社員は申請する。", ["社員"]), ["社員"]);
     assert.deepEqual(listedActorsIn("社員、上長", ["上長", "社員"]), ["上長", "社員"]);
+  });
+
+  it("reads 等 as a list mark, not as part of the word", () => {
+    assert.deepEqual(listedActorsIn("社員等に通知する。", ["社員"]), ["社員"]);
   });
 
   it("finds nothing in empty text or with no words to look for", () => {
@@ -55,13 +61,21 @@ describe("documentSubjects", () => {
     assert.deepEqual(subjectsOf("旅費は支給する。この規程は適用する。"), []);
     assert.deepEqual(subjectsOf(""), []);
   });
+
+  it("leaves out words that only end like a name: 一部, 全部, 延長", () => {
+    assert.deepEqual(subjectsOf("費用の一部は負担する。全部は返す。期間の延長は認める。"), []);
+    assert.deepEqual(subjectsOf("本部は管理する。経理課は確認する。"), ["本部", "経理課"]);
+  });
+
+  it("drops a trailing 等 from the one who acts", () => {
+    assert.deepEqual(subjectsOf("社員等は申請する。"), ["社員"]);
+  });
 });
 
 describe("who is offered as the one who acts", () => {
   it("does not offer 社員 for rules that name only 正社員", () => {
     const options = subjectOptions("第1条 正社員は出張する。\n第2条 出張の前に申請する。");
-    assert.ok(options.includes("正社員"), options.join(","));
-    assert.ok(!options.includes("社員"), options.join(","));
+    assert.deepEqual(options, ["正社員", "会社"]);
   });
 
   it("offers the people the text names even when no list knows them", () => {
@@ -72,7 +86,33 @@ describe("who is offered as the one who acts", () => {
   });
 
   it("puts what the text names before the listed words, without repeating one", () => {
+    assert.deepEqual(actorOptions("部長は社員を指導する。", ["部長"]), ["部長", "社員"]);
     assert.deepEqual(actorOptions("社員は上長へ申請する。", ["社員"]), ["社員", "上長"]);
     assert.deepEqual(actorOptions("出張する。", []), ["会社", "本人"]);
+  });
+
+  it("keeps both contract parties however many others the text names", () => {
+    const text = [
+      "第1条 甲は乙に業務を委託する。",
+      "第2条 利用者は登録する。",
+      "第3条 部長は承認する。",
+      "第4条 教員は確認する。",
+      "第5条 管理者は記録する。",
+    ].join("\n");
+    const options = subjectOptions(`${text}\n第6条 速やかに報告する。`);
+    assert.deepEqual(options.slice(0, 2), ["甲", "乙"]);
+  });
+
+  it("does not offer the one who reports as the one reported to", () => {
+    const recipients = optionsOf(
+      "第1条 利用者は上長の承認を得る。\n第2条 利用者は結果を報告する。",
+      "missing_recipient",
+    );
+    assert.equal(recipients[0], "上長", recipients.join(","));
+  });
+
+  it("offers students named in a notice", () => {
+    const options = subjectOptions("学生は履修登録を行う。\n期限までに申請する。");
+    assert.ok(options.includes("学生"), options.join(","));
   });
 });
