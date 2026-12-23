@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { exitOnStopSignals } from "./exitCleanup.js";
 import { sentences } from "../core/sentences.js";
-import { statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
@@ -22,6 +22,7 @@ import {
   type SourceStatus,
 } from "../core/sourceChange.js";
 import { emptyState, stateSchema, type State } from "../core/state.js";
+import { otherDocumentsAnswers } from "../core/answersOwner.js";
 import {
   missingSourceMessage,
   missingStateMessage,
@@ -135,6 +136,18 @@ const readStateText = async (paths: Paths): Promise<string | null> => {
 
 const parseState = (paths: Paths, raw: string | null): State =>
   raw === null ? emptyState(path.basename(paths.source)) : stateSchema.parse(JSON.parse(raw));
+
+const refuseOtherDocumentsAnswers = (paths: Paths, state: State, raw: string | null): void => {
+  if (raw === null || paths.source === "") return;
+  const savedForPath = siblingSourcePath(paths.state, state.sourceFile, path, process.cwd());
+  const refusal = otherDocumentsAnswers({
+    stateName: path.basename(paths.state),
+    savedFor: path.basename(state.sourceFile),
+    current: path.basename(paths.source),
+    savedForExists: existsSync(savedForPath),
+  });
+  if (refusal !== null) throw new Error(refusal);
+};
 
 type Written = { text: string | null };
 
@@ -469,6 +482,7 @@ const runCommand = async (
 ): Promise<number> => {
   const before = await readStateText(paths);
   const state = parseState(paths, before);
+  refuseOtherDocumentsAnswers(paths, state, before);
   const { io, choicesMade } = countingChoices(terminal);
   const source = await readSource(sourcePath(paths, state));
   await refuseLeanOutClash(values["lean-out"], [paths.state, sourcePath(paths, state)]);
@@ -511,7 +525,9 @@ const RECHECK_DECLINED =
 
 const runRewrite = async (paths: Paths, values: Options, io: Io): Promise<number> => {
   if (values["lean-out"] !== undefined) throw new Error(LEAN_OUT_IN_REWRITE);
-  const state = parseState(paths, await readStateText(paths));
+  const raw = await readStateText(paths);
+  const state = parseState(paths, raw);
+  refuseOtherDocumentsAnswers(paths, state, raw);
   const source = await readSource(sourcePath(paths, state));
   const status = compareSource(state.sourceDigest, source.text, source.layout);
   const stateName = path.basename(paths.state);
