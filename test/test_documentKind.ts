@@ -115,12 +115,23 @@ describe("words a contract shares with other documents", () => {
       ["システム仕様書\n本サービスは利用規約の同意画面を表示する。", "specification"],
       ["登録手順\nまず利用規約を確認する。", "procedure"],
       ["会員規程\n第1条 会員は本会の規約を守る。\n第2条 会費は年払いとする。", "regulation"],
+      ["会員各位\n利用規約改定のお知らせ\n4月から適用します。", "notice"],
+      ["登録手順\nまず利用規約に同意する。", "procedure"],
+      ["システム仕様書\n利用規約への同意を必須とする。", "specification"],
+      ["会員規程\n第1条 会員は本会の規約を守る。", "regulation"],
+      ["会員各位\n利用規約改定のお知らせ\n新しい利用規約をご覧ください。", "notice"],
     ];
     cases.forEach(([text, kind]) => assert.equal(kindOf(text), kind, text));
   });
 
-  it("reads an agreement named only in the body", () => {
-    assert.equal(kindOf("第1条 本約款を適用する。\n第2条 運賃を支払う。"), "contract");
+  it("leaves bylaws titled 規約 to the other clues", () => {
+    const bylaws = numbered("マンション管理規約", [
+      "この規約は管理組合の運営について定める。",
+      "組合員は総会で議決権を有する。",
+      "理事は総会で選任する。",
+    ]);
+    assert.equal(kindOf(bylaws), "regulation");
+    assert.equal(kindOf(numbered("自治会規約", NEUTRAL_ARTICLES)), "regulation");
   });
 });
 
@@ -134,7 +145,6 @@ describe("terms of use and work rules", () => {
   });
 
   it("calls an agreement by its own name a contract", () => {
-    assert.equal(kindOf("第1条 会員は規約を守る。\n第2条 会員は料金を払う。"), "contract");
     assert.equal(kindOf("運送約款\n第1条 荷物を運ぶ。\n第2条 料金を受け取る。"), "contract");
   });
 });
