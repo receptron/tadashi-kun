@@ -1,6 +1,7 @@
 import type { Article } from "./articles.js";
 import { splitSentences } from "./articles.js";
 import { PARTY } from "./documentKind.js";
+import { ACTOR_SUFFIX, documentSubjects, listedActorsIn } from "./documentActors.js";
 import {
   definedTermCandidates,
   definitionContextsAtLineStarts,
@@ -55,7 +56,6 @@ const ACTOR_NOUNS = [
   "貸主",
   "借主",
 ];
-const ACTOR_SUFFIX = /(者|長|部|課|員|社)$/;
 const RECIPIENT_VERBS = new Set(["申請", "提出", "報告", "届出", "届け出", "連絡", "相談", "通知"]);
 const NON_ACTION_VERBS = new Set(["要する", "ある", "なる", "いる", "できる", "おる"]);
 const TIME_NOUNS = new Set([
@@ -336,8 +336,10 @@ const PARTIES = ["甲", "乙", "丙"];
 const namedParties = (text: string): string[] =>
   PARTIES.filter((party) => new RegExp(PARTY.source.replace("[甲乙丙]", party)).test(text));
 
-export const actorOptions = (text: string): string[] => {
-  const found = [...ACTOR_NOUNS.filter((noun) => text.includes(noun)), ...namedParties(text)];
+// Who the text names as acting comes first, then the listed words standing alone, then 甲・乙・丙.
+export const actorOptions = (text: string, subjects: readonly string[] = []): string[] => {
+  const named = [...subjects, ...listedActorsIn(text, ACTOR_NOUNS), ...namedParties(text)];
+  const found = [...new Set(named)];
   const padded = [...found, ...["会社", "本人"].filter((noun) => !found.includes(noun))];
   return padded.slice(0, Math.max(MIN_OPTIONS, Math.min(MAX_OPTIONS, found.length)));
 };
@@ -457,11 +459,11 @@ const sentencesCandidates = (
 
 const articleCandidates = (
   article: Article,
-  tokenize: Tokenize,
+  read: { tokenize: Tokenize; sentences: TokenizedSentence[] },
   actors: string[],
   definitionContext: DefinitionContext,
 ): Candidate[] => {
-  const sentences = tokenizeSentences(article.text, tokenize);
+  const { tokenize, sentences } = read;
   return distinguishRepeats([
     ...sentencesCandidates(article, sentences, tokenize, actors),
     ...openListCandidates(article, sentences),
@@ -488,15 +490,20 @@ export const detectCandidatesByArticle = (
   articles: Article[],
   tokenize: Tokenize,
 ): Candidate[][] => {
-  const actors = actorOptions(articles.map((article) => article.text).join("\n"));
+  const read = articles.map((article) => tokenizeSentences(article.text, tokenize));
+  const subjects = documentSubjects(read.flat().map((sentence) => sentence.tokens));
+  const actors = actorOptions(articles.map((article) => article.text).join("\n"), subjects);
   const notes = sameLabelNotes(articles);
   const contexts = definitionContextsAtLineStarts(articles);
   return articles.map((article, index) => {
     const note = notes[index];
-    return articleCandidates(article, tokenize, actors, contexts[index]).map((candidate) => ({
-      ...candidate,
-      question: `${note}${candidate.question}`,
-    }));
+    const sentences = read[index];
+    return articleCandidates(article, { tokenize, sentences }, actors, contexts[index]).map(
+      (candidate) => ({
+        ...candidate,
+        question: `${note}${candidate.question}`,
+      }),
+    );
   });
 };
 

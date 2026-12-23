@@ -1,0 +1,78 @@
+import assert from "node:assert/strict";
+import { before, describe, it } from "node:test";
+import { splitArticles } from "../src/core/articles.js";
+import { actorOptions, detectCandidates, type Tokenize } from "../src/core/detect.js";
+import { documentSubjects, listedActorsIn } from "../src/core/documentActors.js";
+import { createTokenizer } from "../src/node/tokenizer.js";
+
+const state: { tokenize: Tokenize } = { tokenize: () => [] };
+
+before(async () => {
+  state.tokenize = await createTokenizer();
+});
+
+const subjectsOf = (text: string): string[] =>
+  documentSubjects(
+    text
+      .split("。")
+      .filter((sentence) => sentence !== "")
+      .map((sentence) => state.tokenize(`${sentence}。`)),
+  );
+
+const subjectOptions = (text: string): string[] =>
+  detectCandidates(splitArticles(text), state.tokenize).find(
+    (candidate) => candidate.kind === "missing_subject",
+  )?.options ?? [];
+
+describe("listedActorsIn", () => {
+  it("finds a listed word only where it is a word of its own", () => {
+    assert.deepEqual(listedActorsIn("正社員は申請する。", ["社員"]), []);
+    assert.deepEqual(listedActorsIn("会社員は申請する。", ["社員", "会社"]), []);
+    assert.deepEqual(listedActorsIn("社員は申請する。", ["社員"]), ["社員"]);
+    assert.deepEqual(listedActorsIn("社員、上長", ["上長", "社員"]), ["上長", "社員"]);
+  });
+
+  it("finds nothing in empty text or with no words to look for", () => {
+    assert.deepEqual(listedActorsIn("", ["社員"]), []);
+    assert.deepEqual(listedActorsIn("社員は申請する。", []), []);
+  });
+});
+
+describe("documentSubjects", () => {
+  it("names who the text says acts, most often named first", () => {
+    assert.deepEqual(subjectsOf("部長は承認する。利用者は登録する。利用者が支払う。"), [
+      "利用者",
+      "部長",
+    ]);
+    assert.deepEqual(subjectsOf("正社員は出張する。"), ["正社員"]);
+  });
+
+  it("keeps the first-seen order when two are named equally often", () => {
+    assert.deepEqual(subjectsOf("部長は承認する。利用者は登録する。"), ["部長", "利用者"]);
+  });
+
+  it("leaves out topics that do not name someone who acts", () => {
+    assert.deepEqual(subjectsOf("旅費は支給する。この規程は適用する。"), []);
+    assert.deepEqual(subjectsOf(""), []);
+  });
+});
+
+describe("who is offered as the one who acts", () => {
+  it("does not offer 社員 for rules that name only 正社員", () => {
+    const options = subjectOptions("第1条 正社員は出張する。\n第2条 出張の前に申請する。");
+    assert.ok(options.includes("正社員"), options.join(","));
+    assert.ok(!options.includes("社員"), options.join(","));
+  });
+
+  it("offers the people the text names even when no list knows them", () => {
+    const options = subjectOptions(
+      "第1条 利用者は登録する。\n第2条 部長は承認する。\n第3条 速やかに報告する。",
+    );
+    assert.ok(options.includes("利用者") && options.includes("部長"), options.join(","));
+  });
+
+  it("puts what the text names before the listed words, without repeating one", () => {
+    assert.deepEqual(actorOptions("社員は上長へ申請する。", ["社員"]), ["社員", "上長"]);
+    assert.deepEqual(actorOptions("出張する。", []), ["会社", "本人"]);
+  });
+});
