@@ -19,13 +19,32 @@ const nounRuns = (tokens: readonly Token[]): Token[][] => {
 const attaches = (token: Token | undefined): boolean =>
   token?.posDetail1 === "接尾" && token.surface !== LIST_MARK;
 
+// A role is a few words long (所属上長, 契約社員); a longer run of nouns is not one name.
+const MAX_WORD_TOKENS = 4;
+
+// Where the word ending at each token may begin: a new word starts after 等 (従業員等本人).
+const wordStarts = (run: readonly Token[]): number[] =>
+  run.reduce<number[]>((starts, _, index) => {
+    const afterListMark = index > 0 && run[index - 1].surface === LIST_MARK;
+    starts.push(afterListMark ? index : (starts[index - 1] ?? 0));
+    return starts;
+  }, []);
+
 // The word ends where the next token does not attach to it: 所属上長 in 所属上長宛, 社員 in
 // 社員各位 or 社員等, but not 会社 in 会社員, whose 員 belongs to the word.
-const wordsIn = (run: readonly Token[]): string[] =>
-  run
-    .map((_, index) => run.slice(0, index + 1))
-    .filter((_, index) => !attaches(run[index + 1]))
-    .map((head) => head.map((token) => token.surface).join(""));
+const wordsIn = (run: readonly Token[]): string[] => {
+  const starts = wordStarts(run);
+  return run.flatMap((_, end) => {
+    if (attaches(run[end + 1])) return [];
+    const start = Math.max(starts[end], end - MAX_WORD_TOKENS + 1);
+    return [
+      run
+        .slice(start, end + 1)
+        .map((token) => token.surface)
+        .join(""),
+    ];
+  });
+};
 
 // A listed word is offered as the whole word it ends, 正社員 rather than 社員.
 export const listedActorsIn = (

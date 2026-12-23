@@ -41,6 +41,15 @@ describe("listedActorsIn", () => {
 
   it("reads 等 as a list mark, not as part of the word", () => {
     assert.deepEqual(listedIn("社員等に通知する。", ["社員"]), ["社員"]);
+    assert.deepEqual(listedIn("従業員等本人の同意を得る。", ["従業員", "本人"]), [
+      "従業員",
+      "本人",
+    ]);
+  });
+
+  it("does not take a long run of nouns for one name", () => {
+    const run = "人事部経理課総務課所属上長";
+    assert.deepEqual(listedIn(`${run}に提出する。`, ["上長"]), ["総務課所属上長"]);
   });
 
   it("ends a word at a conjunction, a form of address or 宛", () => {
@@ -119,7 +128,7 @@ describe("who is offered as the one who acts", () => {
       "第5条 管理者は記録する。",
     ].join("\n");
     const options = subjectOptions(`${text}\n第6条 速やかに報告する。`);
-    assert.deepEqual(options.slice(0, 2), ["甲", "乙"]);
+    assert.deepEqual(options, ["甲", "乙", "利用者", "部長"]);
   });
 
   it("does not offer the one who reports as the one reported to", () => {
@@ -127,11 +136,16 @@ describe("who is offered as the one who acts", () => {
       "第1条 利用者は上長の承認を得る。\n第2条 利用者は結果を報告する。",
       "missing_recipient",
     );
-    assert.equal(recipients[0], "上長", recipients.join(","));
+    assert.deepEqual(recipients, ["上長", "会社"]);
   });
 
   it("offers who a notice is addressed to", () => {
     assert.deepEqual(subjectOptions("社員各位\n期限までに申請する。"), ["社員", "会社"]);
+  });
+
+  it("offers 生徒 and 教員 from the list wherever they appear", () => {
+    assert.deepEqual(choicesOf("生徒に通知する。").recipient, ["生徒", "会社"]);
+    assert.deepEqual(choicesOf("教員に提出する。").recipient, ["教員", "会社"]);
   });
 
   it("offers students named in a notice", () => {
