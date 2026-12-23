@@ -30,14 +30,15 @@ const ALIAS_BETWEEN =
 //   not, because which とは an ending closes is not readable from characters. That counts a comparison
 //   too (越境取引とは異なる国… may define 越境取引), and two definitions chained in one sentence
 //   (…をいい、「支店」とは…): neither is read.
-// - Its body names no other topic (本条において直接取引（…）は、…をいう defines 直接取引, not the term), so a
-//   は that follows a kanji, katakana or closing bracket, or that a comma follows, stops it.
+// - Its body holds no は outside parentheses and quotations except in 又は: a second topic (本条において
+//   APIは…をいう, …"直接取引"は…, …というときは…) means the ending defines that, not the term. Bodies with
+//   another は (ことは, には) are missed too.
 // - It ends at をいう。; をいう、 and をいい、 are not endings (「職員」とは、役員をいう、という解釈は採らない),
 //   nor is をいう cut off by the end of a line.
 const DEFINITION_START = /^とは[、，]/;
 const DEFINITION_END = /^をいう。/;
-const TOPIC_BEFORE = /[\u4E00-\u9FFF\u30A0-\u30FF」』”｣〟》〉）)]$/;
-const TOPIC_AFTER = /^は[、，]/;
+// 又は is the one は a definition body may hold.
+const CONJUNCTION_OR_HEAD = "又";
 const OWN_START = "とは";
 const ENDING_LENGTH = 3;
 const MAX_SCOPE_LENGTH = 20;
@@ -60,8 +61,7 @@ const isEndingAt = (text: string, at: number): boolean =>
   DEFINITION_END.test(text.slice(at, at + ENDING_LENGTH + 1));
 
 const isTopicAt = (text: string, at: number): boolean =>
-  text[at] === "は" &&
-  (TOPIC_AFTER.test(text.slice(at, at + 2)) || TOPIC_BEFORE.test(text.slice(0, at).trimEnd()));
+  text[at] === "は" && !(at > 0 && text[at - 1] === CONJUNCTION_OR_HEAD);
 
 const isCompetingAt = (text: string, at: number): boolean => text.startsWith("とは", at);
 

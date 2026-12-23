@@ -1,5 +1,5 @@
-const OPEN_QUOTES = new Set(["「", "『", "“", "｢", "〝", "《", "〈"]);
-const CLOSE_QUOTES = new Set(["」", "』", "”", "｣", "〟", "》", "〉"]);
+const OPEN_QUOTES = new Set(["「", "『", "“", "｢", "〝", "《", "〈", "【", "［", "〔"]);
+const CLOSE_QUOTES = new Set(["」", "』", "”", "｣", "〟", "》", "〉", "】", "］", "〕"]);
 const STRAIGHT_QUOTES = new Set(['"', "＂"]);
 
 export type QuoteState = { depth: number; straight: boolean };
