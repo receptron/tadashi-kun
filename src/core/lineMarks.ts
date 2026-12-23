@@ -1,4 +1,5 @@
 import type { Article } from "./articles.js";
+import { lineDependencies } from "./lineDependencies.js";
 import { PAIRED_CLOSERS, PAIRED_OPENERS } from "./brackets.js";
 import { shortDigest } from "./sourceChange.js";
 import type { LineMark } from "./state.js";
@@ -79,10 +80,15 @@ const CONTINUES: Pick<LineMark, "continues"> = { continues: true };
 export const lineMarks = (articles: readonly Article[]): LineMark[] => {
   const continues = continuesFlags(articles);
   const defines = definingFlags(articles, continues);
-  return articles.map((article, index) => ({
-    label: article.label,
-    digest: lineDigest(article.text),
-    ...(defines[index] === true ? DEFINES : {}),
-    ...(continues[index] === true ? CONTINUES : {}),
-  }));
+  const dependencies = lineDependencies(articles);
+  return articles.map((article, index) => {
+    const leansOn = dependencies[index] ?? [];
+    return {
+      label: article.label,
+      digest: lineDigest(article.text),
+      ...(defines[index] === true ? DEFINES : {}),
+      ...(continues[index] === true ? CONTINUES : {}),
+      ...(leansOn.length > 0 ? { leansOn } : {}),
+    };
+  });
 };

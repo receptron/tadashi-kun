@@ -77,11 +77,15 @@ describe("carryOver: lines that lean on other lines", () => {
     assert.deepEqual(redoLabels(carriedOrFail(savedFor(before), after)), ["第1条", "第3条"]);
   });
 
-  it("reads 前項 again when a line was put in before it", () => {
+  it("reads 前項 again when a line was put in before it, and the line it pointed at before", () => {
     const before = "第1条 申請する。\n前項の申請は書面で行う。\n第2条 精算する。";
     const after =
       "第1条 申請する。\n急ぐときは口頭でよい。\n前項の申請は書面で行う。\n第2条 精算する。";
-    assert.deepEqual(redoLabels(carriedOrFail(savedFor(before), after)), ["2行目", "3行目"]);
+    assert.deepEqual(redoLabels(carriedOrFail(savedFor(before), after)), [
+      "第1条",
+      "2行目",
+      "3行目",
+    ]);
   });
 
   it("reads a ただし line again, with the line before it, when the line it followed was removed", () => {
@@ -328,6 +332,30 @@ const edited = (random: () => number, draft: Draft): Draft => {
 
 const RUNS = 400;
 
+// A line that is gone or read again: every line it pointed at before, if still there unchanged, is read again.
+const assertOldTargetsRedone = (
+  beforeText: string,
+  current: readonly Article[],
+  redoIndexes: ReadonlySet<number>,
+  message: string,
+): void => {
+  const old = splitArticles(beforeText);
+  const unchanged = (text: string): number[] =>
+    current.flatMap((article, index) => (article.text === text ? [index] : []));
+  lineDependencies(old).forEach((spans, index) => {
+    const [kept] = unchanged(old[index]?.text ?? "");
+    if (kept !== undefined && !redoIndexes.has(kept)) return;
+    spans.forEach((span) =>
+      Array.from({ length: span.to - span.from + 1 }, (_, offset) => span.from + offset).forEach(
+        (line) => {
+          const found = unchanged(old[line]?.text ?? "");
+          if (found.length === 1) assert.ok(redoIndexes.has(found[0] ?? -1), message);
+        },
+      ),
+    );
+  });
+};
+
 describe("carryOver over generated edits", () => {
   const seed = seedFromEnv();
   it(`never keeps work for a line that changed or leans on one that changed (seed ${seed})`, () => {
@@ -366,6 +394,7 @@ describe("carryOver over generated edits", () => {
       result.carried.answers.forEach((answer) =>
         answer.articles.forEach((label) => assert.equal(redo.has(label), false, message)),
       );
+      assertOldTargetsRedone(before.join("\n"), current, redoIndexes, message);
     });
   });
 });

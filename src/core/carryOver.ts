@@ -464,12 +464,25 @@ const keepAll = (pairing: Pairing, saved: SavedWork, formalization: Formalizatio
   return { rules, answers };
 };
 
+// A line read again or gone may no longer point where it did (前条の規定にかかわらず taken out), so
+// what it pointed at before is read again too. A save from before this was recorded has no leansOn.
+const spreadOverOldReferences = (pairing: Pairing): void => {
+  pairing.lines.old.forEach((mark, index) => {
+    if (isKept(pairing, index)) return;
+    const last = pairing.lines.old.length - 1;
+    (mark.leansOn ?? []).forEach((span) =>
+      redoOld(pairing, indexesIn({ from: span.from, to: Math.min(span.to, last) })),
+    );
+  });
+};
+
 // Line-to-line spreading repeats on its own first, since it is cheap and a chain moves one step a pass.
 const spreadOverLines = (pairing: Pairing): void => {
   const before = pairing.redo.size;
   spreadOverLabels(pairing);
   spreadOverSentences(pairing);
   spreadOverReferences(pairing);
+  spreadOverOldReferences(pairing);
   if (pairing.redo.size !== before) spreadOverLines(pairing);
 };
 

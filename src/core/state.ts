@@ -51,6 +51,17 @@ export const lineMarkSchema = z.object({
     .optional()
     .describe("言葉を定めたり範囲を決めたりする言い方（とは・いう・以下 など）を含む行なら true"),
   continues: z.literal(true).optional().describe("文が「。」で終わらず、次の行へ続くなら true"),
+  leansOn: z
+    .array(
+      z.object({
+        from: z.number().int().nonnegative(),
+        to: z.number().int().nonnegative(),
+      }),
+    )
+    .optional()
+    .describe(
+      "この行が指している行（前条・前項・第N条・ただし など）の、行の一覧での位置の範囲。指していた言葉や行が消えても、指されていた行を確かめ直すために使う",
+    ),
 });
 
 export const stateSchema = z.object({
