@@ -122,6 +122,11 @@ describe("an agreement title", () => {
       ["本サービス利用規約\n改定のお知らせ\n会員各位\n変更点をご確認ください。", "notice"],
       [numbered("画面名\t利用規約", NEUTRAL_ARTICLES), "regulation"],
       [numbered("・利用規約", NEUTRAL_ARTICLES), "regulation"],
+      [
+        "本サービス利用規約\n第5条の改定のお知らせ\n会員各位\n来月から退会の申請期限を変更します。詳細はマイページをご確認ください。",
+        "notice",
+      ],
+      ["会員各位\n運送約款改定のお知らせ\n4月から適用します。", "notice"],
     ];
     cases.forEach(([text, kind]) => assert.equal(kindOf(text), kind, text));
   });

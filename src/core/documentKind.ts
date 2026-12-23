@@ -46,17 +46,16 @@ type Score = { kind: DocumentKind; count: number };
 
 const NO_CLUES: Score = { kind: "other", count: MIN_CLUE_COUNT - 1 };
 
-// Only a title names an agreement (利用規約, 運送約款, 業務委託契約書); the articles after it would
-// otherwise each count for a regulation. 規約 alone also titles bylaws (管理規約), and in a body a
-// notice or a manual mentions the terms of use, so neither counts.
+// A first line naming an agreement (利用規約, 運送約款, 業務委託契約書) is weighed, not obeyed: its
+// article numbers stop counting for a regulation, and the title counts a little for a contract,
+// so a notice or a specification about the terms still wins on its own clues. 規約 alone also
+// titles bylaws (管理規約), and a body only mentions the terms, so neither counts.
 const AGREEMENT_TITLE = /(利用規約|約款|契約書?)$/;
-// The shape this settles is a title line of words only, straight above 第1条: an agreement whose
-// numbered articles would otherwise outvote its name. Anything else (a field 画面名：, a heading
-// 第2章, a bullet ・, a notice line after the name) is left to the clues.
+const AGREEMENT_TITLE_WEIGHT = 2;
+// A title is a plain first line of words only, not a field 画面名：, a heading 第2章 or a bullet.
 const PLAIN_LINE = /^[0-9]+行目$/;
 const TITLE_WORDS = /^[一-鿿々〆ぁ-んァ-ヶー][一-鿿々〆ぁ-んァ-ヶー・ \u3000]*$/;
 const NUMBERED_HEADING = /^第/;
-const ARTICLE_LABEL = /^第[0-9０-９一二三四五六七八九十百千]+条/;
 
 const isAgreementTitle = (text: string): boolean => {
   const title = text.trim();
@@ -64,18 +63,20 @@ const isAgreementTitle = (text: string): boolean => {
 };
 
 const hasAgreementTitle = (articles: readonly Article[]): boolean => {
-  const [first, second] = articles;
-  if (first === undefined || second === undefined) return false;
-  const titled = PLAIN_LINE.test(first.label) && isAgreementTitle(first.text);
-  return titled && ARTICLE_LABEL.test(second.label);
+  const first = articles.at(0);
+  return first !== undefined && PLAIN_LINE.test(first.label) && isAgreementTitle(first.text);
 };
 
 export const guessDocumentKind = (articles: readonly Article[]): DocumentKind => {
-  if (hasAgreementTitle(articles)) return "contract";
-  const text = articles.map((article) => `${article.label} ${article.text}`).join("\n");
+  const titled = hasAgreementTitle(articles);
+  const text = articles
+    .map((article) => (titled ? article.text : `${article.label} ${article.text}`))
+    .join("\n");
+  const titleBonus = (kind: DocumentKind): number =>
+    titled && kind === "contract" ? AGREEMENT_TITLE_WEIGHT : 0;
   return CLUES.map(([kind, clue, weight]) => ({
     kind,
-    count: clueCount(text, clue) * weight,
+    count: clueCount(text, clue) * weight + titleBonus(kind),
   })).reduce((best, score) => (score.count > best.count ? score : best), NO_CLUES).kind;
 };
 
