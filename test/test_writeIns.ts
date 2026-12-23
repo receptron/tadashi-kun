@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { WRITE_INS_HEADING, writeInLines } from "../src/core/writeIns.js";
+import { WRITE_IN_OPTIONS, WRITE_INS_HEADING, writeInLines } from "../src/core/writeIns.js";
 import type { Answer } from "../src/core/state.js";
 
 const answer = (articles: string[], question: string, text: string): Answer => ({
@@ -10,20 +10,13 @@ const answer = (articles: string[], question: string, text: string): Answer => (
   answer: text,
 });
 
-// Every option in src/ that chooses to add text (grep 書き足す there when adding one).
-const BUILT_IN_WRITE_IN_OPTIONS = [
-  "いいえ、指すものか使う範囲が違う（どう違うかを書き足す）",
-  "してよい条件を書き足す",
-  "期限を書き足す（例: 3営業日以内）",
-  "挙げたもの以外も入る（何が入るかを書き足す）",
-  "条件を書き足す",
-  "数を書き足す",
-  "例外を条文に書き足す",
-];
-
-// Answers that do not choose to add text, and free text going on after 書き足す, left out on purpose
-// because yes or no cannot be told from the words.
+// Answers that do not choose to add text, and free text, left out on purpose: whether it says yes
+// or no cannot be told from the words.
 const NOT_WRITE_INS = [
+  "期限を書き足す",
+  "書き足します",
+  "例外を書き足す必要はない。期限を書き足す",
+  "現状維持。却下した案：期限を書き足す",
   "期限は決めない（目安でよい）",
   "書き足す必要はない",
   "期限を書き足すつもりはない",
@@ -68,28 +61,20 @@ describe("writeInLines", () => {
     ]);
   });
 
-  it("finds a written-in answer however the option words it", () => {
-    [
-      "数を書き足す",
-      "挙げたもの以外も入る（何が入るかを書き足す）",
-      "いいえ、指すものか使う範囲が違う（どう違うかを書き足す）",
-      "例外を書き足す必要はない。期限を書き足す",
-      "書き足します",
-      " 数を書き足す。 ",
-    ].forEach((text) => {
-      assert.equal(writeInLines([answer(["第1条"], "？", text)]).length, 3, text);
-    });
+  it("lists an offered option with spaces around it", () => {
+    assert.equal(writeInLines([answer(["第1条"], "？", " 数を書き足す ")]).length, 3);
   });
 
   it("lists every option tadashi-kun itself offers for adding text", () => {
-    BUILT_IN_WRITE_IN_OPTIONS.forEach((option) => {
+    assert.equal(WRITE_IN_OPTIONS.size, 7);
+    WRITE_IN_OPTIONS.forEach((option) => {
       assert.equal(writeInLines([answer(["第1条"], "？", option)]).length, 3, option);
     });
   });
 
   it("names the whole text when the answer is about no one line", () => {
-    assert.deepEqual(writeInLines([answer([], "対象は？", "対象を書き足す")]).slice(2), [
-      "  - [文章全体] 対象は？ → 対象を書き足す",
+    assert.deepEqual(writeInLines([answer([], "対象は？", "条件を書き足す")]).slice(2), [
+      "  - [文章全体] 対象は？ → 条件を書き足す",
     ]);
   });
 
