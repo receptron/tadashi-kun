@@ -103,6 +103,7 @@ describe("conjunction scope candidates: longer phrases", () => {
       asked("社員は、申請書（写しを含む。", "）又は領収書及び証明書を提出する。"),
       [],
     );
+    assert.deepEqual(asked("前の文。", "）又は領収書及び証明書を提出する。"), []);
     assert.deepEqual(
       asked("A及びB又はC（原本に限る。", "）のいずれか一方を提出する。", "D及びE又はFを出す。").map(
         ([question]) => question,
