@@ -19,7 +19,7 @@ const asked = (...sentences: string[]): [string, string[]][] =>
 
 describe("conjunction scope candidates", () => {
   it("quotes the whole sentence and offers the smaller connector first", () => {
-    const sentence = "社員は、申請書及び領収書又はこれらに代わる書類を提出する。";
+    const sentence = "社員は、申請書及び領収書又は証明書を提出する。";
     assert.deepEqual(asked(sentence), [
       [
         `「${sentence}」で、「及び」「又は」は、どこで区切って読みますか？`,
@@ -98,12 +98,16 @@ describe("conjunction scope candidates: what is not asked", () => {
 });
 
 describe("conjunction scope candidates: no reading to offer first", () => {
-  it("does not ask about a pair of one size or a sentence with an explicit choice", () => {
+  it("does not ask about a pair of one size, or operands that are not bare nouns", () => {
     [
       "A及びB若しくはCを提出する。",
       "A並びにB又はCを提出する。",
       "社員は、免許証又は旅券のいずれか一方及び申請書を提出する。",
       "社員は、申請書及び領収書又はこれらに代わる書類のいずれか一方を提出する。",
+      "社員は、免許証又は旅券のうち一方及び申請書を提出する。",
+      "社員は、免許証又は旅券のどちらか一方及び申請書を提出する。",
+      "被害が広範囲に及び復旧又は再建が困難な場合は、申請期限を延長する。",
+      "社員は、申請書及び領収書又はこれらに代わる書類を提出する。",
     ].forEach((sentence) => assert.deepEqual(asked(sentence), [], sentence));
   });
 
@@ -140,13 +144,6 @@ describe("conjunction scope candidates: longer phrases", () => {
       ),
       ["「D及びE又はFを出す。」で、「及び」「又は」は、どこで区切って読みますか？"],
     );
-  });
-
-  it("reads past に掲げる and に準ずる inside the listed items", () => {
-    const sentence =
-      "法第16条各号若しくは法第29条第1項各号に掲げる事由又はこれらに準ずる事由により退職した場合。";
-    assert.equal(asked(sentence).length, 1);
-    assert.equal(asked("申請書又は前項に準ずる書類及び写しを出す。").length, 1);
   });
 
   it("asks only when one phrase in the sentence joins different connectors", () => {

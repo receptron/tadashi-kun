@@ -3,13 +3,10 @@ import type { Candidate } from "./detect.js";
 import { isInsideQuote, NO_QUOTE, quoteStates, type QuoteState } from "./quoteScan.js";
 
 const AND_WORDS = new Set(["及び", "並びに"]);
-// の並びに is the noun 並び (文字の並びに誤りがある), not the connector.
-const CONNECTORS = /及び|(?<!の)並びに|又は|若しくは/g;
+const CONNECTORS = /及び|並びに|又は|若しくは/g;
 // A heuristic phrase boundary, read character by character: punctuation, brackets, and kana that
 // are usually particles. It is an approximation — 子ども is cut at も and から is not a boundary.
 const PHRASE_BREAK = /[、，,。はがをにでも（）()]/;
-// に that modifies a noun inside the listed items (各号に掲げる事由) does not end the phrase.
-const NOUN_MODIFIER = /に(?=掲げる|定める|規定する|代わる|準ずる)/g;
 const PAIR = 2;
 
 // Per UTF-16 unit of one sentence: inside a quotation (its marks included), and a phrase boundary.
@@ -21,10 +18,7 @@ const layoutOf = (sentence: string, start: QuoteState): Layout => {
   const quoted = units.map(
     (__unit, at) => isInsideQuote(before[at]) || isInsideQuote(before[at + 1] ?? end),
   );
-  const modifiers = new Set(Array.from(sentence.matchAll(NOUN_MODIFIER), (match) => match.index));
-  const breaks = units.map(
-    (unit, at) => !quoted[at] && !modifiers.has(at) && PHRASE_BREAK.test(unit),
-  );
+  const breaks = units.map((unit, at) => !quoted[at] && PHRASE_BREAK.test(unit));
   return { quoted, breaks, end };
 };
 
@@ -73,19 +67,40 @@ const optionsFor = (words: string[]): string[] | null => {
 };
 
 // いずれか一方 / いずれか一つ groups a choice explicitly, against the drafting rule as often as with it
-// (免許証又は旅券のいずれか一方及び申請書), so a sentence carrying it is not asked about.
-const EXPLICIT_CHOICE = /いずれか/;
+// Each of the three operands must be a bare noun: non-empty and without hiragana. Hiragana is where a
+// choice (旅券のうち一方, 証明書のいずれか一方), a verb (広範囲に及び) or a noun 並び (文字の並びに) hides,
+// and any of those can group the operands against the drafting rule or join nothing at all. This
+// rejects many sound phrases (これらに代わる書類) on purpose: a missed question costs less than a wrong
+// first option.
+const HIRAGANA = /[\u3041-\u309F]/;
+
+const operandsOf = (
+  sentence: string,
+  [first, second]: Connector[],
+  { breaks }: Layout,
+): string[] => {
+  const start = breaks.slice(0, first.start).lastIndexOf(true) + 1;
+  const tailBreak = breaks.indexOf(true, second.end);
+  const end = tailBreak < 0 ? sentence.length : tailBreak;
+  return [
+    sentence.slice(start, first.start),
+    sentence.slice(first.end, second.start),
+    sentence.slice(second.end, end),
+  ];
+};
+
+const isBareNoun = (operand: string): boolean => operand.length > 0 && !HIRAGANA.test(operand);
 
 const distinctWords = (chain: Connector[]): number => new Set(chain.map(({ word }) => word)).size;
 
-// Asked only in a shape the answers can settle, as far as characters show it: exactly one phrase in the sentence joins
+// Asked only in a shape the answers can settle, as far as characters show it: exactly one phrase joins
 // different connectors, and it has exactly two. With three (A及びB若しくはC及びD) the drafting rule
 // leaves groupings open, and with two such phrases the question could not say which one it means.
 const scopeCandidate = (article: Article, sentence: string): Candidate[] => {
-  const chains = chainsIn(sentence, layoutOf(sentence, NO_QUOTE)).filter(
-    (chain) => distinctWords(chain) > 1,
-  );
-  if (chains.length !== 1 || chains[0].length !== PAIR || EXPLICIT_CHOICE.test(sentence)) return [];
+  const layout = layoutOf(sentence, NO_QUOTE);
+  const chains = chainsIn(sentence, layout).filter((chain) => distinctWords(chain) > 1);
+  if (chains.length !== 1 || chains[0].length !== PAIR) return [];
+  if (!operandsOf(sentence, chains[0], layout).every(isBareNoun)) return [];
   const words = chains[0].map(({ word }) => word);
   const options = optionsFor(words);
   if (options === null) return [];
