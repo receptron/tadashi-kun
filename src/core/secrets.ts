@@ -1,3 +1,5 @@
+import { mergedSpans, replaceSpans, type TextSpan } from "./textSpans.js";
+
 const CREDENTIAL_VARIABLES = [
   "ANTHROPIC_API_KEY",
   "ANTHROPIC_AUTH_TOKEN",
@@ -31,9 +33,11 @@ const decodedWith = (part: string, plusIsSpace: boolean): string => {
 };
 
 // A bare name (no "=") stands alone; a pair is hidden whole, and its value alone if long enough.
+// A pair with neither a name nor a value is "=" alone, which would hide every equals sign.
 const decodedPairSecrets = (name: string, value: string | null): string[] => {
   if (value === null) return name.length >= MIN_LONE_PART_LENGTH ? [name] : [];
-  return [`${name}=${value}`, ...(value.length >= MIN_LONE_PART_LENGTH ? [value] : [])];
+  const pair = name.length > 0 || value.length > 0 ? [`${name}=${value}`] : [];
+  return [...pair, ...(value.length >= MIN_LONE_PART_LENGTH ? [value] : [])];
 };
 
 const queryPairSecrets = (pair: string): string[] => {
@@ -124,16 +128,35 @@ const characterPattern = (character: string): string =>
     ...(character === " " ? ["\\+"] : []),
   ].join("|");
 
+// Sticky, so it is tried at one position at a time and copies overlapping each other are each found.
 const secretPattern = (secret: string): RegExp =>
-  new RegExp([...secret].map((character) => `(?:${characterPattern(character)})`).join(""), "g");
+  new RegExp([...secret].map((character) => `(?:${characterPattern(character)})`).join(""), "y");
 
-// Longest first, so a key that contains another secret is hidden whole.
+// Only the furthest end from each start is kept, and no match outlives its position, so what is
+// held stays within the text's length however many copies match.
+const furthestEnds = (text: string, secrets: readonly string[]): number[] => {
+  const ends = Array.from({ length: text.length }, () => 0);
+  secrets.forEach((secret) => {
+    const pattern = secretPattern(secret);
+    ends.forEach((end, start) => {
+      pattern.lastIndex = start;
+      const match = pattern.exec(text);
+      if (match !== null) ends[start] = Math.max(end, start + match[0].length);
+    });
+  });
+  return ends;
+};
+
+const coveredSpans = (text: string, secrets: readonly string[]): TextSpan[] =>
+  furthestEnds(text, secrets).flatMap((end, start) => (end > start ? [{ start, end }] : []));
+
+// Every stretch any secret covers is hidden as one, so overlapping secrets leave nothing between.
 // A pattern too large to build (a very long secret) must not print the text, or the pattern, instead.
 export const hideSecrets = (text: string, secrets: string[]): string => {
+  const candidates = secrets.filter((secret) => secret.length > 0);
+  if (candidates.length === 0) return text;
   try {
-    return [...secrets]
-      .sort((left, right) => right.length - left.length)
-      .reduce((hidden, secret) => hidden.replace(secretPattern(secret), SECRET_MARK), text);
+    return replaceSpans(text, mergedSpans(coveredSpans(text, candidates)), SECRET_MARK);
   } catch {
     return SECRET_MARK;
   }

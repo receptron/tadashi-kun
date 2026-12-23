@@ -149,6 +149,27 @@ describe("secretsIn, a query name starting with a question mark", () => {
     assert.equal(hideSecrets("echo ?%ZA here", secrets), `echo ${SECRET_MARK} here`);
   });
 
+  it("takes a pair with a value but no name", () => {
+    const secrets = secretsIn({ OPENAI_BASE_URL: "https://h.example/v1?=x" });
+    assert.deepEqual(secrets, ["=x"]);
+    assert.equal(hideSecrets("got =x here", secrets), `got ${SECRET_MARK} here`);
+  });
+
+  it("keeps the other pairs beside one with neither a name nor a value", () => {
+    assert.deepEqual(secretsIn({ OPENAI_BASE_URL: "https://h.example/v1?a=bcde&=" }), [
+      "a=bcde",
+      "bcde",
+    ]);
+  });
+
+  it("does not take a pair with neither a name nor a value", () => {
+    ["https://h.example/v1?=", "https://h.example/v1?a=bcde&="].forEach((url) => {
+      const secrets = secretsIn({ OPENAI_BASE_URL: url });
+      assert.ok(!secrets.includes("="), url);
+      assert.equal(hideSecrets("set x=3 here", secrets), "set x=3 here");
+    });
+  });
+
   it("does not hide an equals sign alone", () => {
     const secrets = secretsIn({ OPENAI_BASE_URL: "https://h.example/??=" });
     assert.equal(hideSecrets("set x=3 here", secrets), "set x=3 here");
@@ -230,6 +251,12 @@ describe("hideSecrets with the secrets of a base URL", () => {
   });
 });
 
+// Most positions in the repeated stretch start a copy of every secret here. The budget only catches a blow-up; what is
+// held is bounded by the text's length, which a timing cannot show.
+const DENSE_TEXT_LENGTH = 100000;
+const DENSE_SECRET_COUNT = 20;
+const DENSE_BUDGET_MS = 5000;
+
 describe("hideSecrets", () => {
   it("hides every copy of every secret", () => {
     const text = "Incorrect API key provided: sk-FAKE-1234. Again sk-FAKE-1234 at /v1?k=QUERY";
@@ -242,6 +269,47 @@ describe("hideSecrets", () => {
 
   it("hides the longer of two overlapping secrets whole", () => {
     assert.equal(hideSecrets("x sk-abcdef y", ["abcd", "sk-abcdef"]), `x ${SECRET_MARK} y`);
+  });
+
+  it("hides two secrets that overlap at their ends as one, leaving neither part", () => {
+    assert.equal(hideSecrets("x abcdefghXYZW y", ["abcdefgh", "ghXYZW"]), `x ${SECRET_MARK} y`);
+    assert.equal(hideSecrets("x xabcdefgh y", ["abcdefgh", "xabcd"]), `x ${SECRET_MARK} y`);
+  });
+
+  it("hides copies of one secret that overlap each other", () => {
+    assert.equal(hideSecrets("x abababab y", ["ababab"]), `x ${SECRET_MARK} y`);
+  });
+
+  it("looks for secrets only in the text as given, not in the marks it puts in", () => {
+    assert.equal(
+      hideSecrets("abcdefghijkZ", ["abcdefghijk", `${SECRET_MARK}Z`]),
+      `${SECRET_MARK}Z`,
+    );
+  });
+
+  it("hides the longer of two secrets starting at the same place, whichever comes first", () => {
+    assert.equal(hideSecrets("x abcdefgh y", ["abcdefgh", "abc"]), `x ${SECRET_MARK} y`);
+    assert.equal(hideSecrets("x abcdefgh y", ["abc", "abcdefgh"]), `x ${SECRET_MARK} y`);
+  });
+
+  it("ignores an empty secret", () => {
+    assert.equal(hideSecrets("abc", [""]), "abc");
+    assert.equal(hideSecrets("abc", ["", "b"]), `a${SECRET_MARK}c`);
+  });
+
+  it("hides dense overlapping copies of many secrets in a long text as one mark", () => {
+    const text = `x ${"a".repeat(DENSE_TEXT_LENGTH)} y`;
+    const secrets = Array.from({ length: DENSE_SECRET_COUNT }, (_, at) => "a".repeat(at + 1));
+    const started = performance.now();
+    assert.equal(hideSecrets(text, secrets), `x ${SECRET_MARK} y`);
+    assert.ok(performance.now() - started < DENSE_BUDGET_MS);
+  });
+
+  it("hides secrets next to each other separately", () => {
+    assert.equal(
+      hideSecrets("x sk-one1sk-two2 y", ["sk-one1", "sk-two2"]),
+      `x ${SECRET_MARK}${SECRET_MARK} y`,
+    );
   });
 
   it("leaves text without secrets as it was", () => {
