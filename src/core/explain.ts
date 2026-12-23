@@ -98,6 +98,16 @@ const describeConflicts = (formalization: Formalization, analysis: Analysis): st
 export const NO_RULES_MESSAGE =
   "式にした規則が一つもないので、矛盾を調べるものがありません。式にしなかった条文と、式に入れていないことを確かめてください。";
 
+// Shown with every result, so a check from saved formulas still says what it did not look at.
+export const describeLimitations = (formalization: Formalization): string[] =>
+  formalization.limitations.length === 0
+    ? []
+    : [
+        "",
+        "式に入れていないこと（ここは調べていません）:",
+        ...formalization.limitations.map((line) => `  - ${line}`),
+      ];
+
 export const describeAnalysis = (formalization: Formalization, analysis: Analysis): string[] => {
   if (analysis.conflicts.length > 0) return describeConflicts(formalization, analysis);
   if (formalization.rules.length === 0) return [NO_RULES_MESSAGE];

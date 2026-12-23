@@ -155,4 +155,22 @@ describe("verifyStep output around the Lean run", () => {
     assertInOrder(text, [LEAN_RUNNING_MESSAGE, "結果: ", LEAN_STOPPED_SUMMARY, "矛盾 1: "]);
     assert.equal(text.includes("Lean: 検査を"), false);
   });
+
+  it("lists what the saved formulas left out, under the details", async () => {
+    const saved = loadExampleState("出張規程-修正版.tadashi.json");
+    const limitation = saved.formalization?.limitations[0] ?? "";
+    assert.notEqual(limitation, "");
+    const text = await printedBy(saved, null);
+    assertInOrder(text, [
+      "矛盾は見つかりませんでした。",
+      "式に入れていないこと（ここは調べていません）:",
+      `  - ${limitation}`,
+    ]);
+  });
+
+  it("says nothing about left-out parts when nothing was left out", async () => {
+    const plain = formalizationOf(["P"], [rule("r1", [], "all", [lit("P")])]);
+    const text = await printedBy({ ...emptyState("x"), formalization: plain }, null);
+    assert.equal(text.includes("式に入れていないこと"), false);
+  });
 });
