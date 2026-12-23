@@ -36,7 +36,8 @@ const ALIAS_BETWEEN =
 //   another は (ことは, には) are missed too. Outside parentheses and quotations it holds only letters,
 //   digits, ・ and opening brackets: anything else (、 ？ ★ a space, a character outside the BMP) may
 //   start a second clause (…ものとし、本条で「直接取引」という場合、…をいう; 誰を指すか？誤答例：…をいう)
-//   the ending belongs to. It holds at least one letter or digit: an empty field (「職員」とは、（）をいう。) defines nothing.
+//   the ending belongs to. Nor does it hold いう or いい before the ending (…本条で「直接取引」という場合
+//   …をいう). It holds at least one letter or digit: an empty field (「職員」とは、（）をいう。) defines nothing.
 // - It ends at をいう。; をいう、 and をいい、 are not endings (「職員」とは、役員をいう、という解釈は採らない),
 //   nor is をいう cut off by the end of a line.
 const DEFINITION_START = /^とは[、，]/;
@@ -49,6 +50,8 @@ const BODY_WORD = /^[\p{L}\p{M}\p{N}・]$/u;
 const isBodyBreak = (unit: string): boolean =>
   !BODY_WORD.test(unit) && !PAIRED_OPENERS.includes(unit);
 const HAS_WORD = /[\p{L}\p{N}]/u;
+// The only いう a body holds is its ending: 「直接取引」という場合 starts a second definition.
+const SAYING = ["いう", "いい"];
 const ENDING_LENGTH = 3;
 const MAX_SCOPE_LENGTH = 20;
 const SCOPE_BEFORE_TERM = new RegExp(
@@ -87,7 +90,8 @@ const definitionEnd = (after: string): number | null => {
     if (ending) scan.end = at + ENDING_LENGTH;
     const topic = at >= OWN_START.length && isTopicAt(after, at);
     const clause = at > OWN_START.length && isBodyBreak(unit);
-    if (scan.depth === 0 && (ending || unit === "。" || topic || clause)) return true;
+    const saying = SAYING.some((word) => after.startsWith(word, at));
+    if (scan.depth === 0 && (ending || unit === "。" || topic || clause || saying)) return true;
     // A parenthesis that opened before the term closes here: the definition did not end inside it.
     if (scan.depth === 0 && CLOSE_PARENTHESES.has(unit)) return true;
     scan.depth += OPEN_PARENTHESES.has(unit) ? 1 : CLOSE_PARENTHESES.has(unit) ? -1 : 0;
@@ -130,6 +134,8 @@ const definitionCandidate = (article: Article, { term, excerpt }: DefinedTerm): 
   options: [
     "はい、ここで決めた意味で使う",
     "いいえ、指すものか使う範囲が違う（どう違うかを書き足す）",
+    // とは…をいう。 can also describe an act (「お客様」とは、…お礼をいう。); only the reader can tell.
+    "この文は言葉の意味を決める文ではない",
   ],
   reason: "決めた言葉が、決めた範囲の条文で同じものを指すかどうかで、条文どうしのつながりが変わる",
 });
@@ -205,7 +211,7 @@ const readArticle = (text: string, start: DefinitionContext) => {
   const { before } = quoteStates(text, start.quote);
   const lastStrayClose = text
     .split("")
-    .reduce((last, unit, at) => (isStrayClose(unit, before[at]) ? at : last), -1);
+    .reduce((last, _unit, at) => (isStrayClose(text, at, before[at]) ? at : last), -1);
   const { depthBefore, clauseOf, competing } = readClauses(text, before, start.depth);
   const isCutAt = (at: number) =>
     !isInsideQuote(before[at]) && depthBefore[at] === 0 && text[at] === "。";

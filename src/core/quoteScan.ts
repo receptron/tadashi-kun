@@ -12,10 +12,19 @@ const CLOSE_QUOTES = new Set(CLOSER_OF.values());
 // apostrophe (’) outside every quotation then counts as a stray close, which only ever skips text.
 const OTHER_OPEN = /^[\p{Ps}\p{Pi}]$/u;
 const OTHER_CLOSE = /^[\p{Pe}\p{Pf}]$/u;
-const ANY_CLOSER = "";
+// Longer than one unit, so no character of the text is ever equal to it.
+const ANY_CLOSER = "any closing mark";
 const closerOf = (unit: string): string | undefined =>
   CLOSER_OF.get(unit) ?? (OTHER_OPEN.test(unit) && isQuoteMark(unit) ? ANY_CLOSER : undefined);
 const isOtherClose = (unit: string): boolean => OTHER_CLOSE.test(unit) && isQuoteMark(unit);
+// An apostrophe between Latin letters (Don’t) is part of a word, not a closing mark.
+const APOSTROPHE = "’";
+const LATIN_LETTER = /^\p{Script=Latin}$/u;
+const markAt = (text: string, at: number): string => {
+  const unit = text[at];
+  const inWord = LATIN_LETTER.test(text[at - 1] ?? "") && LATIN_LETTER.test(text[at + 1] ?? "");
+  return unit === APOSTROPHE && inWord ? "" : unit;
+};
 const closes = (awaited: Awaited, unit: string): boolean =>
   unit === awaited.closer || (awaited.closer === ANY_CLOSER && isOtherClose(unit));
 const STRAIGHT_QUOTES = new Set(['"', "＂"]);
@@ -46,17 +55,19 @@ export const isInsideQuote = (state: QuoteState): boolean =>
 
 // A closing mark met outside every quotation closes one opened before the text began: an article line
 // that starts midway through quoted text (…証明書」と表示する).
-export const isStrayClose = (unit: string, stateBefore: QuoteState): boolean =>
-  (CLOSE_QUOTES.has(unit) || isOtherClose(unit)) && !isInsideQuote(stateBefore);
+export const isStrayClose = (text: string, at: number, stateBefore: QuoteState): boolean => {
+  const unit = markAt(text, at);
+  return (CLOSE_QUOTES.has(unit) || isOtherClose(unit)) && !isInsideQuote(stateBefore);
+};
 
 // The state before each UTF-16 unit of the text, in one pass, and the state after its last unit.
 export type QuoteStates = { before: QuoteState[]; end: QuoteState };
 
 export const quoteStates = (text: string, start: QuoteState): QuoteStates =>
   text.split("").reduce<QuoteStates>(
-    ({ before, end }, unit) => {
+    ({ before, end }, _unit, at) => {
       before.push(end);
-      return { before, end: stepQuote(end, unit) };
+      return { before, end: stepQuote(end, markAt(text, at)) };
     },
     { before: [], end: start },
   );

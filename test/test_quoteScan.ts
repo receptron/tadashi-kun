@@ -54,6 +54,7 @@ describe("quote scan", () => {
       "『申請」",
       "‘申請",
       "〖申請",
+      "«Don’t",
       "〖申請「",
       '＂申請"',
       '"申請＂',
@@ -71,11 +72,15 @@ describe("quote scan inside a quotation", () => {
   it("tells a closing mark that closes nothing from one that closes a quotation", () => {
     const strayAt = (text: string): number[] => {
       const { before } = quoteStates(text, NO_QUOTE);
-      return text.split("").flatMap((unit, at) => (isStrayClose(unit, before[at]) ? [at] : []));
+      return text
+        .split("")
+        .flatMap((_unit, at) => (isStrayClose(text, at, before[at]) ? [at] : []));
     };
     assert.deepEqual(strayAt("証明書」と表示する。"), [3]);
     assert.deepEqual(strayAt("説明』と“"), [2]);
     assert.deepEqual(strayAt("「証明書」と表示する。"), []);
+    assert.deepEqual(strayAt("説明。’と表示する。"), [3]);
+    assert.deepEqual(strayAt("Don’t"), []);
     assert.deepEqual(strayAt('"」"'), []);
   });
 

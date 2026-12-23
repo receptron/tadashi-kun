@@ -61,6 +61,7 @@ describe("defined term candidates: definitions", () => {
           [
             "はい、ここで決めた意味で使う",
             "いいえ、指すものか使う範囲が違う（どう違うかを書き足す）",
+            "この文は言葉の意味を決める文ではない",
           ],
         ],
       ],
@@ -177,6 +178,9 @@ describe("defined term candidates: what a body may hold", () => {
   it("does not take a body with a symbol, no words, or a quotation closed by another mark", () => {
     [
       "「甲」とは、誰を指すか★誤答例買主をいう。",
+      "「甲」とは、直接取引を行わないものとし本条で「直接取引」という場合仲介者を介さない取引をいう。",
+      "「甲」とは、直接取引を行わないものとし本条で「直接取引」といい仲介者を介さない取引をいう。",
+      "「管理者」とは、責任者をいう。’と表示する。",
       "画面に‘用語の説明。「管理者」とは、責任者をいう。’と表示する。",
       "画面に‘当社（以下「甲」という。）’と表示する。",
       "画面に〖用語の説明。「管理者」とは、責任者をいう。〗と表示する。",
@@ -212,6 +216,10 @@ describe("defined term candidates: where a definition may open", () => {
     assert.deepEqual(terms("「職員」とは、正社員・契約社員をいう。"), ["職員"]);
     assert.deepEqual(terms("「職員」とは，正社員をいう。"), ["職員"]);
     assert.deepEqual(terms("画面に‘説明’と表示する。「職員」とは、社員をいう。"), ["職員"]);
+    assert.deepEqual(
+      terms("「管理者」とは、責任者をいう。’と表示する。「職員」とは、社員をいう。"),
+      ["職員"],
+    );
     assert.deepEqual(terms("画面に【用語の説明】と表示する。「職員」とは、社員をいう。"), ["職員"]);
   });
 });
@@ -373,6 +381,17 @@ describe("defined term candidates inside quotations across lines", () => {
       "第1条 第三者とは、契約当事者である①「甲」及び",
       "②「乙」とは、一切の利害関係を有しない者をいう。",
       "③「職員」とは、社員をいう。",
+    ].join("\n");
+    assert.deepEqual(definitionQuestions(text), [
+      "「職員」は、決めた文に書いてある範囲では、ここで決めた意味で使いますか？",
+    ]);
+  });
+
+  it("does not close a quotation at an apostrophe inside a word", () => {
+    const text = [
+      "第1条 画面に«Don’t forget.",
+      "当社（以下「甲」という。）",
+      "以上»と表示する。「職員」とは、社員をいう。",
     ].join("\n");
     assert.deepEqual(definitionQuestions(text), [
       "「職員」は、決めた文に書いてある範囲では、ここで決めた意味で使いますか？",
