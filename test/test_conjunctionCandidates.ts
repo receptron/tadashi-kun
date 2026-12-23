@@ -43,7 +43,7 @@ describe("conjunction scope candidates", () => {
     ]);
   });
 
-  it("reads 並びに and 又は as the larger break for one family or longer phrases", () => {
+  it("reads 並びに and 又は as the larger break for one family", () => {
     assert.deepEqual(asked("会社は、旅費及び日当並びに宿泊料を支給する。"), [
       [
         "「会社は、旅費及び日当並びに宿泊料を支給する。」で、「及び」「並びに」は、どこで区切って読みますか？",
@@ -54,10 +54,14 @@ describe("conjunction scope candidates", () => {
       DRAFTING_RULE,
       OTHER_GROUPING,
     ]);
-    assert.deepEqual(asked("会社は、A及びB又はC並びにDを支給する。")[0]?.[1], [
-      DRAFTING_RULE,
-      OTHER_GROUPING,
-    ]);
+  });
+
+  it("does not ask about three connectors, where the drafting rule leaves groupings open", () => {
+    [
+      "A及びB又はC並びにDを支給する。",
+      "A及びB若しくはC及びDを提出する。",
+      "A並びにB又はC並びにDを提出する。",
+    ].forEach((sentence) => assert.deepEqual(asked(sentence), [], sentence));
   });
 });
 
@@ -94,24 +98,16 @@ describe("conjunction scope candidates: what is not asked", () => {
 });
 
 describe("conjunction scope candidates: longer phrases", () => {
-  it("quotes the whole sentence when a parenthesis holds its own 。", () => {
-    const questions = (...sentences: string[]): string[] =>
-      asked(...sentences).map(([question]) => question);
+  it("does not ask about a piece cut inside a parenthesis, and asks about the next whole sentence", () => {
     assert.deepEqual(
-      questions("社員は、申請書（写しを含む。", "）又は領収書及び証明書を提出する。"),
-      [
-        "「社員は、申請書（写しを含む。）又は領収書及び証明書を提出する。」で、「又は」「及び」は、どこで区切って読みますか？",
-      ],
+      asked("社員は、申請書（写しを含む。", "）又は領収書及び証明書を提出する。"),
+      [],
     );
     assert.deepEqual(
-      questions(
-        "申請書及び領収書又は証明書（原本に限る。",
-        "）のいずれか一方を提出する。",
-        "次に進む。",
+      asked("A及びB又はC（原本に限る。", "）のいずれか一方を提出する。", "D及びE又はFを出す。").map(
+        ([question]) => question,
       ),
-      [
-        "「申請書及び領収書又は証明書（原本に限る。）のいずれか一方を提出する。」で、「及び」「又は」は、どこで区切って読みますか？",
-      ],
+      ["「D及びE又はFを出す。」で、「及び」「又は」は、どこで区切って読みますか？"],
     );
   });
 
@@ -122,15 +118,14 @@ describe("conjunction scope candidates: longer phrases", () => {
     assert.equal(asked("申請書又は前項に準ずる書類及び写しを出す。").length, 1);
   });
 
-  it("asks once per sentence, about its first phrase", () => {
+  it("asks only when one phrase in the sentence joins different connectors", () => {
     assert.equal(asked("A及びB又はC。").length, 1);
     assert.equal(asked("A及びB又はC。", "D並びにE及びF。").length, 2);
-    assert.deepEqual(asked("A及びB又はC、D並びにE若しくはF。"), [
-      [
-        "「A及びB又はC、D並びにE若しくはF。」で、「及び」「又は」は、どこで区切って読みますか？",
-        [GROUP_FIRST("及び"), GROUP_FIRST("又は")],
-      ],
-    ]);
+    assert.deepEqual(asked("A及びB又はC、D並びにE若しくはF。"), []);
+    assert.deepEqual(
+      asked("申請書及び領収書又は証明書を提出し、旅費及び日当又は宿泊料を請求する。"),
+      [],
+    );
     assert.equal(
       asked("A及びB、C並びにD若しくはE。")[0]?.[0],
       "「A及びB、C並びにD若しくはE。」で、「並びに」「若しくは」は、どこで区切って読みますか？",
@@ -151,16 +146,15 @@ before(async () => {
 });
 
 describe("conjunction scope candidates: sentences cut inside a quotation", () => {
-  it("joins the pieces of a quoted sentence and ignores a parenthesis inside a quotation", () => {
+  it("skips a sentence cut inside a quotation and ignores a parenthesis inside a quotation", () => {
     const questions = (text: string): string[] =>
       detectCandidates(splitArticles(`第1条 ${text}`), state.tokenize)
         .filter(({ kind }) => kind === "conjunction_scope")
         .map(({ question }) => question);
     const quotedRule =
       "申請書及び領収書又は「原本を提出する。写しは認めない。」と記載した証明書のいずれか一方を提出する。";
-    assert.deepEqual(questions(quotedRule), [
-      `「${quotedRule}」で、「及び」「又は」は、どこで区切って読みますか？`,
-    ]);
+    assert.deepEqual(questions(quotedRule), []);
+    assert.deepEqual(questions(quotedRule.replace("提出する。写し", "提出する。　写し")), []);
     assert.deepEqual(questions("入力欄に「（」を入力する。A及びB又はCを提出する。次に進む。"), [
       "「A及びB又はCを提出する。」で、「及び」「又は」は、どこで区切って読みますか？",
     ]);

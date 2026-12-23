@@ -71,23 +71,25 @@ const DRAFTING_RULE =
 const OTHER_GROUPING = "別の区切り方で読む（どこで区切るかを書き足す）";
 
 const optionsFor = (words: string[]): string[] =>
-  words.length === PAIR && isAnd(words[0]) !== isAnd(words[1])
-    ? mixedOptions(words)
-    : [DRAFTING_RULE, OTHER_GROUPING];
+  isAnd(words[0]) !== isAnd(words[1]) ? mixedOptions(words) : [DRAFTING_RULE, OTHER_GROUPING];
 
-const scopeCandidate = (article: Article, sentence: string, layout: Layout): Candidate[] => {
-  const chain = chainsIn(sentence, layout).find(
-    (each) => new Set(each.map(({ word }) => word)).size > 1,
+const distinctWords = (chain: Connector[]): number => new Set(chain.map(({ word }) => word)).size;
+
+// Asked only in a shape whose answers settle the grouping: exactly one phrase in the sentence joins
+// different connectors, and it has exactly two. With three (A及びB若しくはC及びD) the drafting rule
+// leaves groupings open, and with two such phrases the question could not say which one it means.
+const scopeCandidate = (article: Article, sentence: string): Candidate[] => {
+  const chains = chainsIn(sentence, layoutOf(sentence, NO_QUOTE)).filter(
+    (chain) => distinctWords(chain) > 1,
   );
-  if (chain === undefined) return [];
-  const words = chain.map(({ word }) => word);
-  const named = [...new Set(words)].map((word) => `「${word}」`).join("");
+  if (chains.length !== 1 || chains[0].length !== PAIR) return [];
+  const words = chains[0].map(({ word }) => word);
   return [
     {
       articles: [article.label],
       kind: "conjunction_scope",
       excerpt: sentence,
-      question: `「${sentence}」で、${named}は、どこで区切って読みますか？`,
+      question: `「${sentence}」で、「${words[0]}」「${words[1]}」は、どこで区切って読みますか？`,
       options: optionsFor(words),
       reason: "どこで区切るかで、条件の組み合わせや、どの語に何がかかるかが変わる",
     },
@@ -96,41 +98,36 @@ const scopeCandidate = (article: Article, sentence: string, layout: Layout): Can
 
 const PARENTHESIS_DEPTH: Record<string, number> = { "（": 1, "(": 1, "）": -1, ")": -1 };
 
-type Joined = { sentences: string[]; open: string[]; depth: number; quote: QuoteState };
+type Bracketing = { depth: number; quote: QuoteState; dipped: boolean };
+const CLOSED: Bracketing = { depth: 0, quote: NO_QUOTE, dipped: false };
 
-// A sentence splitter cuts 申請書（写しを含む。）又は… and 「原本を提出する。写しは認めない。」 at the
-// inner 。; join the pieces back while a parenthesis or a quotation is open, counting parentheses
-// only outside quotations (入力欄に「（」を入力する). A piece still open at the article end is dropped:
-// its sentence is not known, so no question quotes it.
-const joinOpenPieces = (sentences: string[]): string[] =>
-  sentences.reduce<Joined>(
-    ({ sentences: done, open, depth, quote }, sentence) => {
-      const { before, end } = quoteStates(sentence, quote);
-      const next = sentence
-        .split("")
-        .reduce(
-          (level, unit, at) =>
-            isInsideQuote(before[at]) ? level : Math.max(0, level + (PARENTHESIS_DEPTH[unit] ?? 0)),
-          depth,
-        );
-      open.push(sentence);
-      if (next > 0 || isInsideQuote(end)) return { sentences: done, open, depth: next, quote: end };
-      done.push(open.join(""));
-      return { sentences: done, open: [], depth: 0, quote: end };
+// Parentheses counted outside quotations only (入力欄に「（」を入力する).
+const bracketingAfter = (sentence: string, start: Bracketing): Bracketing => {
+  const { before, end } = quoteStates(sentence, start.quote);
+  return sentence.split("").reduce<Bracketing>(
+    ({ depth, dipped }, unit, at) => {
+      const next = isInsideQuote(before[at]) ? depth : depth + (PARENTHESIS_DEPTH[unit] ?? 0);
+      return { depth: Math.max(0, next), quote: end, dipped: dipped || next < 0 };
     },
-    { sentences: [], open: [], depth: 0, quote: NO_QUOTE },
-  ).sentences;
+    { ...start, quote: end, dipped: false },
+  );
+};
 
-type Scan = { candidates: Candidate[]; quote: QuoteState };
+const isClosed = ({ depth, quote }: Bracketing): boolean => depth === 0 && !isInsideQuote(quote);
 
-// One question per sentence, about its first phrase that joins two different connectors. Whether a
-// quotation is open carries over from the sentences before: 「次のいずれか。A及びB又はC」.
+type Scan = { candidates: Candidate[]; state: Bracketing };
+
+// One question per sentence. A sentence splitter cuts 申請書（写しを含む。）又は… and
+// 「原本を提出する。写しは認めない。」 at the inner 。; a piece that starts or ends inside a parenthesis
+// or a quotation is not a whole sentence, so it is not asked about rather than quoted cut or rebuilt.
 export const conjunctionCandidates = (article: Article, sentences: string[]): Candidate[] =>
-  joinOpenPieces(sentences).reduce<Scan>(
-    ({ candidates, quote }, sentence) => {
-      const layout = layoutOf(sentence, quote);
-      candidates.push(...scopeCandidate(article, sentence, layout));
-      return { candidates, quote: layout.end };
+  sentences.reduce<Scan>(
+    ({ candidates, state }, sentence) => {
+      const next = bracketingAfter(sentence, state);
+      if (isClosed(state) && isClosed(next) && !next.dipped) {
+        candidates.push(...scopeCandidate(article, sentence));
+      }
+      return { candidates, state: next.dipped ? { ...next, depth: 0 } : next };
     },
-    { candidates: [], quote: NO_QUOTE },
+    { candidates: [], state: CLOSED },
   ).candidates;
