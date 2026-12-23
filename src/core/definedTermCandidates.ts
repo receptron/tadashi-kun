@@ -11,13 +11,16 @@ const TERM = new RegExp(`「([^「」]{1,${MAX_TERM_LENGTH}})」`, "g");
 // 以下 and the term only separators, a clause ending in において and 単に may stand, so
 // 一万円以下の場合、「少額」という is not one.
 const ALIAS_INTRO = /[（(]以下([^（）()「」。]*)$/;
+// という closes the parenthesis (という。） / という）), so という表示を付す is not an alias.
+const ALIAS_END = /^という[。]?[）)]/;
 const ALIAS_BETWEEN =
   /^[、，\s]*(?:[^、，\s][^、，]*?において(?:は)?[、，\s]*)?(?:単に[、，\s]*)?$/;
-// とは that compares (「職員」とは異なる者) does not define.
-const COMPARISON = /^[、，]?とは(?:異なる|違う|別の|関係なく|限らない)/;
-const DEFINITION_START = /^[、，]?とは/;
-// 「本店」とは、東京の事務所をいい、「支店」とは… ends the first definition at をいい.
-const DEFINITION_ENDS = ["をいう", "をいい"];
+// Shapes are permitted, not rejected: a definition opens with とは and a comma (「職員」とは、), so
+// とは異なり and とは別に do not; it ends at をいう before 。、 or a closing parenthesis, or at をいい
+// before a comma (「本店」とは、東京の事務所をいい、「支店」とは…), so をいうものではない does not.
+const DEFINITION_START = /^とは[、，]/;
+const DEFINITION_ENDS = [/^をいう(?:[。、，）)]|$)/, /^をいい[、，]/];
+const ENDING_LENGTH = 3;
 const OPEN_PARENTHESES = new Set(["（", "("]);
 const CLOSE_PARENTHESES = new Set(["）", ")"]);
 
@@ -25,21 +28,21 @@ type DefinedTerm = { term: string; excerpt: string };
 
 const isAlias = (before: string, after: string): boolean => {
   const intro = ALIAS_INTRO.exec(before);
-  return after.startsWith("という") && intro !== null && ALIAS_BETWEEN.test(intro[1]);
+  return ALIAS_END.test(after) && intro !== null && ALIAS_BETWEEN.test(intro[1]);
 };
 
-const endingAt = (text: string, at: number): string | undefined =>
-  DEFINITION_ENDS.find((ending) => text.startsWith(ending, at));
+const isEndingAt = (text: string, at: number): boolean =>
+  DEFINITION_ENDS.some((ending) => ending.test(text.slice(at, at + ENDING_LENGTH + 1)));
 
 // Where 「…」とは…をいう ends, skipping をいう and 。 inside a parenthesis such as 社員（役員を除く。）.
 // The scan stops at the first ending or 。 outside every parenthesis.
 const definitionEnd = (after: string): number | null => {
-  if (!DEFINITION_START.test(after) || COMPARISON.test(after)) return null;
+  if (!DEFINITION_START.test(after)) return null;
   const scan = { depth: 0, end: -1 };
   after.split("").some((unit, at) => {
-    const ending = scan.depth === 0 ? endingAt(after, at) : undefined;
-    if (ending !== undefined) scan.end = at + ending.length;
-    if (scan.depth === 0 && (ending !== undefined || unit === "。")) return true;
+    const ending = scan.depth === 0 && isEndingAt(after, at);
+    if (ending) scan.end = at + ENDING_LENGTH;
+    if (scan.depth === 0 && (ending || unit === "。")) return true;
     scan.depth += OPEN_PARENTHESES.has(unit) ? 1 : CLOSE_PARENTHESES.has(unit) ? -1 : 0;
     return false;
   });

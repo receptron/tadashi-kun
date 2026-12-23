@@ -40,6 +40,7 @@ describe("defined term candidates: aliases", () => {
       "金額が一万円以下の場合において「少額」という表示を付す。",
       "金額が一万円以下、「少額」という表示を付す。",
       "（以下に該当する場合、「対象」という表示を付す。）",
+      "（以下に掲げる場合において「対象」という表示を付す。）",
     ].forEach((text) => assert.deepEqual(terms(text), [], text));
   });
 });
@@ -84,11 +85,18 @@ describe("defined term candidates: definitions", () => {
   it("does not take a comparison, a quotation, or とは without an ending in the sentence", () => {
     assert.deepEqual(terms("「対象者」とは、「職員」とは異なる者をいう。"), ["対象者"]);
     assert.deepEqual(
-      terms(
-        "「対象者」とは、「職員」とは異なる者をいう。この章において「職員」とは、正社員をいう。",
+      excerpts(
+        "「対象者」とは、「職員」とは異なり、委託業務に従事する者をいう。この章において「職員」とは、正社員をいう。",
       ),
-      ["対象者", "職員"],
+      [
+        "「対象者」とは、「職員」とは異なり、委託業務に従事する者をいう",
+        "「職員」とは、正社員をいう",
+      ],
     );
+    assert.deepEqual(terms("「対象者」とは、「職員」とは別に、委託業務に従事する者をいう。"), [
+      "対象者",
+    ]);
+    assert.deepEqual(terms("「職員」とは、役員をいうものではない。"), []);
     [
       "「申請」とは何か。次の条で定めるものをいう。",
       "「申請」の欄に記入する。",
@@ -96,6 +104,7 @@ describe("defined term candidates: definitions", () => {
       "画面に『「管理者」とは、責任者をいう。』と表示する。",
       "画面に『以下「甲」という。』と表示する。",
       '画面に"「管理者」とは、責任者をいう。"と表示する。',
+      "画面に“「管理者」とは、責任者をいう。”と表示する。",
     ].forEach((text) => assert.deepEqual(terms(text), [], text));
   });
 });

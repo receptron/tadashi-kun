@@ -8,8 +8,7 @@ const CONNECTORS = /及び|並びに|又は|若しくは/g;
 // are usually particles. It is an approximation — 子ども is cut at も and から is not a boundary.
 const PHRASE_BREAK = /[、，,。はがをにでも（）()]/;
 // に that modifies a noun inside the listed items (各号に掲げる事由) does not end the phrase.
-const NOUN_MODIFIER = /に(?=掲げる|定める|規定する)/g;
-const QUOTED_OPERAND = /^(?:「[^「」]*」|"[^"]*"|＂[^＂]*＂)$/;
+const NOUN_MODIFIER = /に(?=掲げる|定める|規定する|代わる|準ずる)/g;
 const PAIR = 2;
 
 // Per UTF-16 unit of one sentence: inside a quotation (its marks included), and a phrase boundary.
@@ -49,39 +48,20 @@ const chainsIn = (sentence: string, layout: Layout): Connector[][] =>
     return chains;
   }, []);
 
-const unquoted = (operand: string): string =>
-  QUOTED_OPERAND.test(operand) ? operand.slice(1, -1) : operand;
-
-type Phrase = { text: string; operands: string[]; words: string[] };
-
-const phraseOf = (sentence: string, chain: Connector[], { breaks }: Layout): Phrase => {
-  const start = breaks.slice(0, chain[0].start).lastIndexOf(true) + 1;
-  const tailBreak = breaks.indexOf(true, chain[chain.length - 1].end);
-  const end = tailBreak < 0 ? sentence.length : tailBreak;
-  const bounds = [start, ...chain.flatMap(({ start: from, end: to }) => [from, to]), end];
-  const operands = Array.from({ length: chain.length + 1 }, (__unused, at) =>
-    unquoted(sentence.slice(bounds[at * PAIR], bounds[at * PAIR + 1])),
-  );
-  return { text: sentence.slice(start, end), operands, words: chain.map(({ word }) => word) };
-};
-
 const isAnd = (word: string): boolean => AND_WORDS.has(word);
 
-// The two groupings of A○B△C in the document's own words, the and grouped first, then the or. Or is
-// inclusive, as in the formulas: 「少なくとも」 keeps the reading where both hold. Only 並びに with
-// 若しくは has a drafting rule making the and the larger break, so there the or grouping comes first.
-const mixedOptions = ([a, b, c]: string[], [first, second]: string[]): string[] => {
-  const groupings = isAnd(first)
-    ? [
-        `「${a}」と「${b}」の両方か、「${c}」（少なくとも一方）`,
-        `「${a}」と、「${b}」か「${c}」の少なくとも一方`,
-      ]
-    : [
-        `「${a}」か、「${b}」と「${c}」の両方（少なくとも一方）`,
-        `「${a}」か「${b}」の少なくとも一方と、「${c}」`,
-      ];
-  const orInside = [first, second].includes("並びに") && [first, second].includes("若しくは");
-  return orInside ? [groupings[1], groupings[0]] : groupings;
+// The options name the connectors, not the words they join: a boundary read from characters cuts
+// operands (これらに代わる書類 → これら), and a grouping written out in words claims an inclusive or
+// exclusive reading the sentence may not make.
+const mixedOptions = (words: string[]): string[] => {
+  const andWord = words.find(isAnd) ?? "";
+  const orWord = words.find((word) => !isAnd(word)) ?? "";
+  const groupings = [
+    `「${andWord}」でつないだものを先にひとまとまりにする`,
+    `「${orWord}」でつないだものを先にひとまとまりにする`,
+  ];
+  // Only 並びに with 若しくは has a drafting rule deciding which is the larger break: 並びに.
+  return andWord === "並びに" && orWord === "若しくは" ? [groupings[1], groupings[0]] : groupings;
 };
 
 // In Japanese drafting 並びに and 又は join the larger groups, 及び and 若しくは the smaller ones.
@@ -89,12 +69,9 @@ const DRAFTING_RULE =
   "「並びに」「又は」を大きな区切り、「及び」「若しくは」を小さな区切りとして読む";
 const OTHER_GROUPING = "別の区切り方で読む（どこで区切るかを書き足す）";
 
-const isThreeParts = ({ operands, words }: Phrase): boolean =>
-  words.length === PAIR && operands.every((operand) => operand.length > 0);
-
-const optionsFor = (phrase: Phrase): string[] =>
-  isThreeParts(phrase) && isAnd(phrase.words[0]) !== isAnd(phrase.words[1])
-    ? mixedOptions(phrase.operands, phrase.words)
+const optionsFor = (words: string[]): string[] =>
+  words.length === PAIR && isAnd(words[0]) !== isAnd(words[1])
+    ? mixedOptions(words)
     : [DRAFTING_RULE, OTHER_GROUPING];
 
 const scopeCandidate = (article: Article, sentence: string, layout: Layout): Candidate[] => {
@@ -102,14 +79,15 @@ const scopeCandidate = (article: Article, sentence: string, layout: Layout): Can
     (each) => new Set(each.map(({ word }) => word)).size > 1,
   );
   if (chain === undefined) return [];
-  const phrase = phraseOf(sentence, chain, layout);
+  const words = chain.map(({ word }) => word);
+  const named = [...new Set(words)].map((word) => `「${word}」`).join("");
   return [
     {
       articles: [article.label],
       kind: "conjunction_scope",
       excerpt: sentence,
-      question: `「${phrase.text}」は、どこで区切って読みますか？`,
-      options: optionsFor(phrase),
+      question: `「${sentence}」で、${named}は、どこで区切って読みますか？`,
+      options: optionsFor(words),
       reason: "どこで区切るかで、条件の組み合わせや、どの語に何がかかるかが変わる",
     },
   ];
