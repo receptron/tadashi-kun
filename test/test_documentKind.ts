@@ -83,11 +83,39 @@ describe("an agreement title", () => {
   });
 
   it("counts only as a title, not as a sentence or a word inside an article", () => {
-    assert.equal(kindOf(numbered("この規約。", NEUTRAL_ARTICLES)), "regulation");
+    assert.equal(
+      kindOf(numbered("登録前に確認すること。利用規約", NEUTRAL_ARTICLES)),
+      "regulation",
+    );
+    assert.equal(kindOf(numbered("本サービス　利用規約", NEUTRAL_ARTICLES)), "contract");
+    assert.equal(kindOf(numbered("本サービス 利用規約", NEUTRAL_ARTICLES)), "contract");
     assert.equal(kindOf(numbered("就業規則", NEUTRAL_ARTICLES)), "regulation");
     assert.equal(kindOf(numbered("第1条 利用規約", NEUTRAL_ARTICLES)), "regulation");
     const steps = "1. 利用規約\n2. まず画面を開く。\n3. 次に内容を確認する。\n4. 送信操作を行う。";
     assert.equal(kindOf(steps), "procedure");
+  });
+
+  it("does not take a labelled field, a numbered heading or a list item for a title", () => {
+    const cases: [string, string][] = [
+      [
+        "画面名：利用規約\n機能概要：本サービスの利用規約を表示する。\n同意ボタンを押すと登録画面に遷移する。",
+        "specification",
+      ],
+      [
+        "対象文書：本サービス利用規約\n会員各位\n改定のお知らせです。変更点をご確認ください。",
+        "notice",
+      ],
+      [
+        "第２章　労働契約\n第５条 会社は、社員の採用時に労働条件を明示する。\n第６条 新たに採用した社員の試用期間は三か月とする。",
+        "regulation",
+      ],
+      [
+        "第二章 労働契約\n第五条 会社は、社員の採用時に労働条件を明示する。\n第六条 社員の試用期間は三か月とする。",
+        "regulation",
+      ],
+      ["1、利用規約\nまず利用規約を確認する。\n2、会員登録\n次に氏名を入力する。", "procedure"],
+    ];
+    cases.forEach(([text, kind]) => assert.equal(kindOf(text), kind, text));
   });
 });
 

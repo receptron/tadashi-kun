@@ -50,15 +50,17 @@ const NO_CLUES: Score = { kind: "other", count: MIN_CLUE_COUNT - 1 };
 // otherwise each count for a regulation. 規約 alone also titles bylaws (管理規約), and in a body a
 // notice or a manual mentions the terms of use, so neither counts.
 const AGREEMENT_TITLE = /(利用規約|約款|契約書?)$/;
-// Only a plain line (「1行目」) is a title; 第1条 or 1. starts the body.
+// A title is a plain first line of words only. Rather than listing what is not a title (第2章,
+// 1、, 画面名：, a sentence), anything with a digit, a mark or a leading 第 is left to the clues.
 const PLAIN_LINE = /^[0-9]+行目$/;
-const SENTENCE_END = "。";
+const TITLE_WORDS = /^[一-鿿々〆ぁ-んァ-ヶー・\s\u3000]+$/;
+const NUMBERED_HEADING = /^第/;
 
 const hasAgreementTitle = (articles: readonly Article[]): boolean => {
   const first = articles.at(0);
   if (first === undefined || !PLAIN_LINE.test(first.label)) return false;
   const title = first.text.trim();
-  return !title.includes(SENTENCE_END) && AGREEMENT_TITLE.test(title);
+  return TITLE_WORDS.test(title) && !NUMBERED_HEADING.test(title) && AGREEMENT_TITLE.test(title);
 };
 
 export const guessDocumentKind = (articles: readonly Article[]): DocumentKind => {
