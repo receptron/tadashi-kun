@@ -588,16 +588,22 @@ const requireValidFormalization = (state: State): Formalization => {
 const exampleLeanSkipped = (lean: LeanCheck | LeanStop | null): ExampleLeanSkip[] | null =>
   lean === null || "stopped" in lean || !lean.verdict.ok ? null : lean.exampleSkipped;
 
+type ExamplesRead = { outcome: ExampleOutcome | undefined } | { stopped: unknown };
+
 // Examples are read after the document's own analysis, so nothing is sent for a document that
-// cannot be checked; when they cannot all be read, Lean is not run.
+// cannot be checked; a stop there still leaves that analysis worth showing before the error.
 const examplesFor = async (
   formalization: Formalization,
   state: State,
   deps: Deps,
-): Promise<ExampleOutcome | undefined> =>
-  deps.examples === undefined
-    ? undefined
-    : runExamples(formalization, state.exampleCache, deps.examples);
+): Promise<ExamplesRead> => {
+  if (deps.examples === undefined) return { outcome: undefined };
+  try {
+    return { outcome: await runExamples(formalization, state.exampleCache, deps.examples) };
+  } catch (error) {
+    return { stopped: error };
+  }
+};
 
 // A Lean run that throws still leaves a finished analysis worth showing before the error. The
 // articles are the text the formulas were made from; without them, unformalized lines go unlisted.
@@ -608,7 +614,8 @@ export const verifyStep = async (
 ): Promise<VerifyResult> => {
   const formalization = requireValidFormalization(state);
   const analysis = analyze(formalization);
-  const examples = await examplesFor(formalization, state, deps);
+  const read = await examplesFor(formalization, state, deps);
+  const examples: ExampleOutcome | undefined = "outcome" in read ? read.outcome : INCOMPLETE;
   const lean =
     examples?.kind === "incomplete"
       ? null
@@ -620,11 +627,13 @@ export const verifyStep = async (
       deps.io.print(line),
     );
   writeInLines(state.answers).forEach((line) => deps.io.print(line));
+  if ("stopped" in read) throw read.stopped;
   if (lean !== null && "stopped" in lean) throw lean.stopped;
   return { analysis, lean: lean === null ? null : lean.verdict, examples };
 };
 
 const EXAMPLES_FAILED = 3;
+const INCOMPLETE: ExampleOutcome = { kind: "incomplete" };
 
 // A check that could not finish (2) outranks a conflict (1), which outranks an example that does
 // not hold (3).

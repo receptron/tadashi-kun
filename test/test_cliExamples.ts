@@ -10,6 +10,8 @@ import { parseExamples } from "../src/core/examples.js";
 import { lineMarks } from "../src/core/lineMarks.js";
 import { sourceDigest } from "../src/core/sourceChange.js";
 import { stateSchema } from "../src/core/state.js";
+import { SENT_UNHIDDEN_NOTICE } from "../src/core/secrets.js";
+import { EXAMPLES_SEND_QUESTION } from "../src/node/exampleWiring.js";
 import { LEAN_OUT_CLASH } from "../src/node/leanRunner.js";
 import { calledIn, envWith, inTempDir, markingClaude, SHEBANG_SKIP } from "./cliFakes.js";
 import { childEnv, cli } from "./cliRun.js";
@@ -134,6 +136,7 @@ describe("check --examples", SHEBANG_SKIP, () => {
       const result = check(setup, envWith(readingClaude(dir)), ["--llm", "claude"]);
       assert.equal(result.status, 1, result.stdout + result.stderr);
       assert.match(result.stdout, /不合格 2行目/u);
+      assert.equal(savedCache(setup.state)?.entries.length, 1);
     }));
 });
 
@@ -208,6 +211,48 @@ describe("check --examples stops before sending", SHEBANG_SKIP, () => {
       assert.equal(result.status, 2);
       assert.ok(result.stderr.includes(LEAN_OUT_CLASH), result.stderr);
       assert.equal(readFileSync(setup.examples, "utf8"), before);
+    }));
+});
+
+const runCli = (args: string[], env: NodeJS.ProcessEnv, input = "") =>
+  spawnSync(process.execPath, ["--import", "tsx", cli, ...args], { encoding: "utf8", env, input });
+
+describe("check --examples guards", SHEBANG_SKIP, () => {
+  it("refuses --examples on rewrite before the agent is called", () =>
+    inTempDir((dir) => {
+      const setup = setUp(dir, CLEAN, [DAY_TRIP_PAID]);
+      const before = readFileSync(setup.state, "utf8");
+      const args = ["rewrite", setup.source, "--llm", "claude", "--yes"];
+      const result = runCli([...args, "--examples", setup.examples], envWith(markingClaude(dir)));
+      assert.equal(result.status, 2);
+      assert.match(result.stderr, /--examples は check でだけ使えます/u);
+      assert.equal(existsSync(calledIn(dir)), false);
+      assert.equal(readFileSync(setup.state, "utf8"), before);
+    }));
+
+  it("warns that a hidden part is sent as written before asking to send the examples", () =>
+    inTempDir((dir) => {
+      const secret = "dummy-secret-value";
+      const setup = setUp(dir, CLEAN, [`${secret} → 旅費が出る`]);
+      const env = { ...envWith(readingClaude(dir)), ANTHROPIC_API_KEY: secret };
+      const result = check(setup, env, ["--llm", "claude"], "n\n");
+      assert.equal(result.status, 2, result.stdout + result.stderr);
+      const notice = result.stdout.indexOf(SENT_UNHIDDEN_NOTICE);
+      assert.ok(notice >= 0, result.stdout);
+      assert.ok(notice < result.stdout.indexOf(EXAMPLES_SEND_QUESTION), result.stdout);
+      assert.ok(!result.stdout.includes(secret), result.stdout);
+      assert.equal(calls(dir), 0);
+    }));
+
+  it("guards the text beside the answers file named on the command line", () =>
+    inTempDir((dir) => {
+      const setup = setUp(dir, CLEAN, [DAY_TRIP_PAID]);
+      const before = readFileSync(setup.source, "utf8");
+      const args = ["check", setup.state, "--no-llm", "--examples", setup.examples];
+      const result = runCli([...args, "--lean-out", setup.source], childEnv);
+      assert.equal(result.status, 2);
+      assert.ok(result.stderr.includes(LEAN_OUT_CLASH), result.stderr);
+      assert.equal(readFileSync(setup.source, "utf8"), before);
     }));
 });
 

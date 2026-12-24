@@ -7,7 +7,12 @@ import { stateWithReadings } from "../src/core/exampleSave.js";
 import { parseExamples } from "../src/core/examples.js";
 import { emptyState } from "../src/core/state.js";
 import { readExampleFile } from "../src/node/exampleCheck.js";
-import { exampleRequest, examplesToCheck, type ExampleLlm } from "../src/node/exampleWiring.js";
+import {
+  exampleRequest,
+  examplesOptionProblem,
+  examplesToCheck,
+  type ExampleLlm,
+} from "../src/node/exampleWiring.js";
 import type { GenerateJson } from "../src/node/llm.js";
 import { formalizationOf, lit, rule } from "./helpers.js";
 import { fakeIo } from "./pipelineFakes.js";
@@ -57,11 +62,15 @@ const readingFile = async (content: string | Buffer): Promise<string> => {
 
 describe("examplesToCheck and readExampleFile", () => {
   it("reads nothing without --examples", async () => {
-    assert.equal(await examplesToCheck("check", undefined), null);
+    assert.equal(await examplesToCheck(undefined), null);
   });
 
-  it("refuses --examples on another command before reading the file", async () => {
-    await assert.rejects(examplesToCheck("verify", "ない.txt"), /check でだけ使えます/u);
+  it("refuses --examples on every command but check", () => {
+    ["doctor", "ask", "formalize", "verify", "rewrite", undefined].forEach((command) =>
+      assert.match(examplesOptionProblem(command, "例.txt") ?? "", /check でだけ使えます/u),
+    );
+    assert.equal(examplesOptionProblem("check", "例.txt"), null);
+    assert.equal(examplesOptionProblem("verify", undefined), null);
   });
 
   it("reads a file of examples", async () => {

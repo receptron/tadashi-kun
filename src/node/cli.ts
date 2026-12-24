@@ -63,8 +63,12 @@ import { rewriteRefusal } from "../core/rewritePlan.js";
 import { commandLineProblem, optionProblem } from "../core/cliArguments.js";
 import { createTokenizer } from "./tokenizer.js";
 import type { ExampleSource } from "../core/examples.js";
-import type { ExampleRequest } from "./exampleCheck.js";
-import { exampleRequest, examplesToCheck, withReadings } from "./exampleWiring.js";
+import {
+  examplesFor,
+  examplesOptionProblem,
+  examplesToCheck,
+  withReadings,
+} from "./exampleWiring.js";
 import { createLlm, gatedLlm, type Llm } from "./llmChoice.js";
 
 const STATE_SUFFIX = ".tadashi.json";
@@ -318,22 +322,7 @@ const stopped = (command: Command, message: string, io: Io): number => {
 const llmFor = (plan: StepPlan, values: Options): Llm | null =>
   plan.ask || plan.formalize ? createLlm(values) : null;
 
-type RunOptions = Options & { exampleSources: ExampleSource[] | null };
-
-const examplesFor = (
-  values: RunOptions & { chosenLlm: Llm | null },
-  io: Io,
-): { examples?: ExampleRequest } =>
-  values.exampleSources === null
-    ? {}
-    : {
-        examples: exampleRequest(values.exampleSources, {
-          io,
-          offline: values["no-llm"] === true,
-          file: values.examples ?? "",
-          chooseLlm: () => values.chosenLlm ?? createLlm(values),
-        }),
-      };
+type RunOptions = Options & { exampleSources: ExampleSource[] | null; guardedFiles: string[] };
 
 const buildDeps = async (
   plan: StepPlan,
@@ -351,7 +340,7 @@ const buildDeps = async (
     ? createLeanRunner(
         { lean: values.lean, skip: values["no-lean"] === true, out: values["lean-out"] },
         io.print,
-        [paths.state, paths.source, ...(values.examples === undefined ? [] : [values.examples])],
+        values.guardedFiles,
       )
     : null,
 });
@@ -515,14 +504,15 @@ const runCommand = async (
   const source = await readSource(sourcePath(paths, state));
   const status = compareSource(state.sourceDigest, source.text, source.layout);
   refuseOtherDocumentsAnswers(paths, state, { raw: before, status });
-  const examplesFile = values.examples === undefined ? [] : [values.examples];
-  await refuseLeanOutClash(values["lean-out"], [
+  // The resolved text, so a run given the answers file still guards the text beside it.
+  const guardedFiles = [
     paths.state,
-    sourcePath(paths, state),
-    ...examplesFile,
-  ]);
-  const exampleSources = await examplesToCheck(command, values.examples);
-  const runValues: RunOptions = { ...values, exampleSources };
+    source.file,
+    ...(values.examples === undefined ? [] : [values.examples]),
+  ];
+  await refuseLeanOutClash(values["lean-out"], guardedFiles);
+  const exampleSources = await examplesToCheck(values.examples);
+  const runValues: RunOptions = { ...values, exampleSources, guardedFiles };
   refuseUnreadableCheck(command, source);
   reportUnreadable(source, io);
   reportSourceChange(status, command, state, io);
@@ -643,6 +633,11 @@ const main = async (): Promise<number> => {
   if (parsed === null) return 2;
   const { values, positionals } = parsed;
   const [command, file] = positionals;
+  const misuse = values.help ? null : examplesOptionProblem(command, values.examples);
+  if (misuse !== null) {
+    writeError(`${misuse}\n`);
+    return 2;
+  }
   if (command === "doctor") {
     if (values.help) writeOut(`${DOCTOR_USAGE}\n`);
     return values.help ? 0 : runDoctor(values, positionals.slice(1));

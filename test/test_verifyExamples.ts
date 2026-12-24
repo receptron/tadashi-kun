@@ -147,6 +147,52 @@ const CHAIN_END: ExampleFormula = {
   expected: [lit(`P${CHAIN_LENGTH - 1}`)],
 };
 
+describe("verifyStep with examples when a step falls short", () => {
+  it("refuses a Lean run that answers only for the document's theorems", async () => {
+    const sources = sourcesOf(["申請済み → 旅費が出る"]);
+    const documentOnly = async (source: string): Promise<LeanRun> => {
+      const names = [...source.matchAll(/^#print axioms (\S+)$/gmu)]
+        .map((match) => match[1] ?? "")
+        .filter((name) => !name.startsWith("example_"));
+      const stdout = names.map((name) => `'${name}' depends on axioms: [propext]`).join("\n");
+      return { exitCode: 0, stdout, stderr: "", timedOut: false };
+    };
+    const { result, lines } = await verify(
+      stateWith(TRAVEL, sources, [PASSES]),
+      sources,
+      documentOnly,
+    );
+    assert.equal(exitCodeFor(result), 2);
+    assert.ok(
+      !lines.some((line) => line.startsWith("Lean で確認をすべて終えた例")),
+      lines.join("\n"),
+    );
+  });
+
+  it("shows the document's findings before a stop while reading the examples", async () => {
+    const sources = sourcesOf(["申請済み → 旅費が出る"]);
+    const io = fakeIo();
+    const stopping: ExampleRequest = {
+      sources,
+      deps: {
+        ...offlineRequest(sources, io).deps,
+        offline: false,
+        confirmSend: async () => {
+          throw new Error("送る前に止めました");
+        },
+      },
+    };
+    await assert.rejects(
+      verifyStep(stateWith(TRAVEL, [], []), deps({ io, runLean: null, examples: stopping })),
+      /送る前に止めました/u,
+    );
+    assert.ok(
+      io.lines.includes("結果: 式にした範囲では、矛盾は見つかりませんでした。"),
+      io.lines.join("\n"),
+    );
+  });
+});
+
 describe("verifyStep with an example too wide for Lean", () => {
   it("names the skipped line and does not count it as checked", async () => {
     const sources = sourcesOf(["", "最初 → 最後"]);
