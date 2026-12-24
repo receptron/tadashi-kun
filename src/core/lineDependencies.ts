@@ -315,23 +315,33 @@ const readSlots = (reading: Reading, articles: readonly Article[]): Span[][][] =
 const uncertain = (reading: Reading, slots: Span[][][], lines: Set<number>): Span[][][] =>
   slots.map((each, line) => (each.length > 0 || lines.has(line) ? [whole(reading)] : []));
 
-const writtenOf = (article: Article): string =>
-  /^第/u.test(article.label) ? `${article.label}${article.text}` : article.text;
+// A reference may be cut anywhere across lines a break may fall inside (次\n条, 第\n3条,
+// 役員\nただ\nし), and a cut one need not name a line the reading knows, so the run is not read for
+// slots: any shape a reference word starts with, read with spaces taken out, makes every line of it
+// name any line.
+const REFERENCE_SHAPE = new RegExp(
+  [
+    `[前次同本各該][条項号各]|前${NUMBER}[条項号]|第${NUMBER}|${NUMBER}[条項号]|行目`,
+    `次(?:の|に掲げ)|以下の各|${PREVIOUS_LINE_WORDS}`,
+  ].join("|"),
+  "u",
+);
 
-// The lines of a run that refers to anything once its lines are joined (前\n条, 第1条（支給\n）から).
-const referringRuns = (reading: Reading, articles: readonly Article[], runs: number[][]) =>
-  runs.flatMap((run) => {
-    const first = run[0];
-    if (run.length < 2 || first === undefined) return [];
-    // The run starts after a proved break, so its first line's number opens an article.
-    const written = run.map((line) => {
-      const article = articles[line] ?? { label: "", text: "" };
-      return line === first ? article.text : writtenOf(article);
-    });
-    const joined = written.join("").replace(/[\s\u3000]+/gu, "");
-    const refers = slotsOfText(reading, first, joined, joined).some((slot) => slot.length > 0);
-    return refers || articleMentions(joined).length > 0 ? run : [];
-  });
+const mayRefer = (articles: readonly Article[], run: readonly number[]): boolean =>
+  run.length > 1 &&
+  REFERENCE_SHAPE.test(
+    run
+      .map((line, index) => {
+        const article = articles[line];
+        if (article === undefined) return "";
+        // The first line's own number opens its article; a later one may be a cut mention.
+        return index > 0 && /^第/u.test(article.label)
+          ? `${article.label}${article.text}`
+          : article.text;
+      })
+      .join("")
+      .replace(/[\s\u3000]+/gu, ""),
+  );
 
 // Each line's references: one slot per kind the words use (直前の行, 前項, 同条, 前各項, 前条, 前N条,
 // 次項, 次の各号, 次条, 本条, in that order), then one per 第N条 mentioned, then one for words no rule
@@ -361,8 +371,8 @@ export const lineReferences = (articles: readonly Article[]): Span[][][] => {
   const breaks = unprovenBreaks(articles);
   const missed = missedHeads(articles);
   if (breaks.length === 0 && missed.length === 0) return slots;
-  const runs = linesRunTogether(articles.length, breaks);
-  return uncertain(reading, slots, new Set([...referringRuns(reading, articles, runs), ...missed]));
+  const joined = linesRunTogether(articles.length, breaks).filter((run) => mayRefer(articles, run));
+  return uncertain(reading, slots, new Set([...joined.flat(), ...missed]));
 };
 
 // Which lines each line refers to (前項, 前条, 第N条, ただし…), so a change on one side reaches the other.

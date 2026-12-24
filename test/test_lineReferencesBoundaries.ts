@@ -26,7 +26,8 @@ describe("which line breaks are proved to fall between sentences", () => {
       [],
     );
     assert.deepEqual(unprovenBreaks(articlesOf("第1条 甲（乙。/丙）。/第2条 丁。")), [0]);
-    assert.deepEqual(unprovenBreaks(articlesOf("第1条 「甲。」/第2条 乙。")), []);
+    // A 。 before a closer may sit inside a bracket the sentence goes on after (（甲を除く。）\nから).
+    assert.deepEqual(unprovenBreaks(articlesOf("第1条 「甲。」/第2条 乙。")), [0]);
   });
 
   it("proves a break after an item that ends in a noun before a new item, paragraph or article", () => {
@@ -66,6 +67,53 @@ describe("which line breaks are proved to fall between sentences", () => {
   });
 });
 
+describe("shapes that once missed a line they name", () => {
+  const P4 = `${PREFIX}支給する。/`;
+
+  it("names every line through a 。 that closes a bracket before the range goes on", () => {
+    const text = `${PREFIX}第1条（甲を除く。）/から本規程第3条までを準用する。`;
+    [3, 4].forEach((line) => assert.ok(namesAll(text, line), String(line)));
+  });
+
+  it("does not take a number run into its words, or run on after a title, as an article", () => {
+    [
+      `${P4}第1条該当者は除く。/２ 前項による。`,
+      `${P4}第1条（適用範囲）違反の場合は除く。/２ 前項による。`,
+      `${P4}第1条 違 反の場合は除く。/２ 前項による。`,
+      `${P4}① 第1条括弧書から本内規/第3条本文まで。`,
+      `${P4}① 第1条括弧書から本内規/第3条 本文まで。`,
+    ].forEach((text) => assert.ok(namesAll(text, 5), text));
+  });
+
+  it("names every line from each line a mention may be cut across", () => {
+    [`${P4}第1条/違反の場合は除く。`, `${P4}第1条違/反の場合は除く。`].forEach((text) =>
+      [4, 5].forEach((line) => assert.ok(namesAll(text, line), `${text} ${line}`)),
+    );
+  });
+
+  it("does not take a number after 別表 or a long run of spaces as a paragraph", () => {
+    [
+      `${PREFIX}次の各号とする。/① 第1条の者は、別表/１  に掲げる者（第2条の者を除く。）に限り同条の給付を受ける。`,
+      `${PREFIX}次の各号とする。/① 第1条の者は、別表/１ 記載の者（第2条の者を除く。）に限り同条の給付を受ける。`,
+    ].forEach((text) => assert.ok(namesAll(text, 5), text));
+  });
+
+  it("names every line from a cut word that names no line the reading knows", () => {
+    const text = "第1条 甲。/第2条 次/条による。/第/3条 丙。";
+    [1, 2, 3, 4].forEach((line) => assert.ok(namesAll(text, line), String(line)));
+  });
+
+  it("names every line from a proviso cut across lines after an item", () => {
+    const text = "第1条 甲。/第2条 乙。/① 社員/② 役員/ただ/し、いずれも常勤に限る。";
+    [3, 4, 5].forEach((line) => assert.ok(namesAll(text, line), String(line)));
+  });
+
+  it("leaves a run that names nothing out of it", () => {
+    const text = "目的を定める。/はじめに/社員は出張の前に申請する。";
+    assert.deepEqual(lineDependencies(articlesOf(text)), [[], [], []]);
+  });
+});
+
 describe("what a line names when a break is not proved", () => {
   it("names every line from each line that refers to anything", () => {
     [
@@ -98,18 +146,23 @@ describe("what a line names when a break is not proved", () => {
 });
 
 describe("words that name a place next to other words", () => {
-  it("reads 前条 and 次条 before 例 or 件", () => {
+  it("reads 前条・前項・前N条・次条・次項 before another word", () => {
     assert.ok(names(`${PREFIX}前条例外規定を準用する。`, 3, 2));
-    assert.ok(names(`${PREFIX}前項目による。/２ 次条件による。/第5条 戊。`, 4, 5));
+    assert.ok(names(`${PREFIX}丁。/２ 前項目による。`, 4, 3));
+    assert.ok(names(`${PREFIX}前二条例による。`, 3, 1));
+    assert.ok(names(`${PREFIX}次項目による。/２ 丁。`, 3, 4));
+    assert.ok(names(`${PREFIX}次条件による。/第5条 戊。`, 3, 4));
   });
 
   it("still reads 本条例 and 同条件 as words of their own", () => {
-    assert.deepEqual(lineDependencies(articlesOf(`${PREFIX}本条例による。`))[3], []);
+    ["本条例による。", "同条件による。"].forEach((words) =>
+      assert.deepEqual(lineDependencies(articlesOf(`${PREFIX}${words}`))[3], [], words),
+    );
   });
 
-  it("reads a branch whose digits change script before a paragraph as the branch too", () => {
-    ["第1条の２二項", "第1条の二2項"].forEach((mention) =>
-      assert.ok(names(`${PREFIX}${mention}を準用する。/第1条の2 丁。`, 3, 4), mention),
+  it("reads digits run together before a paragraph or item as a shorter branch too", () => {
+    ["第1条の２二項", "第1条の二2項", "第1条の22項", "第1条の二二項", "第1条の22号"].forEach(
+      (mention) => assert.ok(names(`${PREFIX}${mention}を準用する。/第1条の2 丁。`, 3, 4), mention),
     );
   });
 });
