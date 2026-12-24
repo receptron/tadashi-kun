@@ -38,6 +38,14 @@ import {
 } from "../core/state.js";
 import { sameDescriptions, validateFormalization } from "../core/validate.js";
 import type { GenerateJson } from "./llm.js";
+import { generateExampleLean, type ExampleLeanSkip } from "../core/exampleLean.js";
+import {
+  exampleReport,
+  examplesFailed,
+  runExamples,
+  type ExampleOutcome,
+  type ExampleRequest,
+} from "./exampleCheck.js";
 
 export const MAX_REVISIONS = 3;
 const UNSETTLED_MESSAGE = `${MAX_REVISIONS} 回作り直しても読み方が決まりませんでした。条文の書き方を見直してから、もう一度調べてください`;
@@ -56,9 +64,14 @@ export type Deps = {
   tokenize: Tokenize;
   generate: GenerateJson | null;
   runLean: ((source: string) => Promise<LeanRun>) | null;
+  examples?: ExampleRequest;
 };
 
-export type VerifyResult = { analysis: Analysis; lean: LeanVerdict | null };
+export type VerifyResult = {
+  analysis: Analysis;
+  lean: LeanVerdict | null;
+  examples?: ExampleOutcome | undefined;
+};
 
 const announceKind = (articles: Article[], io: Io): DocumentKind => {
   const kind = guessDocumentKind(articles);
@@ -508,20 +521,26 @@ const printLeanVerdict = (verdict: LeanVerdict, io: Io): void => {
   verdict.problems.forEach((problem) => io.print(`  ${problem}`));
 };
 
-type LeanCheck = { verdict: LeanVerdict; skipped: LeanSkip[] };
+type LeanCheck = { verdict: LeanVerdict; skipped: LeanSkip[]; exampleSkipped: ExampleLeanSkip[] };
 type LeanStop = { stopped: unknown };
 
+// The examples' theorems sit in namespaces of their own, so both go to Lean in one file.
 const checkWithLean = async (
   formalization: Formalization,
   analysis: Analysis,
   deps: Deps,
+  examples: ExampleOutcome | undefined,
 ): Promise<LeanCheck | LeanStop | null> => {
   if (deps.runLean === null) return null;
   deps.io.print(LEAN_RUNNING_MESSAGE);
   const document = generateLean(formalization, analysis);
+  const exampleDocument =
+    examples?.kind === "completed" ? generateExampleLean(formalization, examples.checked) : null;
+  const source = [document.source, ...(exampleDocument === null ? [] : [exampleDocument.source])];
+  const theorems = [...document.theorems, ...(exampleDocument?.theorems ?? [])];
   try {
-    const verdict = judgeLeanRun(await deps.runLean(document.source), document.theorems);
-    return { verdict, skipped: document.skipped };
+    const verdict = judgeLeanRun(await deps.runLean(source.join("\n")), theorems);
+    return { verdict, skipped: document.skipped, exampleSkipped: exampleDocument?.skipped ?? [] };
   } catch (error) {
     return { stopped: error };
   }
@@ -555,13 +574,7 @@ const printResult = (formalization: Formalization, outcome: Outcome, io: Io) => 
   describeUnformalized(outcome.articles, formalization).forEach((line) => io.print(line));
 };
 
-// A Lean run that throws still leaves a finished analysis worth showing before the error. The
-// articles are the text the formulas were made from; without them, unformalized lines go unlisted.
-export const verifyStep = async (
-  state: State,
-  deps: Deps,
-  articles: readonly Article[] = [],
-): Promise<VerifyResult> => {
+const requireValidFormalization = (state: State): Formalization => {
   if (state.formalization === null)
     throw new Error("まだ論理式がありません。先に check を実行してください");
   const problems = validateFormalization(state.formalization);
@@ -569,16 +582,55 @@ export const verifyStep = async (
     throw new Error(
       `論理式に問題があります: ${problems.join(" / ")}。今回指定したのと同じファイルを指定して formalize を実行し、論理式を作り直してください（formalize が止まったときは、そこに出る手順に従ってください）`,
     );
-  const analysis = analyze(state.formalization);
-  const lean = await checkWithLean(state.formalization, analysis, deps);
-  printResult(state.formalization, { analysis, lean: leanOutcomeOf(lean), articles }, deps.io);
-  if (lean !== null && !("stopped" in lean)) printLeanDetails(lean, deps.io);
-  writeInLines(state.answers).forEach((line) => deps.io.print(line));
-  if (lean !== null && "stopped" in lean) throw lean.stopped;
-  return { analysis, lean: lean === null ? null : lean.verdict };
+  return state.formalization;
 };
 
+const exampleLeanSkipped = (lean: LeanCheck | LeanStop | null): ExampleLeanSkip[] | null =>
+  lean === null || "stopped" in lean || !lean.verdict.ok ? null : lean.exampleSkipped;
+
+// Examples are read after the document's own analysis, so nothing is sent for a document that
+// cannot be checked; when they cannot all be read, Lean is not run.
+const examplesFor = async (
+  formalization: Formalization,
+  state: State,
+  deps: Deps,
+): Promise<ExampleOutcome | undefined> =>
+  deps.examples === undefined
+    ? undefined
+    : runExamples(formalization, state.exampleCache, deps.examples);
+
+// A Lean run that throws still leaves a finished analysis worth showing before the error. The
+// articles are the text the formulas were made from; without them, unformalized lines go unlisted.
+export const verifyStep = async (
+  state: State,
+  deps: Deps,
+  articles: readonly Article[] = [],
+): Promise<VerifyResult> => {
+  const formalization = requireValidFormalization(state);
+  const analysis = analyze(formalization);
+  const examples = await examplesFor(formalization, state, deps);
+  const lean =
+    examples?.kind === "incomplete"
+      ? null
+      : await checkWithLean(formalization, analysis, deps, examples);
+  printResult(formalization, { analysis, lean: leanOutcomeOf(lean), articles }, deps.io);
+  if (lean !== null && !("stopped" in lean)) printLeanDetails(lean, deps.io);
+  if (examples !== undefined)
+    exampleReport(formalization, examples, exampleLeanSkipped(lean)).forEach((line) =>
+      deps.io.print(line),
+    );
+  writeInLines(state.answers).forEach((line) => deps.io.print(line));
+  if (lean !== null && "stopped" in lean) throw lean.stopped;
+  return { analysis, lean: lean === null ? null : lean.verdict, examples };
+};
+
+const EXAMPLES_FAILED = 3;
+
+// A check that could not finish (2) outranks a conflict (1), which outranks an example that does
+// not hold (3).
 export const exitCodeFor = (result: VerifyResult): number => {
   if (result.lean !== null && !result.lean.ok) return 2;
-  return result.analysis.conflicts.length > 0 ? 1 : 0;
+  if (result.examples?.kind === "incomplete") return 2;
+  if (result.analysis.conflicts.length > 0) return 1;
+  return examplesFailed(result.examples) ? EXAMPLES_FAILED : 0;
 };

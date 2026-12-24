@@ -5,8 +5,7 @@ import { statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
-import { agentGate, type AgentGate } from "../core/agentGate.js";
-import { chooseBackend, isBackendRequest } from "../core/backend.js";
+import { isBackendRequest } from "../core/backend.js";
 import {
   isCommand,
   isUnfinished,
@@ -34,15 +33,15 @@ import {
 } from "../core/fileMessages.js";
 import { doctorReport, type LeanFound } from "../core/doctor.js";
 import { splitArticles } from "../core/articles.js";
-import { NOTHING_SENT_MESSAGE, visibleText, SEND_ARTICLES_QUESTION } from "../core/articleList.js";
+import { NOTHING_SENT_MESSAGE, visibleText } from "../core/articleList.js";
 import { locateLean } from "./lean.js";
 import { shownArticleLines, withSentNotice } from "./articleShow.js";
 import { createLeanRunner, refuseLeanOutClash } from "./leanRunner.js";
 import { readDocument, UnreadableDocument } from "./readDocument.js";
 import { siblingSourcePath } from "./sourcePath.js";
 import { replaceFile } from "./stateFile.js";
-import { createGenerator, isCommandAvailable, type GenerateJson } from "./llm.js";
-import { askedBeforeFirstSend, isSendDeclined } from "./sendGate.js";
+import { isCommandAvailable } from "./llm.js";
+import { isSendDeclined } from "./sendGate.js";
 import { textToRestore } from "../core/declineRestore.js";
 import {
   askStep,
@@ -63,6 +62,10 @@ import { countsAfter, existingOutputs, unreadableDraft, writeNewFile } from "./r
 import { rewriteRefusal } from "../core/rewritePlan.js";
 import { commandLineProblem, optionProblem } from "../core/cliArguments.js";
 import { createTokenizer } from "./tokenizer.js";
+import type { ExampleSource } from "../core/examples.js";
+import type { ExampleRequest } from "./exampleCheck.js";
+import { exampleRequest, examplesToCheck, withReadings } from "./exampleWiring.js";
+import { createLlm, gatedLlm, type Llm } from "./llmChoice.js";
 
 const STATE_SUFFIX = ".tadashi.json";
 // A check that was cancelled has verified nothing, so it must not report 0 (no conflict).
@@ -86,10 +89,11 @@ const USAGE = `使い方: tadashi-kun <コマンド> <ファイル> [オプシ�
   --lean <パス>           lean コマンドの場所
   --no-lean               Lean での確認を省く
   --lean-out <ファイル>   作った Lean のファイルを保存する（rewrite では使えない）
+  --examples <ファイル>   「場面 → 結果」の例を規則で確かめる（check だけ。一行に一つ）
   --yes                   質問に最初の候補で答え、確認を「はい」にする（全部やり直すときに捨てる答え・読み方・途中の作業があれば止まる。変わった条文だけを確かめ直すときは止まらず、その行の答えは捨てて新しく作った質問に答える。--llm を付けずに claude か codex が選ばれたときは、条文を送る前に止まる）
   -h, --help              この説明を出す
 
-終了値（doctor 以外）: 0 矛盾なし（調べる規則がない場合も含む） / 1 矛盾あり / 2 エラー、Lean の検査に失敗、または check・rewrite の取りやめ`;
+終了値（doctor 以外）: 0 矛盾なし（調べる規則がない場合も含む） / 1 矛盾あり / 2 エラー、Lean の検査に失敗、例を確かめられない、または check・rewrite の取りやめ / 3 矛盾はないが、--examples の例に合わないものがある`;
 
 const OPTIONS = {
   llm: { type: "string", default: "auto" },
@@ -98,6 +102,7 @@ const OPTIONS = {
   lean: { type: "string" },
   "no-lean": { type: "boolean", default: false },
   "lean-out": { type: "string" },
+  examples: { type: "string" },
   yes: { type: "boolean", default: false },
   help: { type: "boolean", short: "h", default: false },
 } satisfies ParseArgsOptionsConfig;
@@ -167,7 +172,7 @@ const refuseOtherDocumentsAnswers = (
   if (refusal !== null) throw new Error(refusal);
 };
 
-type Written = { text: string | null };
+type Written = { text: string | null; before: string | null };
 
 const saveState = (paths: Paths, state: State, written: Written): Promise<void> => {
   const text = `${JSON.stringify(state, null, 2)}\n`;
@@ -227,23 +232,6 @@ const withSourceFile = (paths: Paths, state: State): State =>
 const requireText = (source: SourceRead): string => {
   if (source.text === null) throw new Error(source.problem ?? `文章がありません: ${source.file}`);
   return source.text;
-};
-
-type Llm = { generate: GenerateJson; gate: AgentGate };
-
-const createLlm = (values: Options): Llm | null => {
-  if (values["no-llm"]) return null;
-  const request = values.llm ?? "auto";
-  if (!isBackendRequest(request))
-    throw new Error(
-      `--llm には auto、api、claude、openai、codex のどれかを指定してください（指定: ${request}）`,
-    );
-  const choice = chooseBackend(request, process.env, (command) => isCommandAvailable(command));
-  if (!choice.ok) throw new Error(choice.message);
-  return {
-    generate: createGenerator(choice.backend, values.model ?? null),
-    gate: agentGate(request, choice.backend, values.yes === true),
-  };
 };
 
 // ask alone clears a saved formula without making a new one, which the prompt has to say.
@@ -327,26 +315,34 @@ const stopped = (command: Command, message: string, io: Io): number => {
   return command === "check" ? CANCELLED_CHECK_EXIT_CODE : 0;
 };
 
-// Checked at the first send, so a run that only uses what was saved is neither told nor stopped.
-const consentToSend = (gate: AgentGate, io: Io): Promise<boolean> => {
-  if (gate.kind === "refuse") throw new Error(gate.message);
-  if (gate.kind === "notice") io.print(gate.line);
-  return io.confirm(SEND_ARTICLES_QUESTION);
-};
-
-const gatedLlm = (llm: Llm | null, io: Io): GenerateJson | null =>
-  llm === null ? null : askedBeforeFirstSend(llm.generate, () => consentToSend(llm.gate, io));
-
 const llmFor = (plan: StepPlan, values: Options): Llm | null =>
   plan.ask || plan.formalize ? createLlm(values) : null;
 
+type RunOptions = Options & { exampleSources: ExampleSource[] | null };
+
+const examplesFor = (
+  values: RunOptions & { chosenLlm: Llm | null },
+  io: Io,
+): { examples?: ExampleRequest } =>
+  values.exampleSources === null
+    ? {}
+    : {
+        examples: exampleRequest(values.exampleSources, {
+          io,
+          offline: values["no-llm"] === true,
+          file: values.examples ?? "",
+          chooseLlm: () => values.chosenLlm ?? createLlm(values),
+        }),
+      };
+
 const buildDeps = async (
   plan: StepPlan,
-  values: Options & { chosenLlm: Llm | null },
+  values: RunOptions & { chosenLlm: Llm | null },
   io: Io,
   paths: Paths,
   written: Written,
 ): Promise<Deps> => ({
+  ...examplesFor(values, io),
   io,
   save: (state) => saveState(paths, withSourceFile(paths, state), written),
   tokenize: plan.ask ? await createTokenizer() : () => [],
@@ -355,7 +351,7 @@ const buildDeps = async (
     ? createLeanRunner(
         { lean: values.lean, skip: values["no-lean"] === true, out: values["lean-out"] },
         io.print,
-        [paths.state, paths.source],
+        [paths.state, paths.source, ...(values.examples === undefined ? [] : [values.examples])],
       )
     : null,
 });
@@ -377,12 +373,20 @@ const runRecheck = async (run: RecheckRun, deps: Deps, written: Written): Promis
   const kept = withSourceFile(run.paths, rechecked);
   // Checked before it is saved, so a stop, a broken reading or a failed Lean check keeps the old save.
   const articles = articlesReadFrom(kept.sourceDigest, text, run.source.layout);
-  const code = exitCodeFor(await verifyStep(kept, deps, articles));
+  const result = await verifyStep(kept, deps, articles);
+  const code = exitCodeFor(result);
   if (code === LEAN_FAILED) deps.io.print(LEAN_FAILED_KEEPS_SAVE);
   else if ((await readStateText(run.paths)) !== run.before)
     throw new Error(STATE_CHANGED_MEANWHILE);
-  else await saveState(run.paths, kept, written);
+  else await saveState(run.paths, withReadings(kept, result, code) ?? kept, written);
   return code;
+};
+
+// Only the readings are added, so another run's save in the meantime must not be overwritten.
+const saveUnchanged = async (paths: Paths, state: State, written: Written): Promise<void> => {
+  const expected = written.text ?? written.before;
+  if ((await readStateText(paths)) !== expected) throw new Error(STATE_CHANGED_MEANWHILE);
+  await saveState(paths, state, written);
 };
 
 const runSteps = async (
@@ -404,7 +408,11 @@ const runSteps = async (
   if (plan.formalize) await saveState(paths, formalized, written);
   if (!plan.verify) return 0;
   const articles = articlesReadFrom(formalized.sourceDigest, source.text, source.layout);
-  return exitCodeFor(await verifyStep(formalized, deps, articles));
+  const result = await verifyStep(formalized, deps, articles);
+  const code = exitCodeFor(result);
+  const remembered = withReadings(formalized, result, code);
+  if (remembered !== null) await saveUnchanged(paths, remembered, written);
+  return code;
 };
 
 const countingChoices = (io: Io): { io: Io; choicesMade: () => number } => {
@@ -442,11 +450,11 @@ const declined = async (
 
 const runChanged = async (
   run: { paths: Paths; source: SourceRead; state: State; carried: Carried },
-  values: Options,
+  values: RunOptions,
   counted: { io: Io; choicesMade: () => number },
   before: string | null,
 ): Promise<number> => {
-  const written: Written = { text: null };
+  const written: Written = { text: null, before };
   const plan = run.carried.redo.length > 0 ? RECHECK_PLAN : VERIFY_ONLY_PLAN;
   const llm = llmFor(plan, values);
   const deps = await buildDeps(plan, { ...values, chosenLlm: llm }, counted.io, run.paths, written);
@@ -507,13 +515,20 @@ const runCommand = async (
   const source = await readSource(sourcePath(paths, state));
   const status = compareSource(state.sourceDigest, source.text, source.layout);
   refuseOtherDocumentsAnswers(paths, state, { raw: before, status });
-  await refuseLeanOutClash(values["lean-out"], [paths.state, sourcePath(paths, state)]);
+  const examplesFile = values.examples === undefined ? [] : [values.examples];
+  await refuseLeanOutClash(values["lean-out"], [
+    paths.state,
+    sourcePath(paths, state),
+    ...examplesFile,
+  ]);
+  const exampleSources = await examplesToCheck(command, values.examples);
+  const runValues: RunOptions = { ...values, exampleSources };
   refuseUnreadableCheck(command, source);
   reportUnreadable(source, io);
   reportSourceChange(status, command, state, io);
   const carried = await chooseRecheck(command, status, state, source, { values, io });
   if (carried !== null)
-    return runChanged({ paths, source, state, carried }, values, { io, choicesMade }, before);
+    return runChanged({ paths, source, state, carried }, runValues, { io, choicesMade }, before);
   const plan = planSteps(command, state, status, !values["no-llm"]);
   refuseEarly(plan, state, source, values);
   if (!(await confirmDiscard(plan, paths, values, io)))
@@ -522,8 +537,8 @@ const runCommand = async (
   refuseAgentBeforeAnswering(plan, llm);
   reportReuse(plan, command, state, io);
   showArticles(plan, command, source, values, io);
-  const written: Written = { text: null };
-  const deps = await buildDeps(plan, { ...values, chosenLlm: llm }, io, paths, written);
+  const written: Written = { text: null, before };
+  const deps = await buildDeps(plan, { ...runValues, chosenLlm: llm }, io, paths, written);
   try {
     return await runSteps(plan, paths, source, state, deps, written);
   } catch (error) {
