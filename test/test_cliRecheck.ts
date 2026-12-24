@@ -16,7 +16,7 @@ import { lineMarks } from "../src/core/lineMarks.js";
 import { sourceDigest } from "../src/core/sourceChange.js";
 import { SENT_UNHIDDEN_NOTICE } from "../src/core/secrets.js";
 import { STATE_VERSION, stateSchema } from "../src/core/state.js";
-import { envWith, inTempDir, SHEBANG_SKIP } from "./cliFakes.js";
+import { assertInOrder, envWith, inTempDir, SHEBANG_SKIP } from "./cliFakes.js";
 import { cli } from "./cliRun.js";
 import { lit } from "./helpers.js";
 
@@ -179,6 +179,19 @@ describe("check on a changed text", SHEBANG_SKIP, () => {
       );
       assert.equal(saved.sourceDigest, sourceDigest(AFTER));
       assert.deepEqual(saved.lines, lineMarks(splitArticles(AFTER)));
+    });
+  });
+
+  it("names a line the new reading left unformalized at the end of the result", () => {
+    inTempDir((dir) => {
+      const { source } = prepare(dir);
+      writeFileSync(source, `${AFTER}第3条 附則を定める。\n`);
+      const result = run(dir, "check", source, "--llm", "claude", "--no-lean", "--yes");
+      assert.equal(result.status, 0, result.stderr);
+      assertInOrder(result.stdout, [
+        "式にしなかった条文（ここは調べていません）:",
+        "  - 第3条 附則を定める。",
+      ]);
     });
   });
 

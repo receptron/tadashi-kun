@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 import { splitArticles } from "../src/core/articles.js";
 import { htmlToReading } from "../src/core/htmlText.js";
 import {
+  articlesReadFrom,
   compareSource,
   hasStaleAnswers,
   sameSource,
@@ -191,5 +192,25 @@ describe("shortDigest", () => {
       "1fb54e0827e5c5",
       "85ec2a725106d",
     ]);
+  });
+});
+
+describe("articlesReadFrom", () => {
+  it("gives the lines of a text unchanged since it was saved", () => {
+    assert.deepEqual(articlesReadFrom(sourceDigest(original), original), splitArticles(original));
+  });
+
+  it("gives nothing when the text changed, is missing, or was never recorded", () => {
+    const changed = original.replace("申請する", "報告する");
+    assert.deepEqual(articlesReadFrom(sourceDigest(original), changed), []);
+    assert.deepEqual(articlesReadFrom(sourceDigest(original), null), []);
+    assert.deepEqual(articlesReadFrom(undefined, original), []);
+    assert.deepEqual(articlesReadFrom("other-digest", original), []);
+  });
+
+  it("gives nothing when the same text was read in another layout", () => {
+    const saved = sourceDigest(original, "layout-a");
+    assert.deepEqual(articlesReadFrom(saved, original, "layout-a"), splitArticles(original));
+    assert.deepEqual(articlesReadFrom(saved, original, "layout-b"), []);
   });
 });

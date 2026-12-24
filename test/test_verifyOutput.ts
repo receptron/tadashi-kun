@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { MAX_LEAN_CASE_SPLITS } from "../src/core/lean.js";
 import {
@@ -6,12 +7,13 @@ import {
   LEAN_RUNNING_MESSAGE,
   LEAN_STOPPED_SUMMARY,
 } from "../src/core/resultSummary.js";
+import { splitArticles } from "../src/core/articles.js";
 import { emptyState, type State } from "../src/core/state.js";
 import { WRITE_INS_HEADING } from "../src/core/writeIns.js";
 import type { LeanRun } from "../src/core/leanOutput.js";
 import { verifyStep } from "../src/node/pipeline.js";
 import { assertInOrder } from "./cliFakes.js";
-import { formalizationOf, lit, loadExampleState, rule } from "./helpers.js";
+import { examplePath, formalizationOf, lit, loadExampleState, rule } from "./helpers.js";
 import { deps, fakeIo } from "./pipelineFakes.js";
 
 const leanAnswering =
@@ -173,6 +175,27 @@ describe("verifyStep output around the Lean run", () => {
     const plain = formalizationOf(["P"], [rule("r1", [], "all", [lit("P")])]);
     const text = await printedBy({ ...emptyState("x"), formalization: plain }, null);
     assert.equal(text.includes("式に入れていないこと"), false);
+  });
+});
+
+describe("verifyStep unformalized lines", () => {
+  const saved = loadExampleState("出張規程-修正版.tadashi.json");
+  const articles = splitArticles(`出張規程
+${readFileSync(examplePath("出張規程-修正版.txt"), "utf8")}`);
+
+  it("lists the lines no formula copied, after what the formulas left out", async () => {
+    const io = fakeIo();
+    await verifyStep(saved, deps({ io, runLean: null }), articles);
+    assertInOrder(io.lines.join("\n"), [
+      "式に入れていないこと（ここは調べていません）:",
+      "式にしなかった条文（ここは調べていません）:",
+      "  - 1行目 出張規程",
+    ]);
+  });
+
+  it("lists nothing when the text the formulas came from is not given", async () => {
+    const text = await printedBy(saved, null);
+    assert.equal(text.includes("式にしなかった条文"), false);
   });
 });
 

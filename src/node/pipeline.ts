@@ -2,7 +2,7 @@ import { anchoredToAsked } from "../core/freshAnswers.js";
 import { splitArticles, type Article } from "../core/articles.js";
 import type { Carried } from "../core/carryOver.js";
 import { lineMarks } from "../core/lineMarks.js";
-import { unformalizedArticles } from "../core/coverage.js";
+import { describeUnformalized, unformalizedArticles } from "../core/coverage.js";
 import { detectCandidatesByArticle, type Candidate, type Tokenize } from "../core/detect.js";
 import { canContinue, isUnfinished, UNFINISHED_MESSAGE } from "../core/plan.js";
 import { DOCUMENT_KIND_NAMES, guessDocumentKind, type DocumentKind } from "../core/documentKind.js";
@@ -544,21 +544,24 @@ const printLeanDetails = (check: LeanCheck, io: Io): void => {
   printLeanVerdict(check.verdict, io);
 };
 
-const printResult = (
-  formalization: Formalization,
-  analysis: Analysis,
-  lean: LeanOutcome,
-  io: Io,
-) => {
+type Outcome = { analysis: Analysis; lean: LeanOutcome; articles: readonly Article[] };
+
+const printResult = (formalization: Formalization, outcome: Outcome, io: Io) => {
   io.print("");
-  resultSummary(formalization, analysis, lean).forEach((line) => io.print(line));
+  resultSummary(formalization, outcome.analysis, outcome.lean).forEach((line) => io.print(line));
   io.print("");
-  describeAnalysis(formalization, analysis).forEach((line) => io.print(line));
+  describeAnalysis(formalization, outcome.analysis).forEach((line) => io.print(line));
   describeLimitations(formalization).forEach((line) => io.print(line));
+  describeUnformalized(outcome.articles, formalization).forEach((line) => io.print(line));
 };
 
-// A Lean run that throws still leaves a finished analysis worth showing before the error.
-export const verifyStep = async (state: State, deps: Deps): Promise<VerifyResult> => {
+// A Lean run that throws still leaves a finished analysis worth showing before the error. The
+// articles are the text the formulas were made from; without them, unformalized lines go unlisted.
+export const verifyStep = async (
+  state: State,
+  deps: Deps,
+  articles: readonly Article[] = [],
+): Promise<VerifyResult> => {
   if (state.formalization === null)
     throw new Error("まだ論理式がありません。先に check を実行してください");
   const problems = validateFormalization(state.formalization);
@@ -568,7 +571,7 @@ export const verifyStep = async (state: State, deps: Deps): Promise<VerifyResult
     );
   const analysis = analyze(state.formalization);
   const lean = await checkWithLean(state.formalization, analysis, deps);
-  printResult(state.formalization, analysis, leanOutcomeOf(lean), deps.io);
+  printResult(state.formalization, { analysis, lean: leanOutcomeOf(lean), articles }, deps.io);
   if (lean !== null && !("stopped" in lean)) printLeanDetails(lean, deps.io);
   writeInLines(state.answers).forEach((line) => deps.io.print(line));
   if (lean !== null && "stopped" in lean) throw lean.stopped;
