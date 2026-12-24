@@ -23,7 +23,11 @@ const PREVIOUS_ARTICLES = new RegExp(`前${SPACE}(各|${NUMBER})${SPACE}条${NOT
 const NEXT_PART = new RegExp(`次${SPACE}[項号]${NOT_A_UNIT}`);
 const REST_OF_ARTICLE = /次の各号|次に掲げる|次のいずれか|次のとおり|以下の各号/;
 const NEXT_ARTICLE = new RegExp(`次${SPACE}条${NOT_A_UNIT}`);
-const OWN_ARTICLE = new RegExp(`本${SPACE}[条項号]${NOT_A_UNIT}|第${SPACE}${NUMBER}${SPACE}[項号]`);
+const OWN_ARTICLE = new RegExp(
+  `本${SPACE}[条項号]${NOT_A_UNIT}|当該${SPACE}各?${SPACE}[項号]|第${SPACE}${NUMBER}${SPACE}[項号]`,
+);
+// 各号 right after a mention (第16条各号) is that article's, which the mention already names.
+const AFTER_MENTION = new RegExp(`\u0000${SPACE}各${SPACE}[項号]`, "g");
 const RECOGNIZED = new RegExp(
   [PREVIOUS_PART, SAME_PART, EARLIER_IN_ARTICLE, PREVIOUS_ARTICLES, PREVIOUS_ARTICLE]
     .concat([NEXT_PART, REST_OF_ARTICLE, NEXT_ARTICLE, OWN_ARTICLE])
@@ -178,7 +182,7 @@ const mentionSlots = (reading: Reading, text: string): Span[][] =>
   );
 
 const isLeftover = (text: string): boolean =>
-  LEFTOVER.test(withoutArticleMentions(text).replace(RECOGNIZED, ""));
+  LEFTOVER.test(withoutArticleMentions(text).replace(AFTER_MENTION, "").replace(RECOGNIZED, ""));
 
 // The words of a line after its own 第N条, when the reader left it in the text.
 const ownWords = (reading: Reading, article: Article, line: number): string => {
@@ -187,7 +191,7 @@ const ownWords = (reading: Reading, article: Article, line: number): string => {
 };
 
 // Lines a reference word is cut across, as the set of their indexes.
-const cutLines = (articles: readonly Article[]): Set<number> => {
+export const cutLines = (articles: readonly Article[]): Set<number> => {
   const ends = articles.reduce(
     (offsets: number[], article) => [...offsets, (offsets.at(-1) ?? 0) + article.text.length],
     [],
@@ -203,11 +207,12 @@ const cutLines = (articles: readonly Article[]): Set<number> => {
   );
 };
 
-// A doubtful head's own number may be a mention, so it is read as one too.
-const wordsToRead = (reading: Reading, article: Article, line: number): string => {
+// A doubtful head's own number may be a mention, so the line is also read with it as one.
+const asMention = (reading: Reading, article: Article, line: number): Span[][] => {
   const head = reading.heads.find((each) => each.line === line);
-  if (head === undefined || head.plain) return ownWords(reading, article, line);
-  return head.inLabel ? `${article.label}${article.text}` : article.text;
+  if (head === undefined || head.plain) return [];
+  const words = head.inLabel ? `${article.label}${article.text}` : article.text;
+  return mentionSlots(reading, words);
 };
 
 // Where a section holds a doubtful head, which article a line sits in is not known, so words that
@@ -220,19 +225,20 @@ const relativeOrAll = (reading: Reading, line: number, text: string): Span[][] =
 
 const readSlots = (reading: Reading, articles: readonly Article[], cut: Set<number>) =>
   articles.map((article, line) => {
-    const text = wordsToRead(reading, article, line);
+    const text = ownWords(reading, article, line);
     return [
       ...relativeOrAll(reading, line, text),
       ...mentionSlots(reading, text),
+      ...asMention(reading, article, line),
       ...slot(isLeftover(text), () => whole(reading)),
       ...slot(cut.has(line), () => whole(reading)),
     ];
   });
 
 // Each line's references: one slot per kind the words use (直前の行, 前項, 同条, 前各項, 前条, 前N条,
-// 次項, 次の各号, 次条, 本条, in that order), then one per 第N条 mentioned, then one for words that
-// still name a place no rule reads, then one when a line break cuts a reference word. A slot lists
-// the lines it points to, empty when it names none.
+// 次項, 次の各号, 次条, 本条, in that order), then one per 第N条 mentioned, then one per 第N条 a
+// doubtful head names when read as a mention, then one for words no rule reads, then one when a line
+// break cuts a reference word. A slot lists the lines it points to, empty when it names none.
 export const lineReferences = (articles: readonly Article[]): Span[][][] => {
   const structure = articleStructure(articles);
   const doubtfulSections = new Set(

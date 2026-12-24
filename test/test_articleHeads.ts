@@ -1,0 +1,128 @@
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import path from "node:path";
+import { describe, it } from "node:test";
+import { splitArticles } from "../src/core/articles.js";
+import { articleStructure } from "../src/core/articleHeads.js";
+import { cutLines, lineDependencies, type Span } from "../src/core/lineDependencies.js";
+
+const dependenciesOf = (text: string): Span[][] => lineDependencies(splitArticles(text));
+const line = (index: number): Span => ({ from: index, to: index });
+const span = (from: number, to: number): Span => ({ from, to });
+const headsOf = (text: string): string[] =>
+  articleStructure(splitArticles(text)).heads.map(
+    (head) => `${head.label}${head.plain ? "" : "?"}`,
+  );
+
+describe("article heads", () => {
+  it("keeps a branch article (第1条の2) apart from 第1条, and counts 前条 both ways", () => {
+    const text = "第1条 申請する。\n第1条の2 届け出る。\n第2条 前条に従う。";
+    assert.deepEqual(headsOf(text), ["第1条", "第1条の2", "第2条"]);
+    assert.deepEqual(dependenciesOf(text)[2], [line(1), line(0)]);
+  });
+
+  it("starts the numbering again after 附則, and lets a 第N条 name the article in every section", () => {
+    const text =
+      "第1条 申請する。\n第2条 第1条に従う。\n附則\n第1条 施行する。\n第2条 前条の日から適用する。";
+    assert.deepEqual(dependenciesOf(text)[4], [line(3)]);
+    assert.deepEqual(dependenciesOf(text)[1], [line(0), line(3)]);
+  });
+
+  it("follows the written order when a number is skipped", () => {
+    assert.deepEqual(dependenciesOf("第1条 申請する。\n第3条 前条に従う。")[1], [line(0)]);
+  });
+
+  it("does not let an article run past 附則", () => {
+    const text = "第1条 申請する。\n附則\nこの規程は公布の日から施行する。\n第2条 第1条に従う。";
+    assert.deepEqual(dependenciesOf(text)[3], [line(0)]);
+  });
+
+  it("reads a title line before a head as the end of the article before it", () => {
+    const text = "（目的）\n第1条 申請する。\n（定義）\n第2条 前条に従う。";
+    assert.deepEqual(headsOf(text), ["第1条", "第2条"]);
+    assert.deepEqual(dependenciesOf(text)[3], [span(1, 2)]);
+  });
+});
+
+describe("a head that may be a wrapped line", () => {
+  it("reads 「第1条の3日以内」 after a line ending in 、 both as a head and as a mention", () => {
+    const text = "第1条 災害時には、\n第1条の3日以内に届け出る。\n第2条 精算する。";
+    assert.deepEqual(headsOf(text), ["第1条", "第1条の3?", "第2条"]);
+    assert.deepEqual(dependenciesOf(text)[1], [span(0, 1), line(1)]);
+  });
+
+  it("doubts a head whose words follow a mention, or whose line before stops mid-sentence", () => {
+    ["第1条 申請する。\n第2条に定める手続による。", "第1条 申請は\n第2条 届け出る。"].forEach(
+      (text) => assert.deepEqual(headsOf(text), ["第1条", "第2条?"], text),
+    );
+    ["第1条 申請する。\n第2条 第1条に従う。", "第1条 申請する。\n第2条 Aなら許す。"].forEach(
+      (text) => assert.deepEqual(headsOf(text), ["第1条", "第2条"], text),
+    );
+  });
+
+  it("lets 前条・次項 in a section with a doubtful head name any line", () => {
+    const text = "第1条 災害時には、\n第2条の規定による。\n第3条 前条に従う。";
+    assert.deepEqual(dependenciesOf(text)[2], [span(0, 2)]);
+  });
+});
+
+describe("reference words", () => {
+  it("reads 前二条 and 前各条 as the articles before", () => {
+    const text = "第1条 申請する。\n第2条 届け出る。\n第3条 前二条の規定にかかわらず精算する。";
+    assert.deepEqual(dependenciesOf(text)[2], [line(1), line(0)]);
+    assert.deepEqual(dependenciesOf(text.replace("前二条", "前各条"))[2], [line(1), line(0)]);
+  });
+
+  it("reads 前項 as everything before it in the article, items included", () => {
+    const text = "第1条 次に掲げる者に支給する。\n① 社員\n② 役員\n２ 前項の者には届出を求める。";
+    assert.deepEqual(dependenciesOf(text)[3], [span(0, 2)]);
+  });
+
+  it("reads 同条 as what the sentence named before it, or else as any line", () => {
+    const named = "第1条 申請する。\n第2条 精算する。\n第3条 第1条及び同条の規定に従う。";
+    assert.deepEqual(dependenciesOf(named)[2], [line(1), line(0)]);
+    const unnamed = "第1条 申請する。\n第2条 同条の規定に従う。";
+    assert.deepEqual(dependenciesOf(unnamed)[1], [span(0, 1)]);
+  });
+
+  it("lets words no rule reads (各号, 5条) name any line", () => {
+    ["第1条 申請する。\n第2条 社員は各号に掲げる。", "第1条 申請する。\n第2条 5条に従う。"].forEach(
+      (text) => assert.deepEqual(dependenciesOf(text)[1], [span(0, 1)], text),
+    );
+  });
+
+  it("reads 第1項 inside a mention as part of it, and 当該各号 as the line's own article", () => {
+    const text =
+      "第1条 申請する。\n第2条 第1条第1項に従う。\n第3条 次の各号のときは当該各号の者に払う。";
+    assert.deepEqual(dependenciesOf(text)[1], [line(0)]);
+    assert.deepEqual(dependenciesOf(text)[2], [line(2)]);
+  });
+
+  it("lets the lines a line break cuts a reference word across name any line", () => {
+    const text = "第1条 申請する。\n第2条 これは前\n条に従う。";
+    assert.deepEqual([...cutLines(splitArticles(text))], [1, 2]);
+    assert.ok(dependenciesOf(text)[2]?.some((each) => each.from === 0 && each.to === 2));
+  });
+});
+
+const CORPUS = ["examples", path.join("eval", "cases")].flatMap((dir) =>
+  readdirSync(dir)
+    .filter((file) => file.endsWith(".txt"))
+    .map((file) => path.join(dir, file)),
+);
+
+describe("the bundled documents", () => {
+  it("are read without a doubtful head, a cut word, or a line that names every line", () => {
+    CORPUS.forEach((file) => {
+      const articles = splitArticles(readFileSync(file, "utf8"));
+      assert.deepEqual(
+        headsOf(readFileSync(file, "utf8")).filter((head) => head.endsWith("?")),
+        [],
+        file,
+      );
+      assert.equal(cutLines(articles).size, 0, file);
+      const all = (each: Span): boolean => each.from === 0 && each.to === articles.length - 1;
+      assert.ok(!lineDependencies(articles).some((spans) => spans.some(all)), file);
+    });
+  });
+});
