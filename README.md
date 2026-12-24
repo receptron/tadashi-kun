@@ -96,6 +96,7 @@ tadashi-kun rewrite <文章>      答えと矛盾をもとに書き直し案を�
 
   --llm auto|api|claude|openai|codex   --model <名前>   --no-llm
   --lean <パス>   --no-lean   --lean-out <ファイル>（rewrite では使えない）
+  --examples <ファイル>   「場面 → 結果」の例を規則で確かめる（check だけ）
   --yes                   質問に最初の候補で答え、確認を「はい」にする（全部やり直すときに捨てる答え・読み方・途中の作業があれば止まる。変わった条文だけを確かめ直すときは止まらず、その行の答えは捨てて新しく作った質問に答える。`--llm` を付けずに claude か codex が選ばれたときは、条文を送る前に止まる）
 ```
 
@@ -107,7 +108,8 @@ tadashi-kun rewrite <文章>      答えと矛盾をもとに書き直し案を�
 | --- | --- |
 | 0 | 矛盾なし（式にした規則が一つもなく、調べるものがなかったときも 0）。`doctor` は × が無いとき |
 | 1 | 矛盾あり |
-| 2 | エラー・Lean の検査に失敗・`check` や `rewrite` の取りやめ。`doctor` は × があるとき |
+| 2 | エラー・Lean の検査に失敗・`--examples` の例を確かめられない・`check` や `rewrite` の取りやめ。`doctor` は × があるとき |
+| 3 | 矛盾は無いが、`--examples` の例に合わないものがある |
 
 読める文章は、テキスト・Markdown・Web ページ（HTML）・Word（`.docx`）・PDF です。`.doc`・Excel・PowerPoint などは、保存し直すよう伝えて止まります。Word や PDF でも、文字が抜けるおそれのあるファイルは止まります。どんなときに止まるかは [細かい決まり](https://github.com/receptron/tadashi-kun/blob/main/docs/reference.md) を見てください。
 
@@ -116,6 +118,12 @@ tadashi-kun rewrite <文章>      答えと矛盾をもとに書き直し案を�
 ```
 tadashi-kun verify examples/出張規程.tadashi.json          # 矛盾あり（終了値 1）
 tadashi-kun verify examples/出張規程-修正版.tadashi.json   # 矛盾なし（終了値 0）
+```
+
+「こうなるはず」という例を書いたファイルで、規則がそのとおりかも確かめられます（例の読み方も保存してあるので、言語モデルなしで動きます。書き方は [例で確かめる](https://github.com/receptron/tadashi-kun/blob/main/docs/guide.md#例で確かめる)）。
+
+```
+tadashi-kun check examples/出張規程-修正版.txt --examples examples/出張規程.例.txt --no-llm
 ```
 
 ## Lean の検査で「通った」とみなす条件
