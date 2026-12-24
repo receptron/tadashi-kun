@@ -42,6 +42,9 @@ const ruledOut = (formalization: Formalization, claim: Claim): Piece => {
     description: claim.description,
     literals: claim.literals,
   };
+  // The situation alone may already be too wide; finding the rules that matter costs more searches.
+  const tooWide = caseSplitLimitReason(predicatesIn([], assumption).length);
+  if (tooWide !== null) return { ...empty, skipped: [{ line: claim.line, reason: tooWide }] };
   const rules = minimizeConflict(formalization.rules, assumption);
   const reason = caseSplitLimitReason(predicatesIn(rules, assumption).length);
   if (reason !== null) return { ...empty, skipped: [{ line: claim.line, reason }] };

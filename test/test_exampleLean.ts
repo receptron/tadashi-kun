@@ -235,6 +235,51 @@ describe("generateExampleLean sees the verdict as one plain copy", () => {
   });
 });
 
+const WIDE_PREDICATES = 220;
+
+// Contradicts at once, but finding the rules that matter would need more searches than allowed.
+const wideImpossible = (): { formalization: Formalization; formula: ExampleFormula } => {
+  const as = Array.from({ length: WIDE_PREDICATES }, (__, index) => `A${index}`);
+  const bs = Array.from({ length: WIDE_PREDICATES }, (__, index) => `B${index}`);
+  const formalization = formalizationOf(
+    [...as, ...bs],
+    [
+      rule("r1", [lit("A0")], "all", [lit("A1", true)]),
+      rule(
+        "r2",
+        as.map((id) => lit(id)),
+        "all",
+        bs.map((id) => lit(id)),
+      ),
+    ],
+  );
+  return { formalization, formula: { premise: as.map((id) => lit(id)), expected: [] } };
+};
+
+describe("generateExampleLean before it searches", () => {
+  it("skips a situation too wide to split on without searching for the rules that matter", () => {
+    const { formalization, formula } = wideImpossible();
+    const examples = checked(formalization, [formula]);
+    assert.equal(examples[0]?.result.kind, "impossible");
+    const document = generateExampleLean(formalization, examples);
+    assert.deepEqual(document.theorems, []);
+    assert.equal(document.skipped[0]?.line, 1);
+  });
+
+  it("refuses an example that names an undeclared predicate", () => {
+    const formalization = formalizationOf(["A"], []);
+    const example: CheckedExample = {
+      line: 4,
+      formula: { premise: [lit("B")], expected: [lit("B")] },
+      result: { kind: "passed", witness: { B: true } },
+    };
+    assert.throws(
+      () => generateExampleLean(formalization, [example]),
+      /4行目の例: 述語 B が predicates にありません/,
+    );
+  });
+});
+
 describe("generateExampleLean copies the rules with the verdicts", () => {
   it("reads a literal shared by a rule and an example once", () => {
     const reads = { count: 0 };
@@ -471,6 +516,15 @@ describe(
       }));
       assert.equal(await leanAccepts(ANY_RULE, [judged]), true);
       const forged = withResult(judged, { ...judged.result, failures });
+      assert.equal(await leanAccepts(ANY_RULE, [forged]), false);
+    });
+
+    it("fails Lean when a passed example leans on only one side of an any rule", async () => {
+      const formula = { premise: [lit("Member")], expected: [lit("Student")] };
+      const [judged] = checked(ANY_RULE, [formula]);
+      assert.ok(judged !== undefined && judged.result.kind === "failed");
+      const both = { Member: true, Student: true, Discount: true };
+      const forged = withResult(judged, { kind: "passed", witness: both });
       assert.equal(await leanAccepts(ANY_RULE, [forged]), false);
     });
   },

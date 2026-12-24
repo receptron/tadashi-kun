@@ -52,6 +52,20 @@ const givenEntity = (
   return completeAssignment(given, formalization);
 };
 
+// A model defines only the declared predicates, so an example may name no other.
+const assertDeclared = (
+  formalization: Formalization,
+  line: number,
+  formula: ExampleFormula,
+): void => {
+  const declared = new Set(formalization.predicates.map((predicate) => predicate.id));
+  const unknown = [...formula.premise, ...formula.expected]
+    .map((literal) => literal.predicate)
+    .filter((predicate) => !declared.has(predicate));
+  if (unknown.length > 0)
+    refuse(line, `述語 ${[...new Set(unknown)].join("・")} が predicates にありません`);
+};
+
 const sameLiteral = (left: Literal, right: Literal): boolean =>
   left.predicate === right.predicate && left.negated === right.negated;
 
@@ -184,6 +198,7 @@ export const exampleObligations = (
   checked: CheckedExample,
 ): Obligation[] => {
   const { line, formula, result } = checked;
+  assertDeclared(formalization, line, formula);
   if (result.kind === "impossible")
     return [
       {
