@@ -53,7 +53,7 @@ const isItem = (article: Article): boolean => article.line !== undefined;
 
 const startsAnew = (next: Article): boolean => {
   if (isItem(next)) return true;
-  if (/^第/u.test(next.label)) return !ARTICLE_WORDS_RUN_ON.test(next.text.trim());
+  if (/^第/u.test(next.label)) return true;
   return PARAGRAPH_START.test(next.text.trim());
 };
 
