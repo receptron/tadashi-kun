@@ -109,14 +109,26 @@ const translateEntry = (
   return { line, kind: "translated", formula: { premise: entry.premise, expected } };
 };
 
+type TextGroups = { texts: ExampleSource[]; textIndexOf: number[] };
+
 // Lines with the same words are sent once and share one answer, so the same text can never get two
 // different formulas.
+const groupTexts = (sources: ExampleSource[]): TextGroups => {
+  const firstIndex = new Map<string, number>();
+  const texts: ExampleSource[] = [];
+  const textIndexOf = sources.map((source) => {
+    const digest = exampleTextDigest(source);
+    const known = firstIndex.get(digest);
+    if (known !== undefined) return known;
+    firstIndex.set(digest, texts.length);
+    texts.push(source);
+    return texts.length - 1;
+  });
+  return { texts, textIndexOf };
+};
+
 export const distinctTexts = (sources: ExampleSource[]): ExampleSource[] =>
-  sources.filter((source, index) =>
-    sources
-      .slice(0, index)
-      .every((earlier) => exampleTextDigest(earlier) !== exampleTextDigest(source)),
-  );
+  groupTexts(sources).texts;
 
 // One translation per example line, in the order given; a reply that is partial, repeated or names
 // a predicate outside the vocabulary is never used.
@@ -125,21 +137,35 @@ export const readExampleReply = (
   sources: ExampleSource[],
   reply: ExampleReply,
 ): ExampleTranslation[] => {
-  const texts = distinctTexts(sources);
+  const { texts, textIndexOf } = groupTexts(sources);
   const translations = readEntries(formalization, texts, reply);
-  return sources.map((source) => {
-    const index = texts.findIndex((text) => exampleTextDigest(text) === exampleTextDigest(source));
-    return { ...translations[index], line: source.line };
-  });
+  return sources.map((source, index) => ({
+    ...translations[textIndexOf[index]],
+    line: source.line,
+  }));
 };
+
+const entriesById = (reply: ExampleReply): Map<string, ReplyEntry[]> =>
+  reply.examples.reduce(
+    (byId, entry) => byId.set(entry.id, [...(byId.get(entry.id) ?? []), entry]),
+    new Map<string, ReplyEntry[]>(),
+  );
+
+// A refusal is never lost to a repeated answer: any words the model could not say are reported.
+const refusedPhrases = (entries: ReplyEntry[]): string[] => [
+  ...new Set(entries.flatMap((entry) => entry.unsupported)),
+];
 
 const readEntries = (
   formalization: Formalization,
   sources: ExampleSource[],
   reply: ExampleReply,
-): ExampleTranslation[] =>
-  sources.map((source, index) => {
-    const entries = reply.examples.filter((entry) => entry.id === exampleId(index));
+): ExampleTranslation[] => {
+  const byId = entriesById(reply);
+  return sources.map((source, index) => {
+    const entries = byId.get(exampleId(index)) ?? [];
+    const phrases = refusedPhrases(entries);
+    if (phrases.length > 0) return { line: source.line, kind: "unsupported", phrases };
     const [entry] = entries;
     if (entries.length !== 1 || entry === undefined)
       return {
@@ -152,3 +178,4 @@ const readEntries = (
       };
     return translateEntry(formalization, source, entry);
   });
+};

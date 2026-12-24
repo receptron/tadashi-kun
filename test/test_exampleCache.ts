@@ -216,6 +216,32 @@ describe("rememberTranslations with the same text twice", () => {
     assert.deepEqual(lookUp(both, TRAVEL), reordered);
   });
 
+  it("treats a repeated condition as the same formula, but not results in another order", () => {
+    assert.ok(SOURCE !== undefined);
+    const repeated: ExampleFormula = {
+      ...FORMULA,
+      premise: [...FORMULA.premise, FORMULA.premise[0]],
+    };
+    const agreeing = rememberTranslations(undefined, TRAVEL, [
+      { source: SOURCE, formula: FORMULA },
+      { source: SOURCE, formula: repeated },
+    ]);
+    assert.deepEqual(lookUp(agreeing, TRAVEL), repeated);
+    const source = twoResults();
+    const results: ExampleFormula = {
+      premise: FORMULA.premise,
+      expected: [lit("Paid"), lit("DayTrip")],
+    };
+    const swapped: ExampleFormula = { ...results, expected: [...results.expected].reverse() };
+    const conflicting = rememberTranslations(undefined, TRAVEL, [
+      { source, formula: results },
+      { source, formula: swapped },
+    ]);
+    assert.equal(lookUp(conflicting, TRAVEL, source), null);
+  });
+});
+
+describe("rememberTranslations with formulas that disagree", () => {
   it("saves nothing for a text given two different formulas at once", () => {
     assert.ok(SOURCE !== undefined);
     const changed: ExampleFormula = { ...FORMULA, premise: [lit("DayTrip")] };

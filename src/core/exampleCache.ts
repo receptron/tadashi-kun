@@ -72,6 +72,19 @@ const formulaText = (formula: ExampleFormula): string =>
     formula.expected.map(literalText),
   ]);
 
+type FreshGroup = { entry: CacheEntry; text: string; conflict: boolean };
+
+// One group per text: the last formula given, and whether any two formulas for it disagreed.
+const freshEntries = (translated: Translated[]): Map<string, FreshGroup> =>
+  translated.reduce((groups, { source, formula }) => {
+    const textDigest = exampleTextDigest(source);
+    const text = formulaText(formula);
+    const earlier = groups.get(textDigest);
+    const entry = { textDigest, premise: formula.premise, expected: formula.expected };
+    const conflict = earlier !== undefined && (earlier.conflict || earlier.text !== text);
+    return groups.set(textDigest, { entry, text, conflict });
+  }, new Map<string, FreshGroup>());
+
 // Keeps what was saved for other examples while the vocabulary is the same; a new translation of
 // the same text replaces the old one, and texts given two different formulas at once are not saved.
 export const rememberTranslations = (
@@ -81,23 +94,12 @@ export const rememberTranslations = (
 ): ExampleCache => {
   const digest = vocabularyDigest(formalization);
   const kept = cache !== undefined && cache.vocabularyDigest === digest ? cache.entries : [];
-  const fresh = translated.map(({ source, formula }) => ({
-    textDigest: exampleTextDigest(source),
-    premise: formula.premise,
-    expected: formula.expected,
-  }));
-  const replaced = new Set(fresh.map((entry) => entry.textDigest));
-  const agreed = fresh.filter((entry) =>
-    fresh.every(
-      (other) => other.textDigest !== entry.textDigest || formulaText(other) === formulaText(entry),
-    ),
-  );
-  const unique = agreed.filter((entry, index) =>
-    agreed.slice(index + 1).every((later) => later.textDigest !== entry.textDigest),
-  );
+  const fresh = freshEntries(translated);
+  const replaced = new Set(fresh.keys());
+  const agreed = [...fresh.values()].flatMap((group) => (group.conflict ? [] : [group.entry]));
   return {
     version: 1,
     vocabularyDigest: digest,
-    entries: [...kept.filter((entry) => !replaced.has(entry.textDigest)), ...unique],
+    entries: [...kept.filter((entry) => !replaced.has(entry.textDigest)), ...agreed],
   };
 };

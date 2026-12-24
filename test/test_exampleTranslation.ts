@@ -204,3 +204,27 @@ describe("readExampleReply with the same text on two lines", () => {
     assert.deepEqual(kinds, ["unsupported", "unsupported", "translated"]);
   });
 });
+
+describe("readExampleReply with a repeated answer that refuses", () => {
+  const TWICE = sources("条件 → 結果\n条件 → 結果");
+  const complete = entry("e1", [lit("Applied")], [lit("Paid")]);
+  const refusing = (phrase: string): Entry => ({ ...complete, unsupported: [phrase] });
+
+  it("reports the refusal on every line, whichever answer comes first", () => {
+    [
+      [complete, refusing("条件")],
+      [refusing("条件"), complete],
+    ].forEach((examples) =>
+      assert.deepEqual(readExampleReply(TRAVEL, TWICE, { examples }), [
+        { line: 1, kind: "unsupported", phrases: ["条件"] },
+        { line: 2, kind: "unsupported", phrases: ["条件"] },
+      ]),
+    );
+  });
+
+  it("reports every refused phrase once", () => {
+    const examples = [refusing("条件"), refusing("結果"), refusing("条件")];
+    const [first] = readExampleReply(TRAVEL, TWICE, { examples });
+    assert.deepEqual(first, { line: 1, kind: "unsupported", phrases: ["条件", "結果"] });
+  });
+});
