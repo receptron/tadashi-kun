@@ -45,15 +45,19 @@ const parseHead = (article: Article): Parsed | null => {
   };
 };
 
+// An item (① 附則) names the supplementary provisions; only a line of its own opens them.
 export const isSectionMark = (article: Article): boolean =>
-  !HEAD.test(article.label) && SECTION_MARK.test(article.text.replace(/[\s\u3000]/g, ""));
+  !HEAD.test(article.label) &&
+  SECTION_MARK.test((article.line ?? article.text).replace(/[\s\u3000]/g, ""));
+
+export const isTitle = (article: Article): boolean => TITLE.test(article.text.trim());
 
 // What follows the number of a head is its title or the first word of a sentence. Words that follow
 // a mention instead (第2条に…, 第2条中…, 第2条第1項…, 第1条の3日以内…) make it a possible wrapped line;
 // the line before it is checked too, so a wrapped line has to get past both.
 const PARTICLE = /^[のにをはがでとへやもかまよ]/u;
 const AFTER_A_MENTION = new RegExp(
-  `^(?:第${SPACE}${NUMBER}${SPACE}[項号]|中|及び|又は|並びに|若しくは|各${SPACE}[項号]|等|以[下上外内前後]|乃至|ないし)`,
+  `^(?:第${SPACE}${NUMBER}${SPACE}[項号]|中|及び|又は|並びに|若しくは|各${SPACE}[項号]|等|以[下上外内前後]|乃至|ないし|から|[、，,・]|本文|ただし書|但書|前段|後段)`,
   "u",
 );
 const TITLE_FIRST = /^(?:（[^（）]*）|\([^()]*\)|【[^【】]*】)/u;

@@ -143,3 +143,90 @@ describe("long runs of spaces", () => {
     assert.ok(Date.now() - started < LIMIT_MS);
   });
 });
+
+describe("ranges", () => {
+  const PREFIX = "第1条 甲。/第2条 乙。/第3条 丙。/";
+
+  it("names the lines between the ends of a range, however its start is written", () => {
+    [
+      `${PREFIX}第4条 次に、/第1条から第3条までを準用する。`,
+      `${PREFIX}第4条 前条か/ら第1条までを除く。`,
+      `${PREFIX}第4条 第1条（甲）から第3条（丙）までを準用する。`,
+      `${PREFIX}第4条 本規程第1条各号から第3条まで。`,
+      `${PREFIX}第4条 第1条本文から第3条までを準用する。`,
+    ].forEach((text) => assertNames(text, articlesOf(text).length - 1, [1]));
+  });
+
+  it("reads から after anything but a reference as no range", () => {
+    assert.deepEqual(lineDependencies(articlesOf("第1条 甲。/第2条 前条の日から適用する。"))[1], [
+      { from: 0, to: 0 },
+    ]);
+  });
+});
+
+describe("structure the reading cannot be sure of", () => {
+  it("names every line from a document with a head the reader did not label", () => {
+    assertNames("第一〇条 申請。/２ 届出。/第十一条 第10条による。", 2, [0, 1]);
+  });
+
+  it("doubts a head followed by a list mark or a pinpoint, and names the article it cites", () => {
+    const listed =
+      "第1条 支給。/２ 申請。/第2条 記録。/第3条 本規程/第１条、同第2条を準用する。/２ 前項による。";
+    assertNames(listed, 4, [0, 1, 2]);
+    assertNames(listed, 5, [3, 4]);
+    assertNames(
+      "第1条 支給。/２ 申請。/第2条 記録。/第3条 本規程/第1条本文を準用する。",
+      4,
+      [0, 1],
+    );
+  });
+
+  it("keeps an item that reads 附則 inside its article, while 附則 on its own line starts over", () => {
+    assertNames("第1条 甲。/第2条 乙。/第3条 次の各号を添付する。/① 附則/② 別表", 2, [3, 4]);
+    assert.deepEqual(headsOf("第1条 甲。/附則/第1条 施行。"), ["第1条", "第1条"]);
+  });
+
+  it("sees a cut after a character outside the basic plane", () => {
+    assertNames("第1条 支給。/第2条 記録。/第3条 𠮷田は前/条に従う。", 3, [1]);
+  });
+
+  const LONG_RUN = 200;
+  it("sees a cut word spread over a long run of spaces", () => {
+    const text = `第1条 甲。/第1条の2 支給。/第2条 本規程第1${" ".repeat(LONG_RUN)}条/の2による。`;
+    assertNames(text, 2, [1]);
+    assertNames(text, 3, [1]);
+  });
+
+  it("names every line from a document where a head may be cut", () => {
+    const text = "第1条 申請。/第2条 次条による。/第3/条 支給。/２ 清算。/第4条 前条による。";
+    assertNames(text, 1, [2, 3, 4]);
+    assertNames(text, 5, [2, 3, 4]);
+  });
+});
+
+describe("words before the line", () => {
+  it("reads a numbered ただし as leaning on the paragraph before", () => {
+    assertNames("第1条 甲。/第2条 乙。/２ ただし、学生を除く。", 2, [1]);
+  });
+
+  it("reads 同条 after a sentence that runs on past a 。 in brackets as naming anything", () => {
+    assertNames(
+      "第1条 甲。/第2条 乙。/第3条 丙。/第4条 第1条の者（/第2条及び第3条の者を除く。）は同条に従う。",
+      4,
+      [0],
+    );
+    assertNames(
+      "第1条 甲。/第2条 乙。/第3条 丙。/第4条 第1条の者（未成年を除く。/また、第2条の者も除く。）は同条に従う。",
+      4,
+      [0],
+    );
+  });
+
+  it("counts no more earlier articles than there are", () => {
+    ["前百条", "前9999999999条"].forEach((words) =>
+      assert.deepEqual(lineDependencies(articlesOf(`第1条 甲。/第2条 ${words}による。`))[1], [
+        { from: 0, to: 0 },
+      ]),
+    );
+  });
+});

@@ -316,12 +316,9 @@ describe("carryOver: a number edited in place next to a range", () => {
     return redoOf(before, before.replace("第6条", "第5条").replace("\n第10条 署名する。", ""));
   };
 
-  it("reads the line again when a range starts at its own number", () => {
-    assert.deepEqual(renumbered("第6条 から第8条までの違反者には支給しない。"), ["第5条", "第9条"]);
-    assert.deepEqual(renumbered("第6条（守秘義務）から第8条までの違反者には支給しない。"), [
-      "第5条",
-      "第9条",
-    ]);
+  it("reads everything again when a range starts at its own number, since it names the lines between", () => {
+    assert.equal(renumbered("第6条 から第8条までの違反者には支給しない。"), null);
+    assert.equal(renumbered("第6条（守秘義務）から第8条までの違反者には支給しない。"), null);
   });
 
   it("reads a number alone on its line again with the line that runs on from it", () => {
