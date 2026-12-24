@@ -115,3 +115,31 @@ describe("carryOver: what a save recorded about where its lines pointed", () => 
     assert.equal(carryOver({ ...work, lines }, splitArticles(after)).ok, false);
   });
 });
+
+const BRANCH =
+  "第1条 出張には旅費を支給する。\n第1条の2 宿泊には宿泊費を支給する。\n第2条 第1条の規定にかかわらず、私用の出張には支給しない。\n第3条 精算する。";
+
+const ITEM =
+  "第1条 出張には旅費を支給する。\n第2条 支給の例外を定める。\n① 第1条の規定にかかわらず、私用の出張には支給しない。\n第3条 精算する。";
+
+describe("carryOver: references to branch articles and from numbered items", () => {
+  it("reads 第1条 again, not 第1条の2, when 第2条 stops naming it", () => {
+    const after = BRANCH.replace("第1条の規定にかかわらず、", "");
+    assert.deepEqual(redoLabels(carriedOrFail(savedFor(BRANCH), after)), ["第1条", "第2条"]);
+  });
+
+  it("reads 第2条 again when only the 第1条 it names changed", () => {
+    const after = BRANCH.replace("出張には旅費を", "出張には日当を");
+    assert.deepEqual(redoLabels(carriedOrFail(savedFor(BRANCH), after)), ["第1条", "第2条"]);
+  });
+
+  it("reads 第1条 again when an item that named it is deleted", () => {
+    const after = ITEM.replace("\n① 第1条の規定にかかわらず、私用の出張には支給しない。", "");
+    assert.ok(redoLabels(carriedOrFail(savedFor(ITEM), after)).includes("第1条"));
+  });
+
+  it("reads the item again when only the 第1条 it names changed", () => {
+    const after = ITEM.replace("出張には旅費を", "出張には日当を");
+    assert.ok(redoLabels(carriedOrFail(savedFor(ITEM), after)).includes("①（3行目）"));
+  });
+});
