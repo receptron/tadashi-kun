@@ -1,6 +1,12 @@
-import { opposite, type ExampleFormula, type ExampleResult } from "./examples.js";
+import { z } from "zod";
+import {
+  opposite,
+  type ExampleFormula,
+  type ExampleResult,
+  type ExpectedFailure,
+} from "./examples.js";
 import { predicatesIn } from "./lean.js";
-import type { Formalization, Literal } from "./schema.js";
+import { literalSchema, type Formalization, type Literal } from "./schema.js";
 import type { Assignment } from "./search.js";
 import { completeAssignment } from "./solve.js";
 
@@ -14,25 +20,17 @@ export type Claim = { line: number; name: string; description: string; literals:
 export type Obligation =
   { kind: "ruledOut"; claim: Claim } | { kind: "happens"; claim: Claim; entity: Assignment };
 
-// Each value is read once here and only the copy is checked and used, so input that changes between
-// reads cannot be checked as one thing and proved as another.
-const copyLiteral = (literal: Literal): Literal => ({
-  predicate: literal.predicate,
-  negated: literal.negated,
-});
-
-const copyFormula = (formula: ExampleFormula): ExampleFormula => ({
-  premise: formula.premise.map(copyLiteral),
-  expected: formula.expected.map(copyLiteral),
-});
-
 const refuse = (line: number, problem: string): never => {
   throw new Error(`${line}行目の例: ${problem}`);
 };
 
 // Evidence counts only as given: every predicate the rules or the claim use must have its own true
 // or false, so completing the rest cannot repair an entity that did not meet them.
-const copyEntity = (formalization: Formalization, claim: Claim, entity: Assignment): Assignment => {
+const givenEntity = (
+  formalization: Formalization,
+  claim: Claim,
+  entity: Assignment,
+): Assignment => {
   const used = predicatesIn(formalization.rules, {
     id: "claim",
     description: "",
@@ -57,26 +55,17 @@ const copyEntity = (formalization: Formalization, claim: Claim, entity: Assignme
 const sameLiteral = (left: Literal, right: Literal): boolean =>
   left.predicate === right.predicate && left.negated === right.negated;
 
-type CopiedFailure = { expected: Literal; counterexample: Assignment };
-
-// The only failed verdict taken: a list with no gaps, not empty, each entry naming one of the
-// example's own results. Anything else would let a model prove something other than the example.
-const copyFailures = (
+// The only failed verdict taken: not empty, each entry naming one of the example's own results.
+// Anything else would let a model prove something other than the example.
+const assertFailuresBelong = (
   line: number,
   formula: ExampleFormula,
-  failures: ExampleResult & { kind: "failed" },
-): CopiedFailure[] => {
-  const listed = failures.failures;
-  const copied = Array.from({ length: listed.length }, (__, index) => {
-    if (!Object.hasOwn(listed, index)) return refuse(line, "不合格の判定の一覧に抜けがあります");
-    const failure = listed[index];
-    return { expected: copyLiteral(failure.expected), counterexample: failure.counterexample };
-  });
-  const belongs = copied.every(({ expected }) =>
+  failures: ExpectedFailure[],
+): void => {
+  const belongs = failures.every(({ expected }) =>
     formula.expected.some((own) => sameLiteral(own, expected)),
   );
-  if (copied.length === 0 || !belongs) refuse(line, "不合格の判定が、例の結果と合っていません");
-  return copied;
+  if (failures.length === 0 || !belongs) refuse(line, "不合格の判定が、例の結果と合っていません");
 };
 
 const withOpposite = (formula: ExampleFormula, expected: Literal): Literal[] => [
@@ -87,7 +76,7 @@ const withOpposite = (formula: ExampleFormula, expected: Literal): Literal[] => 
 const happens = (formalization: Formalization, claim: Claim, entity: Assignment): Obligation => ({
   kind: "happens",
   claim,
-  entity: copyEntity(formalization, claim, entity),
+  entity: givenEntity(formalization, claim, entity),
 });
 
 const failedObligations = (
@@ -95,8 +84,9 @@ const failedObligations = (
   line: number,
   formula: ExampleFormula,
   result: ExampleResult & { kind: "failed" },
-): Obligation[] =>
-  copyFailures(line, formula, result).map(({ expected, counterexample }, index) =>
+): Obligation[] => {
+  assertFailuresBelong(line, formula, result.failures);
+  return result.failures.map(({ expected, counterexample }, index) =>
     happens(
       formalization,
       {
@@ -108,6 +98,7 @@ const failedObligations = (
       counterexample,
     ),
   );
+};
 
 const passedObligations = (
   formalization: Formalization,
@@ -136,14 +127,49 @@ const passedObligations = (
   })),
 ];
 
-// Every claim a verdict makes, from a copy of the verdict that has been checked for its shape.
+const assignmentSchema = z.record(z.string(), z.boolean());
+
+const checkedExampleSchema: z.ZodType<CheckedExample> = z.object({
+  line: z.number().int(),
+  formula: z.object({ premise: z.array(literalSchema), expected: z.array(literalSchema) }),
+  result: z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("passed"), witness: assignmentSchema }),
+    z.object({ kind: z.literal("impossible") }),
+    z.object({
+      kind: z.literal("failed"),
+      witness: assignmentSchema,
+      failures: z.array(z.object({ expected: literalSchema, counterexample: assignmentSchema })),
+    }),
+  ]),
+});
+
+// Lean is only shown plain data: structuredClone reads every value once, keeps shared objects
+// shared, drops inherited values and refuses functions, and the schema then checks the shape. The
+// checks after this see exactly what the theorems are made from.
+export const plainExamples = (examples: CheckedExample[]): CheckedExample[] => {
+  const copied: unknown = (() => {
+    try {
+      return structuredClone(examples);
+    } catch (error) {
+      throw new Error(`例の判定を写せません: ${String(error)}`, { cause: error });
+    }
+  })();
+  const parsed = z.array(z.unknown()).safeParse(copied);
+  if (!parsed.success) throw new Error("例の判定が一覧になっていません");
+  return parsed.data.map((example, index) => {
+    const one = checkedExampleSchema.safeParse(example);
+    if (!one.success)
+      throw new Error(`${index + 1}番目の例の判定の形が正しくありません: ${one.error.message}`);
+    return one.data;
+  });
+};
+
+// Every claim a verdict makes; the verdict must come from plainExamples.
 export const exampleObligations = (
   formalization: Formalization,
   checked: CheckedExample,
 ): Obligation[] => {
-  const line = checked.line;
-  const formula = copyFormula(checked.formula);
-  const result = checked.result;
+  const { line, formula, result } = checked;
   if (result.kind === "impossible")
     return [
       {

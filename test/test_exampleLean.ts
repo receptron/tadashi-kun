@@ -78,7 +78,7 @@ describe("generateExampleLean", () => {
     assert.throws(forge([]), /1行目の例/);
     const withGap: typeof foreign = [];
     withGap.length = 1;
-    assert.throws(forge(withGap), /1行目の例/);
+    assert.throws(forge(withGap), /1番目の例の判定の形が正しくありません/);
   });
 
   it("refuses evidence that leaves out a predicate the rules or the example use", () => {
@@ -135,7 +135,10 @@ describe("generateExampleLean takes evidence only as given", () => {
     const witness: Assignment = { DayTrip: true, Paid: false };
     Object.defineProperty(witness, "Applied", { value: 0, enumerable: true });
     const forged = withResult(passing, { kind: "passed", witness });
-    assert.throws(() => generateExampleLean(TRAVEL, [forged]), /Applied の値がありません/);
+    assert.throws(
+      () => generateExampleLean(TRAVEL, [forged]),
+      /1番目の例の判定の形が正しくありません/,
+    );
   });
 
   it("reads each value of the evidence once", () => {
@@ -175,6 +178,60 @@ describe("generateExampleLean takes evidence only as given", () => {
     assert.ok(judged !== undefined);
     generateExampleLean(TRAVEL, [{ ...judged, formula }]);
     assert.equal(reads.count, 1);
+  });
+});
+
+describe("generateExampleLean sees the verdict as one plain copy", () => {
+  it("reads which kind of verdict it is once", () => {
+    const [judged] = checked(TRAVEL, [PASSES]);
+    assert.ok(judged !== undefined && judged.result.kind === "passed");
+    const reads = { count: 0 };
+    const result = {
+      get kind(): "failed" {
+        reads.count += 1;
+        return "failed";
+      },
+      witness: judged.result.witness,
+      failures: [],
+    };
+    assert.throws(() => generateExampleLean(TRAVEL, [{ ...judged, result }]), /1行目の例/);
+    assert.equal(reads.count, 1);
+  });
+
+  it("gives one shared counterexample the same values in every claim", () => {
+    const formula = { premise: [lit("DayTrip")], expected: [lit("Paid", true), lit("Applied")] };
+    const [judged] = checked(TRAVEL, [formula]);
+    assert.ok(judged !== undefined && judged.result.kind === "failed");
+    const reads = { count: 0 };
+    const shared: Assignment = { DayTrip: true, Applied: true };
+    Object.defineProperty(shared, "Paid", {
+      enumerable: true,
+      get: () => {
+        reads.count += 1;
+        return reads.count === 1;
+      },
+    });
+    const failures = judged.result.failures.map((failure) => ({
+      ...failure,
+      counterexample: shared,
+    }));
+    const document = generateExampleLean(TRAVEL, [
+      withResult(judged, { ...judged.result, failures }),
+    ]);
+    assert.equal(reads.count, 1);
+    assert.equal(
+      document.source.match(/def model_Paid \(t : Fin 1\) : Prop := t\.val ∈ \(\[0\]/g)?.length,
+      2,
+    );
+  });
+
+  it("refuses a list that carries its own functions", () => {
+    const [passing] = checked(TRAVEL, [PASSES]);
+    assert.ok(passing !== undefined);
+    const expected = [lit("Paid", true)];
+    Object.defineProperty(expected, "map", { value: () => [], enumerable: true });
+    const forged = { ...passing, formula: { ...passing.formula, expected } };
+    assert.throws(() => generateExampleLean(TRAVEL, [forged]), /例の判定を写せません/);
   });
 });
 

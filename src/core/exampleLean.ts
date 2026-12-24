@@ -1,4 +1,9 @@
-import { exampleObligations, type CheckedExample, type Claim } from "./exampleEvidence.js";
+import {
+  exampleObligations,
+  plainExamples,
+  type CheckedExample,
+  type Claim,
+} from "./exampleEvidence.js";
 import {
   caseSplitLimitReason,
   modelProof,
@@ -75,7 +80,9 @@ export const generateExampleLean = (
   formalization: Formalization,
   examples: CheckedExample[],
 ): ExampleLeanDocument => {
-  const body = joinPieces(examples.map((checked) => examplePiece(formalization, checked)));
+  const body = joinPieces(
+    plainExamples(examples).map((checked) => examplePiece(formalization, checked)),
+  );
   const header = [
     `-- tadashi-kun が例を確かめるために作ったファイル（対象: ${commentText(formalization.entity)}）`,
     "",
