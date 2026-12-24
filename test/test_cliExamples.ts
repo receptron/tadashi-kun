@@ -29,6 +29,7 @@ const READINGS: Record<string, { premise: unknown[]; expected: unknown[] }> = {
     expected: [literal("Paid", true)],
   },
   泊まりの出張: { premise: [literal("DayTrip", true)], expected: [literal("Paid")] },
+  承認された出張: { premise: [literal("Approved")], expected: [literal("Applied")] },
 };
 
 // Answers each example in the prompt by its scene, and counts how many times it was called.
@@ -131,6 +132,25 @@ describe("check --examples", SHEBANG_SKIP, () => {
     }));
 });
 
+describe("check --examples when Lean does not pass", SHEBANG_SKIP, () => {
+  it("ends with 2 and keeps no new reading", () =>
+    inTempDir((dir) => {
+      const setup = setUp(dir, CLEAN, [DAY_TRIP_PAID]);
+      const before = readFileSync(setup.state, "utf8");
+      const result = spawnSync(
+        process.execPath,
+        [
+          ...["--import", "tsx", cli, "check", setup.source, "--examples", setup.examples],
+          ...["--llm", "claude", "--yes", "--lean", process.execPath],
+        ],
+        { encoding: "utf8", env: envWith(readingClaude(dir)) },
+      );
+      assert.equal(result.status, 2, result.stdout + result.stderr);
+      assert.equal(calls(dir), 1);
+      assert.equal(readFileSync(setup.state, "utf8"), before);
+    }));
+});
+
 describe("check --examples stops before sending", SHEBANG_SKIP, () => {
   it("sends nothing and saves nothing when the reader declines to send the examples", () =>
     inTempDir((dir) => {
@@ -208,7 +228,7 @@ const savedWithReading = (setup: Setup, keepReading: boolean): string => {
   return JSON.stringify(state);
 };
 
-describe("check --examples on a changed text", () => {
+describe("check --examples on a changed text", SHEBANG_SKIP, () => {
   it("checks the examples against the rechecked rules and saves both", () =>
     inTempDir((dir) => {
       const setup = setUp(dir, CLEAN, [APPROVED_APPLIED]);
@@ -220,6 +240,16 @@ describe("check --examples on a changed text", () => {
       const saved = stateSchema.parse(JSON.parse(readFileSync(setup.state, "utf8")));
       assert.equal(saved.sourceDigest, sourceDigest(readFileSync(setup.source, "utf8")));
       assert.equal(saved.exampleCache?.entries.length, 1);
+    }));
+
+  it("keeps the readings it made while rechecking", () =>
+    inTempDir((dir) => {
+      const setup = setUp(dir, CLEAN, [APPROVED_APPLIED]);
+      savedWithReading(setup, false);
+      const result = check(setup, envWith(readingClaude(dir)), ["--llm", "claude", "--yes"], "");
+      assert.equal(result.status, 3, result.stdout + result.stderr);
+      assert.equal(calls(dir), 1);
+      assert.equal(savedCache(setup.state)?.entries.length, 1);
     }));
 
   it("keeps the old save when an example cannot be read", () =>

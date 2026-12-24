@@ -264,7 +264,7 @@ describe("check on a changed text, beyond the model", SHEBANG_SKIP, () => {
       assert.equal(result.status, 0, result.stderr);
       assert.match(
         result.stdout,
-        /確かめ直すのは次の 0 行です[\s\S]*今の行と一つに対応づけられなかった行（[^）]*）: 第1条[\s\S]*何も送りません/,
+        /確かめ直すのは次の 0 行です[\s\S]*今の行と一つに対応づけられなかった行（[^）]*）: 第1条[\s\S]*条文は言語モデルに送りません/,
       );
       const saved = stateSchema.parse(JSON.parse(readFileSync(state, "utf8")));
       assert.deepEqual(
