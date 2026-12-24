@@ -1,0 +1,146 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  cachedFormula,
+  exampleTextDigest,
+  rememberTranslations,
+  vocabularyDigest,
+  type ExampleCache,
+} from "../src/core/exampleCache.js";
+import { parseExamples, type ExampleFormula, type ExampleSource } from "../src/core/examples.js";
+import type { Formalization } from "../src/core/schema.js";
+import { stateSchema } from "../src/core/state.js";
+import { createRandom, formalizationOf, lit, randomFormalization, seedFromEnv } from "./helpers.js";
+
+const TRAVEL = formalizationOf(["DayTrip", "Applied", "Paid"], []);
+const [SOURCE, OTHER] = parseExamples(
+  "日帰りで、申請していない → 旅費は出ない\n申請済み → 旅費が出る",
+).examples;
+const FORMULA: ExampleFormula = {
+  premise: [lit("DayTrip"), lit("Applied", true)],
+  expected: [lit("Paid", true)],
+};
+
+const remembered = (formalization: Formalization = TRAVEL): ExampleCache => {
+  assert.ok(SOURCE !== undefined);
+  return rememberTranslations(undefined, formalization, [{ source: SOURCE, formula: FORMULA }]);
+};
+
+const lookUp = (cache: ExampleCache | undefined, formalization: Formalization, source = SOURCE) => {
+  assert.ok(source !== undefined);
+  return cachedFormula(cache, formalization, source);
+};
+
+describe("cachedFormula", () => {
+  it("gives back what was remembered for the same text and vocabulary", () => {
+    assert.deepEqual(lookUp(remembered(), TRAVEL), FORMULA);
+  });
+
+  it("still finds it when the example moved to another line", () => {
+    assert.ok(SOURCE !== undefined);
+    const moved: ExampleSource = { ...SOURCE, line: 40 };
+    assert.deepEqual(lookUp(remembered(), TRAVEL, moved), FORMULA);
+    assert.equal(exampleTextDigest(moved), exampleTextDigest(SOURCE));
+  });
+
+  it("finds nothing for another text or with no cache", () => {
+    assert.equal(lookUp(remembered(), TRAVEL, OTHER), null);
+    assert.equal(lookUp(undefined, TRAVEL), null);
+    assert.ok(SOURCE !== undefined);
+    assert.equal(lookUp(remembered(), TRAVEL, { ...SOURCE, expected: ["旅費は出る"] }), null);
+  });
+
+  it("drops everything when the entity or any predicate changes", () => {
+    const changed: Formalization[] = [
+      { ...TRAVEL, entity: "出張以外" },
+      formalizationOf(["DayTrip", "Applied", "Paid", "Abroad"], []),
+      formalizationOf(["DayTrip", "Applied"], []),
+      { ...TRAVEL, predicates: TRAVEL.predicates.map((p) => ({ ...p, label: `${p.label}。` })) },
+      formalizationOf(["DayTrip", "Applied", "Paid2"], []),
+    ];
+    changed.forEach((formalization) => {
+      assert.notEqual(vocabularyDigest(formalization), vocabularyDigest(TRAVEL));
+      assert.equal(lookUp(remembered(), formalization), null);
+    });
+  });
+
+  it("keeps it when only the rules or the order of predicates change", () => {
+    const reordered = formalizationOf(["Paid", "DayTrip", "Applied"], []);
+    assert.deepEqual(lookUp(remembered(), reordered), FORMULA);
+  });
+
+  it("refuses a saved formula whose result count or predicates no longer fit", () => {
+    const cache = remembered();
+    const [saved] = cache.entries;
+    assert.ok(saved !== undefined);
+    const broken = (patch: Partial<typeof saved>): ExampleCache => ({
+      ...cache,
+      entries: [{ ...saved, ...patch }],
+    });
+    assert.equal(lookUp(broken({ expected: [] }), TRAVEL), null);
+    assert.equal(lookUp(broken({ expected: [lit("Paid"), lit("DayTrip")] }), TRAVEL), null);
+    assert.equal(lookUp(broken({ premise: [] }), TRAVEL), null);
+    assert.equal(lookUp(broken({ premise: [lit("Approved")] }), TRAVEL), null);
+  });
+});
+
+describe("cachedFormula through a save file", () => {
+  it("survives a save file", () => {
+    const state = stateSchema.parse(
+      JSON.parse(
+        JSON.stringify({
+          version: 1,
+          sourceFile: "規程.txt",
+          answers: [],
+          formalization: TRAVEL,
+          exampleCache: remembered(),
+        }),
+      ),
+    );
+    assert.deepEqual(lookUp(state.exampleCache, TRAVEL), FORMULA);
+  });
+});
+
+describe("rememberTranslations", () => {
+  it("keeps other examples while the vocabulary stays and replaces the same text", () => {
+    assert.ok(OTHER !== undefined && SOURCE !== undefined);
+    const other: ExampleFormula = { premise: [lit("Applied")], expected: [lit("Paid")] };
+    const both = rememberTranslations(remembered(), TRAVEL, [{ source: OTHER, formula: other }]);
+    assert.deepEqual(lookUp(both, TRAVEL), FORMULA);
+    assert.deepEqual(lookUp(both, TRAVEL, OTHER), other);
+    const again = rememberTranslations(both, TRAVEL, [
+      { source: SOURCE, formula: { ...FORMULA, premise: [lit("DayTrip")] } },
+      { source: SOURCE, formula: FORMULA },
+    ]);
+    assert.equal(again.entries.length, 2);
+    assert.deepEqual(lookUp(again, TRAVEL), FORMULA);
+  });
+
+  it("starts over when the vocabulary changed", () => {
+    assert.ok(OTHER !== undefined);
+    const wider = formalizationOf(["DayTrip", "Applied", "Paid", "Abroad"], []);
+    const other: ExampleFormula = { premise: [lit("Abroad")], expected: [lit("Paid")] };
+    const next = rememberTranslations(remembered(), wider, [{ source: OTHER, formula: other }]);
+    assert.equal(next.entries.length, 1);
+    assert.equal(lookUp(next, wider), null);
+  });
+
+  it("gives back every formula it remembered, for generated vocabularies", () => {
+    const seed = seedFromEnv();
+    console.log(`TADASHI_TEST_SEED=${seed}`);
+    const random = createRandom(seed);
+    Array.from({ length: 200 }, () => {
+      const formalization = randomFormalization(random);
+      const ids = formalization.predicates.map((predicate) => predicate.id);
+      const pick = () => lit(ids[Math.floor(random() * ids.length)] ?? "A", random() < 0.5);
+      const translated = Array.from({ length: 1 + Math.floor(random() * 4) }, (__, index) => ({
+        source: { line: index + 1, premise: `場面${index}`, expected: [`結果${index}`] },
+        formula: { premise: [pick(), pick()], expected: [pick()] },
+      }));
+      const cache = rememberTranslations(undefined, formalization, translated);
+      translated.forEach(({ source, formula }) =>
+        assert.deepEqual(cachedFormula(cache, formalization, source), formula, `seed ${seed}`),
+      );
+    });
+  });
+});
