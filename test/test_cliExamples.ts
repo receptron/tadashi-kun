@@ -69,7 +69,11 @@ const setUp = (dir: string, name: string, lines: string[]): Setup => {
   const source = path.join(dir, `${name}.txt`);
   const state = path.join(dir, `${name}.tadashi.json`);
   copyFileSync(path.join(examplesDir, `${name}.txt`), source);
-  copyFileSync(path.join(examplesDir, `${name}.tadashi.json`), state);
+  // The bundled readings are dropped, so each test decides which readings are saved.
+  const { exampleCache: __bundled, ...saved } = stateSchema.parse(
+    JSON.parse(readFileSync(path.join(examplesDir, `${name}.tadashi.json`), "utf8")),
+  );
+  writeFileSync(state, JSON.stringify(saved));
   const examples = path.join(dir, "例.txt");
   writeFileSync(examples, `# 出張の例\n${lines.join("\n")}\n`);
   return { dir, source, state, examples };
@@ -262,5 +266,47 @@ describe("check --examples on a changed text", SHEBANG_SKIP, () => {
       assert.equal(result.status, 2, result.stdout + result.stderr);
       assert.match(result.stdout, /答えのファイルは書き換えていません/u);
       assert.equal(readFileSync(setup.state, "utf8"), before);
+    }));
+});
+
+describe("the bundled examples file", () => {
+  const bundled = (dir: string, name: string) => {
+    ["txt", "tadashi.json"].forEach((extension) =>
+      copyFileSync(
+        path.join(examplesDir, `${name}.${extension}`),
+        path.join(dir, `${name}.${extension}`),
+      ),
+    );
+    const examples = path.join(examplesDir, "出張規程.例.txt");
+    return spawnSync(
+      process.execPath,
+      [
+        "--import",
+        "tsx",
+        cli,
+        "check",
+        path.join(dir, `${name}.txt`),
+        "--no-llm",
+        "--no-lean",
+      ].concat(["--examples", examples]),
+      { encoding: "utf8", env: childEnv },
+    );
+  };
+
+  it("passes on the corrected rules with the saved readings alone", () =>
+    inTempDir((dir) => {
+      const result = bundled(dir, CLEAN);
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      assert.match(result.stdout, /利用者の例: 3 件のうち、合格 3 件、不合格 0 件/u);
+    }));
+
+  it("shows a day trip cannot happen under the rules with the conflict", () =>
+    inTempDir((dir) => {
+      const result = bundled(dir, CONFLICTING);
+      assert.equal(result.status, 1, result.stdout + result.stderr);
+      assert.match(
+        result.stdout,
+        /不合格 2行目: 日帰りの出張 → 旅費が出る\n {2}この場面は、今の規則のもとでは起こりません/u,
+      );
     }));
 });

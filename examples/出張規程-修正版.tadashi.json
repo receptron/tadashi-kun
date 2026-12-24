@@ -188,5 +188,60 @@
     "limitations": [
       "第1条の「事前に」（申請の時期）と申請の相手は、式に入れていない"
     ]
+  },
+  "exampleCache": {
+    "version": 1,
+    "vocabularyDigest": "examples-vocabulary-v1:cf02edbc2b477",
+    "entries": [
+      {
+        "textDigest": "example-text-v1:e1c53a5c8c8b6",
+        "premise": [
+          {
+            "predicate": "DayTrip",
+            "negated": false
+          }
+        ],
+        "expected": [
+          {
+            "predicate": "Paid",
+            "negated": false
+          }
+        ]
+      },
+      {
+        "textDigest": "example-text-v1:1bd6952bea63c9",
+        "premise": [
+          {
+            "predicate": "DayTrip",
+            "negated": true
+          },
+          {
+            "predicate": "Approved",
+            "negated": true
+          }
+        ],
+        "expected": [
+          {
+            "predicate": "Paid",
+            "negated": true
+          }
+        ]
+      },
+      {
+        "textDigest": "example-text-v1:f173b3b1c04bb",
+        "premise": [
+          {
+            "predicate": "Approved",
+            "negated": false
+          }
+        ],
+        "expected": [
+          {
+            "predicate": "Applied",
+            "negated": false
+          }
+        ]
+      }
+    ]
   }
 }
