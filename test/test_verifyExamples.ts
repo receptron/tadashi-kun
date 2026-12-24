@@ -193,6 +193,62 @@ describe("verifyStep with examples when a step falls short", () => {
   });
 });
 
+const HOLES = 9;
+const at = (pigeon: number, hole: number) => `p${pigeon}h${hole}`;
+// Ten pigeons in nine holes once Gate holds, and a first rule that forbids Gate: the document has
+// no conflict, but showing why "Gate" cannot happen runs into the search limit.
+const gatedPigeonholes = (): Formalization => {
+  const pigeons = Array.from({ length: HOLES + 1 }, (__, pigeon) => pigeon);
+  const holes = Array.from({ length: HOLES }, (__, hole) => hole);
+  const placed = pigeons.map((pigeon) =>
+    rule(
+      `in${pigeon}`,
+      [lit("Gate")],
+      "any",
+      holes.map((hole) => lit(at(pigeon, hole))),
+    ),
+  );
+  const alone = pigeons.slice(0, -1).flatMap((pigeon) =>
+    holes.map((hole) =>
+      rule(
+        `only${pigeon}_${hole}`,
+        [lit(at(pigeon, hole)), lit("Gate")],
+        "all",
+        pigeons.filter((other) => other > pigeon).map((other) => lit(at(other, hole), true)),
+      ),
+    ),
+  );
+  const names = ["Gate", ...pigeons.flatMap((pigeon) => holes.map((hole) => at(pigeon, hole)))];
+  return formalizationOf(names, [
+    rule("noGate", [], "all", [lit("Gate", true)]),
+    ...placed,
+    ...alone,
+  ]);
+};
+
+describe("verifyStep when making the Lean evidence stops", () => {
+  it("shows the document's findings before the stop", async () => {
+    const sources = sourcesOf(["門がある → 門がある"]);
+    const gate: ExampleFormula = { premise: [lit("Gate")], expected: [lit("Gate")] };
+    const formalization = gatedPigeonholes();
+    const io = fakeIo();
+    const neverRun = async (): Promise<LeanRun> => {
+      throw new Error("Lean は走らせない");
+    };
+    await assert.rejects(
+      verifyStep(
+        stateWith(formalization, sources, [gate]),
+        deps({ io, runLean: neverRun, examples: offlineRequest(sources, io) }),
+      ),
+      (error: unknown) => error instanceof Error && !error.message.includes("Lean は走らせない"),
+    );
+    assert.ok(
+      io.lines.includes("結果: 式にした範囲では、矛盾は見つかりませんでした。"),
+      io.lines.join("\n"),
+    );
+  });
+});
+
 describe("verifyStep with an example too wide for Lean", () => {
   it("names the skipped line and does not count it as checked", async () => {
     const sources = sourcesOf(["", "最初 → 最後"]);

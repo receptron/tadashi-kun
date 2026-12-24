@@ -533,12 +533,13 @@ const checkWithLean = async (
 ): Promise<LeanCheck | LeanStop | null> => {
   if (deps.runLean === null) return null;
   deps.io.print(LEAN_RUNNING_MESSAGE);
-  const document = generateLean(formalization, analysis);
-  const exampleDocument =
-    examples?.kind === "completed" ? generateExampleLean(formalization, examples.checked) : null;
-  const source = [document.source, ...(exampleDocument === null ? [] : [exampleDocument.source])];
-  const theorems = [...document.theorems, ...(exampleDocument?.theorems ?? [])];
+  // Generating the evidence can stop too (a search limit); the findings are still shown first.
   try {
+    const document = generateLean(formalization, analysis);
+    const exampleDocument =
+      examples?.kind === "completed" ? generateExampleLean(formalization, examples.checked) : null;
+    const source = [document.source, ...(exampleDocument === null ? [] : [exampleDocument.source])];
+    const theorems = [...document.theorems, ...(exampleDocument?.theorems ?? [])];
     const verdict = judgeLeanRun(await deps.runLean(source.join("\n")), theorems);
     return { verdict, skipped: document.skipped, exampleSkipped: exampleDocument?.skipped ?? [] };
   } catch (error) {
