@@ -6,6 +6,8 @@ import { parseClaudeOutput, parseWholeAnswer } from "../src/core/claudeOutput.js
 import { exampleGenerationSchema, normalizeExampleReply } from "../src/core/exampleReply.js";
 import { answerWithRetry } from "../src/node/commandAnswer.js";
 import { createOpenAiGenerator } from "../src/node/llmOpenAi.js";
+import { zodTextFormat } from "openai/helpers/zod";
+import { exampleReplySchema } from "../src/core/exampleTranslation.js";
 
 const IDS = ["e1", "e2"];
 const literal = { predicate: "Applied", negated: false };
@@ -95,6 +97,19 @@ describe("exampleGenerationSchema without a refusal", () => {
     assert.equal(result.ok, false);
   });
 
+  it("gives every backend the same schema as the strict reply shape", () => {
+    const wrapped = exampleGenerationSchema(IDS);
+    assert.deepEqual(z.toJSONSchema(wrapped), z.toJSONSchema(exampleReplySchema));
+    assert.deepEqual(
+      zodTextFormat(wrapped, "answer").schema,
+      zodTextFormat(exampleReplySchema, "answer").schema,
+    );
+    assert.deepEqual(
+      betaZodOutputFormat(wrapped).schema,
+      betaZodOutputFormat(exampleReplySchema).schema,
+    );
+  });
+
   it("still tells the model the strict shape: arrays required, whole result numbers", () => {
     const wire = JSON.stringify(z.toJSONSchema(exampleGenerationSchema(IDS)));
     assert.match(wire, /"required":\["id","premise","expected","unsupported"\]/);
@@ -159,6 +174,34 @@ describe("exampleGenerationSchema through the API backends", () => {
     assert.match(
       JSON.stringify(format.schema),
       /"required":\["id","premise","expected","unsupported"\]/,
+    );
+  });
+});
+
+describe("exampleGenerationSchema through the claude command and its retry", () => {
+  const quoted = { id: "e1", premise: [], expected: [], unsupported: ["```abc```"] };
+  const callsFor = async (firstResult: string) => {
+    const results = [firstResult, JSON.stringify({ examples: [complete("e1")] })];
+    const calls = { count: 0 };
+    const value = await answerWithRetry(
+      async () => {
+        calls.count += 1;
+        const stdout = JSON.stringify({ result: results.shift() });
+        return parseClaudeOutput(exampleGenerationSchema(["e1"]), stdout);
+      },
+      (error) => new Error(error),
+    );
+    return { value, calls: calls.count };
+  };
+
+  it("keeps a refusal that quotes backticks, bare or in a fenced block", async () => {
+    const answer = JSON.stringify({ examples: [quoted] });
+    await Promise.all(
+      [answer, `\`\`\`json\n${answer}\n\`\`\``].map(async (firstResult) => {
+        const { value, calls } = await callsFor(firstResult);
+        assert.equal(calls, 1);
+        assert.deepEqual(value.examples, [quoted]);
+      }),
     );
   });
 });

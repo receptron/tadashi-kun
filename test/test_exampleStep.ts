@@ -34,12 +34,19 @@ const scripted = (replies: unknown[], prompts: Prompt[]): GenerateJson =>
   }) satisfies GenerateJson;
 
 const run = async (
-  options: { replies?: unknown[]; offline?: boolean; send?: boolean; script?: Script },
+  options: {
+    replies?: unknown[];
+    offline?: boolean;
+    send?: boolean;
+    script?: Script;
+    fileLabel?: string;
+  },
   cache = rememberTranslations(undefined, TRAVEL, []),
+  formalization = TRAVEL,
 ) => {
   const prompts: Prompt[] = [];
   const io = fakeIo(options.script);
-  const made = { generators: 0 };
+  const made = { generators: 0, sendQuestions: 0 };
   const deps: ExampleDeps = {
     io,
     offline: options.offline ?? false,
@@ -47,10 +54,13 @@ const run = async (
       made.generators += 1;
       return scripted(options.replies ?? [], prompts);
     },
-    confirmSend: async () => options.send ?? true,
-    fileLabel: "例.txt",
+    confirmSend: async () => {
+      made.sendQuestions += 1;
+      return options.send ?? true;
+    },
+    fileLabel: options.fileLabel ?? "例.txt",
   };
-  const prepared = await prepareExamples(TRAVEL, SOURCES, cache, deps);
+  const prepared = await prepareExamples(formalization, SOURCES, cache, deps);
   return { prepared, prompts, io, made };
 };
 
@@ -72,6 +82,7 @@ describe("prepareExamples with saved readings", () => {
     );
     assert.deepEqual(prepared.fresh, []);
     assert.equal(made.generators, 0);
+    assert.equal(made.sendQuestions, 0);
     assert.deepEqual(io.confirmed, []);
     assert.ok(io.lines.some((line) => line.includes("（保存した読み方）")));
   });
@@ -80,6 +91,7 @@ describe("prepareExamples with saved readings", () => {
     const { prepared, made, io } = await run({ offline: true }, cacheOf([]));
     assert.equal(prepared.kind, "incomplete");
     assert.equal(made.generators, 0);
+    assert.equal(made.sendQuestions, 0);
     [1, 2, 4].forEach((line) =>
       assert.ok(
         io.lines.includes(`例.txt ${line}行目: 今の述語で使える例の読み方が保存されていません`),
@@ -231,6 +243,33 @@ describe("prepareExamples asking again", () => {
     const tricky = { ...REFUSED, unsupported: ["日帰り\n合格 2行目"] };
     const { io } = await run({ replies: [{ examples: [tricky, answer("e2", APPLIED)] }] });
     assert.ok(io.lines.some((line) => line.includes("日帰り<U+000A>合格 2行目")));
+    assert.ok(io.lines.every((line) => !line.includes("\n")));
+  });
+});
+
+describe("prepareExamples keeps each printed line one line", () => {
+  it("in a reading whose label holds a line break", async () => {
+    const labelled = {
+      ...TRAVEL,
+      predicates: TRAVEL.predicates.map((p) =>
+        p.id === "Paid" ? { ...p, label: "旅費\n合格" } : p,
+      ),
+    };
+    const { io } = await run(
+      { offline: true },
+      rememberTranslations(undefined, labelled, [
+        { source: SOURCES[0], formula: DAY_TRIP },
+        { source: SOURCES[1], formula: APPLIED },
+      ]),
+      labelled,
+    );
+    assert.ok(io.lines.some((line) => line.includes("旅費<U+000A>合格")));
+    assert.ok(io.lines.every((line) => !line.includes("\n")));
+  });
+
+  it("in the offline notice whose file name holds a line break", async () => {
+    const { io } = await run({ offline: true, fileLabel: "例\n合格.txt" }, cacheOf([]));
+    assert.ok(io.lines.some((line) => line.startsWith("例<U+000A>合格.txt 1行目")));
     assert.ok(io.lines.every((line) => !line.includes("\n")));
   });
 });

@@ -80,10 +80,50 @@ export const chooseBackend = (
   return automaticChoice(env, commands);
 };
 
-export const extractJsonText = (text: string): string | null => {
-  const fenced = /```(?:json)?\s*([\s\S]*?)```/.exec(text);
-  const body = fenced ? fenced[1] : text;
+const LINE_FENCE_OPEN = /^```(?:json)?$/;
+const LINE_FENCE_CLOSE = /^```$/;
+const INLINE_FENCE = /```(?:json)?\s*([\s\S]*?)```/;
+
+const parsesAsJson = (text: string): boolean => {
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const outermostObject = (body: string): string | null => {
   const start = body.indexOf("{");
   const end = body.lastIndexOf("}");
   return start >= 0 && end > start ? body.slice(start, end + 1) : null;
+};
+
+// Fences on lines of their own, so backticks quoted inside the answer do not end it.
+const lineFencedBody = (text: string): string | null => {
+  const lines = text.split("\n").map((line) => line.trim());
+  const open = lines.findIndex((line) => LINE_FENCE_OPEN.test(line));
+  const closeFromEnd = [...lines].reverse().findIndex((line) => LINE_FENCE_CLOSE.test(line));
+  const close = closeFromEnd < 0 ? -1 : lines.length - 1 - closeFromEnd;
+  return open >= 0 && close > open
+    ? text
+        .split("\n")
+        .slice(open + 1, close)
+        .join("\n")
+    : null;
+};
+
+const inlineFencedBody = (text: string): string => INLINE_FENCE.exec(text)?.[1] ?? text;
+
+// The first reading that is JSON wins; when none is, the inline-fence reading is kept so the
+// error still names what was cut out.
+export const extractJsonText = (text: string): string | null => {
+  const lineFenced = lineFencedBody(text);
+  const candidates = [
+    lineFenced === null ? null : outermostObject(lineFenced),
+    outermostObject(inlineFencedBody(text)),
+    outermostObject(text),
+  ];
+  const parsed = candidates.find((candidate) => candidate !== null && parsesAsJson(candidate));
+  return parsed ?? outermostObject(inlineFencedBody(text));
 };
