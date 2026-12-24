@@ -166,6 +166,7 @@ describe("words that name a place next to other words", () => {
       (mention) =>
         assert.ok(names(`第1条 甲。/第1条の2 乙。/第2条 ${mention}を準用する。`, 2, 1), mention),
     );
+    assert.ok(names("第1条 甲。/第1条の123 乙。/第2条 第1条の1234項による。", 2, 1));
     const text = "第1条 甲。/第1条の1 乙。/第1条の12 丙。/第2条 第1条の123項を準用する。";
     assert.ok(names(text, 3, 1));
     assert.ok(names(text, 3, 2));
@@ -197,6 +198,7 @@ describe("numbers that do not carry on the numbering", () => {
   });
 
   it("checks each part of a clean start on its own", () => {
+    assert.deepEqual(unprovenBreaks(articlesOf("第1条 甲。/第2条 （対象）違反の者。")), [0]);
     assert.deepEqual(unprovenBreaks(articlesOf("第1条 甲。/第2条 違反の場合。")), [0]);
     assert.deepEqual(unprovenBreaks(articlesOf("第1条 甲。/第2条 違 反の場合。")), [0]);
     assert.deepEqual(unprovenBreaks(articlesOf("第1条 甲。/第2条該当者は除く。")), [0]);
@@ -232,6 +234,31 @@ describe("numbers that do not carry on the numbering", () => {
       `${P}① 第1条の者は、別添/１ 記載の者（第2条の者を除く。）に限り同条の給付を受ける。`,
     ].forEach((text) => assert.ok(namesAll(text, 4), text));
     assert.ok(namesAll("第1条違反の者は除く。/第1条 甲。", 0));
+  });
+});
+
+describe("references cut across lines", () => {
+  it("names every line from both pieces of a branch number cut after its first digit", () => {
+    [
+      "第1条の1/2に該当する者は対象外とする。/第1条の12 海外勤務者に支給する。/第2条 記録する。",
+      "第1条の2/0に該当する者を除く。/第1条の20 支給する。/第2条 記録する。",
+    ].forEach((text) =>
+      [0, 1].forEach((line) => assert.ok(namesAll(text, line), `${text} ${line}`)),
+    );
+    assert.ok(namesAll("第1条/の2に従う。/第1条の2 支給する。", 1));
+    assert.deepEqual(
+      lineDependencies(articlesOf("第1条 社員/に支給する。/第2条 記録する。"))[0],
+      [],
+    );
+  });
+
+  it("reads each word that marks a reference when it is cut across lines", () => {
+    [
+      "第1条 甲。/第2条 申請者は次に/掲げる書類を提出する。/① 申請書。",
+      "第1条 甲。/第2条 本規程の１行/目による。",
+    ].forEach((text) =>
+      [1, 2].forEach((line) => assert.ok(namesAll(text, line), `${text} ${line}`)),
+    );
   });
 });
 

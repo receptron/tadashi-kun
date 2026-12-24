@@ -29,7 +29,7 @@ export const missedHeads = (articles: readonly Article[]): number[] =>
 // Which line breaks are proved to fall between sentences. Only the shapes below prove one; any other
 // break may fall inside a sentence or a word (前\n条, 本規程\n第二条の一部, ① 第1条\n［支給］から), so
 // a line that looks like a head after it may be a wrapped mention.
-//   - the line ends in 。 with every bracket opened so far closed (。） may close a bracket opened
+//   - the line ends in 。 or ． with every bracket opened so far closed (。） may close a bracket opened
 //     inside the sentence, as in 第1条（甲を除く。）\nから…, so the 。 has to be last)
 //   - the line is only a title (（目的）) or 附則, not numbered, with every bracket closed
 //   - the line is an item, every bracket closed, that ends in a noun but not in a piece of a

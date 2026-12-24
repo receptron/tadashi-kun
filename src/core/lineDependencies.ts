@@ -326,8 +326,8 @@ const uncertain = (reading: Reading, slots: Span[][][], lines: Set<number>): Spa
 // A reference may be cut anywhere across lines a break may fall inside (次\n条, 第\n3条,
 // 役員\nただ\nし), and a cut one need not name a line the reading knows, so the run is not read for
 // slots: any shape of a reference word in it makes every line of it name any line. A number that
-// opens a later line may be a cut mention too; the first line's opens its article, and a mention
-// there shares its number with the article it names, which repeatedLabels covers.
+// opens a later line may be a cut mention too, and so may the first line's when nothing follows it
+// (第1条の1\n2に該当する者, the start of 第1条の12); a first line with words opens its article.
 const mayRefer = (articles: readonly Article[], run: readonly number[]): boolean =>
   run.length > 1 &&
   hasReferenceShape(
@@ -335,7 +335,8 @@ const mayRefer = (articles: readonly Article[], run: readonly number[]): boolean
       .map((line, index) => {
         const article = articles[line];
         if (article === undefined) return "";
-        return index > 0 && /^第/u.test(article.label)
+        const bare = article.text.trim() === "";
+        return (index > 0 || bare) && /^第/u.test(article.label)
           ? `${article.label}${article.text}`
           : article.text;
       })
