@@ -144,6 +144,25 @@ describe("prepareExamples asking the model", () => {
       ],
     );
   });
+});
+
+describe("prepareExamples asking a second time", () => {
+  it("maps each answer of the second request back to its own lines", async () => {
+    const { prepared, prompts } = await run({
+      replies: [{ examples: [] }, { examples: [answer("e1", DAY_TRIP), answer("e2", APPLIED)] }],
+    });
+    assert.equal(prompts.length, 2);
+    assert.equal(prepared.kind, "ready");
+    if (prepared.kind !== "ready") return;
+    assert.deepEqual(
+      prepared.translated.map((reading) => [reading.source.line, reading.formula]),
+      [
+        [1, DAY_TRIP],
+        [2, APPLIED],
+        [4, DAY_TRIP],
+      ],
+    );
+  });
 
   it("stops when the second answer still leaves one out", async () => {
     const { prepared, io } = await run({

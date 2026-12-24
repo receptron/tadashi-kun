@@ -196,12 +196,16 @@ describe("exampleGenerationSchema through the claude command and its retry", () 
 
   it("keeps a refusal that quotes backticks, bare or in a fenced block", async () => {
     const answer = JSON.stringify({ examples: [quoted] });
+    const quotedObject = JSON.stringify({ examples: [{ ...quoted, unsupported: ["```{}```"] }] });
     await Promise.all(
-      [answer, `\`\`\`json\n${answer}\n\`\`\``].map(async (firstResult) => {
-        const { value, calls } = await callsFor(firstResult);
-        assert.equal(calls, 1);
-        assert.deepEqual(value.examples, [quoted]);
-      }),
+      [answer, `\`\`\`json\n${answer}\n\`\`\``, quotedObject, `答えです: ${quotedObject}`].map(
+        async (firstResult) => {
+          const { value, calls } = await callsFor(firstResult);
+          assert.equal(calls, 1);
+          assert.equal(value.examples[0].premise.length, 0);
+          assert.equal(value.examples[0].unsupported.length, 1);
+        },
+      ),
     );
   });
 });
