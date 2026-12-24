@@ -9,7 +9,7 @@ const removedLine = (carried: Carried): string[] =>
 
 const sentLine = (carried: Carried): string =>
   carried.redo.length === 0
-    ? "確かめ直す行はないので、言語モデルには何も送りません。"
+    ? "確かめ直す行はないので、条文は言語モデルに送りません。"
     : "言語モデルに送るのは、この行と、保存してある対象・性質（述語）の名前と説明・規則と例の状況（前提）の名前と、新しく答えた内容と、文章全体についての答えです。";
 
 // What a recheck will read again, what is gone, and what leaves the machine, shown before asking.

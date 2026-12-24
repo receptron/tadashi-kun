@@ -8,6 +8,7 @@ const OPTIONS = {
   model: { type: "string" },
   lean: { type: "string" },
   "lean-out": { type: "string" },
+  examples: { type: "string" },
   yes: { type: "boolean" },
   help: { type: "boolean", short: "h" },
 } as const;
@@ -70,6 +71,26 @@ const STRICT_PARITY_LINES: string[][] = [
   ["check", "a.txt"],
   [],
 ];
+
+describe("optionProblem for an option given twice", () => {
+  it("refuses --examples given twice, in either spelling", () => {
+    [
+      ["--examples", "a.txt", "--examples", "b.txt"],
+      ["--examples=a.txt", "--examples", "b.txt"],
+      ["--examples", "a.txt", "--examples=a.txt"],
+    ].forEach((args) =>
+      assert.equal(
+        firstLine(problemOf(args)),
+        "--examples は一度だけ指定できます。例は一つのファイルにまとめてください",
+      ),
+    );
+  });
+
+  it("accepts --examples once and other options repeated", () => {
+    assert.equal(problemOf(["--examples", "a.txt"]), null);
+    assert.equal(problemOf(["--llm", "api", "--llm", "claude"]), null);
+  });
+});
 
 describe("optionProblem", () => {
   it("names an option it does not know, whole", () => {
