@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { splitArticles, type Article } from "../src/core/articles.js";
 import { carryOver, type Carried, type SavedWork } from "../src/core/carryOver.js";
-import { lineDependencies, type Span } from "../src/core/lineDependencies.js";
+import { lineDependencies, lineReferences, type Span } from "../src/core/lineDependencies.js";
 import { lineMarks } from "../src/core/lineMarks.js";
 import type { Formalization, Rule } from "../src/core/schema.js";
 import { analyze } from "../src/core/solve.js";
@@ -308,6 +308,7 @@ const SENTENCES = [
   "次項の場合を除く。",
   "日当を支払う。",
   "前条の規定にかかわらず、第1条の対象には支給しない。",
+  "前条の場合は支給せず、次条の場合は支給する。",
 ];
 
 type Draft = string[];
@@ -324,9 +325,12 @@ const randomDraft = (random: () => number): Draft => {
 
 const HEADING = /^第\d+条 /;
 
-// Adding or taking away a heading moves what 前条 points at without changing the line that says it.
-const withHeadingToggled = (line: string, index: number): string =>
-  HEADING.test(line) ? line.replace(HEADING, "") : `第${index + 1}条 ${line}`;
+// Adding, taking away or renumbering a heading moves what 前条 points at without changing the line
+// that says it.
+const withHeadingEdited = (line: string, number: number): string => {
+  if (!HEADING.test(line)) return `第${number}条 ${line}`;
+  return number % 2 === 0 ? line.replace(HEADING, "") : line.replace(HEADING, `第${number}条 `);
+};
 
 const edited = (random: () => number, draft: Draft): Draft => {
   const at = Math.floor(random() * draft.length);
@@ -335,7 +339,8 @@ const edited = (random: () => number, draft: Draft): Draft => {
   if (kind < 0.5)
     return [...draft.slice(0, at), `追加の文${Math.floor(random() * 1000)}。`, ...draft.slice(at)];
   if (kind < 0.75) return draft.map((line, index) => (index === at ? `${line}変更` : line));
-  return draft.map((line, index) => (index === at ? withHeadingToggled(line, index) : line));
+  const number = 1 + Math.floor(random() * draft.length);
+  return draft.map((line, index) => (index === at ? withHeadingEdited(line, number) : line));
 };
 
 const RUNS = 400;
@@ -375,19 +380,20 @@ const assertKeptPointsSame = (
   message: string,
 ): void => {
   const old = splitArticles(beforeText);
-  const now = lineDependencies(current);
+  const now = lineReferences(current);
   const onlyMatch = (text: string): number => {
     const found = current.flatMap((article, index) => (article.text === text ? [index] : []));
     return found.length === 1 ? (found[0] ?? -1) : -1;
   };
-  lineDependencies(old).forEach((spans, index) => {
+  const linesOf = (span: Span | null): number[] | null => (span === null ? null : spanLines(span));
+  lineReferences(old).forEach((references, index) => {
     const kept = onlyMatch(old[index]?.text ?? "");
     if (kept === -1 || redoIndexes.has(kept)) return;
-    const before = spans.map((span) =>
-      spanLines(span).map((line) => onlyMatch(old[line]?.text ?? "")),
+    const before = references.map(
+      (span) => linesOf(span)?.map((line) => onlyMatch(old[line]?.text ?? "")) ?? null,
     );
-    if (before.some((lines) => lines.includes(-1))) return;
-    assert.deepEqual(before, (now[kept] ?? []).map(spanLines), message);
+    if (before.some((lines) => lines?.includes(-1) === true)) return;
+    assert.deepEqual(before, (now[kept] ?? []).map(linesOf), message);
   });
 };
 

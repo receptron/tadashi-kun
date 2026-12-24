@@ -7,7 +7,7 @@ import {
   withoutExcerpts,
 } from "./lineMentions.js";
 import { renderedLine, splitArticles, type Article } from "./articles.js";
-import type { Span } from "./lineDependencies.js";
+import { isSpan, type Span } from "./lineDependencies.js";
 import { lineDigest, lineMarks } from "./lineMarks.js";
 import type { Formalization, Rule } from "./schema.js";
 import type { Answer, LineMark } from "./state.js";
@@ -37,6 +37,7 @@ type Pairing = {
   // Current lines to read again; it only grows, until nothing more joins it.
   redo: Set<number>;
   dependencies: Span[][];
+  references: (Span | null)[][];
   oldByLabel: Map<string, number[]>;
   oldByDigest: Map<string, number[]>;
   origins: Map<Rule, Origins>;
@@ -466,9 +467,9 @@ const keepAll = (pairing: Pairing, saved: SavedWork, formalization: Formalizatio
 
 const oldTargetsOf = (pairing: Pairing, mark: LineMark): number[] => {
   const last = pairing.lines.old.length - 1;
-  return (mark.leansOn ?? []).flatMap((span) =>
-    indexesIn({ from: span.from, to: Math.min(span.to, last) }),
-  );
+  return (mark.leansOn ?? [])
+    .filter(isSpan)
+    .flatMap((span) => indexesIn({ from: span.from, to: Math.min(span.to, last) }));
 };
 
 const movedIndexes = (pairing: Pairing, span: Span): (number | undefined)[] => {
@@ -481,15 +482,19 @@ const movedIndexes = (pairing: Pairing, span: Span): (number | undefined)[] => {
 const sameIndexes = (before: (number | undefined)[], now: number[]): boolean =>
   before.length === now.length && before.every((index, position) => index === now[position]);
 
-// A kept line whose words still point somewhere may no longer point at what it did (a heading above
-// it was removed, so 前条 now names another article). Each reference is compared in order, so one
-// that still covers the old line does not hide another that moved.
+const sameReference = (pairing: Pairing, before: Span | null, now: Span | null): boolean =>
+  before === null || now === null
+    ? before === now
+    : sameIndexes(movedIndexes(pairing, before), indexesIn(now));
+
+// A kept line has the same words, so the same reference slots; it keeps its reading only when every
+// slot names the same lines as before, "none" included. Anything else is read again.
 const lostTarget = (pairing: Pairing, oldIndex: number, mark: LineMark): boolean => {
   if (mark.leansOn === undefined) return false;
-  const now = pairing.dependencies[pairing.oldToNew.get(oldIndex) ?? -1] ?? [];
+  const now = pairing.references[pairing.oldToNew.get(oldIndex) ?? -1] ?? [];
   if (now.length !== mark.leansOn.length) return true;
   return mark.leansOn.some(
-    (span, position) => !sameIndexes(movedIndexes(pairing, span), indexesIn(now[position])),
+    (before, position) => !sameReference(pairing, before, now[position] ?? null),
   );
 };
 
@@ -588,7 +593,8 @@ const startPairing = (old: LineMark[], articles: readonly Article[]): Pairing =>
     oldToNew,
     newToOld,
     redo,
-    dependencies: lines.current.map((mark) => mark.leansOn ?? []),
+    dependencies: lines.current.map((mark) => (mark.leansOn ?? []).filter(isSpan)),
+    references: lines.current.map((mark) => mark.leansOn ?? []),
     oldByLabel: indexBy(old, (mark) => mark.label),
     oldByDigest: indexBy(old, (mark) => mark.digest),
     origins: new Map<Rule, Origins>(),
