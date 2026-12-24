@@ -427,7 +427,7 @@ describe("check on a changed text, against other writers", SHEBANG_SKIP, () => {
       assert.equal(result.status, 2);
       assert.match(
         result.stderr,
-        /--lean-out に、文章のファイルや答えのファイルと同じ場所は指定できません/,
+        /--lean-out に、文章のファイル・答えのファイル・例のファイルと同じ場所は指定できません/,
       );
       assert.deepEqual(readFileSync(state), before);
     });
@@ -444,7 +444,10 @@ describe("check on a changed text, against links and other runs", SHEBANG_SKIP, 
       const args = ["--no-llm", "--yes", "--lean", process.execPath, "--lean-out", link];
       const result = run(dir, "check", source, ...args);
       assert.equal(result.status, 2);
-      assert.match(result.stderr, /--lean-out に、文章のファイルや答えのファイルと同じ場所/);
+      assert.match(
+        result.stderr,
+        /--lean-out に、文章のファイル・答えのファイル・例のファイルと同じ場所/,
+      );
       assert.deepEqual([readFileSync(source), readFileSync(state)], [textBefore, stateBefore]);
     });
   });
@@ -458,7 +461,10 @@ describe("check on a changed text, against links and other runs", SHEBANG_SKIP, 
       const args = ["--llm", "claude", "--yes", "--lean", process.execPath, "--lean-out", link];
       const result = run(dir, "check", source, ...args);
       assert.equal(result.status, 2, result.stderr);
-      assert.match(result.stderr, /--lean-out に、文章のファイルや答えのファイルと同じ場所/);
+      assert.match(
+        result.stderr,
+        /--lean-out に、文章のファイル・答えのファイル・例のファイルと同じ場所/,
+      );
       assert.equal(typeof JSON.parse(readFileSync(state, "utf8")), "object");
     });
   });
