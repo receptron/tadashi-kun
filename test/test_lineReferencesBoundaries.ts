@@ -216,6 +216,47 @@ describe("numbers that do not carry on the numbering", () => {
     ].forEach((text) => assert.ok(namesAll(text, 4), text));
     assert.ok(namesAll("第1条違反の者は除く。/第1条 甲。", 0));
   });
+});
+
+// Line, then the line it truly names, in texts where a number moves or hides the articles after it.
+const SHIFTED_STRUCTURES = [
+  ["第1条 甲。/第二条 乙。/附則/第２条 該当者は経過措置の対象とする。", 3, 1],
+  ["第1条 甲。/第二条 乙。/附則/第２条 ［支給］違反の者を除く。", 3, 1],
+  ["第1条 附則に定める特例を適用する。/第3条 該当者は除く。/附則/第三条 対象者を定める。", 1, 3],
+  ["第3条 住所及び年齢を要件とする。/第３条の２ つの要件を満たす者に限る。", 1, 0],
+  ["第3条 住所及び年齢を要件とする。/第３条の２ つの要件を/満たす者に限る。", 1, 0],
+  ["第1条 申請する。/第10条 該当者は除く。/第一〇条 対象者を定める。", 1, 2],
+  ["第10条該当者は除く。/第一〇条 対象者を定める。", 0, 1],
+  [
+    "第1条 甲。/第二条 乙。/附則/第1条 この規程は公布の日から施行する。/第２条 該当者は除く。/２ 前項による。",
+    5,
+    3,
+  ],
+  ["第3条 住所及び年齢を要件とする。/第３条の２ つの要件を満たす者に限る。/2 前項による。", 2, 0],
+  [
+    "第3条 次の各号を要件とする。/① 国内に住所を有すること。/② 成人であること。/第３条の２ つの要件を満たす者に限る。",
+    3,
+    2,
+  ],
+] as const;
+
+describe("numbers written on more than one line, or read as something else", () => {
+  const P = "第1条 甲。/第2条 乙。/第3条 丙。/第4条 丁。/";
+  const reaches = (text: string, line: number, target: number): boolean =>
+    (lineDependencies(articlesOf(text))[line] ?? []).some(
+      (span) => span.from <= target && target <= span.to,
+    );
+
+  it("names every line from a number repeated after 附則, a count after a branch, or a missed head", () => {
+    SHIFTED_STRUCTURES.forEach(([text, line, target]) =>
+      assert.ok(reaches(text, line, target), text),
+    );
+  });
+
+  it("keeps a branch whose words do not start with a count", () => {
+    assert.deepEqual(unprovenBreaks(articlesOf("第3条 甲。/第3条の2 この規程は定める。")), []);
+    assert.deepEqual(unprovenBreaks(articlesOf("第3条 甲。/第3条の2 つの要件。")), [0]);
+  });
 
   it("names every line from each line that writes the same number, however it is spelt", () => {
     const text = "第1条 甲。/第2条 乙。/第3条 丙。/第二条 該当者は除く。";

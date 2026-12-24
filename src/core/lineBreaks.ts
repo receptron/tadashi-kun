@@ -119,9 +119,16 @@ const carriesOnNumbering = (articles: readonly Article[]): boolean[] =>
     { place: { article: null, paragraph: 0 }, flags: [] },
   ).flags;
 
+// A count after a branch number (第3条の2 つの要件, 第3条の2 日以内) reads as 第3条 followed by a
+// quantity as well as a branch, so it does not start the branch's sentence.
+const COUNT_AFTER_BRANCH = /^[つ個日月年時分週人件回円箇ヶケかカ倍割名号項条]/u;
+
 const startsCleanly = (next: Article, carriesOn: boolean): boolean => {
   const text = next.text.trim();
-  if (isArticle(next)) return carriesOn && next.unspaced !== true && startsSentence(text);
+  if (isArticle(next)) {
+    const branch = /の/u.test(next.label) && COUNT_AFTER_BRANCH.test(text.replace(SPACES, ""));
+    return carriesOn && !branch && next.unspaced !== true && startsSentence(text);
+  }
   if (isItem(next) || !NUMBERED_LINE.test(text)) return true;
   const paragraph = PARAGRAPH_START.exec(text);
   return paragraph !== null && carriesOn && startsSentence(text.slice(paragraph[0].length));

@@ -314,6 +314,12 @@ const readSlots = (reading: Reading, articles: readonly Article[]): Span[][][] =
 // Where a line break is not proved to fall between sentences, or a head was missed, which article
 // any line sits in is not proved: every line that refers to anything, and the lines on either side
 // of such a break (a reference may be cut across them), name every line.
+// A head the reader did not number hides which numbers repeat, so every numbered line may cite it.
+const citing = (articles: readonly Article[], missed: readonly number[]): number[] =>
+  missed.length === 0
+    ? []
+    : articles.flatMap(({ label }, line) => (/^第/u.test(label) ? [line] : []));
+
 const uncertain = (reading: Reading, slots: Span[][][], lines: Set<number>): Span[][][] =>
   slots.map((each, line) => (each.length > 0 || lines.has(line) ? [whole(reading)] : []));
 
@@ -336,8 +342,8 @@ const mayRefer = (articles: readonly Article[], run: readonly number[]): boolean
       .join(""),
   );
 
-// A 第N条 written on more than one line (第2条, 第二条) is a mention on all but one of them, and the
-// reading cannot tell which, so each names every line once the structure is uncertain.
+// A 第N条 written on more than one line (第2条, 第二条) may be a mention on all but one of them, and
+// the reading cannot tell which, so each names every line.
 const repeatedLabels = (articles: readonly Article[]): number[] => {
   const keys = articles.map(({ label }) => headKey(label)?.join("の") ?? null);
   const counts = keys.reduce(
@@ -374,12 +380,15 @@ export const lineReferences = (articles: readonly Article[]): Span[][][] => {
   const slots = readSlots(reading, articles);
   const breaks = unprovenBreaks(articles);
   const missed = missedHeads(articles);
-  if (breaks.length === 0 && missed.length === 0) return slots;
+  // A number written twice (附則 starts the numbering again) may be a mention that moved the articles
+  // after it, so it makes the structure uncertain even when every break is proved.
+  const repeated = repeatedLabels(articles);
+  if (breaks.length === 0 && missed.length === 0 && repeated.length === 0) return slots;
   const joined = linesRunTogether(articles.length, breaks).filter((run) => mayRefer(articles, run));
   return uncertain(
     reading,
     slots,
-    new Set([...joined.flat(), ...missed, ...repeatedLabels(articles)]),
+    new Set([...joined.flat(), ...missed, ...repeated, ...citing(articles, missed)]),
   );
 };
 
