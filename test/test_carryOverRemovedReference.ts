@@ -143,3 +143,29 @@ describe("carryOver: references to branch articles and from numbered items", () 
     assert.ok(redoLabels(carriedOrFail(savedFor(ITEM), after)).includes("①（3行目）"));
   });
 });
+
+const OWN_ITEM =
+  "第1条 出張には旅費を支給する。\n① 第1条第1項の規定にかかわらず、私用の出張には支給しない。\n第2条 精算する。\n第3条 報告する。";
+
+const DURATION =
+  "第1条 申請は3日以内に行う。\n第1条の3 海外出張には事前承認を要する。\n第2条 第1条の3日以内の期限は、災害時には適用しない。\n第3条 精算する。";
+
+describe("carryOver: mentions that are easy to misread", () => {
+  it("reads an item again when its own article's first line changed", () => {
+    const after = OWN_ITEM.replace("旅費", "日当");
+    assert.ok(redoLabels(carriedOrFail(savedFor(OWN_ITEM), after)).includes("①（2行目）"));
+  });
+
+  it("reads 第1条 again when an item naming its own article is deleted", () => {
+    const after = OWN_ITEM.replace(
+      "\n① 第1条第1項の規定にかかわらず、私用の出張には支給しない。",
+      "",
+    );
+    assert.ok(redoLabels(carriedOrFail(savedFor(OWN_ITEM), after)).includes("第1条"));
+  });
+
+  it("reads 第2条 again when the deadline in 第1条 it names changed", () => {
+    const after = DURATION.replace("3日以内に行う", "5日以内に行う");
+    assert.ok(redoLabels(carriedOrFail(savedFor(DURATION), after)).includes("第2条"));
+  });
+});

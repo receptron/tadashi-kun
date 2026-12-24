@@ -3,14 +3,17 @@ import type { Article } from "./articles.js";
 // The lines another line leans on, as an inclusive span of line indexes.
 export type Span = { from: number; to: number };
 
-const NUMBER = "[0-9０-９〇一二三四五六七八九十百]+";
+const DIGIT = "[0-9０-９〇一二三四五六七八九十百千]";
+// A whole numeral: never a prefix of a longer one (「第1条の20項」 is not 第1条の2 and then 0項).
+const NUMBER = `${DIGIT}+(?!${DIGIT})`;
 const ARTICLE_LABEL = new RegExp(`^第(${NUMBER})条(?:の(${NUMBER}))?$`);
-// 「第2条の3」 names a branch article only when one exists; otherwise it is 第2条 and words after it.
+const TEXT_HEAD = new RegExp(`^第\\s*(${NUMBER})\\s*条`);
+const LINE_LABEL = /^[0-9]+行目$/;
+// 「第2条の3」 may be the branch article 第2条の3, or 第2条 and words after it (「第2条の3日以内」).
 const ARTICLE_MENTION = new RegExp(
   `第\\s*(${NUMBER})\\s*条(?:\\s*の\\s*(${NUMBER})(?!\\s*[条項号]))?`,
   "g",
 );
-const FIRST_BRANCH = 2;
 const KANJI_DIGITS = "〇一二三四五六七八九";
 const FULL_WIDTH_ZERO = 0xff10;
 const TEN = 10;
@@ -54,26 +57,31 @@ const keyOf = (main: string, branch: string | undefined): ArticleKey => ({
   branch: branch === undefined ? 0 : articleNumber(branch),
 });
 
-// Only a heading starts an article: its number is in the label. An item's text may begin with 第1条
-// (「① 第1条の規定にかかわらず…」), which names another article rather than starting one.
+// A plain line whose text begins with 第N条 in a form the splitter did not take as a heading (第〇条).
+// An item's text may also begin with 第1条 (「① 第1条の規定にかかわらず…」): that names an article.
+const textHeadKey = (article: Article): ArticleKey | null => {
+  const head = LINE_LABEL.test(article.label.trim()) ? TEXT_HEAD.exec(article.text.trim()) : null;
+  return head?.[1] === undefined ? null : keyOf(head[1], undefined);
+};
+
 const headKey = (article: Article): ArticleKey | null => {
   const head = ARTICLE_LABEL.exec(article.label.trim());
-  return head?.[1] === undefined ? null : keyOf(head[1], head[2]);
+  return head?.[1] === undefined ? textHeadKey(article) : keyOf(head[1], head[2]);
 };
 
 type Articles = {
   keyOf: (string | null)[];
   spans: Map<string, Span>;
-  lastBranch: Map<number, number>;
+  branches: Map<number, number[]>;
 };
 
 const articleSpans = (articles: readonly Article[]): Articles => {
   const spans = new Map<string, Span>();
-  const lastBranch = new Map<number, number>();
+  const branches = new Map<number, number[]>();
   const keys = articles.reduce((found: (string | null)[], article, index) => {
     const head = headKey(article);
-    if (head !== null)
-      lastBranch.set(head.main, Math.max(lastBranch.get(head.main) ?? 0, head.branch));
+    if (head !== null && head.branch > 0)
+      branches.set(head.main, [...(branches.get(head.main) ?? []), head.branch]);
     const current = head === null ? (found[index - 1] ?? null) : keyText(head);
     if (current !== null) {
       const span = head === null ? spans.get(current) : undefined;
@@ -82,7 +90,7 @@ const articleSpans = (articles: readonly Article[]): Articles => {
     found.push(current);
     return found;
   }, []);
-  return { keyOf: keys, spans, lastBranch };
+  return { keyOf: keys, spans, branches };
 };
 
 const parsedKey = (text: string): ArticleKey => {
@@ -90,19 +98,24 @@ const parsedKey = (text: string): ArticleKey => {
   return keyOf(main ?? "", branch);
 };
 
-// 前条 of 第2条 is the last branch of 第1条 when there is one (第1条の2), else 第1条; 前条 of 第1条の2
-// is 第1条.
+// 前条 and 次条 step through the branches that exist: 前条 of 第2条 is the last branch of 第1条 (or
+// 第1条), 前条 of 第1条の3 is the branch before it (or 第1条), 次条 of 第1条 its first branch (or 第2条).
 const previousKey = (own: string, groups: Articles): string => {
   const { main, branch } = parsedKey(own);
-  if (branch > FIRST_BRANCH) return keyText({ main, branch: branch - 1 });
-  if (branch === FIRST_BRANCH) return keyText({ main, branch: 0 });
-  return keyText({ main: main - 1, branch: groups.lastBranch.get(main - 1) ?? 0 });
+  if (branch === 0) {
+    const last = Math.max(0, ...(groups.branches.get(main - 1) ?? []));
+    return keyText({ main: main - 1, branch: last });
+  }
+  const before = (groups.branches.get(main) ?? []).filter((other) => other < branch);
+  return keyText({ main, branch: Math.max(0, ...before) });
 };
 
 const nextKey = (own: string, groups: Articles): string => {
   const { main, branch } = parsedKey(own);
-  const branchAfter = keyText({ main, branch: branch === 0 ? FIRST_BRANCH : branch + 1 });
-  return groups.spans.has(branchAfter) ? branchAfter : keyText({ main: main + 1, branch: 0 });
+  const after = (groups.branches.get(main) ?? []).filter((other) => other > branch);
+  return after.length === 0
+    ? keyText({ main: main + 1, branch: 0 })
+    : keyText({ main, branch: Math.min(...after) });
 };
 
 const lineSpan = (index: number, count: number): Span[] =>
@@ -139,13 +152,25 @@ const relativeSpans = (
   ];
 };
 
-const mentionedSpans = (index: number, text: string, groups: Articles): (Span | null)[] =>
-  [...text.matchAll(ARTICLE_MENTION)].flatMap((match) => {
-    const branch = keyText(keyOf(match[1] ?? "", match[2]));
-    const key = groups.spans.has(branch) ? branch : keyText(keyOf(match[1] ?? "", undefined));
-    const isOwn = groups.keyOf[index] === key && match.index === 0;
-    return isOwn ? [] : [groups.spans.get(key) ?? null];
-  });
+const joined = (first: Span | undefined, second: Span | undefined): Span | null => {
+  if (first === undefined || second === undefined) return first ?? second ?? null;
+  return { from: Math.min(first.from, second.from), to: Math.max(first.to, second.to) };
+};
+
+// 「第1条の3」 with a 第1条の3 in the text could still be 第1条 and 「3日以内」, so it covers both.
+const mentionedSpan = (match: RegExpMatchArray, groups: Articles): Span | null => {
+  const base = groups.spans.get(keyText(keyOf(match[1] ?? "", undefined)));
+  if (match[2] === undefined) return base ?? null;
+  return joined(base, groups.spans.get(keyText(keyOf(match[1] ?? "", match[2]))));
+};
+
+// A heading read from the text starts with its own number, which is not a mention of it.
+const mentionedSpans = (article: Article, groups: Articles): (Span | null)[] => {
+  const ownHead = textHeadKey(article) !== null;
+  return [...article.text.matchAll(ARTICLE_MENTION)].flatMap((match) =>
+    ownHead && match.index === 0 ? [] : [mentionedSpan(match, groups)],
+  );
+};
 
 // Each line's references, null where one names no line: one slot per kind the words use (直前の行,
 // 前各項, 前条, 次項, 次の各号, 次条, in that order), then one per 第N条 mentioned, in order. The
@@ -154,7 +179,7 @@ export const lineReferences = (articles: readonly Article[]): (Span | null)[][] 
   const groups = articleSpans(articles);
   return articles.map((article, index) => [
     ...relativeSpans(index, article.text, groups, articles.length),
-    ...mentionedSpans(index, article.text, groups),
+    ...mentionedSpans(article, groups),
   ]);
 };
 
