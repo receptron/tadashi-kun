@@ -7,7 +7,7 @@ import {
   withoutExcerpts,
 } from "./lineMentions.js";
 import { renderedLine, splitArticles, type Article } from "./articles.js";
-import { lineDependencies, type Span } from "./lineDependencies.js";
+import type { Span } from "./lineDependencies.js";
 import { lineDigest, lineMarks } from "./lineMarks.js";
 import type { Formalization, Rule } from "./schema.js";
 import type { Answer, LineMark } from "./state.js";
@@ -471,23 +471,41 @@ const oldTargetsOf = (pairing: Pairing, mark: LineMark): number[] => {
   );
 };
 
+const movedIndexes = (pairing: Pairing, span: Span): (number | undefined)[] => {
+  const last = pairing.lines.old.length - 1;
+  return indexesIn({ from: span.from, to: Math.min(span.to, last) }).map((index) =>
+    pairing.oldToNew.get(index),
+  );
+};
+
+const sameIndexes = (before: (number | undefined)[], now: number[]): boolean =>
+  before.length === now.length && before.every((index, position) => index === now[position]);
+
 // A kept line whose words still point somewhere may no longer point at what it did (a heading above
-// it was removed, so 前条 now names another article): it no longer says the same thing.
+// it was removed, so 前条 now names another article). Each reference is compared in order, so one
+// that still covers the old line does not hide another that moved.
 const lostTarget = (pairing: Pairing, oldIndex: number, mark: LineMark): boolean => {
-  const next = pairing.oldToNew.get(oldIndex) ?? -1;
-  const now = new Set((pairing.dependencies[next] ?? []).flatMap(indexesIn));
-  return oldTargetsOf(pairing, mark).some((target) => {
-    const moved = pairing.oldToNew.get(target);
-    return moved === undefined || !now.has(moved);
-  });
+  if (mark.leansOn === undefined) return false;
+  const now = pairing.dependencies[pairing.oldToNew.get(oldIndex) ?? -1] ?? [];
+  if (now.length !== mark.leansOn.length) return true;
+  return mark.leansOn.some(
+    (span, position) => !sameIndexes(movedIndexes(pairing, span), indexesIn(now[position])),
+  );
 };
 
 // A line read again or gone may no longer point where it did (前条の規定にかかわらず taken out), so
 // what it pointed at before is read again too. A save from before this was recorded has no leansOn.
 const spreadOverOldReferences = (pairing: Pairing): void => {
   pairing.lines.old.forEach((mark, index) => {
-    if (isKept(pairing, index) && lostTarget(pairing, index, mark)) redoOld(pairing, [index]);
-    if (!isKept(pairing, index)) redoOld(pairing, oldTargetsOf(pairing, mark));
+    if (mark.leansOn !== undefined && mark.leansOn.length > 0 && !isKept(pairing, index))
+      redoOld(pairing, oldTargetsOf(pairing, mark));
+  });
+};
+
+// Depends only on how lines paired, not on what is read again, so it is decided once.
+const redoLinesThatLostTargets = (pairing: Pairing): void => {
+  pairing.lines.old.forEach((mark, index) => {
+    if (pairing.oldToNew.has(index) && lostTarget(pairing, index, mark)) redoOld(pairing, [index]);
   });
 };
 
@@ -570,13 +588,14 @@ const startPairing = (old: LineMark[], articles: readonly Article[]): Pairing =>
     oldToNew,
     newToOld,
     redo,
-    dependencies: lineDependencies(articles),
+    dependencies: lines.current.map((mark) => mark.leansOn ?? []),
     oldByLabel: indexBy(old, (mark) => mark.label),
     oldByDigest: indexBy(old, (mark) => mark.digest),
     origins: new Map<Rule, Origins>(),
     sentences: { old: sentencesOf(old), current: sentencesOf(lines.current) },
   };
   unpairedNew(pairing).forEach((index) => redo.add(index));
+  redoLinesThatLostTargets(pairing);
   return pairing;
 };
 

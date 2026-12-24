@@ -81,14 +81,12 @@ export const lineMarks = (articles: readonly Article[]): LineMark[] => {
   const continues = continuesFlags(articles);
   const defines = definingFlags(articles, continues);
   const dependencies = lineDependencies(articles);
-  return articles.map((article, index) => {
-    const leansOn = dependencies[index] ?? [];
-    return {
-      label: article.label,
-      digest: lineDigest(article.text),
-      ...(defines[index] === true ? DEFINES : {}),
-      ...(continues[index] === true ? CONTINUES : {}),
-      ...(leansOn.length > 0 ? { leansOn } : {}),
-    };
-  });
+  // Written even when empty: a save without it is from an older version, which recorded nothing.
+  return articles.map((article, index) => ({
+    label: article.label,
+    digest: lineDigest(article.text),
+    ...(defines[index] === true ? DEFINES : {}),
+    ...(continues[index] === true ? CONTINUES : {}),
+    leansOn: dependencies[index] ?? [],
+  }));
 };

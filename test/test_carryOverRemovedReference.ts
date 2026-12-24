@@ -15,6 +15,12 @@ const redoLabels = (carried: Carried): string[] => carried.redo.map((article) =>
 const EXCEPTION =
   "第1条 出張には旅費を支給する。\n第2条 前条の規定にかかわらず、私用を兼ねる出張の旅費は、支給しない。\n第3条 精算する。";
 
+const TWO_REFERENCES =
+  "第1条 出張者には旅費を支給する。\n第2条 宿泊者には宿泊費を支給する。\n支給方法を定める。\n前条の規定にかかわらず、第1条の対象者には支給しない。\n第4条 精算する。";
+
+const UNDER_A_HEADING =
+  "第1条 出張には旅費を支給する。\n第2条 私用を兼ねる出張について定める。\n前条の規定にかかわらず、私用を兼ねる出張には支給しない。\n第3条 精算する。";
+
 const withoutLeaning = (work: SavedWork): SavedWork => ({
   ...work,
   lines: work.lines?.map(({ label, digest }) => ({ label, digest })),
@@ -39,11 +45,19 @@ describe("carryOver: a line that no longer points where it did", () => {
   });
 
   it("reads a kept line and what it pointed at again when a heading above it was removed", () => {
-    const before =
-      "第1条 出張には旅費を支給する。\n第2条 私用を兼ねる出張について定める。\n前条の規定にかかわらず、私用を兼ねる出張には支給しない。\n第3条 精算する。";
-    const after =
-      "第1条 出張には旅費を支給する。\n前条の規定にかかわらず、私用を兼ねる出張には支給しない。\n第3条 精算する。";
+    const before = UNDER_A_HEADING;
+    const after = before.replace("\n第2条 私用を兼ねる出張について定める。", "");
     assert.deepEqual(redoLabels(carriedOrFail(savedFor(before), after)), ["第1条", "2行目"]);
+  });
+
+  it("reads a kept line again when a heading added above gives its 前条 something to name", () => {
+    const before = "第1条 申請する。\n精算する。\n前条の対象には支給する。\n第3条 報告する。";
+    const after = before.replace("\n精算する。", "\n第2条 精算する。");
+    assert.deepEqual(redoLabels(carriedOrFail(savedFor(before), after)), [
+      "第1条",
+      "第2条",
+      "3行目",
+    ]);
   });
 
   it("reads a kept line again when the article it named was removed", () => {
@@ -52,11 +66,24 @@ describe("carryOver: a line that no longer points where it did", () => {
     assert.deepEqual(redoLabels(carriedOrFail(savedFor(before), after)), ["第3条"]);
   });
 
+  it("reads a kept line again when one reference moved and another still covers the old line", () => {
+    const before = TWO_REFERENCES;
+    const after = before.replace("\n支給方法を定める。", "\n第3条 支給方法を定める。");
+    assert.deepEqual(redoLabels(carriedOrFail(savedFor(before), after)), [
+      "第1条",
+      "第2条",
+      "第3条",
+      "4行目",
+    ]);
+  });
+
   it("leaves the article alone when the line pointing at it is kept", () => {
     const after = EXCEPTION.replace("精算する", "清算する");
     assert.deepEqual(redoLabels(carriedOrFail(savedFor(EXCEPTION), after)), ["第3条"]);
   });
+});
 
+describe("carryOver: what a save recorded about where its lines pointed", () => {
   it("still carries over a save that does not record what its lines pointed at", () => {
     const after = EXCEPTION.replace("前条の規定にかかわらず、", "");
     assert.deepEqual(redoLabels(carriedOrFail(withoutLeaning(savedFor(EXCEPTION)), after)), [
@@ -66,11 +93,18 @@ describe("carryOver: a line that no longer points where it did", () => {
 
   it("ignores a recorded line that is not in the save", () => {
     const work = savedFor(EXCEPTION);
-    const lines = work.lines?.map((mark) => ({
-      ...mark,
-      leansOn: [{ from: 7, to: Number.MAX_SAFE_INTEGER }],
-    }));
+    const outOfRange = [{ from: 7, to: Number.MAX_SAFE_INTEGER }];
+    const lines = work.lines?.map((mark) =>
+      mark.label === "第2条" ? { ...mark, leansOn: outOfRange } : mark,
+    );
     const after = EXCEPTION.replace("前条の規定にかかわらず、", "");
     assert.deepEqual(redoLabels(carriedOrFail({ ...work, lines }, after)), ["第2条"]);
+  });
+
+  it("reads kept lines again when what they recorded no longer matches the text", () => {
+    const work = savedFor(EXCEPTION);
+    const lines = work.lines?.map((mark) => ({ ...mark, leansOn: [{ from: 2, to: 2 }] }));
+    const after = EXCEPTION.replace("前条の規定にかかわらず、", "");
+    assert.equal(carryOver({ ...work, lines }, splitArticles(after)).ok, false);
   });
 });
