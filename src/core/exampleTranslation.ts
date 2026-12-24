@@ -95,8 +95,6 @@ const translateEntry = (
   entry: ReplyEntry,
 ): ExampleTranslation => {
   const { line } = source;
-  if (entry.unsupported.length > 0)
-    return { line, kind: "unsupported", phrases: entry.unsupported };
   const expected = orderedResults(entry, source.expected.length);
   if (expected === null)
     return {

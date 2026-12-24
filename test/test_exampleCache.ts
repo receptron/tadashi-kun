@@ -121,6 +121,21 @@ describe("cachedFormula keeps or misses", () => {
     assert.equal(checkExample(ruled.rules, formula).kind, "passed");
   });
 
+  it("misses when only the order of the written results changes", () => {
+    const source = twoResults();
+    const cache = rememberTranslations(undefined, TRAVEL, [
+      {
+        source,
+        formula: { premise: FORMULA.premise, expected: [lit("Paid", true), lit("Paid", true)] },
+      },
+    ]);
+    assert.notEqual(lookUp(cache, TRAVEL, source), null);
+    assert.equal(
+      lookUp(cache, TRAVEL, { ...source, expected: [...source.expected].reverse() }),
+      null,
+    );
+  });
+
   it("misses when only the situation of the text changes", () => {
     assert.ok(SOURCE !== undefined);
     assert.equal(lookUp(remembered(), TRAVEL, { ...SOURCE, premise: "日帰りで" }), null);
