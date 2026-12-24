@@ -4,6 +4,7 @@ import { generateLean, MAX_LEAN_CASE_SPLITS, type LeanTheorem } from "../src/cor
 import { judgeLeanRun, parseAxioms, type LeanRun } from "../src/core/leanOutput.js";
 import { type Formalization } from "../src/core/schema.js";
 import { analyze } from "../src/core/solve.js";
+import { validateFormalization } from "../src/core/validate.js";
 import { findLean, runLean } from "../src/node/lean.js";
 import {
   createRandom,
@@ -50,8 +51,8 @@ describe("generateLean", () => {
     const formalization = loadExample("出張規程.tadashi.json");
     const document = generateLean(formalization, analyze(formalization));
     assert.deepEqual(document.theorems, [{ name: "conflict_1", kind: "conflict" }]);
-    assert.match(document.source, /\(someDayTrip : DayTrip witness\) : False := by/);
-    assert.doesNotMatch(document.source, /\(rule1 :/);
+    assert.match(document.source, /\(«someDayTrip» : «DayTrip» witness\) : False := by/);
+    assert.doesNotMatch(document.source, /\(«rule1» :/);
     assert.match(document.source, /#print axioms conflict_1/);
   });
 
@@ -296,5 +297,46 @@ describe("generated Lean passes the real checker", { skip: skipWithoutLean }, ()
         `seed ${seed}: ${JSON.stringify(formalization)}\n${document.source}\n${JSON.stringify(verdict)}`,
       );
     }
+  });
+});
+
+describe("Lean keywords used as names", { skip: skipWithoutLean }, () => {
+  const [first, second, third, fourth] = ["axiom", "lemma", "universe", "abbrev"];
+  const RULE_NAMES = ["inductive", "mutual"];
+  const ASSUMPTION_NAMES = ["opaque", "macro"];
+
+  const keywordNames = (assumptions: ReturnType<typeof lit>[][]): Formalization => {
+    const formalization = formalizationOf(
+      [first, second, third, fourth],
+      [
+        rule(RULE_NAMES[0], [lit(first)], "all", [lit(second)]),
+        rule(RULE_NAMES[1], [lit(second)], "any", [lit(third, true), lit(fourth)]),
+      ],
+      assumptions,
+    );
+    return {
+      ...formalization,
+      assumptions: formalization.assumptions.map((assumption, index) => ({
+        ...assumption,
+        id: ASSUMPTION_NAMES[index] ?? assumption.id,
+      })),
+    };
+  };
+
+  const assertChecks = async (formalization: Formalization, kind: LeanTheorem["kind"]) => {
+    assert.deepEqual(validateFormalization(formalization), []);
+    const document = generateLean(formalization, analyze(formalization));
+    assert.ok(document.theorems.length > 0 && document.theorems.every((t) => t.kind === kind));
+    const run = await runLean(leanPath ?? "lean", document.source, undefined);
+    const verdict = judgeLeanRun(run, document.theorems);
+    assert.equal(verdict.ok, true, `${document.source}\n${JSON.stringify(verdict)}`);
+  };
+
+  it("still checks a conflict", async () => {
+    await assertChecks(keywordNames([[lit(first), lit(third), lit(fourth, true)]]), "conflict");
+  });
+
+  it("still checks a model", async () => {
+    await assertChecks(keywordNames([[lit(first)], [lit(first, true)]]), "model");
   });
 });

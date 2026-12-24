@@ -15,7 +15,9 @@ export type LeanDocument = { source: string; theorems: LeanTheorem[]; skipped: L
 
 type Naming = (predicateId: string) => string;
 
-const plainName: Naming = (predicateId) => predicateId;
+// Every name from the reading is quoted, so a predicate or a rule called axiom, lemma or any other
+// Lean keyword still reads as a name.
+const leanName: Naming = (id) => `«${id}»`;
 const modelName: Naming = (predicateId) => `model_${predicateId}`;
 
 const leanLiteral = (literal: Literal, term: string, nameOf: Naming): string =>
@@ -70,17 +72,19 @@ const conflictHeader = (
 ): string[] => [
   predicateIds.length === 0
     ? `theorem ${name} {Entity : Type}`
-    : `theorem ${name} {Entity : Type} (${predicateIds.join(" ")} : Entity → Prop)`,
-  ...rules.map((rule) => `    (${rule.id} : ∀ t : Entity, ${leanRuleBody(rule, "t", plainName)})`),
+    : `theorem ${name} {Entity : Type} (${predicateIds.map(leanName).join(" ")} : Entity → Prop)`,
+  ...rules.map(
+    (rule) => `    (${leanName(rule.id)} : ∀ t : Entity, ${leanRuleBody(rule, "t", leanName)})`,
+  ),
   assumption.literals.length === 0
     ? "    (witness : Entity) : False := by"
-    : `    (witness : Entity) (${assumption.id} : ${leanJoin(assumption.literals, "witness", plainName, "∧")}) : False := by`,
+    : `    (witness : Entity) (${leanName(assumption.id)} : ${leanJoin(assumption.literals, "witness", leanName, "∧")}) : False := by`,
 ];
 
 // The hypotheses named here end in ', which no identifier the schema accepts can, so they never
 // shadow a predicate or a rule.
 const caseSplit = (predicateIds: string[]): string => {
-  const splits = predicateIds.map((id, index) => `by_cases p${index}' : ${id} witness`);
+  const splits = predicateIds.map((id, index) => `by_cases p${index}' : ${leanName(id)} witness`);
   return `  ${[...splits, "simp_all"].join(" <;> ")}`;
 };
 
@@ -94,7 +98,7 @@ export const refutationTheorem = (
   return [
     `-- ${commentText(assumption.description)}`,
     ...conflictHeader(name, predicateIds, rules, assumption),
-    ...rules.map((rule) => `  have h_${rule.id}' := ${rule.id} witness`),
+    ...rules.map((rule) => `  have h_${rule.id}' := ${leanName(rule.id)} witness`),
     caseSplit(predicateIds),
     "",
   ];
