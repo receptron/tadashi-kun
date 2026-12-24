@@ -89,15 +89,29 @@ const placeOf = (reading: Reading, line: number): Span => {
     : spanOfHead(reading, head);
 };
 
-const before = (reading: Reading, line: number): Span[] => {
-  const place = placeOf(reading, line);
-  if (place.from < line) return [{ from: place.from, to: line - 1 }];
+// Whichever doubtful heads are real, a line's article starts no earlier than the plain head before
+// it and ends before the plain head after it, so that span holds every article it may sit in.
+const widestPlace = (reading: Reading, line: number): Span => {
+  const section = sectionSpan(reading, line);
+  const plain = reading.heads.filter(
+    (head) => head.plain && head.section === reading.sectionOf[line],
+  );
+  const start = plain.filter((head) => head.line <= line).at(-1)?.line ?? section.from;
+  const next = plain.find((head) => head.line > line)?.line;
+  return { from: start, to: next === undefined ? section.to : next - 1 };
+};
+
+type PlaceOf = (reading: Reading, line: number) => Span;
+
+const before = (reading: Reading, line: number, place: PlaceOf = placeOf): Span[] => {
+  const { from } = place(reading, line);
+  if (from < line) return [{ from, to: line - 1 }];
   return line > 0 ? [{ from: line - 1, to: line - 1 }] : [];
 };
 
-const after = (reading: Reading, line: number): Span[] => {
-  const place = placeOf(reading, line);
-  return place.to > line ? [{ from: line + 1, to: place.to }] : [];
+const after = (reading: Reading, line: number, place: PlaceOf = placeOf): Span[] => {
+  const { to } = place(reading, line);
+  return to > line ? [{ from: line + 1, to }] : [];
 };
 
 // Other heads of the line's own section, counted in the order they are written.
@@ -147,28 +161,42 @@ const previousHeads = (reading: Reading, line: number, written: string): Span[] 
 };
 
 // 同条・同項 point at what the sentence named before them; with nothing named, at anything.
-const sameSpans = (reading: Reading, line: number, text: string): Span[] => {
+const sameSpans = (reading: Reading, line: number, text: string, place: PlaceOf): Span[] => {
   const marked = withoutArticleMentions(text);
   const at = SAME_PART.exec(marked)?.index ?? 0;
-  return marked.slice(0, at).includes("\u0000") ? before(reading, line) : whole(reading);
+  return marked.slice(0, at).includes("\u0000") ? before(reading, line, place) : whole(reading);
 };
 
 const slot = (said: boolean, spans: () => Span[]): Span[][] => (said ? [spans()] : []);
 
+// Where a section holds a doubtful head, which article a line sits in is not known: words inside
+// the article read the widest article it may sit in, and words naming other articles any line.
 const relativeSlots = (reading: Reading, line: number, text: string): Span[][] => {
   const previousLine = line > 0 ? [{ from: line - 1, to: line - 1 }] : [];
   const articles = PREVIOUS_ARTICLES.exec(text)?.[1];
+  const known = !reading.doubtfulSections.has(reading.sectionOf[line] ?? 0);
+  const place = known ? placeOf : widestPlace;
+  const other = (spans: () => Span[]) => (known ? spans : () => whole(reading));
   return [
     ...slot(PREVIOUS_LINE.test(text), () => previousLine),
-    ...slot(PREVIOUS_PART.test(text), () => before(reading, line)),
-    ...slot(SAME_PART.test(text), () => sameSpans(reading, line, text)),
-    ...slot(EARLIER_IN_ARTICLE.test(text), () => before(reading, line)),
-    ...slot(PREVIOUS_ARTICLE.test(text), () => beside(reading, line, -1)),
-    ...slot(articles !== undefined, () => previousHeads(reading, line, articles ?? "")),
-    ...slot(NEXT_PART.test(text), () => after(reading, line)),
-    ...slot(REST_OF_ARTICLE.test(text), () => after(reading, line)),
-    ...slot(NEXT_ARTICLE.test(text), () => beside(reading, line, 1)),
-    ...slot(OWN_ARTICLE.test(withoutArticleMentions(text)), () => [placeOf(reading, line)]),
+    ...slot(PREVIOUS_PART.test(text), () => before(reading, line, place)),
+    ...slot(SAME_PART.test(text), () => sameSpans(reading, line, text, place)),
+    ...slot(EARLIER_IN_ARTICLE.test(text), () => before(reading, line, place)),
+    ...slot(
+      PREVIOUS_ARTICLE.test(text),
+      other(() => beside(reading, line, -1)),
+    ),
+    ...slot(
+      articles !== undefined,
+      other(() => previousHeads(reading, line, articles ?? "")),
+    ),
+    ...slot(NEXT_PART.test(text), () => after(reading, line, place)),
+    ...slot(REST_OF_ARTICLE.test(text), () => after(reading, line, place)),
+    ...slot(
+      NEXT_ARTICLE.test(text),
+      other(() => beside(reading, line, 1)),
+    ),
+    ...slot(OWN_ARTICLE.test(withoutArticleMentions(text)), () => [place(reading, line)]),
   ];
 };
 
@@ -215,19 +243,11 @@ const asMention = (reading: Reading, article: Article, line: number): Span[][] =
   return mentionSlots(reading, words);
 };
 
-// Where a section holds a doubtful head, which article a line sits in is not known, so words that
-// count from the line's own place may name any line.
-const relativeOrAll = (reading: Reading, line: number, text: string): Span[][] => {
-  const slots = relativeSlots(reading, line, text);
-  const known = !reading.doubtfulSections.has(reading.sectionOf[line] ?? 0);
-  return known ? slots : slots.map(() => whole(reading));
-};
-
 const readSlots = (reading: Reading, articles: readonly Article[], cut: Set<number>) =>
   articles.map((article, line) => {
     const text = ownWords(reading, article, line);
     return [
-      ...relativeOrAll(reading, line, text),
+      ...relativeSlots(reading, line, text),
       ...mentionSlots(reading, text),
       ...asMention(reading, article, line),
       ...slot(isLeftover(text), () => whole(reading)),

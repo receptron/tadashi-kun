@@ -64,6 +64,15 @@ describe("a head that may be a wrapped line", () => {
     );
   });
 
+  it("reads 前項 and 第N項 beside a doubtful head as reaching back to the plain head before it", () => {
+    const text = "第1条 申請は\n第2条 届け出る。\n２ 前項の者は届け出る。\n第3条 精算する。";
+    assert.deepEqual(headsOf(text), ["第1条", "第2条?", "第3条"]);
+    assert.deepEqual(dependenciesOf(text)[2], [span(0, 1)]);
+    const own =
+      "第1条 申請は\n第2条 第2項に違反した者は退会とする。\n２ 届け出る。\n第3条 精算する。";
+    assert.deepEqual(dependenciesOf(own)[1], [span(0, 2), span(1, 2)]);
+  });
+
   it("lets 前条・次項 in a section with a doubtful head name any line", () => {
     const text = "第1条 災害時には、\n第2条の規定による。\n第3条 前条に従う。";
     assert.deepEqual(dependenciesOf(text)[2], [span(0, 2)]);
