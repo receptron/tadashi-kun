@@ -22,13 +22,25 @@ const canonicalArticle = (number: string, branch: string | undefined): string =>
     ? `第${articleNumber(number)}条`
     : `第${articleNumber(number)}条の${articleNumber(branch)}`;
 
+// A branch whose digits change script before a paragraph (「第1条の２二項」) may be the branch and
+// then the paragraph (第1条の2 第2項), which the reading above takes as article 1's paragraph.
+const SPLIT_BRANCH = new RegExp(
+  `第${SPACE}(${NUMERAL})${SPACE}条${SPACE}の${SPACE}([0-9０-９]+(?=[〇一二三四五六七八九十百千])|[〇一二三四五六七八九十百千]+(?=[0-9０-９]))${DIGIT}*${SPACE}[項号]`,
+  "g",
+);
+
 // Each mention as the labels it may name: 「第2条の3」 is article 2-3, or article 2 and then words
 // (「第2条の3日以内」), so both are given.
-export const articleMentions = (text: string): string[][] =>
-  [...text.matchAll(ARTICLE_MENTION)].map((found) => {
+export const articleMentions = (text: string): string[][] => [
+  ...[...text.matchAll(ARTICLE_MENTION)].map((found) => {
     const base = canonicalArticle(found[1] ?? "", undefined);
     return found[2] === undefined ? [base] : [canonicalArticle(found[1] ?? "", found[2]), base];
-  });
+  }),
+  ...[...text.matchAll(SPLIT_BRANCH)].map((found) => [
+    canonicalArticle(found[1] ?? "", found[2]),
+    canonicalArticle(found[1] ?? "", undefined),
+  ]),
+];
 
 // What is left once readable mentions are taken out and still names a line: 前条・本項・同号, a number
 // without 第 (「5条」), a 第N not closed by 条 (「第2項」「第2、3条」), or a range whose inside is unnamed.

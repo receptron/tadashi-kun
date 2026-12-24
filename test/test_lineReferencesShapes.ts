@@ -4,8 +4,14 @@ import { splitArticles } from "../src/core/articles.js";
 import { articleStructure } from "../src/core/articleHeads.js";
 import { articleNumber } from "../src/core/articleNumber.js";
 import { lineDependencies } from "../src/core/lineDependencies.js";
-import { cutLines, hasLooseBreak } from "../src/core/lineBreaks.js";
+import { unprovenBreaks } from "../src/core/lineBreaks.js";
 import { withoutArticleMentions } from "../src/core/lineMentions.js";
+
+// The lines on either side of a break not proved to fall between sentences.
+const cutLines = (articles: ReturnType<typeof splitArticles>): Set<number> =>
+  new Set(unprovenBreaks(articles).flatMap((line) => [line, line + 1]));
+const hasLooseBreak = (articles: ReturnType<typeof splitArticles>): boolean =>
+  unprovenBreaks(articles).length > 0;
 
 // Lines are written with / between them, so each case reads as one line of text.
 const articlesOf = (text: string) => splitArticles(text.split("/").join("\n"));

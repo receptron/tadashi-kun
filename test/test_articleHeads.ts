@@ -6,7 +6,7 @@ import { splitArticles } from "../src/core/articles.js";
 import { articleStructure } from "../src/core/articleHeads.js";
 import { carryOver, type Carried, type SavedWork } from "../src/core/carryOver.js";
 import { lineDependencies, type Span } from "../src/core/lineDependencies.js";
-import { cutLines } from "../src/core/lineBreaks.js";
+import { unprovenBreaks } from "../src/core/lineBreaks.js";
 import { lineMarks } from "../src/core/lineMarks.js";
 import { lit } from "./helpers.js";
 import { savedFor } from "./savedWork.js";
@@ -115,14 +115,15 @@ describe("reference words", () => {
 
   it("lets the lines a line break cuts a reference word across name any line", () => {
     const text = "第1条 申請する。\n第2条 これは前\n条に従う。";
-    assert.deepEqual([...cutLines(splitArticles(text))], [1, 2]);
-    assert.ok(dependenciesOf(text)[2]?.some((each) => each.from === 0 && each.to === 2));
+    assert.deepEqual(unprovenBreaks(splitArticles(text)), [1]);
+    [1, 2].forEach((at) => assert.deepEqual(dependenciesOf(text)[at], [span(0, 2)]));
   });
 });
 
 const CORPUS = ["examples", path.join("eval", "cases")].flatMap((dir) =>
   readdirSync(dir)
-    .filter((file) => file.endsWith(".txt"))
+    // An examples file (出張規程.例.txt) lists cases, not a regulation.
+    .filter((file) => file.endsWith(".txt") && !file.endsWith(".例.txt"))
     .map((file) => path.join(dir, file)),
 );
 
@@ -135,7 +136,7 @@ describe("the bundled documents", () => {
         [],
         file,
       );
-      assert.equal(cutLines(articles).size, 0, file);
+      assert.deepEqual(unprovenBreaks(articles), [], file);
       const all = (each: Span): boolean => each.from === 0 && each.to === articles.length - 1;
       assert.ok(!lineDependencies(articles).some((spans) => spans.some(all)), file);
     });

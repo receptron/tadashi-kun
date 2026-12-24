@@ -192,7 +192,8 @@ describe("carryOver: other quotation marks and inline list marks", () => {
     ["“”", "｢｣"].forEach(([open, close]) => {
       const before = `第1条 申請欄に${open}承認済み。\n第2条${close}と記した者に支給する。\n第4条 署名する。\n第5条 届け出る。`;
       const after = before.replace("第2条", "第3条").replace("\n第4条 署名する。", "");
-      assert.deepEqual(redoOf(before, after), ["第1条", "第3条"], open);
+      // The number inside the open quotation may be a mention, as with 「」 above.
+      assert.equal(redoOf(before, after), null, open);
     });
   });
 
