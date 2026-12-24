@@ -30,11 +30,30 @@ const parsedAs = <Schema extends z.ZodType>(
     : { ok: false, error: z.prettifyError(parsed.error) };
 };
 
+const LINE_FENCE_OPEN = /^```(?:json)?$/;
+const LINE_FENCE_CLOSE = "```";
+
+const isJsonObject = (text: string): boolean => text.startsWith("{") && parseJson(text).ok;
+
+// An answer that is a JSON object as a whole, bare or in one fenced block, is read whole: backticks or
+// braces quoted inside its strings must not be mistaken for a fence or a smaller object.
+export const wholeJsonText = (text: string): string | null => {
+  const trimmed = text.trim();
+  if (isJsonObject(trimmed)) return trimmed;
+  const lines = trimmed.split("\n");
+  const fenced =
+    lines.length >= 2 &&
+    LINE_FENCE_OPEN.test(lines[0].trim()) &&
+    lines[lines.length - 1].trim() === LINE_FENCE_CLOSE;
+  const inner = fenced ? lines.slice(1, -1).join("\n").trim() : "";
+  return fenced && isJsonObject(inner) ? inner : null;
+};
+
 export const parseAnswerText = <Schema extends z.ZodType>(
   schema: Schema,
   text: string,
 ): ParseResult<z.infer<Schema>> => {
-  const jsonText = extractJsonText(text);
+  const jsonText = wholeJsonText(text) ?? extractJsonText(text);
   return jsonText === null ? { ok: false, error: NO_JSON } : parsedAs(schema, jsonText);
 };
 
