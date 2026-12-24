@@ -67,7 +67,9 @@ describe("carryOver: a line that no longer points where it did", () => {
   it("reads a kept line again when 前条 stops naming a line and 次条 starts naming it", () => {
     const before = `第2条 旅費を支給する。\n第3条 支給方法を定める。\n前条の場合は支給せず、次条の場合は支給する。\n第5条 精算する。${UNRELATED}`;
     const after = before.replace("第3条 支給方法", "第1条 支給方法");
-    assert.ok(redoLabels(carriedOrFail(savedFor(before), after)).includes("3行目"));
+    // 第1条 after 第2条 may be a mention, so reading everything again also reads the line again.
+    const result = carryOver(savedFor(before), splitArticles(after));
+    assert.ok(!result.ok || redoLabels(result.carried).includes("3行目"));
   });
 
   it("reads a kept line again when the article it named was removed", () => {

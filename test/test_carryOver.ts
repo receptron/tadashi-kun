@@ -163,7 +163,8 @@ describe("carryOver: lines that moved or repeat", () => {
 
 describe("carryOver: lines a rule may have come from", () => {
   it("redoes an unchanged line too when a rule could have come from it or a changed one", () => {
-    const text = "第1条 申請する。\n第1条 届け出る。\n第2条 精算する。";
+    // 附則 starts the numbering again, so the second 第1条 is an article, not a mention.
+    const text = "第1条 申請する。\n附則\n第1条 届け出る。\n第2条 精算する。";
     const work = saved(text, {
       answers: [],
       formalization: {
@@ -179,7 +180,8 @@ describe("carryOver: lines a rule may have come from", () => {
     const carried = carriedOrFail(work, text.replace("届け出る", "報告する"));
     assert.deepEqual(
       carried.redo.map((article) => article.text),
-      ["申請する。", "報告する。"],
+      // 附則 has no 。, so it is read with the line after it.
+      ["申請する。", "附則", "報告する。"],
     );
     assert.deepEqual(
       carried.formalization.rules.map((rule) => rule.id),

@@ -163,7 +163,77 @@ describe("words that name a place next to other words", () => {
 
   it("reads digits run together before a paragraph or item as a shorter branch too", () => {
     ["第1条の２二項", "第1条の二2項", "第1条の22項", "第1条の二二項", "第1条の22号"].forEach(
-      (mention) => assert.ok(names(`${PREFIX}${mention}を準用する。/第1条の2 丁。`, 3, 4), mention),
+      (mention) =>
+        assert.ok(names(`第1条 甲。/第1条の2 乙。/第2条 ${mention}を準用する。`, 2, 1), mention),
+    );
+    const text = "第1条 甲。/第1条の1 乙。/第1条の12 丙。/第2条 第1条の123項を準用する。";
+    assert.ok(names(text, 3, 1));
+    assert.ok(names(text, 3, 2));
+  });
+});
+
+describe("numbers that do not carry on the numbering", () => {
+  const P = "第1条 甲。/第2条 乙。/第3条 丙。/第4条 丁。/";
+
+  it("proves a break before a number only when it carries on the numbering", () => {
+    assert.deepEqual(unprovenBreaks(articlesOf("第1条 甲。/第3条 乙。/第2条 丙。")), [1]);
+    assert.deepEqual(unprovenBreaks(articlesOf("第2条 甲。/第1条の2 乙。")), [0]);
+    assert.deepEqual(unprovenBreaks(articlesOf("第1条 甲。/第1条の2 乙。/第2条 丙。")), []);
+    assert.deepEqual(unprovenBreaks(articlesOf("第1条 甲。/附則/第1条 乙。")), []);
+    assert.deepEqual(unprovenBreaks(articlesOf("第1条 次の者。/① 社員/１ 記載の者。")), [1]);
+    assert.deepEqual(unprovenBreaks(articlesOf("第1条 次の者。/① 社員/２ 記載の者。")), []);
+    assert.deepEqual(unprovenBreaks(articlesOf("第1条 甲。/２ 乙。/２ 丙。")), [1]);
+  });
+
+  it("does not prove a break after an article that holds only its title", () => {
+    assert.deepEqual(unprovenBreaks(articlesOf("第1条 （目的）/本規程は定める。/第2条 乙。")), [0]);
+    assert.deepEqual(unprovenBreaks(articlesOf("（目的）/第1条 本規程は定める。")), []);
+  });
+
+  it("does not prove a break after an item holding a reference before a numbered line", () => {
+    assert.deepEqual(unprovenBreaks(articlesOf("第1条 次の者。/① 第2条の社員/第2条 乙。")), [1]);
+    assert.deepEqual(unprovenBreaks(articlesOf("第1条 次の者。/① 社員/第2条 乙。")), []);
+    assert.deepEqual(unprovenBreaks(articlesOf("第1条 次の者。/① 第2条の社員/② 役員")), []);
+  });
+
+  it("names every line from a mention that looks like an article going back", () => {
+    [
+      `${P}第1条 （適用）/から本規程第3条まで。`,
+      `${P}第1条 （適用）/違反の場合。`,
+      `${P}第1条 該当者は除く。/２ 前項による。`,
+      `${P}第1条 （適用（特例））違反の者を除く。`,
+      `${P}第1条 ［支給］違反の者。`,
+      `${P}第1条 違/反の場合。`,
+      `${P}① 第1条括弧書から本内規/第3条 第2項まで。`,
+      `${P}① 第1条の者は、別添/１ 記載の者（第2条の者を除く。）に限り同条の給付を受ける。`,
+    ].forEach((text) => assert.ok(namesAll(text, 4), text));
+    assert.ok(namesAll("第1条違反の者は除く。/第1条 甲。", 0));
+  });
+
+  it("names every line from each line that writes the same number, however it is spelt", () => {
+    const text = "第1条 甲。/第2条 乙。/第3条 丙。/第二条 該当者は除く。";
+    [1, 3].forEach((line) => assert.ok(namesAll(text, line), String(line)));
+    assert.ok(!namesAll(text, 0));
+  });
+
+  it("names every line from an article that holds only its title and runs into the next line", () => {
+    const text = `${P}第5条 （適用）/から本規程第3条まで。`;
+    [4, 5].forEach((line) => assert.ok(namesAll(text, line), String(line)));
+  });
+
+  it("names every line from words cut after 当 or a check mark", () => {
+    [`${P}当/条による。`, `${P}当/項による。`, `${P}☑ 申請/済み。`].forEach((text) =>
+      [4, 5].forEach((line) => assert.ok(namesAll(text, line), `${text} ${line}`)),
+    );
+  });
+
+  it("keeps a list mark after many spaces from closing a bracket", () => {
+    [21, 22, 23].forEach((count) =>
+      ["1", "12"].forEach((mark) => {
+        const padding = " ".repeat(count);
+        const text = `第1条 甲。/第2条 乙。/第3条 丙。/第4条 第1条の者（次の事項${padding}${mark}）やむを得ない事由がある者。/２ 第2条の者。）は同条に従う。`;
+        assert.ok(names(text, 3, 0), `${count} ${mark}`);
+      }),
     );
   });
 });

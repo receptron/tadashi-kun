@@ -13,7 +13,7 @@ const ARTICLE_MENTION = new RegExp(
   `第${SPACE}(${NUMERAL})${SPACE}条(?:${SPACE}の${SPACE}(${NUMERAL})(?!${SPACE}[条項号]))?${PART}`,
   "g",
 );
-const LINE_MENTION = new RegExp(`(${NUMERAL})${SPACE}行目`, "g");
+const LINE_MENTION = new RegExp(`(?<!${DIGIT})(${NUMERAL})${SPACE}行目`, "g");
 const ARTICLE_LABEL = new RegExp(`^第(${NUMERAL})条(?:の(${NUMERAL}))?$`);
 const LINE_IN_LABEL = /([0-9]+)行目）?$/;
 
@@ -30,13 +30,17 @@ const RUN_TOGETHER_BRANCH = new RegExp(
   "g",
 );
 
+// A branch number has a few digits at most, so only that many are tried, however long the run.
+const LONGEST_BRANCH_DIGITS = 3;
+
 const shorterBranches = (found: RegExpMatchArray): string[][] => {
-  const digits = Array.from(found[2] ?? "");
+  const digits = Array.from(found[2] ?? "").slice(0, LONGEST_BRANCH_DIGITS + 1);
+  const article = canonicalArticle(found[1] ?? "", undefined);
   return digits
     .slice(1)
     .map((_, end) => [
       canonicalArticle(found[1] ?? "", digits.slice(0, end + 1).join("")),
-      canonicalArticle(found[1] ?? "", undefined),
+      article,
     ]);
 };
 
@@ -56,11 +60,11 @@ export const articleMentions = (text: string): string[][] => [
 const NOT_A_UNIT = "(?![件例約目令])";
 // 前・次 always name a place (前条例外規定, 前二条例); only 本・同 and the like start words of their own.
 const RELATIVE = new RegExp(
-  `[前次]${SPACE}(?:各|${NUMERAL})?${SPACE}[条項号]|[同本当該各]${SPACE}[条項号]${NOT_A_UNIT}`,
+  `[前次]${SPACE}(?:(?:各|${NUMERAL})${SPACE})?[条項号]|[同本当該各]${SPACE}[条項号]${NOT_A_UNIT}`,
 );
 // A dangling 第N names a line only with a unit or in a list (「第2項」「第2、3条」), not 「第1営業日」.
 const BARE_NUMBER = new RegExp(
-  `${NUMERAL}${SPACE}[条項号]${NOT_A_UNIT}|第${SPACE}${NUMERAL}${SPACE}(?:[条項号]${NOT_A_UNIT}|[、，,・]|及び|又は|若しくは)`,
+  `(?<!${DIGIT})${NUMERAL}${SPACE}[条項号]${NOT_A_UNIT}|第${SPACE}${NUMERAL}${SPACE}(?:[条項号]${NOT_A_UNIT}|[、，,・]|及び|又は|若しくは)`,
 );
 const RANGE_AFTER_MENTION = new RegExp(`\u0000${SPACE}(?:から|乃至|ないし|[～〜―-])`);
 // 「第1号」 alone in a sentence that names an article is read as that article's, covered whole.
