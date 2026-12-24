@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { splitArticles } from "../src/core/articles.js";
-import { unformalizedArticles } from "../src/core/coverage.js";
+import {
+  describeUnformalized,
+  UNFORMALIZED_HEADING,
+  unformalizedArticles,
+} from "../src/core/coverage.js";
 import { formalizationOf, rule } from "./helpers.js";
 
 // Each rule names a label and copies that line's text, as the prompt asks.
@@ -184,5 +188,25 @@ describe("unformalizedArticles with identical lines", () => {
       ).map((article) => article.label);
     assert.deepEqual(leftFor("申請する。"), ["1.（2行目）"]);
     assert.deepEqual(leftFor("1. 申請する。"), ["1.（1行目）", "1.（2行目）"]);
+  });
+});
+
+describe("describeUnformalized", () => {
+  it("heads the lines no rule copied, in order, with their labels", () => {
+    const articles = splitArticles("出張規程\n第1条 申請する。\n第2条 承認する。");
+    const copied = { ...rule("r1", [], "all", []), article: "第1条", source: "申請する。" };
+    assert.deepEqual(describeUnformalized(articles, formalizationOf([], [copied])), [
+      "",
+      UNFORMALIZED_HEADING,
+      "  - 1行目 出張規程",
+      "  - 第2条 承認する。",
+    ]);
+  });
+
+  it("says nothing when every line was copied, or when no lines are given", () => {
+    const articles = splitArticles("第1条 申請する。");
+    const copied = { ...rule("r1", [], "all", []), article: "第1条", source: "申請する。" };
+    assert.deepEqual(describeUnformalized(articles, formalizationOf([], [copied])), []);
+    assert.deepEqual(describeUnformalized([], formalizationOf([], [])), []);
   });
 });

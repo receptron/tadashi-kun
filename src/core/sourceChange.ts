@@ -1,4 +1,4 @@
-import { splitArticleLines } from "./articles.js";
+import { splitArticleLines, splitArticles, type Article } from "./articles.js";
 
 export type SourceStatus = "unknown" | "unchanged" | "changed";
 
@@ -93,3 +93,13 @@ export const hasStaleAnswers = (
 ): boolean =>
   saved.answers.length > 0 &&
   compareSource(saved.sourceDigest, currentText, currentLayout) === "changed";
+
+// The lines a saved reading came from: only a text read now and unchanged since can say which.
+export const articlesReadFrom = (
+  savedDigest: string | undefined,
+  currentText: string | null,
+  currentLayout: string | null = null,
+): Article[] =>
+  currentText !== null && compareSource(savedDigest, currentText, currentLayout) === "unchanged"
+    ? splitArticles(currentText)
+    : [];

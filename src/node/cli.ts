@@ -16,6 +16,7 @@ import {
   type StepPlan,
 } from "../core/plan.js";
 import {
+  articlesReadFrom,
   compareSource,
   hasStaleAnswers,
   STALE_ANSWERS_MESSAGE,
@@ -375,7 +376,8 @@ const runRecheck = async (run: RecheckRun, deps: Deps, written: Written): Promis
   const rechecked = await recheckStep(text, run.state, run.carried, deps, run.source.layout);
   const kept = withSourceFile(run.paths, rechecked);
   // Checked before it is saved, so a stop, a broken reading or a failed Lean check keeps the old save.
-  const code = exitCodeFor(await verifyStep(kept, deps));
+  const articles = articlesReadFrom(kept.sourceDigest, text, run.source.layout);
+  const code = exitCodeFor(await verifyStep(kept, deps, articles));
   if (code === LEAN_FAILED) deps.io.print(LEAN_FAILED_KEEPS_SAVE);
   else if ((await readStateText(run.paths)) !== run.before)
     throw new Error(STATE_CHANGED_MEANWHILE);
@@ -400,7 +402,9 @@ const runSteps = async (
     ? withSourceFile(paths, await formalizeStep(text, asked, deps, source.layout))
     : asked;
   if (plan.formalize) await saveState(paths, formalized, written);
-  return plan.verify ? exitCodeFor(await verifyStep(formalized, deps)) : 0;
+  if (!plan.verify) return 0;
+  const articles = articlesReadFrom(formalized.sourceDigest, source.text, source.layout);
+  return exitCodeFor(await verifyStep(formalized, deps, articles));
 };
 
 const countingChoices = (io: Io): { io: Io; choicesMade: () => number } => {
