@@ -1,0 +1,142 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { parseExamples, type ExampleSource } from "../src/core/examples.js";
+import {
+  buildExamplesPrompt,
+  exampleReplySchema,
+  readExampleReply,
+  type ExampleReply,
+} from "../src/core/exampleTranslation.js";
+import { formalizationOf, lit, rule } from "./helpers.js";
+
+const TRAVEL = formalizationOf(
+  ["DayTrip", "Applied", "Paid"],
+  [rule("r1", [lit("DayTrip"), lit("Applied", true)], "all", [lit("Paid", true)])],
+);
+
+const sources = (text: string): ExampleSource[] => parseExamples(text).examples;
+
+const SOURCES = sources(
+  [
+    "# 出張",
+    "日帰りで、申請していない → 旅費は出ない",
+    "申請済み → 旅費が出る、日帰りではない",
+  ].join("\n"),
+);
+
+type Entry = ExampleReply["examples"][number];
+
+const entry = (id: string, premise: Entry["premise"], expected: Entry["premise"]): Entry => ({
+  id,
+  premise,
+  expected: expected.map((literal, index) => ({ index, literal })),
+  unsupported: [],
+});
+
+const GOOD: ExampleReply = {
+  examples: [
+    entry("e1", [lit("DayTrip"), lit("Applied", true)], [lit("Paid", true)]),
+    entry("e2", [lit("Applied")], [lit("Paid"), lit("DayTrip", true)]),
+  ],
+};
+
+describe("buildExamplesPrompt", () => {
+  it("sends the vocabulary and numbered results, and no rules", () => {
+    const prompt = buildExamplesPrompt(TRAVEL, SOURCES);
+    assert.match(prompt.user, /- DayTrip: DayTrip/);
+    assert.match(prompt.user, /### e2\n場面: 申請済み\n結果 0: 旅費が出る\n結果 1: 日帰りではない/);
+    assert.doesNotMatch(prompt.user, /r1/);
+    assert.match(prompt.system, /unsupported/);
+  });
+});
+
+const problemOf = (reply: ExampleReply, index = 0): string => {
+  const translation = readExampleReply(TRAVEL, SOURCES, reply)[index];
+  assert.ok(translation?.kind === "invalid", JSON.stringify(translation));
+  return translation.problem;
+};
+
+describe("readExampleReply", () => {
+  it("reads a reply that translates every example", () => {
+    assert.deepEqual(readExampleReply(TRAVEL, SOURCES, GOOD), [
+      {
+        line: 2,
+        kind: "translated",
+        formula: { premise: [lit("DayTrip"), lit("Applied", true)], expected: [lit("Paid", true)] },
+      },
+      {
+        line: 3,
+        kind: "translated",
+        formula: { premise: [lit("Applied")], expected: [lit("Paid"), lit("DayTrip", true)] },
+      },
+    ]);
+  });
+
+  it("puts results back in the order they were written", () => {
+    const shuffled = entry("e2", [lit("Applied")], []);
+    shuffled.expected = [
+      { index: 1, literal: lit("DayTrip", true) },
+      { index: 0, literal: lit("Paid") },
+    ];
+    const [, second] = readExampleReply(TRAVEL, SOURCES, {
+      examples: [GOOD.examples[0], shuffled],
+    });
+    assert.deepEqual(second, {
+      line: 3,
+      kind: "translated",
+      formula: { premise: [lit("Applied")], expected: [lit("Paid"), lit("DayTrip", true)] },
+    });
+  });
+
+  it("never uses an example with words the vocabulary cannot say", () => {
+    const partial = { ...GOOD.examples[0], unsupported: ["部長の承認済み"] };
+    const [first] = readExampleReply(TRAVEL, SOURCES, { examples: [partial, GOOD.examples[1]] });
+    assert.deepEqual(first, { line: 2, kind: "unsupported", phrases: ["部長の承認済み"] });
+  });
+});
+
+describe("readExampleReply refuses", () => {
+  it("refuses a missing or repeated answer", () => {
+    assert.match(problemOf({ examples: [GOOD.examples[1]] }), /答えがありません/);
+    assert.match(problemOf({ examples: [...GOOD.examples, GOOD.examples[0]] }), /二つあります/);
+  });
+
+  it("refuses an empty situation", () => {
+    assert.match(
+      problemOf({ examples: [entry("e1", [], [lit("Paid", true)]), GOOD.examples[1]] }),
+      /場面/,
+    );
+  });
+
+  it("refuses results that are missing, repeated or extra", () => {
+    const withResults = (indexes: number[]): ExampleReply => ({
+      examples: [
+        GOOD.examples[0],
+        {
+          ...GOOD.examples[1],
+          expected: indexes.map((index) => ({ index, literal: lit("Paid") })),
+        },
+      ],
+    });
+    [[], [0], [0, 0], [1, 1], [0, 2], [0, 1, 2], [-1, 0]].forEach((indexes) =>
+      assert.match(problemOf(withResults(indexes), 1), /結果の数/, JSON.stringify(indexes)),
+    );
+  });
+
+  it("refuses a predicate outside the vocabulary", () => {
+    const outside = entry("e1", [lit("DayTrip"), lit("Approved")], [lit("Paid", true)]);
+    assert.match(problemOf({ examples: [outside, GOOD.examples[1]] }), /Approved/);
+  });
+
+  it("refuses results that contradict each other, but not a contradictory situation", () => {
+    const both = entry("e2", [lit("Applied")], [lit("Paid"), lit("Paid", true)]);
+    assert.match(problemOf({ examples: [GOOD.examples[0], both] }, 1), /食い違/);
+    const impossible = entry("e1", [lit("DayTrip"), lit("DayTrip", true)], [lit("Paid", true)]);
+    const [first] = readExampleReply(TRAVEL, SOURCES, { examples: [impossible, GOOD.examples[1]] });
+    assert.equal(first?.kind, "translated");
+  });
+
+  it("accepts the reply schema's own shape", () => {
+    assert.deepEqual(exampleReplySchema.parse(GOOD), GOOD);
+  });
+});
