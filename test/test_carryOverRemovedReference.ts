@@ -231,3 +231,32 @@ describe("carryOver: wrapped headings and supplementary numbering", () => {
     assert.deepEqual(redoLabels(carriedOrFail(savedFor(SUPPLEMENT), after)), ["第5条"]);
   });
 });
+
+const PARTICLE_HEAD = `${"第1条 出張には承認を要する。\n第2条 できる限り事前に申請する。\n第3条 第2条の規定にかかわらず、緊急時は事後申請を認める。\n第4条 精算する。"}${UNRELATED}`;
+
+const NO_COMMA = WRAPPED_BRANCH.replace("第3条 災害時には、", "第3条 災害時には");
+
+const SUPPLEMENT_BRANCH =
+  "第1条 出張には旅費を支給する。\n国内出張には日当を支給する。\n第2条 前条の日当は、私用の場合には支給しない。\n第3条 精算する。\n第4条 報告する。\n第5条 保存する。\n附則\n第1条 この規程は公布の日から施行する。\n第1条の2 経過措置を定める。";
+
+describe("carryOver: headings that only look wrapped, and numbering that starts again", () => {
+  it("keeps 第2条 a heading after a finished sentence, so 第3条 is read again when it changed", () => {
+    const after = PARTICLE_HEAD.replace("事前に申請する", "前日までに申請する");
+    assert.ok(redoLabels(carriedOrFail(savedFor(PARTICLE_HEAD), after)).includes("第3条"));
+  });
+
+  it("reads 第3条 again when the deadline in 第1条 changed, with no comma before the wrap", () => {
+    const after = NO_COMMA.replace("3日以内に行う", "5日以内に行う");
+    assert.ok(redoLabels(carriedOrFail(savedFor(NO_COMMA), after)).includes("第1条の3"));
+  });
+
+  it("reads 第2条 again when the real branch body changed, with no comma before the wrap", () => {
+    const after = NO_COMMA.replace("宿泊費を支給する", "日当を支給する");
+    assert.ok(redoLabels(carriedOrFail(savedFor(NO_COMMA), after)).includes("第2条"));
+  });
+
+  it("reads 第2条 again when the body of the 本則 第1条 changed, though 附則 has a 第1条の2", () => {
+    const after = SUPPLEMENT_BRANCH.replace("国内出張には日当", "国内出張には宿泊費");
+    assert.ok(redoLabels(carriedOrFail(savedFor(SUPPLEMENT_BRANCH), after)).includes("第2条"));
+  });
+});

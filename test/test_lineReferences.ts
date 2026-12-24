@@ -17,8 +17,10 @@ describe("lineReferences with branch articles", () => {
     assert.deepEqual(references[2], [[line(1)]]);
   });
 
-  it("takes 前条 of 第2条 to be the last branch of 第1条", () => {
-    assert.deepEqual(referencesOf(`${BRANCHED}\n第1条の3 宿泊の例外を定める。`)[2], [[line(4)]]);
+  it("takes 前条 of 第2条 to be the last branch of 第1条, and the article written before it", () => {
+    assert.deepEqual(referencesOf(`${BRANCHED}\n第1条の3 宿泊の例外を定める。`)[2], [
+      [line(4), line(1)],
+    ]);
   });
 
   it("takes 次条 of 第1条 to be 第1条の2, and of the last branch to be the next article", () => {
@@ -102,17 +104,31 @@ describe("lineReferences with gaps, unusual headings and wrapped lines", () => {
     assert.deepEqual(referencesOf(text)[1], [[line(0)]]);
   });
 
-  it("reads a wrapped 「第1条の3日以内」 as naming 第1条, inside the article before it", () => {
+  it("lets a heading after an open sentence also name its number (「第1条の3日以内」)", () => {
     const text =
-      "第1条 申請は3日以内に行う。\n第2条 災害時には、\n第1条の3日以内の期限を適用しない。\n第3条 前条に従う。";
+      "第1条 申請は3日以内に行う。\n第2条 災害時には\n第1条の3日以内の期限を適用しない。\n第3条 前条に従う。";
     const references = referencesOf(text);
-    assert.deepEqual(references[2], [[line(0)]]);
-    assert.deepEqual(references[3], [[{ from: 1, to: 2 }]]);
+    assert.deepEqual(references[2], [[line(0), line(2)]]);
+    assert.deepEqual(references[3], [[line(1), line(2)]]);
   });
 
-  it("reads a wrapped 「第一条の規定」 as naming 第1条 and its body", () => {
+  it("lets a wrapped 「第一条の規定」 name every 第1条, the body included", () => {
     const text =
       "第1条 旅費を支給する。\n国内出張には日当を支給する。\n第2条 私用を兼ねる出張には、\n第一条の規定を適用しない。\n第3条 精算する。";
-    assert.deepEqual(referencesOf(text)[3], [[{ from: 0, to: 1 }]]);
+    assert.deepEqual(referencesOf(text)[3], [[{ from: 0, to: 1 }, line(3)]]);
+  });
+
+  it("does not take a heading after a finished sentence as a wrapped line (「できる限り」)", () => {
+    const text =
+      "第1条 承認を要する。\n第2条 できる限り事前に申請する。\n第3条 第2条の規定にかかわらず、事後申請を認める。";
+    const references = referencesOf(text);
+    assert.deepEqual(references[1], []);
+    assert.deepEqual(references[2], [[line(1)]]);
+  });
+
+  it("takes 前条 under 附則 numbering to be both the 第1条 by number and the article written before", () => {
+    const text =
+      "第1条 旅費を支給する。\n国内出張には日当を支給する。\n第2条 前条の日当は、私用には支給しない。\n第3条 報告する。\n附則\n第1条 施行する。\n第1条の2 経過措置を定める。";
+    assert.deepEqual(referencesOf(text)[2], [[line(6), { from: 0, to: 1 }]]);
   });
 });

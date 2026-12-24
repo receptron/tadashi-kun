@@ -8,7 +8,6 @@ import {
 } from "./lineMentions.js";
 import { renderedLine, splitArticles, type Article } from "./articles.js";
 import type { Span } from "./lineDependencies.js";
-import { startsMidSentence } from "./wrappedLine.js";
 import { lineDigest, lineMarks } from "./lineMarks.js";
 import type { Formalization, Rule } from "./schema.js";
 import type { Answer, LineMark } from "./state.js";
@@ -291,12 +290,18 @@ const keptInPlace = (pairing: Pairing, oldIndex: number, sameLabel: (label: stri
   return isKept(pairing, oldIndex) && label !== undefined && sameLabel(label);
 };
 
+// A wrapped line can begin with 第N条 (「…手続は、」「第1条に準ずる。」): the sentence before it is still
+// open and the text after the number goes on with a particle. Such a 第N条 is no clear end of an article.
+// The particle may come after a paragraph or item number (「第1条第2項に準ずる。」); a line ending in 、
+// before it is wrapped whatever follows.
+const GOES_ON =
+  /^(?:[\s\u3000]*の?[\s\u3000]*第?[\s\u3000]*[0-9０-９一二三四五六七八九十]+[\s\u3000]*[項号])*[\s\u3000]*[にのをでとがはもへ、。]/;
+const OPEN_CLAUSE = /[、，,][\s\u3000]*$/;
+
 const wrappedInto = (pairing: Pairing, last: number, next: number): boolean =>
   pairing.lines.old[last]?.continues === true &&
-  startsMidSentence(
-    pairing.lines.articles[next - 1]?.text ?? "",
-    pairing.lines.articles[next]?.text ?? "",
-  );
+  (OPEN_CLAUSE.test(pairing.lines.articles[next - 1]?.text ?? "") ||
+    GOES_ON.test(pairing.lines.articles[next]?.text ?? ""));
 
 // The heading keeps its number, every line is kept in the same order, and nothing joins the article.
 const spanStays = (pairing: Pairing, span: readonly number[], article: string): boolean => {
