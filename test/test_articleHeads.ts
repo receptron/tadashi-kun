@@ -4,7 +4,11 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { splitArticles } from "../src/core/articles.js";
 import { articleStructure } from "../src/core/articleHeads.js";
+import { carryOver, type Carried, type SavedWork } from "../src/core/carryOver.js";
 import { cutLines, lineDependencies, type Span } from "../src/core/lineDependencies.js";
+import { lineMarks } from "../src/core/lineMarks.js";
+import { lit } from "./helpers.js";
+import { savedFor } from "./savedWork.js";
 
 const dependenciesOf = (text: string): Span[][] => lineDependencies(splitArticles(text));
 const line = (index: number): Span => ({ from: index, to: index });
@@ -124,5 +128,52 @@ describe("the bundled documents", () => {
       const all = (each: Span): boolean => each.from === 0 && each.to === articles.length - 1;
       assert.ok(!lineDependencies(articles).some((spans) => spans.some(all)), file);
     });
+  });
+});
+
+const carriedOrFail = (work: SavedWork, text: string): Carried => {
+  const result = carryOver(work, splitArticles(text));
+  if (!result.ok) return assert.fail(result.reason);
+  return result.carried;
+};
+
+// What a recheck saves: the kept work, a fresh rule for each line read again, and today's lines.
+const savedAfter = (carried: Carried, text: string): SavedWork => {
+  const fresh = carried.redo.map((article, index) => ({
+    id: `again${index + 1}`,
+    article: article.label,
+    source: `${article.label} ${article.text}`,
+    when: [],
+    then: { kind: "all" as const, literals: [lit(`R${index + 1}`)] },
+  }));
+  const predicates = fresh.map((__, index) => ({ id: `R${index + 1}`, label: `再${index + 1}` }));
+  const { formalization } = carried;
+  return {
+    lines: lineMarks(splitArticles(text)),
+    answers: carried.answers,
+    formalization: {
+      ...formalization,
+      predicates: [...formalization.predicates, ...predicates],
+      rules: [...formalization.rules, ...fresh],
+    },
+  };
+};
+
+describe("two changes in a row, the second starting from what the first saved", () => {
+  it("reads both articles 前条 may have named again when the words go", () => {
+    const before =
+      "第1条 申請する。\n第1条の2 届け出る。\n第2条 前条の規定にかかわらず、私用には支給しない。\n第3条 精算する。\n第4条 報告する。\n第5条 保存する。";
+    const first = before.replace("精算する", "清算する");
+    const carried = carriedOrFail(savedFor(before), first);
+    assert.deepEqual(
+      carried.redo.map((article) => article.label),
+      ["第3条"],
+    );
+    const second = first.replace("前条の規定にかかわらず、", "");
+    const again = carriedOrFail(savedAfter(carried, first), second);
+    assert.deepEqual(
+      again.redo.map((article) => article.label),
+      ["第1条", "第1条の2", "第2条"],
+    );
   });
 });
