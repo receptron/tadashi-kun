@@ -12,6 +12,7 @@ const ARTICLE_MENTION = new RegExp(
   `第${SPACE}(${NUMERAL})${SPACE}条(?:${SPACE}の${SPACE}(${NUMERAL})(?!${SPACE}[条項号]))?${PART}`,
   "g",
 );
+export const ARTICLE_MENTION_SOURCE = ARTICLE_MENTION.source;
 const LINE_MENTION = new RegExp(`(${NUMERAL})${SPACE}行目`, "g");
 const ARTICLE_LABEL = new RegExp(`^第(${NUMERAL})条(?:の(${NUMERAL}))?$`);
 const LINE_IN_LABEL = /([0-9]+)行目）?$/;
@@ -38,7 +39,7 @@ const RELATIVE = new RegExp(`[前次同本当該各]${SPACE}[条項号]${NOT_A_U
 const BARE_NUMBER = new RegExp(
   `${NUMERAL}${SPACE}[条項号]${NOT_A_UNIT}|第${SPACE}${NUMERAL}${SPACE}(?:[条項号]${NOT_A_UNIT}|[、，,・]|及び|又は|若しくは)`,
 );
-const RANGE_AFTER_MENTION = new RegExp(`\u0000${SPACE}(?:から|乃至|ないし|[～〜―-])`);
+export const RANGE_AFTER_MENTION = new RegExp(`\u0000${SPACE}(?:から|乃至|ないし|[～〜―-])`);
 // 「第1号」 alone in a sentence that names an article is read as that article's, covered whole.
 const PART_ALONE = new RegExp(`第${SPACE}${NUMERAL}${SPACE}[項号]`, "g");
 const SENTENCES = /(?<=。)/;

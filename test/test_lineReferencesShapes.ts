@@ -1,0 +1,128 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { splitArticles } from "../src/core/articles.js";
+import { articleStructure } from "../src/core/articleHeads.js";
+import { articleNumber } from "../src/core/articleNumber.js";
+import { cutLines, lineDependencies } from "../src/core/lineDependencies.js";
+
+// Lines are written with / between them, so each case reads as one line of text.
+const articlesOf = (text: string) => splitArticles(text.split("/").join("\n"));
+
+const missedBy = (text: string, line: number, targets: number[]): number[] => {
+  const spans = lineDependencies(articlesOf(text))[line] ?? [];
+  return targets.filter(
+    (target) => !spans.some((span) => span.from <= target && target <= span.to),
+  );
+};
+
+const assertNames = (text: string, line: number, targets: number[]): void =>
+  assert.deepEqual(missedBy(text, line, targets), [], text);
+
+const headsOf = (text: string): string[] =>
+  articleStructure(articlesOf(text)).heads.map((head) => `${head.label}${head.plain ? "" : "?"}`);
+
+describe("lines that look like heads but cite one", () => {
+  it("reads an item that opens with 第N条 as a citation, inside the article above it", () => {
+    const text =
+      "第1条 甲。/第2条 手続。/第3条 記録。/第4条 次の各号に掲げる条を準用する。/① 第1条。/② 第2条。";
+    assert.deepEqual(headsOf(text), ["第1条", "第2条", "第3条", "第4条"]);
+    assertNames(text, 4, [0]);
+    assertNames(text, 3, [4, 5]);
+  });
+
+  it("doubts 第1条の一部 and 第1条（支給）とする as heads, and names 第1条 from them", () => {
+    assertNames("第1条 申請。/２ 甲。/第2条 本規程/第1条の一部を改正する。", 3, [0, 1]);
+    assertNames("第1条 申請。/第2条 参照先は本規程/第1条（支給）とする。", 2, [0]);
+  });
+
+  it("names every article with the number of a doubtful head, whatever branch the reader split off", () => {
+    const text =
+      "第1条 申請。/第1条の2 支給。/２ 甲。/第2条 根拠は、/第1条の2 3日以内の届出とする。/第3条 終了。";
+    assertNames(text, 4, [0, 1, 2]);
+  });
+
+  it("keeps a head plain when its words start with 各自, but not with a cited 各号 or 以下", () => {
+    assert.deepEqual(headsOf("第1条 甲。/第2条 各自申請する。/第3条 以下同じ。"), [
+      "第1条",
+      "第2条",
+      "第3条?",
+    ]);
+    assert.deepEqual(headsOf("第1条 甲。/第2条 各号の者とする。"), ["第1条", "第2条?"]);
+  });
+});
+
+describe("reference words read in full", () => {
+  it("lets the farthest of several 前N条 and 前各条 count", () => {
+    assertNames(
+      "第1条 甲。/第2条 支給。/第3条 記録。/第4条 前二条を適用し、前各条を準用する。",
+      3,
+      [0, 1, 2],
+    );
+    assertNames(
+      "第1条 甲。/第2条 支給。/第3条 記録。/第4条 前各条を適用し、前三条を準用する。",
+      3,
+      [0, 1, 2],
+    );
+  });
+
+  it("lets a range name the lines between its ends", () => {
+    assertNames(
+      "第1条 支給。/第2条 甲。/第3条 記録。/第4条 第1条から第3条までを準用する。",
+      3,
+      [1],
+    );
+    assertNames("第1条 支給。/第2条 甲。/第3条 記録。/第4条 前条から第1条までを除く。", 3, [1]);
+  });
+
+  it("lets ただし after a list name the whole list", () => {
+    assertNames(
+      "第1条 次の者とする。/① 甲。/② 職員。/ただし、休職者は除く。/第2条 その他。",
+      3,
+      [0, 1, 2],
+    );
+  });
+
+  it("lets 同条 in a sentence begun on an earlier line name any line", () => {
+    const text =
+      "第1条 甲。/第2条 手続。/第3条 記録。/第4条 本規程第1条に規定する者/（第2条に該当する者を除く。）は、同条の手続による。";
+    assertNames(text, 4, [0]);
+  });
+
+  it("reads 一〇 written digit by digit as 10", () => {
+    assert.equal(articleNumber("一〇"), 10);
+    assert.equal(articleNumber("二〇五"), 205);
+    assert.equal(articleNumber("十一"), 11);
+    assertNames("第10条 甲。/第11条 第一〇条による。", 1, [0]);
+  });
+});
+
+describe("words a line break cuts", () => {
+  const cutsOf = (text: string): number[] => [...cutLines(articlesOf(text))];
+
+  it("sees a break inside any word the reading looks for", () => {
+    [
+      ["第1条 次の各/号の者に支給する。/① 甲。", [0, 1]],
+      ["第1条 支給。/第1条の2 甲。/第2条 規程第1条/の2に従う。", [2, 3]],
+      ["第1条 支給。/第1条の2 甲。/第2条 規程第1条の/2に従う。", [2, 3]],
+      ["第1条 甲。/第2条 本規程1/条による。", [1, 2]],
+      ["第1条 甲。/乙とする。な/お丙とする。", [1, 2]],
+      ["第1条 次のいず/れかに当たる者。", [0, 1]],
+      ["第1条 甲。/第2条 前/二/条による。", [1, 2, 3]],
+    ].forEach(([text, lines]) => assert.deepEqual(cutsOf(String(text)), lines, String(text)));
+  });
+
+  it("lets both pieces of a cut word name any line", () => {
+    const text = "第1条 甲。/第2条 これは前/条に従う。/第3条 終了。";
+    const all = (line: number) =>
+      lineDependencies(articlesOf(text))[line]?.some((span) => span.from === 0 && span.to === 3);
+    assert.deepEqual([all(1), all(2)], [true, true]);
+  });
+
+  it("sees no cut where each line holds its words whole", () => {
+    [
+      "第1条 甲。/第2条 前条による。",
+      "第1条 次の者。/① 社員/② 契約社員/第2条 本条例による。",
+      "第1条 10/条件を満たす。",
+    ].forEach((text) => assert.deepEqual(cutsOf(text), [], text));
+  });
+});

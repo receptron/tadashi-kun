@@ -19,6 +19,10 @@ const toHalfWidth = (text: string): string =>
 export const articleNumber = (written: string): number => {
   const digits = toHalfWidth(written);
   if (/^[0-9]+$/.test(digits)) return Number(digits);
+  // 一〇 is written digit by digit, as 10.
+  if (/^[〇一二三四五六七八九]{2,}$/u.test(digits)) {
+    return Number([...digits].map((char) => KANJI_DIGITS.indexOf(char)).join(""));
+  }
   const read = [...digits].reduce(addKanji, { total: 0, digit: 0 });
   return read.total + read.digit;
 };

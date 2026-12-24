@@ -9,7 +9,6 @@ export type Head = {
   number: number;
   branch: number | null;
   rest: string;
-  inLabel: boolean;
   // Plainly a head, not a wrapped line that starts with a mention.
   plain: boolean;
 };
@@ -28,17 +27,22 @@ const HEAD = new RegExp(`^第${SPACE}(${NUMBER})${SPACE}条(?:${SPACE}の${SPACE
 const SECTION_MARK = /^附[\s\u3000]*則(?:[（(][^）)]*[）)])?$/;
 const TITLE = /^(?:（[^（）]*）|\([^()]*\)|【[^【】]*】)$/;
 
-type Parsed = Omit<Head, "line" | "section" | "plain">;
+type Parsed = Omit<Head, "line" | "section" | "plain"> & { kanjiBranch: boolean };
 
+// Only a line the reader labelled 第N条 opens an article; an item (① 第1条。) cites one.
 const parseHead = (article: Article): Parsed | null => {
-  const inLabel = HEAD.exec(article.label);
-  const found = inLabel ?? HEAD.exec(article.text);
+  const found = HEAD.exec(article.label);
   if (found === null || found[1] === undefined) return null;
   const number = articleNumber(found[1]);
   const branch = found[2] === undefined ? null : articleNumber(found[2]);
   const label = branch === null ? `第${number}条` : `第${number}条の${branch}`;
-  const rest = inLabel === null ? article.text.slice(found[0].length) : article.text;
-  return { label, number, branch, rest: rest.trim(), inLabel: inLabel !== null };
+  return {
+    label,
+    number,
+    branch,
+    kanjiBranch: /^[〇一二三四五六七八九十百千]/u.test(found[2] ?? ""),
+    rest: article.text.trim(),
+  };
 };
 
 export const isSectionMark = (article: Article): boolean =>
@@ -49,17 +53,25 @@ export const isSectionMark = (article: Article): boolean =>
 // the line before it is checked too, so a wrapped line has to get past both.
 const PARTICLE = /^[のにをはがでとへやもかまよ]/u;
 const AFTER_A_MENTION = new RegExp(
-  `^(?:第${SPACE}${NUMBER}${SPACE}[項号]|[中及又並若各等以乃])`,
+  `^(?:第${SPACE}${NUMBER}${SPACE}[項号]|中|及び|又は|並びに|若しくは|各${SPACE}[項号]|等|以[下上外内前後]|乃至|ないし)`,
   "u",
 );
+const TITLE_FIRST = /^(?:（[^（）]*）|\([^()]*\)|【[^【】]*】)/u;
+const HAN = /^\p{Script=Han}/u;
 const COUNTER = /^[日月年時分週人件回円箇ヶケかカ倍割名号項条]/u;
 const OPENING = /^[（(【「『]/u;
 
 const startsPlainly = (head: Parsed): boolean => {
   const { rest } = head;
-  if (rest === "" || OPENING.test(rest)) return true;
-  if (head.branch !== null && COUNTER.test(rest)) return false;
-  return !PARTICLE.test(rest) && !AFTER_A_MENTION.test(rest);
+  if (rest === "") return true;
+  // 第1条（支給）とする。 is a mention with the article's title after it.
+  const words = rest.replace(TITLE_FIRST, "").trim();
+  if (words === "") return true;
+  if (OPENING.test(words)) return true;
+  if (head.branch !== null && COUNTER.test(words)) return false;
+  // 第1条の一部 reads 一 as a branch; a branch written in kanji runs straight into a kanji word.
+  if (head.kanjiBranch && HAN.test(words)) return false;
+  return !PARTICLE.test(words) && !AFTER_A_MENTION.test(words);
 };
 
 // The line before a head ends a sentence, a title, or a heading-like noun, never mid-sentence.
@@ -87,7 +99,8 @@ const step =
     const parsed = mark ? null : parseHead(article);
     if (parsed !== null) {
       const plain = startsPlainly(parsed) && followsPlainly(articles, line);
-      structure.heads.push({ ...parsed, line, section, plain });
+      const { label, number, branch, rest } = parsed;
+      structure.heads.push({ label, number, branch, rest, line, section, plain });
     }
     structure.headOf.push(ownerOf(structure, line, parsed !== null, mark));
     structure.sectionOf.push(section);

@@ -12,6 +12,7 @@ type Article = { label: string; lines: ModelLine[]; paragraphs: ModelLine[][] };
 const SEED = seedFromEnv();
 const DOCUMENTS = 400;
 const MAX_ARTICLES = 5;
+const REFERENCE_RATE = 0.3;
 
 const pickFrom = <T>(random: () => number, items: readonly T[]): T | undefined =>
   items[Math.floor(random() * items.length)];
@@ -57,36 +58,34 @@ const articleOf = (label: string, nextId: () => number, random: () => number): A
 
 const ids = (lines: readonly ModelLine[]): number[] => lines.map((each) => each.id);
 
-// One reference put on a line, with the model lines it truly points at.
-const refer = (random: () => number, all: Article[][], section: Article[], at: number) => {
-  const article = section[at];
-  const paragraph = article?.paragraphs[1];
-  const choices: { words: string; targets: number[] }[] = [
-    ...(at > 0 ? [{ words: "前条の場合", targets: ids(section[at - 1]?.lines ?? []) }] : []),
-    ...(at > 1
-      ? [
-          {
-            words: "前二条の場合",
-            targets: ids([...(section[at - 1]?.lines ?? []), ...(section[at - 2]?.lines ?? [])]),
-          },
-        ]
-      : []),
-    ...(at + 1 < section.length
-      ? [{ words: "次条の場合", targets: ids(section[at + 1]?.lines ?? []) }]
-      : []),
-    ...(paragraph === undefined
-      ? []
-      : [{ words: "前項の場合", targets: ids(article?.paragraphs[0] ?? []) }]),
+type Choice = { words: string; targets: number[] };
+
+const nameOf = (all: Article[][], label: string): Choice => ({
+  words: `${label}の場合`,
+  targets: ids(all.flat().flatMap((each) => (each.label === label ? each.lines : []))),
+});
+
+// The references a line of the article at `at` may carry, with the model lines each truly names.
+const choicesFor = (all: Article[][], section: Article[], at: number, line: ModelLine) => {
+  const near = (offset: number): ModelLine[] => section[at + offset]?.lines ?? [];
+  const inSecond = /^２/u.test(line.text);
+  const choices: Choice[] = [
+    ...(at > 0 ? [{ words: "前条の場合", targets: ids(near(-1)) }] : []),
+    ...(at > 1 ? [{ words: "前二条の場合", targets: ids([...near(-1), ...near(-2)]) }] : []),
+    ...(at + 1 < section.length ? [{ words: "次条の場合", targets: ids(near(1)) }] : []),
+    ...(inSecond ? [{ words: "前項の場合", targets: ids(section[at]?.paragraphs[0] ?? []) }] : []),
   ];
-  const other = pickFrom(random, all.flat());
-  if (other !== undefined) {
-    const named = all.flat().filter((each) => each.label === other.label);
-    choices.push({
-      words: `${other.label}の場合`,
-      targets: ids(named.flatMap((each) => each.lines)),
-    });
-  }
-  return { choice: pickFrom(random, choices), line: paragraph?.[0] ?? article?.lines[0] };
+  return [...choices, ...all.flat().map((each) => nameOf(all, each.label))];
+};
+
+// An item may open with its reference (① 前条の場合は除く。); other lines carry it after a 、.
+const carry = (random: () => number, line: ModelLine, choice: Choice): void => {
+  const item = /^([①②])/u.exec(line.text)?.[1];
+  line.text =
+    item !== undefined && random() < 0.5
+      ? `${item} ${choice.words}は除く。`
+      : line.text.replace(/。$/, `、${choice.words}は除く。`);
+  line.targets = choice.targets;
 };
 
 const modelDocument = (random: () => number, numbers: Numbers = "mixed"): ModelLine[] => {
@@ -97,13 +96,14 @@ const modelDocument = (random: () => number, numbers: Numbers = "mixed"): ModelL
     ),
   );
   sections.forEach((section) =>
-    section.forEach((__, at) => {
-      if (random() < 0.5) return;
-      const { choice, line } = refer(random, sections, section, at);
-      if (choice === undefined || line === undefined) return;
-      line.text = line.text.replace(/。$/, `、${choice.words}は除く。`);
-      line.targets = choice.targets;
-    }),
+    section.forEach((article, at) =>
+      article.lines
+        .filter((line) => !/^（/u.test(line.text) && random() < REFERENCE_RATE)
+        .forEach((line) => {
+          const choice = pickFrom(random, choicesFor(sections, section, at, line));
+          if (choice !== undefined) carry(random, line, choice);
+        }),
+    ),
   );
   return sections.flatMap((section, index) => [
     ...(index > 0 ? [{ id: nextId(), text: "附則", targets: null, home: [] }] : []),
@@ -111,19 +111,21 @@ const modelDocument = (random: () => number, numbers: Numbers = "mixed"): ModelL
   ]);
 };
 
-type Written = { text: string; id: number };
+// `holds` marks a piece holding part of the reference words, which must name the targets itself.
+type Written = { text: string; id: number; holds: boolean };
 
-// A line may be wrapped before its reference word, or have the word cut by a line break.
+// A line may be wrapped before its reference words, or have them cut anywhere inside.
 const writeOut = (random: () => number, lines: readonly ModelLine[], perturb: boolean): Written[] =>
   lines.flatMap((line) => {
     const at = line.text.indexOf("、");
-    if (!perturb || line.targets === null || at < 0 || random() < 0.5)
-      return [{ text: line.text, id: line.id }];
-    const rest = line.text.slice(at + 1);
-    const cut = random() < 0.5 ? 1 : 0;
+    const whole = { text: line.text, id: line.id, holds: line.targets !== null };
+    if (!perturb || line.targets === null || at < 0 || random() < 0.5) return [whole];
+    const words = line.text.slice(at + 1);
+    const reference = words.indexOf("の場合");
+    const cut = Math.floor(random() * words.length);
     return [
-      { text: line.text.slice(0, at + 1 + cut), id: line.id },
-      { text: rest.slice(cut), id: line.id },
+      { text: line.text.slice(0, at + 1 + cut), id: line.id, holds: cut > 0 },
+      { text: words.slice(cut), id: line.id, holds: cut < reference },
     ];
   });
 
@@ -131,16 +133,14 @@ const uncovered = (model: readonly ModelLine[], written: readonly Written[]): st
   const dependencies = lineDependencies(splitArticles(written.map((each) => each.text).join("\n")));
   const covers = (spans: Span[], index: number): boolean =>
     spans.some((span) => span.from <= index && index <= span.to);
-  return model.flatMap((line) => {
-    if (line.targets === null) return [];
-    const own = written.flatMap((each, index) => (each.id === line.id ? [index] : []));
-    const spans = own.flatMap((index) => dependencies[index] ?? []);
-    const targets = written.flatMap((each, index) =>
-      line.targets?.includes(each.id) ? [index] : [],
-    );
-    return targets
-      .filter((index) => !own.includes(index) && !covers(spans, index))
-      .map((index) => `${line.text} → ${written[index]?.text}`);
+  return written.flatMap((piece, index) => {
+    const line = model.find((each) => each.id === piece.id);
+    if (!piece.holds || line?.targets === null || line === undefined) return [];
+    const spans = dependencies[index] ?? [];
+    return written
+      .flatMap((each, at) => (line.targets?.includes(each.id) && each.id !== line.id ? [at] : []))
+      .filter((at) => !covers(spans, at))
+      .map((at) => `${piece.text} → ${written[at]?.text}`);
   });
 };
 
