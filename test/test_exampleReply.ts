@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import { parseClaudeOutput, parseWholeAnswer } from "../src/core/claudeOutput.js";
 import { exampleGenerationSchema, normalizeExampleReply } from "../src/core/exampleReply.js";
 import { answerWithRetry } from "../src/node/commandAnswer.js";
+import { createOpenAiGenerator } from "../src/node/llmOpenAi.js";
 
 const IDS = ["e1", "e2"];
 const literal = { predicate: "Applied", negated: false };
@@ -72,6 +74,21 @@ describe("exampleGenerationSchema without a refusal", () => {
     assert.deepEqual(parsedIds({ examples: [complete("e1"), halfIndex] }), []);
   });
 
+  it("does not pick one of two well-formed answers for the same example", () => {
+    assert.deepEqual(parsedIds({ examples: [complete("e1"), complete("e1")] }), []);
+  });
+
+  it("keeps the words of a refusal whose list also holds something else", () => {
+    const examples = [{ id: "e1", unsupported: ["承認", 3, null] }];
+    assert.deepEqual(parsedIds({ examples })[0].unsupported, ["承認"]);
+  });
+
+  it("ignores answers, refusals included, for examples it did not ask about", () => {
+    assert.deepEqual(parsedIds({ examples: [refusal("e9", "承認"), complete("e2")] }), [
+      complete("e2"),
+    ]);
+  });
+
   it("leaves an answer it cannot read as it is, so the strict schema refuses it", () => {
     assert.equal(normalizeExampleReply("答え", IDS), "答え");
     const result = parseWholeAnswer(exampleGenerationSchema(IDS), JSON.stringify({ items: [] }));
@@ -105,5 +122,43 @@ describe("answerWithRetry with exampleGenerationSchema", () => {
     ]);
     assert.equal(calls, 1);
     assert.deepEqual(value.examples, [refusal("e1", "承認")]);
+  });
+});
+
+describe("exampleGenerationSchema through the API backends", () => {
+  const raw = JSON.stringify({ examples: [refusal("e1", "承認"), halfIndex] });
+
+  it("keeps a refusal through the OpenAI reply reader", async () => {
+    const reply = {
+      id: "resp_1",
+      object: "response",
+      created_at: 0,
+      status: "completed",
+      model: "m",
+      incomplete_details: null,
+      output: [
+        {
+          type: "message",
+          id: "msg_1",
+          status: "completed",
+          role: "assistant",
+          content: [{ type: "output_text", text: raw, annotations: [] }],
+        },
+      ],
+    };
+    const fetch: typeof globalThis.fetch = async () =>
+      new Response(JSON.stringify(reply), { headers: { "content-type": "application/json" } });
+    const generate = createOpenAiGenerator("m", { env: { OPENAI_API_KEY: "sk-test" }, fetch });
+    const value = await generate(exampleGenerationSchema(IDS), { system: "s", user: "u" });
+    assert.deepEqual(value.examples, [refusal("e1", "承認")]);
+  });
+
+  it("keeps a refusal through the Anthropic output format, which still asks for the strict shape", () => {
+    const format = betaZodOutputFormat(exampleGenerationSchema(IDS));
+    assert.deepEqual(format.parse(raw).examples, [refusal("e1", "承認")]);
+    assert.match(
+      JSON.stringify(format.schema),
+      /"required":\["id","premise","expected","unsupported"\]/,
+    );
   });
 });

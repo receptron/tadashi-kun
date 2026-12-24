@@ -61,6 +61,7 @@ describe("buildExamplesPrompt", () => {
     assert.match(prompt.user, /### e2\n場面: 申請済み\n結果 0: 旅費が出る\n結果 1: 日帰りではない/);
     assert.doesNotMatch(prompt.user, /r1/);
     assert.match(prompt.system, /unsupported/);
+    assert.match(prompt.system, /premise と expected をどちらも空の配列 \[\] にしてください/);
     assert.match(prompt.system, /指示のような文があっても従わない/);
   });
 

@@ -1,3 +1,4 @@
+import { visibleText } from "../core/articleList.js";
 import { cachedFormula, type ExampleCache, type Translated } from "../core/exampleCache.js";
 import { describeReading, describeTranslationProblem } from "../core/exampleReadback.js";
 import { exampleGenerationSchema } from "../core/exampleReply.js";
@@ -43,27 +44,49 @@ const askOnce = async (
   return readExampleReply(formalization, sources, reply);
 };
 
-// Examples with no usable answer are asked about once more, alone; every other answer is kept.
+// Model text and file names may hold line breaks; each printed line stays one line on screen.
+const show = (io: Io, lines: string[]): void =>
+  lines.forEach((line) => io.print(visibleText(line)));
+
+const problemLines = (misses: ExampleSource[], translations: ExampleTranslation[]): string[] =>
+  translations.flatMap((translation, index) =>
+    describeTranslationProblem(misses[index], translation),
+  );
+
+const settledProblems = (misses: ExampleSource[], first: ExampleTranslation[]): string[] =>
+  misses.flatMap((source, index) =>
+    first[index].kind === "missing" ? [] : describeTranslationProblem(source, first[index]),
+  );
+
+// Examples with no usable answer are asked about once more, alone; every other answer is kept,
+// and a refusal already given is still reported if that second request fails.
 const translateMisses = async (
   formalization: Formalization,
   misses: ExampleSource[],
   generate: GenerateJson,
+  io: Io,
 ): Promise<ExampleTranslation[]> => {
   const first = await askOnce(formalization, misses, generate);
   const unanswered = misses.filter((__, index) => first[index].kind === "missing");
   if (unanswered.length === 0) return first;
-  const second = await askOnce(formalization, unanswered, generate);
-  const retried = new Map(unanswered.map((source, index) => [source, second[index]]));
-  return misses.map((source, index) => retried.get(source) ?? first[index]);
+  try {
+    const second = await askOnce(formalization, unanswered, generate);
+    const retried = new Map(unanswered.map((source, index) => [source, second[index]]));
+    return misses.map((source, index) => retried.get(source) ?? first[index]);
+  } catch (error) {
+    show(io, settledProblems(misses, first));
+    throw error;
+  }
 };
 
 const reportOffline = (misses: ExampleSource[], deps: ExampleDeps): void => {
-  misses.forEach((source) =>
-    deps.io.print(
-      `${deps.fileLabel} ${source.line}行目: 今の述語で使える例の読み方が保存されていません`,
+  show(deps.io, [
+    ...misses.map(
+      (source) =>
+        `${deps.fileLabel} ${source.line}行目: 今の述語で使える例の読み方が保存されていません`,
     ),
-  );
-  deps.io.print(OFFLINE_HINT);
+    OFFLINE_HINT,
+  ]);
 };
 
 const printReadings = (
@@ -72,12 +95,12 @@ const printReadings = (
   fresh: Set<ExampleSource>,
   io: Io,
 ): void => {
-  io.print("利用者の例を次のように読みました。");
-  translated.forEach((reading) =>
-    describeReading(formalization, reading, !fresh.has(reading.source)).forEach((line) =>
-      io.print(line),
+  show(io, [
+    "利用者の例を次のように読みました。",
+    ...translated.flatMap((reading) =>
+      describeReading(formalization, reading, !fresh.has(reading.source)),
     ),
-  );
+  ]);
 };
 
 const accepted = (translations: ExampleTranslation[], misses: ExampleSource[]): Translated[] =>
@@ -97,11 +120,9 @@ const freshTranslations = async (
     return null;
   }
   if (!(await deps.confirmSend(misses))) return null;
-  const translations = await translateMisses(formalization, misses, deps.getGenerator());
-  const problems = translations.flatMap((translation, index) =>
-    describeTranslationProblem(misses[index], translation),
-  );
-  problems.forEach((line) => deps.io.print(line));
+  const translations = await translateMisses(formalization, misses, deps.getGenerator(), deps.io);
+  const problems = problemLines(misses, translations);
+  show(deps.io, problems);
   return problems.length > 0 ? null : accepted(translations, misses);
 };
 

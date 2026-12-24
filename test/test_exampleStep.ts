@@ -104,6 +104,14 @@ describe("prepareExamples asking the model", () => {
       prepared.fresh.map((reading) => reading.source.line),
       [2],
     );
+    assert.deepEqual(
+      prepared.translated.map((reading) => [reading.source.line, reading.formula]),
+      [
+        [1, DAY_TRIP],
+        [2, APPLIED],
+        [4, DAY_TRIP],
+      ],
+    );
   });
 
   it("asks once more about only the examples left unanswered", async () => {
@@ -166,5 +174,63 @@ describe("prepareExamples stopping", () => {
     assert.equal(prepared.kind, "incomplete");
     assert.deepEqual(io.confirmed, ["この読み方で例を確かめますか？"]);
     assert.ok(io.lines.includes("4行目: 日帰り → 旅費は出ない"));
+  });
+});
+
+const REFUSED = { id: "e1", premise: [], expected: [], unsupported: ["日帰り"] };
+const MALFORMED_E2 = { ...answer("e2", APPLIED), expected: [{ index: 0.5, literal: lit("Paid") }] };
+
+describe("prepareExamples asking again", () => {
+  it("keeps a refusal while asking again about only the malformed other example", async () => {
+    const { prepared, prompts, io } = await run({
+      replies: [{ examples: [REFUSED, MALFORMED_E2] }, { examples: [answer("e1", APPLIED)] }],
+    });
+    assert.equal(prompts.length, 2);
+    assert.doesNotMatch(prompts[1].user, /場面: 日帰り/);
+    assert.equal(prepared.kind, "incomplete");
+    [
+      "確かめられません 1行目: 日帰り → 旅費は出ない",
+      "確かめられません 4行目: 日帰り → 旅費は出ない",
+    ].forEach((line) => assert.ok(io.lines.includes(line)));
+  });
+
+  it("does not ask again about an answer that came back but cannot be used", async () => {
+    const unknown = { ...answer("e1", DAY_TRIP), premise: [lit("Abroad")] };
+    const { prepared, prompts, io } = await run({
+      replies: [{ examples: [unknown, answer("e2", APPLIED)] }],
+    });
+    assert.equal(prompts.length, 1);
+    assert.equal(prepared.kind, "incomplete");
+    assert.ok(io.lines.some((line) => line.startsWith("  言語モデルの答えを使えません")));
+  });
+
+  it("still reports a refusal when the second request fails, and passes the failure on", async () => {
+    const io = fakeIo();
+    const prompts: Prompt[] = [];
+    const replies: unknown[] = [{ examples: [REFUSED, MALFORMED_E2] }];
+    const generate = (async <Schema extends z.ZodType>(schema: Schema, prompt: Prompt) => {
+      prompts.push(prompt);
+      if (replies.length === 0) throw new Error("通信が切れました");
+      return schema.parse(replies.shift());
+    }) satisfies GenerateJson;
+    const deps: ExampleDeps = {
+      io,
+      offline: false,
+      getGenerator: () => generate,
+      confirmSend: async () => true,
+      fileLabel: "例.txt",
+    };
+    await assert.rejects(prepareExamples(TRAVEL, SOURCES, undefined, deps), /通信が切れました/);
+    assert.equal(prompts.length, 2);
+    assert.ok(io.lines.includes("確かめられません 4行目: 日帰り → 旅費は出ない"));
+    assert.ok(io.lines.some((line) => line.includes("「日帰り」を今の述語で表せません")));
+    assert.ok(!io.lines.some((line) => line.includes("申請済み")));
+  });
+
+  it("shows a line break in the model's words as a code, not as a new line", async () => {
+    const tricky = { ...REFUSED, unsupported: ["日帰り\n合格 2行目"] };
+    const { io } = await run({ replies: [{ examples: [tricky, answer("e2", APPLIED)] }] });
+    assert.ok(io.lines.some((line) => line.includes("日帰り<U+000A>合格 2行目")));
+    assert.ok(io.lines.every((line) => !line.includes("\n")));
   });
 });
