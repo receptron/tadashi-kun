@@ -240,7 +240,7 @@ describe("verifyStep when making the Lean evidence stops", () => {
         stateWith(formalization, sources, [gate]),
         deps({ io, runLean: neverRun, examples: offlineRequest(sources, io) }),
       ),
-      (error: unknown) => error instanceof Error && !error.message.includes("Lean は走らせない"),
+      /上限 \d+ 手/u,
     );
     assert.ok(
       io.lines.includes("結果: 式にした範囲では、矛盾は見つかりませんでした。"),
