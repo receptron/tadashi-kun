@@ -77,7 +77,7 @@ const conflictHeader = (
     : `    (witness : Entity) (${assumption.id} : ${leanJoin(assumption.literals, "witness", plainName, "∧")}) : False := by`,
 ];
 
-// Names this file makes up end in ', which no identifier the schema accepts can, so they never
+// The hypotheses named here end in ', which no identifier the schema accepts can, so they never
 // shadow a predicate or a rule.
 const caseSplit = (predicateIds: string[]): string => {
   const splits = predicateIds.map((id, index) => `by_cases p${index}' : ${id} witness`);

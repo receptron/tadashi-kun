@@ -74,6 +74,26 @@ describe("generateExampleLean", () => {
       generateExampleLean(TRAVEL, [withResult(failing, { ...failed, failures })]);
     assert.throws(forge(foreign), /1行目の例/);
     assert.throws(forge([]), /1行目の例/);
+    const withGap: typeof foreign = [];
+    withGap.length = 1;
+    assert.throws(forge(withGap), /1行目の例/);
+  });
+
+  it("refuses evidence that leaves out a predicate the rules or the example use", () => {
+    const [failing, passing] = checked(TRAVEL, [FAILS, PASSES]);
+    assert.ok(failing !== undefined && passing !== undefined);
+    const failed = failing.result;
+    assert.ok(failed.kind === "failed");
+    const failures = failed.failures.map((failure) => ({
+      ...failure,
+      counterexample: { DayTrip: true, Paid: true },
+    }));
+    assert.throws(
+      () => generateExampleLean(TRAVEL, [withResult(failing, { ...failed, failures })]),
+      /1行目の例: 判定の対象に Applied の値がありません/,
+    );
+    const partial = withResult(passing, { kind: "passed", witness: { DayTrip: true } });
+    assert.throws(() => generateExampleLean(TRAVEL, [partial]), /Applied・Paid/);
   });
 
   it("skips a result with too many predicates to split on, and says which line", () => {
@@ -233,6 +253,34 @@ describe(
         await leanAccepts(TRAVEL, [withResult(passing, { kind: "passed", witness: outside })]),
         false,
       );
+    });
+  },
+);
+
+describe(
+  "generateExampleLean refused by Lean when one of several claims is forged",
+  { skip: skipWithoutLean },
+  () => {
+    it("fails Lean when only the second result of a passed example does not follow", async () => {
+      const formula = { premise: PASSES.premise, expected: [lit("Paid", true), lit("Applied")] };
+      const [judged] = checked(TRAVEL, [formula]);
+      assert.ok(judged !== undefined && judged.result.kind === "failed");
+      const forged = withResult(judged, { kind: "passed", witness: judged.result.witness });
+      assert.equal(await leanAccepts(TRAVEL, [forged]), false);
+    });
+
+    it("fails Lean when only the second counterexample is wrong", async () => {
+      const formula = { premise: [lit("DayTrip")], expected: [lit("Paid", true), lit("Applied")] };
+      const [judged] = checked(TRAVEL, [formula]);
+      assert.ok(judged !== undefined && judged.result.kind === "failed");
+      assert.equal(judged.result.failures.length, 2);
+      const agreesWithApplied = { DayTrip: true, Applied: true, Paid: true };
+      const failures = judged.result.failures.map((failure, index) =>
+        index === 1 ? { ...failure, counterexample: agreesWithApplied } : failure,
+      );
+      assert.equal(await leanAccepts(TRAVEL, [judged]), true);
+      const forged = withResult(judged, { ...judged.result, failures });
+      assert.equal(await leanAccepts(TRAVEL, [forged]), false);
     });
   },
 );

@@ -52,8 +52,28 @@ const ruledOut = (formalization: Formalization, claim: Claim): Piece => {
   };
 };
 
+// Evidence counts only as given: every predicate the rules or the claim use must have its own true
+// or false, so completing the rest cannot repair an entity that did not meet them.
+const assertAssigns = (formalization: Formalization, claim: Claim, entity: Assignment): void => {
+  const used = predicatesIn(formalization.rules, {
+    id: "claim",
+    description: "",
+    literals: claim.literals,
+  });
+  const missing = used.filter(
+    (predicate) => !Object.hasOwn(entity, predicate) || typeof entity[predicate] !== "boolean",
+  );
+  if (missing.length > 0)
+    throw new Error(`${claim.line}行目の例: 判定の対象に ${missing.join("・")} の値がありません`);
+};
+
 // One entity, as the search found it, meets every rule and the situation.
-const happens = (formalization: Formalization, claim: Claim, entity: Assignment): Piece => ({
+const happens = (formalization: Formalization, claim: Claim, entity: Assignment): Piece => {
+  assertAssigns(formalization, claim, entity);
+  return happensProof(formalization, claim, entity);
+};
+
+const happensProof = (formalization: Formalization, claim: Claim, entity: Assignment): Piece => ({
   lines: [
     `-- ${commentText(claim.description)}`,
     `namespace ${claim.name}`,
@@ -78,14 +98,17 @@ const withResult = (formula: ExampleFormula, expected: Literal): Literal[] => [
 const sameLiteral = (left: Literal, right: Literal): boolean =>
   left.predicate === right.predicate && left.negated === right.negated;
 
-// A failed verdict must name at least one of the example's own results, or its models prove nothing
-// about the example.
+// The only failed verdict taken: a list with no gaps, not empty, each entry naming one of the
+// example's own results. Anything else would let a model prove something other than the example.
 const assertFailuresBelong = ({ line, formula, result }: CheckedExample): void => {
   if (result.kind !== "failed") return;
-  const foreign = result.failures.some(
-    (failure) => !formula.expected.some((expected) => sameLiteral(expected, failure.expected)),
+  const { failures } = result;
+  const belongs = Array.from({ length: failures.length }, (__, index) => index).every(
+    (index) =>
+      Object.hasOwn(failures, index) &&
+      formula.expected.some((expected) => sameLiteral(expected, failures[index].expected)),
   );
-  if (result.failures.length === 0 || foreign)
+  if (failures.length === 0 || !belongs)
     throw new Error(`${line}行目の例: 不合格の判定が、例の結果と合っていません`);
 };
 
