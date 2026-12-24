@@ -17,7 +17,7 @@ import { lineMarks } from "../src/core/lineMarks.js";
 import { sourceDigest } from "../src/core/sourceChange.js";
 import { SENT_UNHIDDEN_NOTICE } from "../src/core/secrets.js";
 import { STATE_VERSION, stateSchema } from "../src/core/state.js";
-import { assertInOrder, envWith, inTempDir, SHEBANG_SKIP } from "./cliFakes.js";
+import { assertInOrder, claudeReplyLine, envWith, inTempDir, SHEBANG_SKIP } from "./cliFakes.js";
 import { cli } from "./cliRun.js";
 import { lit } from "./helpers.js";
 
@@ -94,7 +94,7 @@ const answeringClaude = (
     'const reply = prompt.includes("## 怪しい箇所の候補") ? replies.questions : replies.reading;',
     "if (reply === null) process.exit(3);",
     ...meanwhile,
-    "process.stdout.write(JSON.stringify({ result: JSON.stringify(reply) }));",
+    claudeReplyLine("reply"),
   ].join("\n");
   mkdirSync(bin, { recursive: true });
   writeFileSync(path.join(bin, "claude"), script, { mode: 0o755 });

@@ -45,3 +45,8 @@ export const assertInOrder = (text: string, parts: string[]): void => {
   at.forEach((position, index) => assert.ok(position >= 0, `missing ${parts[index]}\n${text}`));
   at.slice(1).forEach((position, index) => assert.ok(at[index] < position, text));
 };
+
+// A line of a fake claude script that answers with the value in `expression`: in structured_output
+// when it was given --json-schema, as text in result otherwise, as the real command does.
+export const claudeReplyLine = (expression: string): string =>
+  `process.stdout.write(JSON.stringify(process.argv.includes("--json-schema") ? { structured_output: ${expression} } : { result: JSON.stringify(${expression}) }));`;

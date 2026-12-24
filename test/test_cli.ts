@@ -17,7 +17,7 @@ import { markdownToReading } from "../src/core/markdownText.js";
 import { compareSource, sourceDigest } from "../src/core/sourceChange.js";
 import { stateSchema } from "../src/core/state.js";
 import { childEnv, cli, ENOUGH_REPLIES, replies, runCli, runCliWithInput } from "./cliRun.js";
-import { assertInOrder } from "./cliFakes.js";
+import { assertInOrder, claudeReplyLine } from "./cliFakes.js";
 import { examplePath, fixturePath, loadExample } from "./helpers.js";
 
 describe("tadashi-kun verify", () => {
@@ -336,7 +336,7 @@ describe("saved work", () => {
       '  if (!asking && !prompt.includes("上司")) process.exit(4);',
       '  if (!asking && process.env.FAKE_CLAUDE_FAIL_FORMALIZE === "1") process.exit(5);',
       `  const answer = asking ? { questions: [${JSON.stringify(fakeQuestion)}] } : ${JSON.stringify(formalization)};`,
-      "  process.stdout.write(JSON.stringify({ result: JSON.stringify(answer) }));",
+      `  ${claudeReplyLine("answer")}`,
       "});",
     ].join("\n");
     writeFileSync(path.join(dir, "claude"), script, { mode: 0o755 });

@@ -18,16 +18,22 @@ const parseJson = (text: string): ParseResult<unknown> => {
 
 const NO_JSON = "答えに JSON が見つかりません";
 
+const checkedValue = <Schema extends z.ZodType>(
+  schema: Schema,
+  value: unknown,
+): ParseResult<z.infer<Schema>> => {
+  const parsed = schema.safeParse(value);
+  return parsed.success
+    ? { ok: true, value: parsed.data }
+    : { ok: false, error: z.prettifyError(parsed.error) };
+};
+
 const parsedAs = <Schema extends z.ZodType>(
   schema: Schema,
   jsonText: string,
 ): ParseResult<z.infer<Schema>> => {
   const value = parseJson(jsonText);
-  if (!value.ok) return value;
-  const parsed = schema.safeParse(value.value);
-  return parsed.success
-    ? { ok: true, value: parsed.data }
-    : { ok: false, error: z.prettifyError(parsed.error) };
+  return value.ok ? checkedValue(schema, value.value) : value;
 };
 
 const LINE_FENCE_OPEN = /^```(?:json)?$/;
@@ -73,4 +79,38 @@ export const parseClaudeOutput = <Schema extends z.ZodType>(
   const envelope = claudeEnvelopeSchema.safeParse(outer.value);
   if (!envelope.success) return { ok: false, error: "claude コマンドの出力に result がありません" };
   return parseAnswerText(schema, envelope.data.result);
+};
+
+const structuredEnvelopeSchema = z.object({
+  is_error: z.boolean().optional(),
+  stop_reason: z.string().nullable().optional(),
+  result: z.string().optional(),
+  structured_output: z.unknown().optional(),
+});
+
+export type StructuredClaudeReading<Value> = ParseResult<Value> | { ok: false; refused: string };
+
+const NO_STRUCTURED_OUTPUT = "claude コマンドの出力に structured_output がありません";
+
+// For a claude run given --json-schema: only structured_output is the answer. A refusal or an error
+// the command reports is not asked again; the text in result is never searched for JSON.
+export const parseClaudeStructuredOutput = <Schema extends z.ZodType>(
+  schema: Schema,
+  stdout: string,
+): StructuredClaudeReading<z.infer<Schema>> => {
+  const outer = parseJson(stdout);
+  if (!outer.ok) return outer;
+  const envelope = structuredEnvelopeSchema.safeParse(outer.value);
+  if (!envelope.success) return { ok: false, error: NO_STRUCTURED_OUTPUT };
+  const {
+    is_error: isError,
+    stop_reason: stopReason,
+    result,
+    structured_output: answer,
+  } = envelope.data;
+  if (isError === true || stopReason === "refusal")
+    return { ok: false, refused: (result ?? "").trim() };
+  return answer === undefined
+    ? { ok: false, error: NO_STRUCTURED_OUTPUT }
+    : checkedValue(schema, answer);
 };

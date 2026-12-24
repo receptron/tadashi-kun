@@ -2,7 +2,12 @@ import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import { isSafeModelName, UNSAFE_MODEL_NAME, type BackendName } from "../core/backend.js";
-import { parseClaudeOutput } from "../core/claudeOutput.js";
+import { claudeArgs, rejectsJsonSchemaOption } from "../core/claudeCommand.js";
+import {
+  parseClaudeOutput,
+  parseClaudeStructuredOutput,
+  type ParseResult,
+} from "../core/claudeOutput.js";
 import type { Prompt } from "../core/prompts.js";
 import type { MessageCreateParamsNonStreaming } from "@anthropic-ai/sdk/resources/beta/messages/messages";
 import { apiFailureMessage, RETRY_ADVICE, UNREADABLE_ANSWER_MESSAGE } from "../core/apiFailure.js";
@@ -72,26 +77,59 @@ export const createApiGenerator = (model: string): GenerateJson => {
 const claudeFailure = (what: string): Error =>
   new Error(sentences(`claude コマンド${what}`, CLAUDE_CODE_ADVICE));
 
-const runClaude = async (input: string, model: string | null): Promise<string> => {
-  const outcome = await runCommand({
+const runClaude = (input: string, model: string | null, jsonSchema: string | null) =>
+  runCommand({
     command: "claude",
-    args: ["-p", "--output-format", "json", ...(model ? ["--model", model] : [])],
+    args: claudeArgs(model, jsonSchema),
     input,
     shell: IS_WINDOWS,
     timeout_ms: CLAUDE_TIMEOUT_MS,
   });
+
+type ClaudeReply = { structured: boolean; stdout: string };
+
+type ClaudeMode = { structured: boolean };
+
+const askClaude = async (
+  input: string,
+  model: string | null,
+  schema: z.ZodType,
+  mode: ClaudeMode,
+): Promise<ClaudeReply> => {
+  if (mode.structured) {
+    const outcome = await runClaude(input, model, JSON.stringify(z.toJSONSchema(schema)));
+    if (outcome.ok) return { structured: true, stdout: outcome.stdout };
+    if (!rejectsJsonSchemaOption(outcome.failure))
+      throw claudeFailure(commandFailureText(outcome.failure));
+    mode.structured = false;
+  }
+  const outcome = await runClaude(input, model, null);
   if (!outcome.ok) throw claudeFailure(commandFailureText(outcome.failure));
-  return outcome.stdout;
+  return { structured: false, stdout: outcome.stdout };
 };
 
-export const createClaudeGenerator =
-  (model: string | null): GenerateJson =>
-  async (schema, prompt) =>
+const readClaudeReply = <Schema extends z.ZodType>(
+  schema: Schema,
+  reply: ClaudeReply,
+): ParseResult<z.infer<Schema>> => {
+  if (!reply.structured) return parseClaudeOutput(schema, reply.stdout);
+  const reading = parseClaudeStructuredOutput(schema, reply.stdout);
+  if ("refused" in reading) throw claudeFailure(refusalText(reading.refused));
+  return reading;
+};
+
+const refusalText = (detail: string): string =>
+  detail.length > 0 ? `が答えを返しませんでした: ${detail}` : "が答えを返しませんでした";
+
+export const createClaudeGenerator = (model: string | null): GenerateJson => {
+  // On Windows the command goes through cmd.exe, where JSON in an argument is not passed safely.
+  const mode: ClaudeMode = { structured: !IS_WINDOWS };
+  return async (schema, prompt) =>
     answerWithRetry(
       async (previousError) =>
-        parseClaudeOutput(
+        readClaudeReply(
           schema,
-          await runClaude(commandPrompt(schema, prompt, previousError), model),
+          await askClaude(commandPrompt(schema, prompt, previousError), model, schema, mode),
         ),
       (error) =>
         new Error(
@@ -101,6 +139,7 @@ export const createClaudeGenerator =
           ),
         ),
     );
+};
 
 // A claude that does not answer --version in this time is treated as missing.
 const CLAUDE_VERSION_TIMEOUT_MS = 30 * 1000;

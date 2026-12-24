@@ -10,44 +10,130 @@ import { SHEBANG_SKIP } from "./cliFakes.js";
 const schema = z.object({ answer: z.number(), note: z.string() });
 const PROMPT = { system: "指示です", user: "本文です" };
 
-// A claude that keeps each input it was given and answers with the next of its replies.
-const fakeClaude = (dir: string, replies: string[]): string => {
+// What the fake prints for one call: given --json-schema it prints `structured`, else `text`.
+type Reply = { structured?: string; text?: string; stderr?: string; exitCode?: number };
+
+const structured = (value: unknown, extra: Record<string, unknown> = {}): Reply => ({
+  structured: JSON.stringify({ ...extra, structured_output: value }),
+});
+const asText = (result: string): Reply => ({ text: JSON.stringify({ result }) });
+
+// A claude that keeps each input and its arguments, and answers with the next of its replies.
+const fakeClaude = (dir: string, replies: Reply[]): string => {
   const bin = path.join(dir, "bin");
-  const log = path.join(dir, "inputs.json");
+  const log = path.join(dir, "calls.json");
   const script = [
     "#!/usr/bin/env node",
     'const fs = process.getBuiltinModule("node:fs");',
     `const log = ${JSON.stringify(log)};`,
-    'const inputs = fs.existsSync(log) ? JSON.parse(fs.readFileSync(log, "utf8")) : [];',
-    'inputs.push(fs.readFileSync(0, "utf8"));',
-    "fs.writeFileSync(log, JSON.stringify(inputs));",
-    `const replies = ${JSON.stringify(replies.map((result) => JSON.stringify({ result })))};`,
-    "process.stdout.write(replies[inputs.length - 1] ?? '');",
+    'const calls = fs.existsSync(log) ? JSON.parse(fs.readFileSync(log, "utf8")) : [];',
+    'calls.push({ input: fs.readFileSync(0, "utf8"), args: process.argv.slice(2) });',
+    "fs.writeFileSync(log, JSON.stringify(calls));",
+    `const reply = ${JSON.stringify(replies)}[calls.length - 1] ?? {};`,
+    'const withSchema = process.argv.includes("--json-schema");',
+    'process.stderr.write(reply.stderr ?? "");',
+    'process.stdout.write((withSchema ? reply.structured : reply.text) ?? "");',
+    "process.exit(reply.exitCode ?? 0);",
   ].join("\n");
   mkdirSync(bin, { recursive: true });
   writeFileSync(path.join(bin, "claude"), script, { mode: 0o755 });
   return bin;
 };
 
-const inputsIn = (dir: string): string[] =>
-  z.array(z.string()).parse(JSON.parse(readFileSync(path.join(dir, "inputs.json"), "utf8")));
+type Call = { input: string; args: string[] };
+const callsIn = (dir: string): Call[] =>
+  z
+    .array(z.object({ input: z.string(), args: z.array(z.string()) }))
+    .parse(JSON.parse(readFileSync(path.join(dir, "calls.json"), "utf8")));
 
-describe("createClaudeGenerator, when the answer does not fit", SHEBANG_SKIP, () => {
-  it("asks once more, with the reason it did not fit", async () => {
-    const dir = mkdtempSync(path.join(os.tmpdir(), "tadashi-claude-test-"));
-    const before = process.env.PATH;
-    process.env.PATH = `${fakeClaude(dir, ['{"answer":"x"}', '{"answer":7,"note":"ok"}'])}${path.delimiter}${before ?? ""}`;
-    try {
-      assert.deepEqual(await createGenerator("claude", null)(schema, PROMPT), {
-        answer: 7,
-        note: "ok",
-      });
-      const [first, second] = inputsIn(dir);
-      assert.doesNotMatch(first ?? "", /expected number/);
-      assert.match(second ?? "", /expected number, received string\n\s+→ at answer/);
-    } finally {
-      process.env.PATH = before;
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
+const withFakeClaude = async (
+  replies: Reply[],
+  body: (generate: ReturnType<typeof createGenerator>, dir: string) => Promise<void>,
+) => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "tadashi-claude-test-"));
+  const before = process.env.PATH;
+  process.env.PATH = `${fakeClaude(dir, replies)}${path.delimiter}${before ?? ""}`;
+  try {
+    await body(createGenerator("claude", null), dir);
+  } finally {
+    process.env.PATH = before;
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
+describe("createClaudeGenerator with the answer's format", SHEBANG_SKIP, () => {
+  it("passes the schema in --json-schema and takes structured_output over the text", () =>
+    withFakeClaude(
+      [structured({ answer: 7, note: "ok" }, { result: '答え: {"answer":1,"note":"x"}' })],
+      async (generate, dir) => {
+        assert.deepEqual(await generate(schema, PROMPT), { answer: 7, note: "ok" });
+        const [call] = callsIn(dir);
+        const at = call?.args.indexOf("--json-schema") ?? -1;
+        assert.ok(at >= 0, JSON.stringify(call?.args));
+        assert.equal(call?.args[at + 1], JSON.stringify(z.toJSONSchema(schema)));
+      },
+    ));
+
+  it("asks once more, with the reason, when structured_output does not fit", () =>
+    withFakeClaude(
+      [structured({ answer: "x", note: "ok" }), structured({ answer: 7, note: "ok" })],
+      async (generate, dir) => {
+        assert.deepEqual(await generate(schema, PROMPT), { answer: 7, note: "ok" });
+        const [first, second] = callsIn(dir);
+        assert.doesNotMatch(first?.input ?? "", /expected number/);
+        assert.match(second?.input ?? "", /expected number, received string\n\s+→ at answer/);
+      },
+    ));
+
+  it("never digs the answer out of result when structured_output is missing", () =>
+    withFakeClaude(
+      [
+        { structured: JSON.stringify({ result: '{"answer":1,"note":"x"}' }) },
+        { structured: JSON.stringify({ result: '{"answer":1,"note":"x"}' }) },
+      ],
+      async (generate, dir) => {
+        await assert.rejects(generate(schema, PROMPT), /structured_output がありません/u);
+        assert.equal(callsIn(dir).length, 2);
+      },
+    ));
+
+  it("stops without asking again when the command reports an error", () =>
+    withFakeClaude(
+      [structured({ answer: 7, note: "ok" }, { is_error: true, result: "認証に失敗しました" })],
+      async (generate, dir) => {
+        await assert.rejects(
+          generate(schema, PROMPT),
+          /答えを返しませんでした: 認証に失敗しました/u,
+        );
+        assert.equal(callsIn(dir).length, 1);
+      },
+    ));
+});
+
+const UNKNOWN_OPTION: Reply = {
+  stderr: "error: unknown option '--json-schema'\n",
+  exitCode: 1,
+  text: JSON.stringify({ result: '{"answer":7,"note":"ok"}' }),
+};
+
+describe("createClaudeGenerator with an older claude", SHEBANG_SKIP, () => {
+  it("asks without the format once the option is unknown, and remembers it", () =>
+    withFakeClaude(
+      [UNKNOWN_OPTION, asText('{"answer":7,"note":"ok"}'), asText('{"answer":8,"note":"ok"}')],
+      async (generate, dir) => {
+        assert.deepEqual(await generate(schema, PROMPT), { answer: 7, note: "ok" });
+        assert.deepEqual(await generate(schema, PROMPT), { answer: 8, note: "ok" });
+        const flags = callsIn(dir).map((call) => call.args.includes("--json-schema"));
+        assert.deepEqual(flags, [true, false, false]);
+      },
+    ));
+
+  it("does not drop the format when the command refuses the schema itself", () =>
+    withFakeClaude(
+      [{ stderr: "Error: --json-schema is not valid JSON\n", exitCode: 1 }],
+      async (generate, dir) => {
+        await assert.rejects(generate(schema, PROMPT), /--json-schema is not valid JSON/u);
+        assert.equal(callsIn(dir).length, 1);
+      },
+    ));
 });
