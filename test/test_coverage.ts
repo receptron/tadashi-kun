@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { splitArticles } from "../src/core/articles.js";
-import { describeUnformalized, unformalizedArticles } from "../src/core/coverage.js";
+import {
+  describeUnformalized,
+  UNFORMALIZED_HEADING,
+  unformalizedArticles,
+} from "../src/core/coverage.js";
 import { formalizationOf, rule } from "./helpers.js";
 
 // Each rule names a label and copies that line's text, as the prompt asks.
@@ -193,7 +197,7 @@ describe("describeUnformalized", () => {
     const copied = { ...rule("r1", [], "all", []), article: "第1条", source: "申請する。" };
     assert.deepEqual(describeUnformalized(articles, formalizationOf([], [copied])), [
       "",
-      "式にしなかった条文（ここは調べていません）:",
+      UNFORMALIZED_HEADING,
       "  - 1行目 出張規程",
       "  - 第2条 承認する。",
     ]);

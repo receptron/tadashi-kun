@@ -10,6 +10,7 @@ import {
 import { splitArticles } from "../src/core/articles.js";
 import { emptyState, type State } from "../src/core/state.js";
 import { WRITE_INS_HEADING } from "../src/core/writeIns.js";
+import { UNFORMALIZED_HEADING } from "../src/core/coverage.js";
 import type { LeanRun } from "../src/core/leanOutput.js";
 import { verifyStep } from "../src/node/pipeline.js";
 import { assertInOrder } from "./cliFakes.js";
@@ -188,8 +189,29 @@ ${readFileSync(examplePath("出張規程-修正版.txt"), "utf8")}`);
     await verifyStep(saved, deps({ io, runLean: null }), articles);
     assertInOrder(io.lines.join("\n"), [
       "式に入れていないこと（ここは調べていません）:",
-      "式にしなかった条文（ここは調べていません）:",
+      UNFORMALIZED_HEADING,
       "  - 1行目 出張規程",
+    ]);
+  });
+
+  it("puts the list before the Lean details and the write-in list", async () => {
+    const writeIn = {
+      questionId: "q9",
+      articles: ["第2条"],
+      question: "「速やかに」は、具体的にいつまでですか？",
+      answer: "期限を書き足す（例: 3営業日以内）",
+    };
+    const io = fakeIo();
+    const runLean = leanAnswering("'conflict_1' depends on axioms: [propext]\n");
+    const state = { ...example, answers: [...example.answers, writeIn] };
+    const titled = splitArticles(`出張規程\n${readFileSync(examplePath("出張規程.txt"), "utf8")}`);
+    await verifyStep(state, deps({ io, runLean }), titled);
+    assertInOrder(io.lines.join("\n"), [
+      "矛盾 1: ",
+      UNFORMALIZED_HEADING,
+      "  - 1行目 出張規程",
+      "Lean: 検査を通りました",
+      WRITE_INS_HEADING,
     ]);
   });
 

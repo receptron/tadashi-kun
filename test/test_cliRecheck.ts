@@ -12,6 +12,7 @@ import {
 import path from "node:path";
 import { describe, it } from "node:test";
 import { splitArticles } from "../src/core/articles.js";
+import { UNFORMALIZED_HEADING } from "../src/core/coverage.js";
 import { lineMarks } from "../src/core/lineMarks.js";
 import { sourceDigest } from "../src/core/sourceChange.js";
 import { SENT_UNHIDDEN_NOTICE } from "../src/core/secrets.js";
@@ -188,10 +189,23 @@ describe("check on a changed text", SHEBANG_SKIP, () => {
       writeFileSync(source, `${AFTER}第3条 附則を定める。\n`);
       const result = run(dir, "check", source, "--llm", "claude", "--no-lean", "--yes");
       assert.equal(result.status, 0, result.stderr);
+      assertInOrder(result.stdout, [UNFORMALIZED_HEADING, "  - 第3条 附則を定める。"]);
+    });
+  });
+
+  it("a first check shows the list before confirming and once more under the result", () => {
+    inTempDir((dir) => {
+      const source = path.join(dir, "規程.txt");
+      writeFileSync(source, AFTER);
+      const result = run(dir, "check", source, "--llm", "claude", "--no-lean", "--yes");
+      assert.equal(result.status, 0, result.stderr);
       assertInOrder(result.stdout, [
-        "式にしなかった条文（ここは調べていません）:",
-        "  - 第3条 附則を定める。",
+        "（式にしなかった条文）第2条",
+        "矛盾",
+        UNFORMALIZED_HEADING,
+        "  - 第2条 日帰りの出張には日当を支払わない。",
       ]);
+      assert.equal(result.stdout.split(UNFORMALIZED_HEADING).length, 2, result.stdout);
     });
   });
 

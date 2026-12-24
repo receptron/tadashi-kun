@@ -68,6 +68,9 @@ export const unformalizedArticles = (
 
 // Shown with every result read against the text, so a check from saved formulas still names the lines
 // it never looked at.
+export const UNFORMALIZED_HEADING =
+  "式にしなかった条文（どの式とも結び付けられなかった行。多くは調べていません）:";
+
 export const describeUnformalized = (
   articles: readonly Article[],
   formalization: Formalization,
@@ -75,9 +78,5 @@ export const describeUnformalized = (
   const left = unformalizedArticles(articles, formalization);
   return left.length === 0
     ? []
-    : [
-        "",
-        "式にしなかった条文（ここは調べていません）:",
-        ...left.map((article) => `  - ${article.label} ${article.text}`),
-      ];
+    : ["", UNFORMALIZED_HEADING, ...left.map((article) => `  - ${article.label} ${article.text}`)];
 };
