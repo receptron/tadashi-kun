@@ -3,6 +3,7 @@ import { articleNumber } from "./articleNumber.js";
 import { articleStructure, type Structure } from "./articleHeads.js";
 import { cutLines, hasLooseBreak, missedHeads } from "./lineBreaks.js";
 import { articleMentions, withoutArticleMentions } from "./lineMentions.js";
+import { PAIRED_CLOSERS, PAIRED_OPENERS } from "./brackets.js";
 
 // The lines another line leans on, as an inclusive span of line indexes.
 export type Span = { from: number; to: number };
@@ -16,7 +17,9 @@ const NOT_A_UNIT = "(?![件例約目令])";
 const PREVIOUS_LINE_WORDS = "ただし|但し|なお|この場合";
 // Read with spaces taken out (ただ し), after any paragraph number (２ ただし、…).
 // A ただし after a 。 on the line (② 役員。ただし、いずれも…) may qualify the whole list too.
-const PREVIOUS_LINE = new RegExp(`(?:^[0-9０-９]*|[。．])(?:${PREVIOUS_LINE_WORDS})|[☑☐☒■□✓✔]`);
+const PREVIOUS_LINE = new RegExp(
+  `(?:^[0-9０-９]*|[。．]|[（(])(?:${PREVIOUS_LINE_WORDS})|[☑☐☒■□✓✔]`,
+);
 const PREVIOUS_PART = new RegExp(`前${SPACE}[項号]${NOT_A_UNIT}`);
 const SAME_PART = new RegExp(`同${SPACE}[条項号]${NOT_A_UNIT}`);
 const EARLIER_IN_ARTICLE = new RegExp(
@@ -57,6 +60,17 @@ const REFERENCE = `(?:\u0000|前${SPACE}(?:各|${NUMBER})?${SPACE}[条項号]|�
 // (第1条（甲（例外））から本規程第3条, 第1条括弧書から本規程第3条): what lies between the reference and
 // the connector is not read, so 前条の日から第5条 counts too.
 const BETWEEN_REFERENCES = new RegExp(`${REFERENCE}[^。]*?${CONNECTOR}[^。]*?${REFERENCE}`, "u");
+const inClass = (characters: string): string => characters.replace(/[\]\\^-]/gu, "\\$&");
+const BRACKETS = `${inClass(PAIRED_OPENERS)}${inClass(PAIRED_CLOSERS)}`;
+const INNERMOST = new RegExp(
+  `[${inClass(PAIRED_OPENERS)}][^${BRACKETS}]*[${inClass(PAIRED_CLOSERS)}]`,
+  "gu",
+);
+// Brackets may hold a 。 of their own (第1条（甲を除く。）から第3条), so what they hold is set aside.
+const withoutBrackets = (text: string): string => {
+  const peeled = text.replace(INNERMOST, "");
+  return peeled === text ? text : withoutBrackets(peeled);
+};
 const RANGE_END = new RegExp(`${CONNECTOR}${SPACE}${REFERENCE}`, "u");
 const RANGE = new RegExp(
   [
@@ -69,6 +83,7 @@ const RANGE = new RegExp(
 type Reading = Structure & {
   count: number;
   doubtfulSections: Set<number>;
+  plainHeads: Set<number>;
   // A sentence starts on the line (a plain head, or a paragraph number), so 同条 on it
   // looks back within the line only; a sentence may run on past a 。 inside brackets.
   startsSentence: boolean[];
@@ -242,7 +257,7 @@ const mentionSlots = (reading: Reading, text: string): Span[][] =>
   );
 
 const isRange = (marked: string): boolean =>
-  RANGE.test(marked) || RANGE_END.test(marked) || BETWEEN_REFERENCES.test(marked);
+  RANGE.test(marked) || RANGE_END.test(marked) || BETWEEN_REFERENCES.test(withoutBrackets(marked));
 
 const isLeftover = (text: string): boolean => {
   const read = withoutArticleMentions(text)
@@ -275,7 +290,11 @@ const slotsOfText = (reading: Reading, line: number, text: string, written: stri
 const readSlots = (reading: Reading, articles: readonly Article[]): Span[][][] =>
   articles.map((article, line) => {
     const { text } = article;
-    const written = /^第/u.test(article.label) ? `${article.label}${text}` : text;
+    // A plain head's number opens its article, so it is no end of a range (第4条 申請日から30日…).
+    const written =
+      /^第/u.test(article.label) && !reading.plainHeads.has(line)
+        ? `${article.label}${text}`
+        : text;
     const joined = text.replace(/[\s\u3000]+/gu, "");
     const again =
       joined === text
@@ -301,10 +320,17 @@ const uncertain = (
 
 // A sentence left open (inside brackets, counted from the start, or after a 、) runs on, so a number
 // on the next line may be part of it rather than a paragraph's (別表\n１ 第1条の者を除く。）).
+// A list marker (1）学生) closes nothing it opened.
+const LIST_MARKER = /(?:^|[。．\s\u3000])[0-9０-９]+[）)]/gu;
 const bracketDepths = (articles: readonly Article[]): number[] =>
   articles.reduce((depths: number[], article) => {
-    const opened = (article.text.match(/[（(【「『［[〔｛{〈《]/gu) ?? []).length;
-    const closed = (article.text.match(/[）)】」』］\]〕｝}〉》]/gu) ?? []).length;
+    const text = article.text.replace(LIST_MARKER, "");
+    const opened = Array.from(text).filter((character) =>
+      PAIRED_OPENERS.includes(character),
+    ).length;
+    const closed = Array.from(text).filter((character) =>
+      PAIRED_CLOSERS.includes(character),
+    ).length;
     depths.push(Math.max(0, (depths[depths.length - 1] ?? 0) + opened - closed));
     return depths;
   }, []);
@@ -334,6 +360,7 @@ export const lineReferences = (articles: readonly Article[]): Span[][][] => {
     ...structure,
     count: articles.length,
     doubtfulSections,
+    plainHeads,
     startsSentence,
   };
   const unsure = new Set([...cutLines(articles), ...missedHeads(articles)]);

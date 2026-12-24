@@ -4,7 +4,7 @@ import { splitArticles } from "../src/core/articles.js";
 import { articleStructure } from "../src/core/articleHeads.js";
 import { articleNumber } from "../src/core/articleNumber.js";
 import { lineDependencies } from "../src/core/lineDependencies.js";
-import { cutLines } from "../src/core/lineBreaks.js";
+import { cutLines, hasLooseBreak } from "../src/core/lineBreaks.js";
 import { withoutArticleMentions } from "../src/core/lineMentions.js";
 
 // Lines are written with / between them, so each case reads as one line of text.
@@ -507,5 +507,75 @@ describe("items, which may end without a full stop", () => {
       3,
       [0],
     );
+  });
+});
+
+describe("round six", () => {
+  const PREFIX = "第1条 甲。/第2条 乙。/第3条 丙。/第4条 ";
+
+  it("reads a label after an item that runs on as the rest of the item", () => {
+    assertNames(`${PREFIX}次の各号による。/① 本規程/第一条`, 5, [0]);
+    const paragraph = `${PREFIX}次の各号による。/① 本規程/第一条［支給］に従う。/② 記録。/２ 前項に従う。`;
+    assertNames(paragraph, 5, [0]);
+    assertNames(paragraph, 3, [4, 5, 6]);
+    assertNames(paragraph, 7, [3, 4, 5, 6]);
+    assertNames(`${PREFIX}申請の根拠は本規程/第一条［支給］とする。`, 4, [0]);
+  });
+
+  it("reads a range an item splits, whatever brackets or law name the break falls by", () => {
+    [
+      "支給する。/① 第1条/［支給］から本規程第3条まで。",
+      "支給する。/① 第1条〔支給/対象〕から本規程第3条まで。",
+      "適用する。/① 第1条括弧書から本規程/第3条まで。",
+    ].forEach((tail) => {
+      const text = `${PREFIX}${tail}`;
+      assertNames(text, 4, [1]);
+      assertNames(text, 5, [1]);
+    });
+  });
+
+  it("reads a range past a full stop inside brackets, and leaves a deadline narrow", () => {
+    assertNames(`${PREFIX}第1条（甲（例外）を除く。）から本規程第3条まで。`, 3, [1]);
+    const deadline = lineDependencies(
+      articlesOf(`${PREFIX}申請日から30日以内に第1条の届出をする。`),
+    );
+    assert.deepEqual(deadline[3], [{ from: 0, to: 0 }]);
+  });
+
+  it("reads a proviso in brackets after the last item as leaning on the items", () => {
+    assertNames(`${PREFIX}支給する。/① 社員。/② 役員（ただし、いずれも常勤に限る。）`, 5, [4]);
+  });
+
+  it("does not count a list marker as a closing bracket, and counts every paired bracket", () => {
+    assertNames(
+      `${PREFIX}第1条の者（次の者を除く。1）学生。/２ 第2条の者。）は同条に従う。`,
+      4,
+      [0],
+    );
+    assertNames(`${PREFIX}第1条の者｢別表。/１ 第2条の者を除く。｣は同条に従う。`, 4, [0]);
+  });
+});
+
+describe("round six, one rule at a time", () => {
+  it("counts an item that runs on into a plain line as a break inside a sentence", () => {
+    const loose = (text: string): boolean => hasLooseBreak(articlesOf(text));
+    assert.equal(loose("第1条 次の各号。/① 第1条の者は/届け出る。"), true);
+    assert.equal(loose("第1条 次の各号。/① 氏名/② 住所/第2条 届け出る。"), false);
+    assert.equal(loose("第1条 次の各号。/① 氏名/２ 前項の者。"), false);
+  });
+
+  it("sees a cut word at any paired bracket after 条", () => {
+    const text = "第1条 甲。/第2条 乙。/第3条 次の各号。/① 第1条/［支給］から本規程第3条まで。";
+    assert.ok(cutLines(articlesOf(text)).has(3));
+  });
+
+  it("doubts a head after an item that runs on, or whose words follow a mention", () => {
+    assert.deepEqual(headsOf("第1条 次の各号。/① 本規程/第2条 甲を定める。"), ["第1条", "第2条?"]);
+    [
+      "第1条 甲。/第一条～第三条を準用する。",
+      "第1条 甲。/第一条まで準用する。",
+      "第1条 甲。/第一条［支給］に従う。",
+      "第1条 甲。/第一条",
+    ].forEach((text) => assert.deepEqual(headsOf(text), ["第1条", "第1条?"], text));
   });
 });

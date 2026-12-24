@@ -1,5 +1,6 @@
 import type { Article } from "./articles.js";
 import { articleNumber } from "./articleNumber.js";
+import { PAIRED_CLOSERS, PAIRED_OPENERS } from "./brackets.js";
 
 // A line that opens an article (第3条, 第3条の2), with the part of the line after the number.
 export type Head = {
@@ -57,7 +58,7 @@ export const isTitle = (article: Article): boolean => TITLE.test(article.text.tr
 // the line before it is checked too, so a wrapped line has to get past both.
 const PARTICLE = /^[のにをはがでとへやもかまよ]/u;
 const AFTER_A_MENTION = new RegExp(
-  `^(?:第?${SPACE}${NUMBER}${SPACE}[項号]|中|及び|又は|並びに|若しくは|各${SPACE}[項号]|等|以[下上外内前後]|乃至|ないし|から|[、，,・。．」』）)】―‐-]|本文|ただし書|但書|前段|後段|柱書|括弧書)`,
+  `^(?:第?${SPACE}${NUMBER}${SPACE}[項号]|中|及び|又は|並びに|若しくは|各${SPACE}[項号]|等|以[下上外内前後]|乃至|ないし|から|[、，,・。．」』）)】］〕｝〉》｣―‐～〜-]|本文|ただし書|但書|前段|後段|柱書|括弧書)`,
   "u",
 );
 const HAN = /^\p{Script=Han}/u;
@@ -69,8 +70,8 @@ const continuesLikeAMention = (text: string): boolean => {
   return PARTICLE.test(joined) || AFTER_A_MENTION.test(joined);
 };
 
-const OPENS = "（(【";
-const CLOSES = "）)】";
+const OPENS = PAIRED_OPENERS;
+const CLOSES = PAIRED_CLOSERS;
 
 // The words after any titles right after the number (第1条（例外（臨時））に), or null when a title
 // is left open.
@@ -97,8 +98,9 @@ const startsPlainly = (head: Parsed, next: Article | undefined): boolean => {
   if (words === null) return false;
   // A bare number between items (① 本規程\n第一条\n② 記録) is a wrapped mention, not an article.
   if (words === "" && next?.line !== undefined) return false;
+  // A bare number at the end of the text can only be a wrapped mention or an empty article.
   if (words === "")
-    return next === undefined || startsPlainly({ ...head, rest: next.text }, undefined);
+    return next !== undefined && startsPlainly({ ...head, rest: next.text }, undefined);
   if (OPENING.test(words)) return true;
   if (head.branch !== null && COUNTER.test(words)) return false;
   // 第1条の一部 reads 一 as a branch; a branch written in kanji runs straight into a kanji word.
@@ -113,6 +115,8 @@ const followsPlainly = (articles: readonly Article[], line: number): boolean => 
   const before = articles[line - 1];
   if (before === undefined) return true;
   const text = before.text.trim();
+  // An item ends in a noun as often as not (① 本規程), so a head after one may continue it.
+  if (before.line !== undefined && !/[。．]$/u.test(text)) return false;
   return isSectionMark(before) || TITLE.test(text) || ENDS_PLAINLY.test(text);
 };
 

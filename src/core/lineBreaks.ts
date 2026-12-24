@@ -1,5 +1,6 @@
 import type { Article } from "./articles.js";
 import { isSectionMark } from "./articleHeads.js";
+import { PAIRED_CLOSERS, PAIRED_OPENERS } from "./brackets.js";
 
 const DIGITS = "0123456789０１２３４５６７８９〇一二三四五六七八九十百千";
 // The pieces references are built from (N for any digit). Any piece may follow any other
@@ -10,7 +11,8 @@ const PIECES = [
   ...["第", "N", "の", "条", "項", "号", "前", "次", "同", "本", "当該", "当", "各", "以下"],
   ...["から", "乃至", "ないし", "～", "〜", "―", "‐", "-"],
   ...["本文", "ただし書", "但書", "前段", "後段", "柱書", "括弧書", "の規定", "規定"],
-  ...["（", "）", "(", ")", "【", "】"],
+  ...["本規程", "規程", "規則", "規約", "法律", "法", "令", "条例", "要綱"],
+  ...Array.from(PAIRED_OPENERS + PAIRED_CLOSERS),
 ];
 // Words that join two references, each whole on its side (第1条又は第2条), so only their starts count.
 const JOINS = ["及び", "又は", "若しくは", "並びに", "、", "，", ",", "・"];
@@ -49,8 +51,8 @@ const SPACES = /[\s\u3000]+/gu;
 // A title opened right after a reference word (第1条（守秘\n義務）から) may hold anything, so a word
 // around it may run on over every line until the title closes.
 const REFERENCE_END = /[条項号文書段定0-9０-９〇一二三四五六七八九十百千]/u;
-const OPENERS = "（(【「『［[";
-const CLOSERS = "）)】」』］]";
+const OPENERS = PAIRED_OPENERS;
+const CLOSERS = PAIRED_CLOSERS;
 // A line that looks like an article's head but that the reader did not label as one (第一〇条).
 const UNLABELLED_HEAD = /^第[0-9０-９〇一二三四五六七八九十百千]+条/u;
 // A branch in kanji that the reader cut short (第1条の一 | 〇 乙。).
@@ -156,12 +158,21 @@ export const missedHeads = (articles: readonly Article[]): number[] =>
 const TERMINATED = /[。．]$/u;
 const isItem = (article: Article): boolean => article.line !== undefined;
 
-const endsCleanly = (article: Article): boolean => {
+// An item may end in a noun (① 氏名) before the next item, a paragraph number or a head, but a plain
+// line after it can only be the rest of the item (① 第1条\n［支給］から…).
+const STARTS_ANEW = /^(?:[0-9０-９]+[\s\u3000]|第)/u;
+const itemEndsCleanly = (next: Article | undefined): boolean =>
+  next === undefined ||
+  isItem(next) ||
+  STARTS_ANEW.test(/^第/u.test(next.label) ? next.label : next.text.trim());
+
+const endsCleanly = (article: Article, next: Article | undefined): boolean => {
   const text = article.text.trim();
-  return TERMINATED.test(text) || isTitleLine(text) || isItem(article) || isSectionMark(article);
+  if (TERMINATED.test(text) || isTitleLine(text) || isSectionMark(article)) return true;
+  return isItem(article) && itemEndsCleanly(next);
 };
 
 // A line break where a sentence may run on (本規程\n第二条の一\n部を…): a line that looks like a head
 // may be a wrapped mention, so which article a line sits in is not proved.
 export const hasLooseBreak = (articles: readonly Article[]): boolean =>
-  articles.slice(0, -1).some((article) => !endsCleanly(article));
+  articles.slice(0, -1).some((article, line) => !endsCleanly(article, articles[line + 1]));
