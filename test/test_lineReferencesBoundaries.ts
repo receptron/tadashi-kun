@@ -196,6 +196,13 @@ describe("numbers that do not carry on the numbering", () => {
     assert.deepEqual(unprovenBreaks(articlesOf("第1条 次の者。/① 第2条の社員/② 役員")), []);
   });
 
+  it("does not prove a break before words that carry on from a number, or after 別添", () => {
+    assert.deepEqual(unprovenBreaks(articlesOf("第1条 甲。/第2条 第2項まで準用する。")), [0]);
+    assert.deepEqual(unprovenBreaks(articlesOf("第1条 甲。/第2条 二以上の者。")), []);
+    assert.deepEqual(unprovenBreaks(articlesOf("第1条 次の者。/① 社員は別添/２ 記載の者。")), [1]);
+    assert.deepEqual(unprovenBreaks(articlesOf("第1条 次の者。/① 社員は本部/２ 記載の者。")), []);
+  });
+
   it("names every line from a mention that looks like an article going back", () => {
     [
       `${P}第1条 （適用）/から本規程第3条まで。`,
@@ -232,7 +239,7 @@ describe("numbers that do not carry on the numbering", () => {
       ["1", "12"].forEach((mark) => {
         const padding = " ".repeat(count);
         const text = `第1条 甲。/第2条 乙。/第3条 丙。/第4条 第1条の者（次の事項${padding}${mark}）やむを得ない事由がある者。/２ 第2条の者。）は同条に従う。`;
-        assert.ok(names(text, 3, 0), `${count} ${mark}`);
+        assert.ok(names(text, 4, 0), `${count} ${mark}`);
       }),
     );
   });
