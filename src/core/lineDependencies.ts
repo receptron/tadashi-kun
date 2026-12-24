@@ -72,25 +72,27 @@ const headKey = (article: Article): ArticleKey | null => {
 type Articles = {
   keyOf: (string | null)[];
   spans: Map<string, Span>;
-  branches: Map<number, number[]>;
 };
 
+const joined = (first: Span | undefined, second: Span | undefined): Span | null => {
+  if (first === undefined || second === undefined) return first ?? second ?? null;
+  return { from: Math.min(first.from, second.from), to: Math.max(first.to, second.to) };
+};
+
+// An article number written twice covers every line from its first heading to the end of its last.
 const articleSpans = (articles: readonly Article[]): Articles => {
   const spans = new Map<string, Span>();
-  const branches = new Map<number, number[]>();
   const keys = articles.reduce((found: (string | null)[], article, index) => {
     const head = headKey(article);
-    if (head !== null && head.branch > 0)
-      branches.set(head.main, [...(branches.get(head.main) ?? []), head.branch]);
     const current = head === null ? (found[index - 1] ?? null) : keyText(head);
     if (current !== null) {
-      const span = head === null ? spans.get(current) : undefined;
-      spans.set(current, { from: span?.from ?? index, to: index });
+      const span = joined(spans.get(current), { from: index, to: index });
+      if (span !== null) spans.set(current, span);
     }
     found.push(current);
     return found;
   }, []);
-  return { keyOf: keys, spans, branches };
+  return { keyOf: keys, spans };
 };
 
 const parsedKey = (text: string): ArticleKey => {
@@ -98,24 +100,21 @@ const parsedKey = (text: string): ArticleKey => {
   return keyOf(main ?? "", branch);
 };
 
-// 前条 and 次条 step through the branches that exist: 前条 of 第2条 is the last branch of 第1条 (or
-// 第1条), 前条 of 第1条の3 is the branch before it (or 第1条), 次条 of 第1条 its first branch (or 第2条).
-const previousKey = (own: string, groups: Articles): string => {
-  const { main, branch } = parsedKey(own);
-  if (branch === 0) {
-    const last = Math.max(0, ...(groups.branches.get(main - 1) ?? []));
-    return keyText({ main: main - 1, branch: last });
-  }
-  const before = (groups.branches.get(main) ?? []).filter((other) => other < branch);
-  return keyText({ main, branch: Math.max(0, ...before) });
-};
+const before = (left: ArticleKey, right: ArticleKey): boolean =>
+  left.main < right.main || (left.main === right.main && left.branch < right.branch);
 
-const nextKey = (own: string, groups: Articles): string => {
-  const { main, branch } = parsedKey(own);
-  const after = (groups.branches.get(main) ?? []).filter((other) => other > branch);
-  return after.length === 0
-    ? keyText({ main: main + 1, branch: 0 })
-    : keyText({ main, branch: Math.min(...after) });
+// 前条 and 次条 are the nearest article that exists before or after this one, whatever numbers are
+// missing between them (第2条 after 第1条の3, 第2条の2 after 第1条 with no 第2条).
+const neighbourKey = (own: string, groups: Articles, step: "previous" | "next"): string | null => {
+  const self = parsedKey(own);
+  const others = [...groups.spans.keys()]
+    .map(parsedKey)
+    .filter((other) => (step === "previous" ? before(other, self) : before(self, other)));
+  const nearest = others.reduce<ArticleKey | null>((best, other) => {
+    if (best === null) return other;
+    return before(best, other) === (step === "previous") ? other : best;
+  }, null);
+  return nearest === null ? null : keyText(nearest);
 };
 
 const lineSpan = (index: number, count: number): Span[] =>
@@ -132,8 +131,8 @@ const relativeSpans = (
 ): (Span | null)[] => {
   const own = groups.keyOf[index] ?? null;
   const span = own === null ? undefined : groups.spans.get(own);
-  const spanOf = (key: string): Span[] => {
-    const found = groups.spans.get(key);
+  const spanOf = (key: string | null): Span[] => {
+    const found = key === null ? undefined : groups.spans.get(key);
     return found === undefined ? [] : [found];
   };
   return [
@@ -142,19 +141,17 @@ const relativeSpans = (
       EARLIER_IN_ARTICLE.test(text),
       span !== undefined && span.from < index ? [{ from: span.from, to: index - 1 }] : [],
     ),
-    ...slot(PREVIOUS_ARTICLE.test(text), own !== null ? spanOf(previousKey(own, groups)) : []),
+    ...slot(
+      PREVIOUS_ARTICLE.test(text),
+      own !== null ? spanOf(neighbourKey(own, groups, "previous")) : [],
+    ),
     ...slot(NEXT_LINE.test(text), lineSpan(index + 1, count)),
     ...slot(
       REST_OF_ARTICLE.test(text),
       span !== undefined && span.to > index ? [{ from: index + 1, to: span.to }] : [],
     ),
-    ...slot(NEXT_ARTICLE.test(text), own !== null ? spanOf(nextKey(own, groups)) : []),
+    ...slot(NEXT_ARTICLE.test(text), own !== null ? spanOf(neighbourKey(own, groups, "next")) : []),
   ];
-};
-
-const joined = (first: Span | undefined, second: Span | undefined): Span | null => {
-  if (first === undefined || second === undefined) return first ?? second ?? null;
-  return { from: Math.min(first.from, second.from), to: Math.max(first.to, second.to) };
 };
 
 // 「第1条の3」 with a 第1条の3 in the text could still be 第1条 and 「3日以内」, so it covers both.
@@ -172,13 +169,22 @@ const mentionedSpans = (article: Article, groups: Articles): (Span | null)[] => 
   );
 };
 
+// A 第1条の3 heading may be a wrapped 「…第1条の3日以内…」, so it also leans on 第1条.
+const branchBase = (article: Article, groups: Articles): (Span | null)[] => {
+  const head = ARTICLE_LABEL.exec(article.label.trim());
+  if (head?.[1] === undefined || head[2] === undefined) return [];
+  return [groups.spans.get(keyText(keyOf(head[1], undefined))) ?? null];
+};
+
 // Each line's references, null where one names no line: one slot per kind the words use (直前の行,
-// 前各項, 前条, 次項, 次の各号, 次条, in that order), then one per 第N条 mentioned, in order. The
-// same words always give the same slots, so two readings compare slot by slot.
+// 前各項, 前条, 次項, 次の各号, 次条, in that order), then one for the base of a branch heading,
+// then one per 第N条 mentioned, in order. The same words always give the same slots, so two
+// readings compare slot by slot.
 export const lineReferences = (articles: readonly Article[]): (Span | null)[][] => {
   const groups = articleSpans(articles);
   return articles.map((article, index) => [
     ...relativeSpans(index, article.text, groups, articles.length),
+    ...branchBase(article, groups),
     ...mentionedSpans(article, groups),
   ]);
 };

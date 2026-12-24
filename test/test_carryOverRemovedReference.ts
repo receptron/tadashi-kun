@@ -12,6 +12,9 @@ const carriedOrFail = (work: SavedWork, text: string): Carried => {
 
 const redoLabels = (carried: Carried): string[] => carried.redo.map((article) => article.label);
 
+// Articles no edit here touches, so a recheck stays partial rather than rereading the whole text.
+const UNRELATED = "\n第7条 報告する。\n第8条 保存する。\n第9条 廃止する。\n第10条 附則を定める。";
+
 const EXCEPTION =
   "第1条 出張には旅費を支給する。\n第2条 前条の規定にかかわらず、私用を兼ねる出張の旅費は、支給しない。\n第3条 精算する。";
 
@@ -61,8 +64,7 @@ describe("carryOver: a line that no longer points where it did", () => {
   });
 
   it("reads a kept line again when 前条 stops naming a line and 次条 starts naming it", () => {
-    const before =
-      "第2条 旅費を支給する。\n第3条 支給方法を定める。\n前条の場合は支給せず、次条の場合は支給する。\n第5条 精算する。";
+    const before = `第2条 旅費を支給する。\n第3条 支給方法を定める。\n前条の場合は支給せず、次条の場合は支給する。\n第5条 精算する。${UNRELATED}`;
     const after = before.replace("第3条 支給方法", "第1条 支給方法");
     assert.ok(redoLabels(carriedOrFail(savedFor(before), after)).includes("3行目"));
   });
@@ -125,12 +127,20 @@ const ITEM =
 describe("carryOver: references to branch articles and from numbered items", () => {
   it("reads 第1条 again, not 第1条の2, when 第2条 stops naming it", () => {
     const after = BRANCH.replace("第1条の規定にかかわらず、", "");
-    assert.deepEqual(redoLabels(carriedOrFail(savedFor(BRANCH), after)), ["第1条", "第2条"]);
+    assert.deepEqual(redoLabels(carriedOrFail(savedFor(BRANCH), after)), [
+      "第1条",
+      "第1条の2",
+      "第2条",
+    ]);
   });
 
   it("reads 第2条 again when only the 第1条 it names changed", () => {
     const after = BRANCH.replace("出張には旅費を", "出張には日当を");
-    assert.deepEqual(redoLabels(carriedOrFail(savedFor(BRANCH), after)), ["第1条", "第2条"]);
+    assert.deepEqual(redoLabels(carriedOrFail(savedFor(BRANCH), after)), [
+      "第1条",
+      "第1条の2",
+      "第2条",
+    ]);
   });
 
   it("reads 第1条 again when an item that named it is deleted", () => {
@@ -167,5 +177,33 @@ describe("carryOver: mentions that are easy to misread", () => {
   it("reads 第2条 again when the deadline in 第1条 it names changed", () => {
     const after = DURATION.replace("3日以内に行う", "5日以内に行う");
     assert.ok(redoLabels(carriedOrFail(savedFor(DURATION), after)).includes("第2条"));
+  });
+});
+
+const NO_BASE = `${"第1条 出張には旅費を支給する。\n第2条の2 前条の規定にかかわらず、私用には支給しない。\n第3条 精算する。"}${UNRELATED}`;
+
+const TWICE = `${"第1条 出張には旅費を支給する。\n国内出張には日当を支給する。\n第2条 前条の日当は、私用の場合には支給しない。\n第3条 精算する。\n第1条 この規程は公布の日から施行する。"}${UNRELATED}`;
+
+const WRAPPED = `${"第1条 申請は3日以内に行う。\n第2条 災害時には、\n第1条の3日以内の期限を適用しない。\n第3条 精算する。"}${UNRELATED}`;
+
+describe("carryOver: articles missing, repeated or wrapped", () => {
+  it("reads 第2条の2 again when 第1条, its 前条 with no 第2条, changed", () => {
+    const after = NO_BASE.replace("旅費", "日当");
+    assert.ok(redoLabels(carriedOrFail(savedFor(NO_BASE), after)).includes("第2条の2"));
+  });
+
+  it("reads 第2条 again when a body line of the first of two 第1条 changed", () => {
+    const after = TWICE.replace("国内出張には日当", "国内出張には宿泊費");
+    assert.ok(redoLabels(carriedOrFail(savedFor(TWICE), after)).includes("第2条"));
+  });
+
+  it("reads a wrapped 「第1条の3日以内」 again when 第1条 changed", () => {
+    const after = WRAPPED.replace("3日以内に行う", "5日以内に行う");
+    assert.ok(redoLabels(carriedOrFail(savedFor(WRAPPED), after)).includes("第1条の3"));
+  });
+
+  it("reads 第1条 again when the wrapped line naming it is removed", () => {
+    const after = WRAPPED.replace("\n第1条の3日以内の期限を適用しない。", "");
+    assert.ok(redoLabels(carriedOrFail(savedFor(WRAPPED), after)).includes("第1条"));
   });
 });

@@ -14,7 +14,10 @@ describe("lineReferences with branch articles", () => {
     const references = referencesOf(
       BRANCHED.replace("第1条の2 宿泊費を支給する。", "第1条の2 前条に従う。"),
     );
-    assert.deepEqual(references[1], [{ from: 0, to: 0 }]);
+    assert.deepEqual(references[1], [
+      { from: 0, to: 0 },
+      { from: 0, to: 0 },
+    ]);
     assert.deepEqual(references[2], [{ from: 1, to: 1 }]);
   });
 
@@ -31,7 +34,10 @@ describe("lineReferences with branch articles", () => {
       ),
     );
     assert.deepEqual(references[0], [{ from: 1, to: 1 }]);
-    assert.deepEqual(references[1], [{ from: 2, to: 2 }]);
+    assert.deepEqual(references[1], [
+      { from: 2, to: 2 },
+      { from: 0, to: 0 },
+    ]);
   });
 
   it("covers the branch and its base when one exists, and the base article otherwise", () => {
@@ -89,11 +95,36 @@ describe("lineReferences with gaps and unusual headings", () => {
     const text = "第1条 次条に従う。\n第1条の3 前条に従う。\n第2条 精算する。";
     const references = referencesOf(text);
     assert.deepEqual(references[0], [{ from: 1, to: 1 }]);
-    assert.deepEqual(references[1], [{ from: 0, to: 0 }]);
+    assert.deepEqual(references[1], [
+      { from: 0, to: 0 },
+      { from: 0, to: 0 },
+    ]);
   });
 
   it("still takes a plain line beginning with 第〇条 as that article", () => {
     const text = "第〇条 共通の条件を定める。\n第1条 前条の条件を適用する。\n第2条 精算する。";
     assert.deepEqual(referencesOf(text)[1], [{ from: 0, to: 0 }]);
+  });
+});
+
+describe("lineReferences when articles are missing, repeated or wrapped", () => {
+  it("takes 前条 of 第2条の2 to be 第1条 when there is no 第2条, and 次条 of 第1条 to be 第2条の2", () => {
+    const text =
+      "第1条 次条に従う。\n第2条の2 前条の規定にかかわらず、支給しない。\n第3条 精算する。";
+    const references = referencesOf(text);
+    assert.deepEqual(references[0], [{ from: 1, to: 1 }]);
+    assert.deepEqual(references[1], [{ from: 0, to: 0 }, null]);
+  });
+
+  it("covers every line from the first to the last heading of an article number written twice", () => {
+    const text =
+      "第1条 旅費を支給する。\n国内出張には日当を支給する。\n第2条 前条の日当は、私用には支給しない。\n第1条 施行する。";
+    assert.deepEqual(referencesOf(text)[2], [{ from: 0, to: 3 }]);
+  });
+
+  it("lets a branch heading lean on its base, which a wrapped 「第1条の3日以内」 also is", () => {
+    const text =
+      "第1条 申請は3日以内に行う。\n第2条 災害時には、\n第1条の3日以内の期限を適用しない。\n第3条 精算する。";
+    assert.deepEqual(referencesOf(text)[2], [{ from: 0, to: 0 }]);
   });
 });
