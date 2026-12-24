@@ -13,7 +13,14 @@ import { stateSchema } from "../src/core/state.js";
 import { SENT_UNHIDDEN_NOTICE } from "../src/core/secrets.js";
 import { EXAMPLES_SEND_QUESTION } from "../src/node/exampleWiring.js";
 import { LEAN_OUT_CLASH } from "../src/node/leanRunner.js";
-import { calledIn, envWith, inTempDir, markingClaude, SHEBANG_SKIP } from "./cliFakes.js";
+import {
+  calledIn,
+  claudeReplyLine,
+  envWith,
+  inTempDir,
+  markingClaude,
+  SHEBANG_SKIP,
+} from "./cliFakes.js";
 import { childEnv, cli } from "./cliRun.js";
 
 const examplesDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "examples");
@@ -64,7 +71,7 @@ const readingClaude = (dir: string, linkOnCall?: LinkOnCall): string => {
     "      unsupported: [],",
     "    };",
     "  });",
-    "  process.stdout.write(JSON.stringify({ result: JSON.stringify({ examples }) }));",
+    `  ${claudeReplyLine("{ examples }")}`,
     "});",
   ].join("\n");
   mkdirSync(bin);
