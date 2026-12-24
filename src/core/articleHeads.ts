@@ -95,7 +95,10 @@ const startsPlainly = (head: Parsed, next: Article | undefined): boolean => {
   // 第1条（支給）とする。 is a mention with the article's title after it.
   const words = afterTitles(head.rest.trim());
   if (words === null) return false;
-  if (words === "") return next === undefined || !continuesLikeAMention(next.text.trim());
+  // A bare number between items (① 本規程\n第一条\n② 記録) is a wrapped mention, not an article.
+  if (words === "" && next?.line !== undefined) return false;
+  if (words === "")
+    return next === undefined || startsPlainly({ ...head, rest: next.text }, undefined);
   if (OPENING.test(words)) return true;
   if (head.branch !== null && COUNTER.test(words)) return false;
   // 第1条の一部 reads 一 as a branch; a branch written in kanji runs straight into a kanji word.

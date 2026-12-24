@@ -1,7 +1,7 @@
 import type { Article } from "./articles.js";
 import { articleNumber } from "./articleNumber.js";
 import { articleStructure, type Structure } from "./articleHeads.js";
-import { cutLines, missedHeads } from "./lineBreaks.js";
+import { cutLines, hasLooseBreak, missedHeads } from "./lineBreaks.js";
 import { articleMentions, withoutArticleMentions } from "./lineMentions.js";
 
 // The lines another line leans on, as an inclusive span of line indexes.
@@ -15,7 +15,8 @@ const NOT_A_UNIT = "(?![件例約目令])";
 
 const PREVIOUS_LINE_WORDS = "ただし|但し|なお|この場合";
 // Read with spaces taken out (ただ し), after any paragraph number (２ ただし、…).
-const PREVIOUS_LINE = new RegExp(`^[0-9０-９]*(?:${PREVIOUS_LINE_WORDS})|[☑☐☒■□✓✔]`);
+// A ただし after a 。 on the line (② 役員。ただし、いずれも…) may qualify the whole list too.
+const PREVIOUS_LINE = new RegExp(`(?:^[0-9０-９]*|[。．])(?:${PREVIOUS_LINE_WORDS})|[☑☐☒■□✓✔]`);
 const PREVIOUS_PART = new RegExp(`前${SPACE}[項号]${NOT_A_UNIT}`);
 const SAME_PART = new RegExp(`同${SPACE}[条項号]${NOT_A_UNIT}`);
 const EARLIER_IN_ARTICLE = new RegExp(
@@ -51,10 +52,12 @@ const LEFTOVER = new RegExp(
 // right before the connector, or one right after it (第1条後段（例外）から第3条, の規定から第3条).
 const CONNECTOR = "(?:から|乃至|ないし|[～〜―‐-])";
 const TITLE_SOURCE = "(?:（[^（）]*）|\\([^()]*\\)|【[^【】]*】)";
-const RANGE_END = new RegExp(
-  `${CONNECTOR}${SPACE}(?:\u0000|前${SPACE}(?:各|${NUMBER})?${SPACE}[条項号]|次${SPACE}[条項号]|[本同]${SPACE}[条項号]|第${SPACE}${NUMBER}${SPACE}[項号])`,
-  "u",
-);
+const REFERENCE = `(?:\u0000|前${SPACE}(?:各|${NUMBER})?${SPACE}[条項号]|次${SPACE}[条項号]|[本同]${SPACE}[条項号]|第${SPACE}${NUMBER}${SPACE}[項号])`;
+// A connector with a reference somewhere before it and one somewhere after it in the sentence
+// (第1条（甲（例外））から本規程第3条, 第1条括弧書から本規程第3条): what lies between the reference and
+// the connector is not read, so 前条の日から第5条 counts too.
+const BETWEEN_REFERENCES = new RegExp(`${REFERENCE}[^。]*?${CONNECTOR}[^。]*?${REFERENCE}`, "u");
+const RANGE_END = new RegExp(`${CONNECTOR}${SPACE}${REFERENCE}`, "u");
 const RANGE = new RegExp(
   [
     `(?:\u0000|前${SPACE}(?:${NUMBER})?${SPACE}[条項号]|次${SPACE}[条項号]|[本同]${SPACE}[条項号])`,
@@ -238,7 +241,8 @@ const mentionSlots = (reading: Reading, text: string): Span[][] =>
     ),
   );
 
-const isRange = (marked: string): boolean => RANGE.test(marked) || RANGE_END.test(marked);
+const isRange = (marked: string): boolean =>
+  RANGE.test(marked) || RANGE_END.test(marked) || BETWEEN_REFERENCES.test(marked);
 
 const isLeftover = (text: string): boolean => {
   const read = withoutArticleMentions(text)
@@ -282,11 +286,16 @@ const readSlots = (reading: Reading, articles: readonly Article[]): Span[][][] =
     return [...first, ...again.filter((each) => !seen.has(JSON.stringify(each)))];
   });
 
-// Where a line break falls inside a word (it may split a head: 第3\n条) or a head was missed, which
-// article any line sits in is not known: every line that refers to anything, and the lines around
-// such a break, name every line.
-const uncertain = (reading: Reading, slots: Span[][][], lines: Set<number>): Span[][][] =>
-  lines.size === 0
+// Where a line break may fall inside a word (第3\n条) or a sentence (本規程\n第二条の一), or a head was
+// missed, which article any line sits in is not proved: every line that refers to anything, and the
+// lines around a cut word, name every line.
+const uncertain = (
+  reading: Reading,
+  slots: Span[][][],
+  lines: Set<number>,
+  unproved: boolean,
+): Span[][][] =>
+  lines.size === 0 && !unproved
     ? slots
     : slots.map((each, line) => (each.length > 0 || lines.has(line) ? [whole(reading)] : []));
 
@@ -294,19 +303,20 @@ const uncertain = (reading: Reading, slots: Span[][][], lines: Set<number>): Spa
 // on the next line may be part of it rather than a paragraph's (別表\n１ 第1条の者を除く。）).
 const bracketDepths = (articles: readonly Article[]): number[] =>
   articles.reduce((depths: number[], article) => {
-    const opened = (article.text.match(/[（(【「『]/gu) ?? []).length;
-    const closed = (article.text.match(/[）)】」』]/gu) ?? []).length;
-    return [...depths, Math.max(0, (depths[depths.length - 1] ?? 0) + opened - closed)];
+    const opened = (article.text.match(/[（(【「『［[〔｛{〈《]/gu) ?? []).length;
+    const closed = (article.text.match(/[）)】」』］\]〕｝}〉》]/gu) ?? []).length;
+    depths.push(Math.max(0, (depths[depths.length - 1] ?? 0) + opened - closed));
+    return depths;
   }, []);
 
 const runsOn = (articles: readonly Article[], depths: number[], line: number): boolean =>
   (depths[line - 1] ?? 0) > 0 || /[、，,]$/u.test(articles[line - 1]?.text.trim() ?? "");
 
 // Each line's references: one slot per kind the words use (直前の行, 前項, 同条, 前各項, 前条, 前N条,
-// 次項, 次の各号, 次条, 本条, in that order), then one per 第N条 mentioned, then one per 第N条 a
-// doubtful head names when read as a mention, then one for words no rule reads, then one for a range.
-// When the structure is uncertain a line has one slot naming every line instead. A slot lists the
-// lines it points to, empty when it names none.
+// 次項, 次の各号, 次条, 本条, in that order), then one per 第N条 mentioned, then one for words no rule
+// reads, then one for a range, then one per 第N条 a doubtful head names when read as a mention, then
+// the slots the reading with spaces taken out adds. When the structure is uncertain a line has one
+// slot naming every line instead. A slot lists the lines it points to, empty when it names none.
 export const lineReferences = (articles: readonly Article[]): Span[][][] => {
   const structure = articleStructure(articles);
   const doubtfulSections = new Set(
@@ -327,7 +337,7 @@ export const lineReferences = (articles: readonly Article[]): Span[][][] => {
     startsSentence,
   };
   const unsure = new Set([...cutLines(articles), ...missedHeads(articles)]);
-  return uncertain(reading, readSlots(reading, articles), unsure);
+  return uncertain(reading, readSlots(reading, articles), unsure, hasLooseBreak(articles));
 };
 
 // Which lines each line refers to (前項, 前条, 第N条, ただし…), so a change on one side reaches the other.

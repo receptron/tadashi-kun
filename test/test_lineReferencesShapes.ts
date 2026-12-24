@@ -390,3 +390,122 @@ describe("round four", () => {
     assertNames(`${PREFIX}第1条の者（特に/別表/１ 第2条の者を除く。）は同条に従う。`, 5, [0]);
   });
 });
+
+describe("round five", () => {
+  const PREFIX = "第1条 甲。/第2条 乙。/第3条 丙。/第4条 ";
+
+  it("names every line from a document whose line breaks may fall inside a sentence", () => {
+    assertNames("第1条 甲。/第2条 乙。/第3条 本規程/第二条の一/部を改正する。", 3, [1]);
+    assertNames("第1条 甲。/第2条 乙。/第3条 本規程/第二条の3/日以内とする。", 3, [1]);
+    const listed = `${PREFIX}次の各号による。/① 本規程/第一条/② 記録。`;
+    assertNames(listed, 5, [0]);
+    assertNames(listed, 3, [6]);
+    assertNames(`${PREFIX}申請は本規程/第1条～第3条による。/２ 前項に従う。`, 5, [3, 4]);
+  });
+
+  it("names every line from a document whose numeric branch the reader may have cut short", () => {
+    assertNames("第1条 甲。/第1条の2 0 乙。/第2条 第1条の20に従う。", 2, [1]);
+  });
+
+  it("reads a connector between two references as a range, whatever lies between", () => {
+    assertNames(`${PREFIX}第1条（甲（例外））から本規程第3条までを準用する。`, 3, [1]);
+    assertNames(`${PREFIX}第1条括弧書から本規程第3条まで。`, 3, [1]);
+    assert.deepEqual(lineDependencies(articlesOf("第1条 甲。/第2条 前条の日から適用する。"))[1], [
+      { from: 0, to: 0 },
+    ]);
+  });
+
+  it("follows a title inside quotes and a title after a title", () => {
+    const quoted = `${PREFIX}文言「本規程第1条（支給/対象）から本規程第3条まで」を削る。`;
+    const twice = `${PREFIX}第1条（支給）（特/例）から本規程第3条までを準用する。`;
+    [quoted, twice].forEach((text) => {
+      assertNames(text, 3, [1]);
+      assertNames(text, 4, [1]);
+    });
+  });
+
+  it("reads a ただし after a 。 on the line as leaning on the lines before", () => {
+    assertNames(
+      "第1条 甲。/第2条 対象は次の者とする。/① 乙。/② 役員。ただし、いずれも休職者を除く。",
+      3,
+      [2],
+    );
+  });
+
+  it("counts square brackets when deciding whether a number starts a paragraph", () => {
+    assertNames(`${PREFIX}第1条の者［別表/１ 第2条の者を除く。］は同条による。`, 4, [0]);
+  });
+
+  it("sees no cut after an item that ends in an ordinary word with 号 in it", () => {
+    const text =
+      "第1条 甲。/第2条 乙。/第3条 登録事項は次のとおり。/① 氏名/② 登録番号/第4条 申請。";
+    assert.deepEqual([...cutLines(articlesOf(text))], []);
+    assert.deepEqual(
+      [...cutLines(articlesOf("第1条 甲。/第2条 次の各号。/① 第1号/第2項による。"))],
+      [2, 3],
+    );
+  });
+});
+
+describe("a line split anywhere inside a sentence", () => {
+  const BASES = [
+    "第1条 甲。/第2条 乙。/第3条 第1条から第2条までを準用する。/２ 前項に従う。",
+    "第1条 甲。/第2条 次の各号による。/① 第1条の者/② 記録。ただし、前条を除く。",
+    "第1条 甲。/第1条の2 乙。/第2条 第1条の2に従う。/第3条 前条による。",
+  ];
+  const lengthOf = (text: string): number => Array.from(text).length;
+  const splitAt = (lines: string[], line: number, at: number): string =>
+    lines
+      .flatMap((text, index) => {
+        if (index !== line) return [text];
+        const characters = Array.from(text);
+        return [characters.slice(0, at).join(""), characters.slice(at).join("")];
+      })
+      .join("/");
+
+  // An item may end without 。 (① 氏名), so a split inside an item is left to the head rules.
+  const ITEM = /^[①-⑳]/u;
+
+  it("makes every line that refers to anything name every line", () => {
+    BASES.forEach((base) => {
+      const lines = base.split("/");
+      lines.forEach((text, line) => {
+        if (ITEM.test(text)) return;
+        Array.from({ length: lengthOf(text) - 2 }, (_, index) => index + 1).forEach((at) => {
+          const split = splitAt(lines, line, at);
+          const articles = articlesOf(split);
+          const whole = { from: 0, to: articles.length - 1 };
+          lineDependencies(articles).forEach((spans, index) => {
+            if (spans.length > 0) assert.deepEqual(spans, [whole], `${split} @${index}`);
+          });
+        });
+      });
+    });
+  });
+});
+
+describe("items, which may end without a full stop", () => {
+  const LIST = "第1条 甲。/第2条 乙。/第3条 丙。/第4条 次の各号を準用する。/";
+
+  it("follows a title cut inside an item, nested, after a title, or across a title line", () => {
+    [
+      "① 第1条（支給）（特/例）から本規程第3条まで",
+      "① 第1条（支給（一般）/対象）から本規程第3条まで",
+      "① 第1条（支給/（対象）/）から本規程第3条まで",
+    ].forEach((item) => {
+      const text = `${LIST}${item}/② 記録`;
+      assert.ok(cutLines(articlesOf(text)).has(4), text);
+      assertNames(text, 4, [1]);
+    });
+    const titleLine = `${LIST}① 第1条（支給/（対象）/）から本規程第3条まで/② 記録`;
+    assert.ok(cutLines(articlesOf(titleLine)).has(6), titleLine);
+  });
+
+  it("reads a number after a 。 inside square brackets as running on", () => {
+    assertNames(
+      "第1条 甲。/第2条 乙。/第3条 第1条の者［別表。/１ 第2条の者を除く。］は同条による。",
+      3,
+      [0],
+    );
+  });
+});

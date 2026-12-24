@@ -20,6 +20,9 @@ const keptAfter = (
   return result.ok ? result.carried.answers.length : null;
 };
 
+// Asked again: the answer was dropped, or everything is being checked again from the start.
+const asksAgain = (kept: number | null): boolean => kept === 0 || kept === null;
+
 describe("carryOver: an answer naming an article that spans several lines", () => {
   const text =
     "第1条 書面を用いる。\n第2条 申請には承認を要する。\n２ 申請は部長が承認する。\n第3条 変更にも承認を要する。\n第4条 署名する。";
@@ -50,7 +53,7 @@ describe("carryOver: an article whose end is a wrapped line", () => {
 
   it("asks again when the wrapped article's paragraph changes", () => {
     const after = text.replace("部長", "課長");
-    assert.equal(keptAfter(text, after, "第3条", "第2条第2項と同じ"), 0);
+    assert.ok(asksAgain(keptAfter(text, after, "第3条", "第2条第2項と同じ")));
   });
 
   it("asks again when the wrapped line names a paragraph or the line before ends in 、", () => {
@@ -63,9 +66,8 @@ describe("carryOver: an article whose end is a wrapped line", () => {
       withParagraph.replace("第1条第2項に準ずる。", `第1条第2項${space}に準ずる。`),
     );
     [withParagraph, plain, ...spaced].forEach((before) =>
-      assert.equal(
-        keptAfter(before, before.replace("部長", "課長"), "第3条", "第2条第2項と同じ"),
-        0,
+      assert.ok(
+        asksAgain(keptAfter(before, before.replace("部長", "課長"), "第3条", "第2条第2項と同じ")),
         before,
       ),
     );

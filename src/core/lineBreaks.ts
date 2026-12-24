@@ -71,21 +71,40 @@ const firstOf = (text: string): string => Array.from(text)[0] ?? "";
 const ENDS_A_WORD = new Set(Array.from("、，,・"));
 
 // A break may fall inside a reference when the characters on each side can sit side by side in one.
-const mayCut = (before: string, after: string): boolean =>
-  !ENDS_A_WORD.has(lastOf(before)) && NEIGHBOURS.has(`${lastOf(before)}${firstOf(after)}`);
+// 条・項・号 end a reference only after a number or a word that takes one (第1号, 前条, 当該項),
+// not in an ordinary word (登録番号).
+const UNIT = /[条項号]$/u;
+const UNIT_AFTER = /(?:[0-9０-９〇一二三四五六七八九十百千前次同本各該]|当該)[条項号]$/u;
 
-type TitleWalk = { depth: number; inTitle: boolean; previous: string };
+const mayCut = (before: string, after: string): boolean =>
+  !ENDS_A_WORD.has(lastOf(before)) &&
+  (!UNIT.test(before) || UNIT_AFTER.test(before)) &&
+  NEIGHBOURS.has(`${lastOf(before)}${firstOf(after)}`);
+
+// titleAt is the depth a title opened after a reference sits at; it stays open until that bracket
+// closes, whatever brackets surround or nest inside it. A title right after a closed title is one
+// too (第1条（支給）（特例）).
+type TitleWalk = { depth: number; titleAt: number | null; previous: string; closedTitle: boolean };
+
+const opensTitle = (walk: TitleWalk): boolean =>
+  walk.titleAt === null && (walk.closedTitle || REFERENCE_END.test(walk.previous));
 
 const stepTitle = (walk: TitleWalk, character: string): TitleWalk => {
   if (OPENERS.includes(character)) {
-    const opensTitle = walk.depth > 0 ? walk.inTitle : REFERENCE_END.test(walk.previous);
-    return { depth: walk.depth + 1, inTitle: opensTitle, previous: character };
+    const depth = walk.depth + 1;
+    const titleAt = opensTitle(walk) ? depth : walk.titleAt;
+    return { depth, titleAt, previous: character, closedTitle: false };
   }
   if (CLOSERS.includes(character) && walk.depth > 0) {
-    const depth = walk.depth - 1;
-    return { depth, inTitle: depth > 0 && walk.inTitle, previous: character };
+    const closing = walk.titleAt === walk.depth;
+    return {
+      depth: walk.depth - 1,
+      titleAt: closing ? null : walk.titleAt,
+      previous: character,
+      closedTitle: closing,
+    };
   }
-  return { ...walk, previous: character };
+  return { ...walk, previous: character, closedTitle: false };
 };
 
 // Whether a title opened after a reference is still open at the end of each line.
@@ -93,9 +112,10 @@ const openTitles = (texts: string[]): boolean[] =>
   texts.reduce(
     (state: { walk: TitleWalk; open: boolean[] }, text) => {
       const walk = Array.from(text).reduce(stepTitle, state.walk);
-      return { walk, open: [...state.open, walk.depth > 0 && walk.inTitle] };
+      state.open.push(walk.titleAt !== null);
+      return { walk, open: state.open };
     },
-    { walk: { depth: 0, inTitle: false, previous: "" }, open: [] },
+    { walk: { depth: 0, titleAt: null, previous: "", closedTitle: false }, open: [] },
   ).open;
 
 // A line that is only a title (（目的）) stands before its article's head and cuts nothing.
@@ -109,18 +129,39 @@ export const cutLines = (articles: readonly Article[]): Set<number> => {
     articles.flatMap((article, line) => {
       const text = texts[line] ?? "";
       const next = texts[line + 1] ?? "";
-      if (text === "" || next === "" || isTitleLine(text) || isSectionMark(article)) return [];
-      return open[line] === true || mayCut(text, next) ? [line, line + 1] : [];
+      if (text === "" || next === "") return [];
+      if (open[line] === true) return [line, line + 1];
+      if (isTitleLine(text) || isSectionMark(article)) return [];
+      return mayCut(text, next) ? [line, line + 1] : [];
     }),
   );
 };
 
+// A branch the reader may have cut short: 第1条の一 | 〇 乙。, or 第1条の2 | 0 乙。 (第1条の20).
+const NUMERIC_BRANCH = /の[0-9０-９]+$/u;
+const NUMERIC_DIGIT = /^[0-9０-９]/u;
+
 const isMissedHead = (article: Article): boolean =>
   /^第/u.test(article.label)
-    ? KANJI_BRANCH.test(article.label) && KANJI_DIGIT.test(article.text.trim())
+    ? (KANJI_BRANCH.test(article.label) && KANJI_DIGIT.test(article.text.trim())) ||
+      (NUMERIC_BRANCH.test(article.label) && NUMERIC_DIGIT.test(article.text.trim()))
     : article.line === undefined && UNLABELLED_HEAD.test(article.text.replace(SPACES, ""));
 
 // Lines that look like an article's head the reader did not read whole, so the articles are not known.
 // An item (① 第1条。) cites an article and is no head.
 export const missedHeads = (articles: readonly Article[]): number[] =>
   articles.flatMap((article, line) => (isMissedHead(article) ? [line] : []));
+
+// A line ends its sentence (。), is a title, an item or 附則, so the next line starts afresh.
+const TERMINATED = /[。．]$/u;
+const isItem = (article: Article): boolean => article.line !== undefined;
+
+const endsCleanly = (article: Article): boolean => {
+  const text = article.text.trim();
+  return TERMINATED.test(text) || isTitleLine(text) || isItem(article) || isSectionMark(article);
+};
+
+// A line break where a sentence may run on (本規程\n第二条の一\n部を…): a line that looks like a head
+// may be a wrapped mention, so which article a line sits in is not proved.
+export const hasLooseBreak = (articles: readonly Article[]): boolean =>
+  articles.slice(0, -1).some((article) => !endsCleanly(article));

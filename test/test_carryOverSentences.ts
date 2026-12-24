@@ -144,7 +144,7 @@ describe("carryOver: renumbered sources", () => {
 });
 
 describe("carryOver: numbers and brackets inside a running sentence", () => {
-  it("compares a 第N条 that continues a sentence as text", () => {
+  it("reads everything again when a 第N条 may continue a sentence", () => {
     const before = [
       "第1条 申請欄の符号が「",
       "第2条」の者には支給する。",
@@ -153,7 +153,7 @@ describe("carryOver: numbers and brackets inside a running sentence", () => {
       "第10条 届け出る。",
     ].join("\n");
     const after = before.replace("\n第2条」", "\n第3条」").replace("\n第9条 署名する。", "");
-    assert.deepEqual(redoOf(before, after), ["第1条", "第3条", "第8条"]);
+    assert.equal(redoOf(before, after), null);
   });
 
   it("does not let a list closer close an open quotation", () => {
@@ -321,12 +321,8 @@ describe("carryOver: a number edited in place next to a range", () => {
     assert.equal(renumbered("第6条（守秘義務）から第8条までの違反者には支給しない。"), null);
   });
 
-  it("reads a number alone on its line again with the line that runs on from it", () => {
-    assert.deepEqual(renumbered("第6条\nに違反した者には支給しない。"), [
-      "第5条",
-      "2行目",
-      "第9条",
-    ]);
+  it("reads everything again when a number stands alone on its line", () => {
+    assert.equal(renumbered("第6条\nに違反した者には支給しない。"), null);
   });
 
   it("reads everything again when such a number starts a definition", () => {
@@ -379,11 +375,7 @@ describe("carryOver: a number edited in place while another line is removed", ()
   it("reads the line again when its number is edited in place, however the body starts", () => {
     assert.deepEqual(renumbered("第6条（秘密保持）違反の場合は支給しない。"), ["第5条", "第9条"]);
     assert.deepEqual(renumbered("第6条 秘密保持違反の場合は支給しない。"), ["第5条", "第9条"]);
-    assert.deepEqual(renumbered("第6条\n秘密保持違反の場合は支給しない。"), [
-      "第5条",
-      "2行目",
-      "第9条",
-    ]);
+    assert.equal(renumbered("第6条\n秘密保持違反の場合は支給しない。"), null);
   });
 
   it("reads everything again when that line defines a word", () => {

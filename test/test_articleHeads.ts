@@ -53,7 +53,8 @@ describe("a head that may be a wrapped line", () => {
   it("reads 「第1条の3日以内」 after a line ending in 、 both as a head and as a mention", () => {
     const text = "第1条 災害時には、\n第1条の3日以内に届け出る。\n第2条 精算する。";
     assert.deepEqual(headsOf(text), ["第1条", "第1条の3?", "第2条"]);
-    assert.deepEqual(dependenciesOf(text)[1], [span(0, 1), line(1)]);
+    // The line before runs on, so where any article ends is not proved: it names every line.
+    assert.deepEqual(dependenciesOf(text)[1], [span(0, 2)]);
   });
 
   it("doubts a head whose words follow a mention, or whose line before stops mid-sentence", () => {
@@ -65,13 +66,13 @@ describe("a head that may be a wrapped line", () => {
     );
   });
 
-  it("reads 前項 and 第N項 beside a doubtful head as reaching back to the plain head before it", () => {
+  it("reads 前項 and 第N項 after a line that runs on as naming every line", () => {
     const text = "第1条 申請は\n第2条 届け出る。\n２ 前項の者は届け出る。\n第3条 精算する。";
     assert.deepEqual(headsOf(text), ["第1条", "第2条?", "第3条"]);
-    assert.deepEqual(dependenciesOf(text)[2], [span(0, 1)]);
+    assert.deepEqual(dependenciesOf(text)[2], [span(0, 3)]);
     const own =
       "第1条 申請は\n第2条 第2項に違反した者は退会とする。\n２ 届け出る。\n第3条 精算する。";
-    assert.deepEqual(dependenciesOf(own)[1], [span(0, 2), span(1, 2)]);
+    assert.deepEqual(dependenciesOf(own)[1], [span(0, 3)]);
   });
 
   it("lets 前条・次項 in a section with a doubtful head name any line", () => {
