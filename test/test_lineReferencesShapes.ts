@@ -579,3 +579,21 @@ describe("round six, one rule at a time", () => {
     ].forEach((text) => assert.deepEqual(headsOf(text), ["第1条", "第1条?"], text));
   });
 });
+
+describe("round seven", () => {
+  const PREFIX = "第1条 甲。/第2条 乙。/第3条 丙。/第4条 ";
+
+  it("reads a range written inside brackets", () => {
+    assertNames(`${PREFIX}適用する（第1条括弧書から本規程第3条までを除く。）。`, 3, [1]);
+    assertNames(`${PREFIX}適用する（第1条（甲を除く。）から本規程第3条までを除く。）。`, 3, [1]);
+  });
+
+  it("reads a proviso after any opening bracket or a comma as leaning on the items", () => {
+    assertNames(
+      `${PREFIX}支給する。/① 社員。/② 役員［ただし、いずれも常勤に限る。］。/第5条 報告する。`,
+      5,
+      [3, 4],
+    );
+    assertNames(`${PREFIX}支給する。/① 社員。/② 役員、ただし、いずれも常勤に限る。`, 5, [3, 4]);
+  });
+});

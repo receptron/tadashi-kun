@@ -14,11 +14,12 @@ const NUMBER = "[0-9０-９〇一二三四五六七八九十百千]+";
 const SPACE = "[\\s\\u3000]*";
 const NOT_A_UNIT = "(?![件例約目令])";
 
+const inClass = (characters: string): string => characters.replace(/[\]\\^-]/gu, "\\$&");
 const PREVIOUS_LINE_WORDS = "ただし|但し|なお|この場合";
 // Read with spaces taken out (ただ し), after any paragraph number (２ ただし、…).
 // A ただし after a 。 on the line (② 役員。ただし、いずれも…) may qualify the whole list too.
 const PREVIOUS_LINE = new RegExp(
-  `(?:^[0-9０-９]*|[。．]|[（(])(?:${PREVIOUS_LINE_WORDS})|[☑☐☒■□✓✔]`,
+  `(?:^[0-9０-９]*|[。．、，,]|[${inClass(PAIRED_OPENERS)}])(?:${PREVIOUS_LINE_WORDS})|[☑☐☒■□✓✔]`,
 );
 const PREVIOUS_PART = new RegExp(`前${SPACE}[項号]${NOT_A_UNIT}`);
 const SAME_PART = new RegExp(`同${SPACE}[条項号]${NOT_A_UNIT}`);
@@ -60,13 +61,13 @@ const REFERENCE = `(?:\u0000|前${SPACE}(?:各|${NUMBER})?${SPACE}[条項号]|�
 // (第1条（甲（例外））から本規程第3条, 第1条括弧書から本規程第3条): what lies between the reference and
 // the connector is not read, so 前条の日から第5条 counts too.
 const BETWEEN_REFERENCES = new RegExp(`${REFERENCE}[^。]*?${CONNECTOR}[^。]*?${REFERENCE}`, "u");
-const inClass = (characters: string): string => characters.replace(/[\]\\^-]/gu, "\\$&");
 const BRACKETS = `${inClass(PAIRED_OPENERS)}${inClass(PAIRED_CLOSERS)}`;
 const INNERMOST = new RegExp(
   `[${inClass(PAIRED_OPENERS)}][^${BRACKETS}]*[${inClass(PAIRED_CLOSERS)}]`,
   "gu",
 );
-// Brackets may hold a 。 of their own (第1条（甲を除く。）から第3条), so what they hold is set aside.
+// Brackets may hold a 。 of their own (第1条（甲を除く。）から第3条), so the line is also read with
+// what they hold set aside.
 const withoutBrackets = (text: string): string => {
   const peeled = text.replace(INNERMOST, "");
   return peeled === text ? text : withoutBrackets(peeled);
@@ -257,7 +258,9 @@ const mentionSlots = (reading: Reading, text: string): Span[][] =>
   );
 
 const isRange = (marked: string): boolean =>
-  RANGE.test(marked) || RANGE_END.test(marked) || BETWEEN_REFERENCES.test(withoutBrackets(marked));
+  RANGE.test(marked) ||
+  RANGE_END.test(marked) ||
+  [marked, withoutBrackets(marked)].some((each) => BETWEEN_REFERENCES.test(each));
 
 const isLeftover = (text: string): boolean => {
   const read = withoutArticleMentions(text)
