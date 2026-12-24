@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { exampleTextDigest } from "./exampleCache.js";
+import { formulaProblem } from "./exampleFormulaCheck.js";
 import type { ExampleFormula, ExampleSource } from "./examples.js";
 import type { Prompt } from "./prompts.js";
 import { literalSchema, type Formalization, type Literal } from "./schema.js";
@@ -9,7 +11,8 @@ const EXAMPLES_SYSTEM = [
   "",
   "直し方の決まり:",
   "- 使える述語は、渡した一覧の id だけです。新しい述語を作らないでください。",
-  "- 場面の条件と、結果それぞれを、一つ残らずリテラルにしてください。「〜しない」「〜でない」は negated: true です。肯定と否定を取り違えないでください。",
+  "- 場面の条件と、結果それぞれを、一つ残らずリテラルにしてください。",
+  "- negated は述語の日本語（label）と比べて決めます。label のとおりなら negated: false、label を打ち消すなら negated: true です。label がもともと「〜でない」のときも同じです（label が「会員でない」で、例が「会員でない」なら negated: false、例が「会員である」なら negated: true）。肯定と否定を取り違えないでください。",
   "- 書いていない条件を常識で足さないでください。結果から場面を推し量って足さないでください。",
   "- 一覧の述語で表せない言葉は、似た述語で代えずに、そのまま unsupported に書いてください（例: 「部長の承認済み」に当たる述語がなく「申請済みである」しかないなら、代えずに unsupported に「部長の承認済み」と書きます）。どちらの述語か決められない言葉も unsupported に書いてください。",
   "- unsupported に一つでも書いた例は、その例を使いません。直せたところだけを書く必要はありません。",
@@ -75,18 +78,6 @@ export type ExampleTranslation =
   | { line: number; kind: "unsupported"; phrases: string[] }
   | { line: number; kind: "invalid"; problem: string };
 
-const unknownPredicates = (formalization: Formalization, literals: Literal[]): string[] => {
-  const known = new Set(formalization.predicates.map((predicate) => predicate.id));
-  return [...new Set(literals.map((literal) => literal.predicate))].filter((id) => !known.has(id));
-};
-
-const contradicting = (literals: Literal[]): boolean =>
-  literals.some((literal) =>
-    literals.some(
-      (other) => other.predicate === literal.predicate && other.negated !== literal.negated,
-    ),
-  );
-
 // Every result index from 0 to count - 1 exactly once, or null.
 const orderedResults = (entry: ReplyEntry, count: number): Literal[] | null => {
   const indexes = entry.expected.map((result) => result.index).sort((left, right) => left - right);
@@ -98,19 +89,6 @@ const orderedResults = (entry: ReplyEntry, count: number): Literal[] | null => {
     .map((result) => result.literal);
 };
 
-const entryProblem = (
-  formalization: Formalization,
-  premise: Literal[],
-  expected: Literal[] | null,
-): string | null => {
-  if (premise.length === 0) return "場面の条件が一つも式になっていません";
-  if (expected === null) return "結果の数が、書いた結果の数と合いません";
-  const unknown = unknownPredicates(formalization, [...premise, ...expected]);
-  if (unknown.length > 0) return `述語の一覧にない名前を使っています: ${unknown.join("・")}`;
-  if (contradicting(expected)) return "結果どうしが食い違っています";
-  return null;
-};
-
 const translateEntry = (
   formalization: Formalization,
   source: ExampleSource,
@@ -120,15 +98,46 @@ const translateEntry = (
   if (entry.unsupported.length > 0)
     return { line, kind: "unsupported", phrases: entry.unsupported };
   const expected = orderedResults(entry, source.expected.length);
-  const problem = entryProblem(formalization, entry.premise, expected);
-  if (problem !== null || expected === null)
-    return { line, kind: "invalid", problem: problem ?? "結果を読めません" };
+  if (expected === null)
+    return {
+      line,
+      kind: "invalid",
+      problem: "結果の番号が、書いた結果と一つずつ合いません（抜け・重なり・範囲外）",
+    };
+  const problem = formulaProblem(formalization, entry.premise, expected);
+  if (problem !== null) return { line, kind: "invalid", problem };
   return { line, kind: "translated", formula: { premise: entry.premise, expected } };
 };
+
+const sameText = (left: ExampleSource, right: ExampleSource): boolean =>
+  exampleTextDigest(left) === exampleTextDigest(right);
+
+const formulaKey = (translation: ExampleTranslation): string =>
+  translation.kind === "translated" ? JSON.stringify(translation.formula) : translation.kind;
+
+// The same words must mean the same thing on every line, or the verdict would depend on which line
+// was saved last.
+const agreeOnSameText = (
+  sources: ExampleSource[],
+  translations: ExampleTranslation[],
+): ExampleTranslation[] =>
+  translations.map((translation, index) => {
+    const twins = translations.filter((__, other) => sameText(sources[index], sources[other]));
+    const agreed = twins.every((twin) => formulaKey(twin) === formulaKey(translation));
+    return agreed
+      ? translation
+      : { line: translation.line, kind: "invalid", problem: "同じ文の例が、違う式に直されました" };
+  });
 
 // One translation per example, in the order given; a reply that is partial, repeated or names a
 // predicate outside the vocabulary is never used.
 export const readExampleReply = (
+  formalization: Formalization,
+  sources: ExampleSource[],
+  reply: ExampleReply,
+): ExampleTranslation[] => agreeOnSameText(sources, readEntries(formalization, sources, reply));
+
+const readEntries = (
   formalization: Formalization,
   sources: ExampleSource[],
   reply: ExampleReply,

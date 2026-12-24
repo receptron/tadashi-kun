@@ -1,6 +1,7 @@
 import { z } from "zod";
+import { formulaProblem } from "./exampleFormulaCheck.js";
 import type { ExampleFormula, ExampleSource } from "./examples.js";
-import { literalSchema, type Formalization, type Literal } from "./schema.js";
+import { literalSchema, type Formalization } from "./schema.js";
 import { shortDigest } from "./sourceChange.js";
 
 const VOCABULARY_PREFIX = "examples-vocabulary-v1:";
@@ -39,19 +40,9 @@ export const vocabularyDigest = (formalization: Formalization): string =>
 export const exampleTextDigest = (source: ExampleSource): string =>
   `${TEXT_PREFIX}${shortDigest(JSON.stringify([source.premise, source.expected]))}`;
 
-const usable = (
-  formalization: Formalization,
-  source: ExampleSource,
-  entry: CacheEntry,
-): boolean => {
-  const known = new Set(formalization.predicates.map((predicate) => predicate.id));
-  const literals: Literal[] = [...entry.premise, ...entry.expected];
-  return (
-    entry.premise.length > 0 &&
-    entry.expected.length === source.expected.length &&
-    literals.every((literal) => known.has(literal.predicate))
-  );
-};
+const usable = (formalization: Formalization, source: ExampleSource, entry: CacheEntry): boolean =>
+  entry.expected.length === source.expected.length &&
+  formulaProblem(formalization, entry.premise, entry.expected) === null;
 
 // The saved formula for an example, or null when there is none for this text under this vocabulary.
 export const cachedFormula = (
@@ -62,15 +53,20 @@ export const cachedFormula = (
   if (cache === undefined || cache.vocabularyDigest !== vocabularyDigest(formalization))
     return null;
   const digest = exampleTextDigest(source);
-  const entry = cache.entries.find((saved) => saved.textDigest === digest);
-  if (entry === undefined || !usable(formalization, source, entry)) return null;
+  const matches = cache.entries.filter((saved) => saved.textDigest === digest);
+  const [entry] = matches;
+  if (matches.length !== 1 || entry === undefined || !usable(formalization, source, entry))
+    return null;
   return { premise: entry.premise, expected: entry.expected };
 };
 
 export type Translated = { source: ExampleSource; formula: ExampleFormula };
 
+const formulaText = (formula: ExampleFormula): string =>
+  JSON.stringify([formula.premise, formula.expected]);
+
 // Keeps what was saved for other examples while the vocabulary is the same; a new translation of
-// the same text replaces the old one.
+// the same text replaces the old one, and texts given two different formulas at once are not saved.
 export const rememberTranslations = (
   cache: ExampleCache | undefined,
   formalization: Formalization,
@@ -84,8 +80,13 @@ export const rememberTranslations = (
     expected: formula.expected,
   }));
   const replaced = new Set(fresh.map((entry) => entry.textDigest));
-  const unique = fresh.filter((entry, index) =>
-    fresh.slice(index + 1).every((later) => later.textDigest !== entry.textDigest),
+  const agreed = fresh.filter((entry) =>
+    fresh.every(
+      (other) => other.textDigest !== entry.textDigest || formulaText(other) === formulaText(entry),
+    ),
+  );
+  const unique = agreed.filter((entry, index) =>
+    agreed.slice(index + 1).every((later) => later.textDigest !== entry.textDigest),
   );
   return {
     version: 1,

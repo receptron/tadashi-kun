@@ -7,10 +7,22 @@ import {
   vocabularyDigest,
   type ExampleCache,
 } from "../src/core/exampleCache.js";
-import { parseExamples, type ExampleFormula, type ExampleSource } from "../src/core/examples.js";
+import {
+  checkExample,
+  parseExamples,
+  type ExampleFormula,
+  type ExampleSource,
+} from "../src/core/examples.js";
 import type { Formalization } from "../src/core/schema.js";
 import { stateSchema } from "../src/core/state.js";
-import { createRandom, formalizationOf, lit, randomFormalization, seedFromEnv } from "./helpers.js";
+import {
+  createRandom,
+  formalizationOf,
+  lit,
+  randomFormalization,
+  rule,
+  seedFromEnv,
+} from "./helpers.js";
 
 const TRAVEL = formalizationOf(["DayTrip", "Applied", "Paid"], []);
 const [SOURCE, OTHER] = parseExamples(
@@ -24,6 +36,11 @@ const FORMULA: ExampleFormula = {
 const remembered = (formalization: Formalization = TRAVEL): ExampleCache => {
   assert.ok(SOURCE !== undefined);
   return rememberTranslations(undefined, formalization, [{ source: SOURCE, formula: FORMULA }]);
+};
+
+const twoResults = (): ExampleSource => {
+  assert.ok(SOURCE !== undefined);
+  return { ...SOURCE, expected: ["旅費は出ない", "旅費は出る"] };
 };
 
 const lookUp = (cache: ExampleCache | undefined, formalization: Formalization, source = SOURCE) => {
@@ -64,11 +81,30 @@ describe("cachedFormula", () => {
     });
   });
 
-  it("keeps it when only the rules or the order of predicates change", () => {
+  it("keeps it when only the order of predicates changes", () => {
     const reordered = formalizationOf(["Paid", "DayTrip", "Applied"], []);
     assert.deepEqual(lookUp(remembered(), reordered), FORMULA);
   });
 
+  it("keeps it when the rules change, and the check then gives the new verdict", () => {
+    const ruled = formalizationOf(
+      TRAVEL.predicates.map((p) => p.id),
+      [rule("r1", [lit("DayTrip"), lit("Applied", true)], "all", [lit("Paid", true)])],
+    );
+    const formula = lookUp(remembered(), ruled);
+    assert.deepEqual(formula, FORMULA);
+    assert.ok(formula !== null);
+    assert.equal(checkExample(TRAVEL.rules, formula).kind, "failed");
+    assert.equal(checkExample(ruled.rules, formula).kind, "passed");
+  });
+
+  it("misses when only the situation of the text changes", () => {
+    assert.ok(SOURCE !== undefined);
+    assert.equal(lookUp(remembered(), TRAVEL, { ...SOURCE, premise: "日帰りで" }), null);
+  });
+});
+
+describe("cachedFormula refuses a saved formula", () => {
   it("refuses a saved formula whose result count or predicates no longer fit", () => {
     const cache = remembered();
     const [saved] = cache.entries;
@@ -81,6 +117,22 @@ describe("cachedFormula", () => {
     assert.equal(lookUp(broken({ expected: [lit("Paid"), lit("DayTrip")] }), TRAVEL), null);
     assert.equal(lookUp(broken({ premise: [] }), TRAVEL), null);
     assert.equal(lookUp(broken({ premise: [lit("Approved")] }), TRAVEL), null);
+    assert.equal(lookUp(broken({ expected: [lit("Approved")] }), TRAVEL), null);
+    assert.equal(
+      lookUp(broken({ expected: [lit("Paid"), lit("Paid", true)] }), TRAVEL, twoResults()),
+      null,
+    );
+  });
+
+  it("misses when the same text was saved twice, in either order", () => {
+    const cache = remembered();
+    const [saved] = cache.entries;
+    assert.ok(saved !== undefined);
+    const other = { ...saved, expected: [lit("DayTrip")] };
+    [
+      [saved, other],
+      [other, saved],
+    ].forEach((entries) => assert.equal(lookUp({ ...cache, entries }, TRAVEL), null));
   });
 });
 
@@ -108,12 +160,26 @@ describe("rememberTranslations", () => {
     const both = rememberTranslations(remembered(), TRAVEL, [{ source: OTHER, formula: other }]);
     assert.deepEqual(lookUp(both, TRAVEL), FORMULA);
     assert.deepEqual(lookUp(both, TRAVEL, OTHER), other);
-    const again = rememberTranslations(both, TRAVEL, [
-      { source: SOURCE, formula: { ...FORMULA, premise: [lit("DayTrip")] } },
+    const changed: ExampleFormula = { ...FORMULA, premise: [lit("DayTrip")] };
+    const again = rememberTranslations(both, TRAVEL, [{ source: SOURCE, formula: changed }]);
+    assert.equal(again.entries.length, 2);
+    assert.deepEqual(lookUp(again, TRAVEL), changed);
+  });
+
+  it("saves nothing for a text given two different formulas at once", () => {
+    assert.ok(SOURCE !== undefined);
+    const changed: ExampleFormula = { ...FORMULA, premise: [lit("DayTrip")] };
+    const twice = rememberTranslations(remembered(), TRAVEL, [
+      { source: SOURCE, formula: changed },
+      { source: SOURCE, formula: FORMULA },
       { source: SOURCE, formula: FORMULA },
     ]);
-    assert.equal(again.entries.length, 2);
-    assert.deepEqual(lookUp(again, TRAVEL), FORMULA);
+    assert.equal(lookUp(twice, TRAVEL), null);
+    const agreeing = rememberTranslations(undefined, TRAVEL, [
+      { source: SOURCE, formula: FORMULA },
+      { source: SOURCE, formula: FORMULA },
+    ]);
+    assert.equal(agreeing.entries.length, 1);
   });
 
   it("starts over when the vocabulary changed", () => {
