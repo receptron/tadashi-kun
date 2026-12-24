@@ -109,6 +109,17 @@ const prepare = (dir: string) => {
   return { source, state };
 };
 
+// A closing line no rule copies, saved with the rest, so a recheck keeps it as it was.
+const CLOSING = "この規程は四月から施行する。\n";
+
+const withKeptClosing = (dir: string) => {
+  const { source, state } = prepare(dir);
+  const text = `${BEFORE}${CLOSING}`;
+  const lines = lineMarks(splitArticles(text));
+  writeFileSync(state, JSON.stringify({ ...savedState, sourceDigest: sourceDigest(text), lines }));
+  return { source, state };
+};
+
 const runWith = (dir: string, givenReading: object | null, ...args: string[]) =>
   spawnSync(process.execPath, ["--import", "tsx", cli, ...args], {
     encoding: "utf8",
@@ -180,16 +191,6 @@ describe("check on a changed text", SHEBANG_SKIP, () => {
       );
       assert.equal(saved.sourceDigest, sourceDigest(AFTER));
       assert.deepEqual(saved.lines, lineMarks(splitArticles(AFTER)));
-    });
-  });
-
-  it("names a line the new reading left unformalized at the end of the result", () => {
-    inTempDir((dir) => {
-      const { source } = prepare(dir);
-      writeFileSync(source, `${AFTER}第3条 附則を定める。\n`);
-      const result = run(dir, "check", source, "--llm", "claude", "--no-lean", "--yes");
-      assert.equal(result.status, 0, result.stderr);
-      assertInOrder(result.stdout, [UNFORMALIZED_HEADING, "  - 第3条 附則を定める。"]);
     });
   });
 
@@ -479,6 +480,37 @@ describe("check on a changed text, against links and other runs", SHEBANG_SKIP, 
       assert.match(result.stderr, /ほかで書き換えられました/);
       const kept = readFileSync(state, "utf8");
       assert.ok(kept.startsWith(JSON.stringify(savedState)) && kept.endsWith("\n"));
+    });
+  });
+});
+
+describe("check on a changed text lists unformalized lines", SHEBANG_SKIP, () => {
+  it("lists unformalized lines of the whole text after a recheck, kept and new alike", () => {
+    inTempDir((dir) => {
+      const { source } = withKeptClosing(dir);
+      writeFileSync(source, `${AFTER}${CLOSING}第3条 附則を定める。\n`);
+      const result = run(dir, "check", source, "--llm", "claude", "--no-lean", "--yes");
+      assert.equal(result.status, 0, result.stderr);
+      const listed = result.stdout.slice(result.stdout.lastIndexOf(UNFORMALIZED_HEADING));
+      assertInOrder(listed, [
+        UNFORMALIZED_HEADING,
+        "  - 3行目 この規程は四月から施行する。",
+        "  - 第3条 附則を定める。",
+      ]);
+      assert.equal(listed.includes("日帰りの出張には日当を支払わない"), false, listed);
+    });
+  });
+
+  it("lists a kept unformalized line after a recheck with only a line removed", () => {
+    inTempDir((dir) => {
+      const { source } = withKeptClosing(dir);
+      writeFileSync(source, `第2条 日帰りの出張には日当を支払わない。\n${CLOSING}`);
+      const result = run(dir, "check", source, "--no-llm", "--no-lean", "--yes");
+      assert.equal(result.status, 0, result.stderr);
+      assertInOrder(result.stdout, [
+        UNFORMALIZED_HEADING,
+        "  - 2行目 この規程は四月から施行する。",
+      ]);
     });
   });
 });
