@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { checkExample, type ExampleFormula, type ExampleResult } from "../src/core/examples.js";
 import { generateExampleLean, type CheckedExample } from "../src/core/exampleLean.js";
-import { MAX_LEAN_CASE_SPLITS } from "../src/core/lean.js";
+import { MAX_LEAN_CASE_SPLITS, modelProof } from "../src/core/lean.js";
 import { judgeLeanRun } from "../src/core/leanOutput.js";
 import type { Formalization, Literal } from "../src/core/schema.js";
 import { findLean, runLean } from "../src/node/lean.js";
@@ -58,7 +58,66 @@ const leanAccepts = async (
   ).ok;
 };
 
+const expectedTheoremCount = (example: CheckedExample): number => {
+  if (example.result.kind === "impossible") return 1;
+  if (example.result.kind === "passed") return 1 + example.formula.expected.length;
+  return example.result.failures.length;
+};
+
 describe("generateExampleLean", () => {
+  it("refuses a failed verdict that names a result the example does not have", () => {
+    const [failing] = checked(TRAVEL, [FAILS]);
+    const failed = failing?.result;
+    assert.ok(failing !== undefined && failed?.kind === "failed");
+    const foreign = failed.failures.map((failure) => ({ ...failure, expected: lit("Applied") }));
+    const forge = (failures: typeof foreign) => () =>
+      generateExampleLean(TRAVEL, [withResult(failing, { ...failed, failures })]);
+    assert.throws(forge(foreign), /1行目の例/);
+    assert.throws(forge([]), /1行目の例/);
+  });
+
+  it("skips a result with too many predicates to split on, and says which line", () => {
+    const ids = Array.from({ length: MAX_LEAN_CASE_SPLITS + 1 }, (__, index) => `P${index}`);
+    const wide = formalizationOf(ids, [
+      rule(
+        "r1",
+        ids.slice(1).map((id) => lit(id)),
+        "all",
+        [lit("P0")],
+      ),
+    ]);
+    const formula = { premise: ids.slice(1).map((id) => lit(id)), expected: [lit("P0")] };
+    const document = generateExampleLean(wide, checked(wide, [formula]));
+    assert.deepEqual(
+      document.theorems.map((theorem) => theorem.kind),
+      ["model"],
+    );
+    assert.equal(document.skipped.length, 1);
+    assert.equal(document.skipped[0]?.line, 1);
+  });
+});
+
+describe("generateExampleLean theorem list", () => {
+  it("writes a theorem for every result and every counterexample", () => {
+    const formulas: ExampleFormula[] = [
+      { premise: [lit("Applied")], expected: [lit("Paid"), lit("Applied")] },
+      { premise: [lit("DayTrip")], expected: [lit("Paid", true), lit("Applied"), lit("Paid")] },
+    ];
+    const examples = checked(TRAVEL, formulas);
+    const document = generateExampleLean(TRAVEL, examples);
+    assert.deepEqual(
+      document.theorems.map((theorem) => theorem.name),
+      [
+        "example_line1_happens.holds",
+        "example_line1_result_1",
+        "example_line1_result_2",
+        "example_line2_counter_1.holds",
+        "example_line2_counter_2.holds",
+        "example_line2_counter_3.holds",
+      ],
+    );
+  });
+
   it("shows a passed example can happen and rules out each result's opposite", () => {
     const document = generateExampleLean(TRAVEL, checked(TRAVEL, [PASSES]));
     assert.deepEqual(document.theorems, [
@@ -83,26 +142,6 @@ describe("generateExampleLean", () => {
     assert.deepEqual(document.theorems, [{ name: "example_line1_impossible", kind: "refutation" }]);
     assert.match(document.source, /#print axioms example_line1_impossible/);
   });
-
-  it("skips a result with too many predicates to split on, and says which line", () => {
-    const ids = Array.from({ length: MAX_LEAN_CASE_SPLITS + 1 }, (__, index) => `P${index}`);
-    const wide = formalizationOf(ids, [
-      rule(
-        "r1",
-        ids.slice(1).map((id) => lit(id)),
-        "all",
-        [lit("P0")],
-      ),
-    ]);
-    const formula = { premise: ids.slice(1).map((id) => lit(id)), expected: [lit("P0")] };
-    const document = generateExampleLean(wide, checked(wide, [formula]));
-    assert.deepEqual(
-      document.theorems.map((theorem) => theorem.kind),
-      ["model"],
-    );
-    assert.equal(document.skipped.length, 1);
-    assert.equal(document.skipped[0]?.line, 1);
-  });
 });
 
 const randomLiterals = (random: () => number, formalization: Formalization): Literal[] =>
@@ -123,7 +162,82 @@ const withResult = (example: CheckedExample, result: ExampleResult): CheckedExam
   result,
 });
 
+const ANY_RULE = formalizationOf(
+  ["Member", "Student", "Discount"],
+  [rule("r1", [lit("Member")], "any", [lit("Student"), lit("Discount")])],
+);
+
+// Names Lean code might make up for itself; each must stay a predicate or a rule.
+const CLASHING = formalizationOf(
+  ["situation", "p0", "h_r1", "A"],
+  [
+    rule("r1", [lit("A"), lit("situation")], "all", [lit("p0")]),
+    rule("h_r2", [lit("p0")], "all", [lit("h_r1")]),
+  ],
+);
+
 describe("generateExampleLean checked by Lean", { skip: skipWithoutLean }, () => {
+  it("passes Lean for an example that leans on an any rule", async () => {
+    const formula = {
+      premise: [lit("Member"), lit("Student", true)],
+      expected: [lit("Discount")],
+    };
+    const examples = checked(ANY_RULE, [formula]);
+    assert.equal(examples[0]?.result.kind, "passed");
+    assert.equal(await leanAccepts(ANY_RULE, examples), true);
+  });
+
+  it("passes Lean when predicates and rules are named like the names it makes up", async () => {
+    const formulas: ExampleFormula[] = [
+      { premise: [lit("A"), lit("situation")], expected: [lit("h_r1")] },
+      { premise: [lit("p0"), lit("h_r1", true)], expected: [lit("A")] },
+      { premise: [lit("A")], expected: [lit("p0")] },
+    ];
+    const examples = checked(CLASHING, formulas);
+    assert.deepEqual(
+      examples.map((example) => example.result.kind),
+      ["passed", "impossible", "failed"],
+    );
+    assert.equal(await leanAccepts(CLASHING, examples), true);
+  });
+
+  it("proves a model with no rules and no situations", async () => {
+    const empty = formalizationOf(["A"], []);
+    const source = [...modelProof(empty, [{}], [], "holds"), "#print axioms holds", ""].join("\n");
+    const run = await runLean(leanPath ?? "lean", source, undefined);
+    assert.equal(judgeLeanRun(run, [{ name: "holds", kind: "model" }]).ok, true);
+  });
+});
+
+describe(
+  "generateExampleLean refused by Lean when a verdict is forged",
+  { skip: skipWithoutLean },
+  () => {
+    it("fails Lean when a counterexample agrees with the expected result", async () => {
+      const [failing] = checked(TRAVEL, [FAILS]);
+      assert.ok(failing !== undefined && failing.result.kind === "failed");
+      const agreeing = { DayTrip: true, Applied: false, Paid: false };
+      const failures = failing.result.failures.map((failure) => ({
+        ...failure,
+        counterexample: agreeing,
+      }));
+      const forged = withResult(failing, { ...failing.result, failures });
+      assert.equal(await leanAccepts(TRAVEL, [forged]), false);
+    });
+
+    it("fails Lean when a passed example's witness is outside the situation", async () => {
+      const [passing] = checked(TRAVEL, [PASSES]);
+      assert.ok(passing !== undefined && passing.result.kind === "passed");
+      const outside = { DayTrip: false, Applied: false, Paid: false };
+      assert.equal(
+        await leanAccepts(TRAVEL, [withResult(passing, { kind: "passed", witness: outside })]),
+        false,
+      );
+    });
+  },
+);
+
+describe("generateExampleLean on examples it judged itself", { skip: skipWithoutLean }, () => {
   it("passes Lean for passed, failed and impossible examples", async () => {
     assert.equal(await leanAccepts(TRAVEL, checked(TRAVEL, [PASSES, FAILS, NEVER])), true);
   });
@@ -139,6 +253,12 @@ describe("generateExampleLean checked by Lean", { skip: skipWithoutLean }, () =>
         examples: checked(formalization, randomExamples(random, formalization)),
       };
     });
+    cases.forEach(({ formalization, examples }) => {
+      const document = generateExampleLean(formalization, examples);
+      const expected = examples.reduce((sum, example) => sum + expectedTheoremCount(example), 0);
+      assert.equal(document.theorems.length, expected, `seed ${seed}`);
+      assert.deepEqual(document.skipped, [], `seed ${seed}`);
+    });
     const verdicts = await Promise.all(
       cases.map(({ formalization, examples }) => leanAccepts(formalization, examples)),
     );
@@ -148,41 +268,47 @@ describe("generateExampleLean checked by Lean", { skip: skipWithoutLean }, () =>
       `seed ${seed}`,
     );
   });
-
-  it("fails Lean when a failed example is written as passed", async () => {
-    const [failing] = checked(TRAVEL, [FAILS]);
-    assert.ok(failing !== undefined && failing.result.kind === "failed");
-    const forged = withResult(failing, { kind: "passed", witness: failing.result.witness });
-    assert.equal(await leanAccepts(TRAVEL, [forged]), false);
-  });
-
-  it("fails Lean when a situation that can happen is written as impossible", async () => {
-    const [passing] = checked(TRAVEL, [PASSES]);
-    assert.ok(passing !== undefined);
-    assert.equal(await leanAccepts(TRAVEL, [withResult(passing, { kind: "impossible" })]), false);
-  });
-
-  it("fails Lean when a counterexample is outside the situation", async () => {
-    const [failing] = checked(TRAVEL, [FAILS]);
-    assert.ok(failing !== undefined && failing.result.kind === "failed");
-    const outside = { DayTrip: false, Applied: false, Paid: false };
-    const failures = failing.result.failures.map((failure) => ({
-      ...failure,
-      counterexample: outside,
-    }));
-    const forged = withResult(failing, { ...failing.result, failures });
-    assert.equal(await leanAccepts(TRAVEL, [forged]), false);
-  });
-
-  it("fails Lean when a counterexample breaks a rule", async () => {
-    const [failing] = checked(TRAVEL, [FAILS]);
-    assert.ok(failing !== undefined && failing.result.kind === "failed");
-    const brokenEntity = { DayTrip: true, Applied: true, Paid: false };
-    const failures = failing.result.failures.map((failure) => ({
-      ...failure,
-      counterexample: brokenEntity,
-    }));
-    const forged = withResult(failing, { ...failing.result, failures });
-    assert.equal(await leanAccepts(TRAVEL, [forged]), false);
-  });
 });
+
+describe(
+  "generateExampleLean refused by Lean when the evidence is forged",
+  { skip: skipWithoutLean },
+  () => {
+    it("fails Lean when a failed example is written as passed", async () => {
+      const [failing] = checked(TRAVEL, [FAILS]);
+      assert.ok(failing !== undefined && failing.result.kind === "failed");
+      const forged = withResult(failing, { kind: "passed", witness: failing.result.witness });
+      assert.equal(await leanAccepts(TRAVEL, [forged]), false);
+    });
+
+    it("fails Lean when a situation that can happen is written as impossible", async () => {
+      const [passing] = checked(TRAVEL, [PASSES]);
+      assert.ok(passing !== undefined);
+      assert.equal(await leanAccepts(TRAVEL, [withResult(passing, { kind: "impossible" })]), false);
+    });
+
+    it("fails Lean when a counterexample is outside the situation", async () => {
+      const [failing] = checked(TRAVEL, [FAILS]);
+      assert.ok(failing !== undefined && failing.result.kind === "failed");
+      const outside = { DayTrip: false, Applied: false, Paid: true };
+      const failures = failing.result.failures.map((failure) => ({
+        ...failure,
+        counterexample: outside,
+      }));
+      const forged = withResult(failing, { ...failing.result, failures });
+      assert.equal(await leanAccepts(TRAVEL, [forged]), false);
+    });
+
+    it("fails Lean when a counterexample breaks a rule", async () => {
+      const [failing] = checked(TRAVEL, [FAILS]);
+      assert.ok(failing !== undefined && failing.result.kind === "failed");
+      const brokenEntity = { DayTrip: true, Applied: false, Paid: true };
+      const failures = failing.result.failures.map((failure) => ({
+        ...failure,
+        counterexample: brokenEntity,
+      }));
+      const forged = withResult(failing, { ...failing.result, failures });
+      assert.equal(await leanAccepts(TRAVEL, [forged]), false);
+    });
+  },
+);

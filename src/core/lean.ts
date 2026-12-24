@@ -24,6 +24,7 @@ const leanLiteral = (literal: Literal, term: string, nameOf: Naming): string =>
 // Pairs neighbours into a balanced tree, so nesting grows with the logarithm of the count; a flat
 // chain of many conjuncts exceeds Lean's maximum recursion depth.
 const balanced = (parts: string[], pair: (left: string, right: string) => string): string => {
+  if (parts.length === 0) return "True";
   if (parts.length === 1) return parts[0];
   const middle = Math.ceil(parts.length / 2);
   return pair(balanced(parts.slice(0, middle), pair), balanced(parts.slice(middle), pair));
@@ -76,8 +77,10 @@ const conflictHeader = (
     : `    (witness : Entity) (${assumption.id} : ${leanJoin(assumption.literals, "witness", plainName, "∧")}) : False := by`,
 ];
 
+// Names this file makes up end in ', which no identifier the schema accepts can, so they never
+// shadow a predicate or a rule.
 const caseSplit = (predicateIds: string[]): string => {
-  const splits = predicateIds.map((id, index) => `by_cases p${index} : ${id} witness`);
+  const splits = predicateIds.map((id, index) => `by_cases p${index}' : ${id} witness`);
   return `  ${[...splits, "simp_all"].join(" <;> ")}`;
 };
 
@@ -91,7 +94,7 @@ export const refutationTheorem = (
   return [
     `-- ${commentText(assumption.description)}`,
     ...conflictHeader(name, predicateIds, rules, assumption),
-    ...rules.map((rule) => `  have h_${rule.id} := ${rule.id} witness`),
+    ...rules.map((rule) => `  have h_${rule.id}' := ${rule.id} witness`),
     caseSplit(predicateIds),
     "",
   ];
@@ -113,7 +116,7 @@ const modelDefinitions = (formalization: Formalization, model: Assignment[]): st
 // One decide per conjunct: deciding the whole conjunction at once outgrows Lean's limit on the size
 // of an instance search once there are many rules.
 const proveEachConjunct = (count: number): string => {
-  if (count === 1) return "  decide";
+  if (count <= 1) return "  decide";
   const holes = Array.from({ length: count }, () => "?_");
   return `  refine ${balanced(holes, (left, right) => `⟨${left}, ${right}⟩`)} <;> decide`;
 };

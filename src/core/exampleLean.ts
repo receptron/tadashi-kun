@@ -38,7 +38,7 @@ type Claim = { line: number; name: string; description: string; literals: Litera
 // The rules and the situation cannot hold for one entity; only the rules that matter are assumed.
 const ruledOut = (formalization: Formalization, claim: Claim): Piece => {
   const assumption: Assumption = {
-    id: "situation",
+    id: "situation'",
     description: claim.description,
     literals: claim.literals,
   };
@@ -75,7 +75,22 @@ const withResult = (formula: ExampleFormula, expected: Literal): Literal[] => [
   opposite(expected),
 ];
 
+const sameLiteral = (left: Literal, right: Literal): boolean =>
+  left.predicate === right.predicate && left.negated === right.negated;
+
+// A failed verdict must name at least one of the example's own results, or its models prove nothing
+// about the example.
+const assertFailuresBelong = ({ line, formula, result }: CheckedExample): void => {
+  if (result.kind !== "failed") return;
+  const foreign = result.failures.some(
+    (failure) => !formula.expected.some((expected) => sameLiteral(expected, failure.expected)),
+  );
+  if (result.failures.length === 0 || foreign)
+    throw new Error(`${line}行目の例: 不合格の判定が、例の結果と合っていません`);
+};
+
 const examplePiece = (formalization: Formalization, checked: CheckedExample): Piece => {
+  assertFailuresBelong(checked);
   const { line, formula, result } = checked;
   const prefix = `example_line${line}`;
   if (result.kind === "impossible")
@@ -122,7 +137,8 @@ const examplePiece = (formalization: Formalization, checked: CheckedExample): Pi
   ]);
 };
 
-// A Lean file whose theorems hold exactly when each example was judged right.
+// A Lean file with a theorem for each claim a verdict makes; a claim too wide to case-split on is
+// listed in skipped instead, and the caller must not count it as checked.
 export const generateExampleLean = (
   formalization: Formalization,
   examples: CheckedExample[],
