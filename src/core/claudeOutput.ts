@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { extractJsonText } from "./backend.js";
-import { jsonObjectCandidates } from "./jsonText.js";
 
 export type ParseResult<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -31,27 +30,31 @@ const parsedAs = <Schema extends z.ZodType>(
     : { ok: false, error: z.prettifyError(parsed.error) };
 };
 
-const firstAccepted = <Schema extends z.ZodType>(
-  schema: Schema,
-  text: string,
-): ParseResult<z.infer<Schema>> | null =>
-  jsonObjectCandidates(text).reduce<ParseResult<z.infer<Schema>> | null>((found, candidate) => {
-    if (found !== null) return found;
-    const result = schema.safeParse(candidate.value);
-    return result.success ? { ok: true, value: result.data } : null;
-  }, null);
+const LINE_FENCE_OPEN = /^```(?:json)?$/;
+const LINE_FENCE_CLOSE = "```";
 
-// The first fenced block (or the outermost braces) is read first, as it always was. Only when that
-// fails are the other objects in the answer tried, so backticks or a stray brace quoted in the
-// answer do not throw away an answer that is there.
+const isJsonObject = (text: string): boolean => text.startsWith("{") && parseJson(text).ok;
+
+// An answer that is a JSON object as a whole, bare or in one fenced block, is read whole: backticks or
+// braces quoted inside its strings must not be mistaken for a fence or a smaller object.
+export const wholeJsonText = (text: string): string | null => {
+  const trimmed = text.trim();
+  if (isJsonObject(trimmed)) return trimmed;
+  const lines = trimmed.split("\n");
+  const fenced =
+    lines.length >= 2 &&
+    LINE_FENCE_OPEN.test(lines[0].trim()) &&
+    lines[lines.length - 1].trim() === LINE_FENCE_CLOSE;
+  const inner = fenced ? lines.slice(1, -1).join("\n").trim() : "";
+  return fenced && isJsonObject(inner) ? inner : null;
+};
+
 export const parseAnswerText = <Schema extends z.ZodType>(
   schema: Schema,
   text: string,
 ): ParseResult<z.infer<Schema>> => {
-  const jsonText = extractJsonText(text);
-  const first = jsonText === null ? null : parsedAs(schema, jsonText);
-  if (first?.ok) return first;
-  return firstAccepted(schema, text) ?? first ?? { ok: false, error: NO_JSON };
+  const jsonText = wholeJsonText(text) ?? extractJsonText(text);
+  return jsonText === null ? { ok: false, error: NO_JSON } : parsedAs(schema, jsonText);
 };
 
 // For answers given in a declared format: the whole text is the JSON, nothing is cut out of it.
