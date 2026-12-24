@@ -52,7 +52,7 @@ const assumptionOf = (literals: Literal[]): Assumption => ({
 });
 
 // Spelled out rather than spread: a literal read through getters has nothing for a spread to copy.
-const opposite = (literal: Literal): Literal => ({
+export const opposite = (literal: Literal): Literal => ({
   predicate: literal.predicate,
   negated: !literal.negated,
 });

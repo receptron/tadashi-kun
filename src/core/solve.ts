@@ -90,7 +90,11 @@ export const minimizeConflict = (rules: Rule[], assumption: Assumption): Rule[] 
     return findWitness(withoutRule, assumption) === null ? withoutRule : kept;
   }, rules);
 
-const completeAssignment = (assignment: Assignment, formalization: Formalization): Assignment =>
+// Every predicate of the formalization, false where the search left it out.
+export const completeAssignment = (
+  assignment: Assignment,
+  formalization: Formalization,
+): Assignment =>
   Object.fromEntries(
     formalization.predicates.map((predicate) => [
       predicate.id,
