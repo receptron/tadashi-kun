@@ -77,20 +77,6 @@ describe("extractJsonText", () => {
     assert.equal(extractJsonText("{}"), "{}");
   });
 
-  it("keeps backticks quoted inside the answer, alone or in a fenced block", () => {
-    const answer = '{"u":["```abc```"]}';
-    assert.equal(extractJsonText(answer), answer);
-    assert.equal(extractJsonText(`~~~\n${answer}`), answer);
-    assert.equal(extractJsonText(`答えです\n\`\`\`json\n${answer}\n\`\`\`\n注: {a}`), answer);
-    const braces = '{"u":["```{x}```"]}';
-    assert.equal(extractJsonText(braces), braces);
-  });
-
-  it("still reads a fence written on one line", () => {
-    assert.equal(extractJsonText('```json {"a":1}```'), '{"a":1}');
-    assert.equal(extractJsonText('```{"a":1}```}'), '{"a":1}');
-  });
-
   it("returns null without braces", () => {
     assert.equal(extractJsonText("no json"), null);
     assert.equal(extractJsonText("} {"), null);

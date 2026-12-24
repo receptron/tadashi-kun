@@ -54,6 +54,20 @@ describe("exampleGenerationSchema keeps a refusal", () => {
     ]);
   });
 
+  it("over a complete answer for the same example, in either order", () => {
+    [
+      [refusal("e1", "承認"), complete("e1")],
+      [complete("e1"), refusal("e1", "承認")],
+    ].forEach((examples) => assert.deepEqual(parsedIds({ examples }), [refusal("e1", "承認")]));
+  });
+
+  it("whose own scene is not well formed", () => {
+    const examples = [
+      { id: "e1", premise: [{ predicate: 3 }], expected: "x", unsupported: ["承認"] },
+    ];
+    assert.deepEqual(parsedIds({ examples }), [refusal("e1", "承認")]);
+  });
+
   it("joining the words of several refusals once each", () => {
     const examples = [refusal("e1", "承認"), refusal("e1", "部長"), refusal("e1", "承認")];
     assert.deepEqual(parsedIds({ examples })[0].unsupported, ["承認", "部長"]);

@@ -1,62 +1,54 @@
-// Finds a JSON object written inside a model's answer, which may wrap it in prose or a fenced block.
+// Finds the JSON objects written inside a model's answer, which may wrap them in prose or fences.
 
 type Span = { start: number; end: number };
+export type JsonCandidate = { text: string; value: unknown };
 
-const FENCE = /```(?:json)?/;
+// Nested invalid spans could otherwise be parsed over and over; past this many characters read
+// per character of answer, the remaining spans are not tried.
+const PARSE_BUDGET_PER_CHARACTER = 4;
 
-// Walks one object from an opening brace, so braces and backticks inside strings are not counted.
-// Code units are enough: every character that matters here is ASCII.
-const closingBrace = (text: string, start: number): number | null => {
-  const state = { depth: 0, inString: false, escaped: false };
-  const found = text
-    .slice(start)
-    .split("")
-    .findIndex((character) => {
-      if (state.escaped) state.escaped = false;
-      else if (state.inString && character === "\\") state.escaped = true;
-      else if (character === '"') state.inString = !state.inString;
-      else if (!state.inString && character === "{") state.depth += 1;
-      else if (!state.inString && character === "}") state.depth -= 1;
-      return state.depth === 0 && !state.inString;
-    });
-  return found < 0 ? null : start + found;
+// One pass: every brace that closes gives a span, even when an earlier brace in prose never closes.
+// Strings are tracked only inside braces, so quoted braces and backticks are not counted.
+const closedSpans = (text: string): Span[] => {
+  const opens: number[] = [];
+  const state = { inString: false, escaped: false };
+  const spans: Span[] = [];
+  text.split("").forEach((character, index) => {
+    if (state.escaped) state.escaped = false;
+    else if (state.inString && character === "\\") state.escaped = true;
+    else if (opens.length > 0 && character === '"') state.inString = !state.inString;
+    else if (state.inString) return;
+    else if (character === "{") opens.push(index);
+    else if (character === "}" && opens.length > 0)
+      spans.push({ start: opens.pop() ?? index, end: index });
+  });
+  return spans.sort((left, right) => left.start - right.start || right.end - left.end);
 };
 
-const parses = (text: string): boolean => {
+const parsed = (text: string): { ok: true; value: unknown } | { ok: false } => {
   try {
-    JSON.parse(text);
-    return true;
+    return { ok: true, value: JSON.parse(text) };
   } catch {
-    return false;
+    return { ok: false };
   }
 };
 
-const openingBraces = (text: string, from: number): number[] =>
-  text.split("").flatMap((character, index) => (character === "{" && index >= from ? [index] : []));
+const inside = (span: Span, outer: Span): boolean =>
+  span.start > outer.start && span.end < outer.end;
 
-// The first object, at or after `from`, that closes and reads as JSON. An object that never
-// closes means none after it can either, so the search stops there.
-const firstObject = (text: string, from: number): Span | null => {
-  const search: { found: Span | null } = { found: null };
-  openingBraces(text, from).some((start) => {
-    const end = closingBrace(text, start);
-    if (end === null) return true;
-    if (!parses(text.slice(start, end + 1))) return false;
-    search.found = { start, end };
-    return true;
+// The outermost spans that read as JSON, in the order they are written; a value nested in an
+// accepted object is part of it, not an answer of its own. Accepted spans never overlap and come
+// in order, so only the latest can contain the next.
+export const jsonObjectCandidates = (text: string): JsonCandidate[] => {
+  const budget = { left: text.length * PARSE_BUDGET_PER_CHARACTER };
+  const accepted: (Span & JsonCandidate)[] = [];
+  closedSpans(text).forEach((span) => {
+    const last = accepted.at(-1);
+    if (budget.left <= 0 || (last !== undefined && inside(span, last))) return;
+    const candidateText = text.slice(span.start, span.end + 1);
+    budget.left -= candidateText.length;
+    const result = parsed(candidateText);
+    if (result.ok) accepted.push({ ...span, text: candidateText, value: result.value });
   });
-  return search.found;
-};
-
-// A fence counts only when it is not quoted inside the first object; then the object after it wins,
-// as a fenced block is where an answer is put.
-export const findJsonObject = (text: string): string | null => {
-  const first = firstObject(text, 0);
-  const fence = FENCE.exec(text);
-  const quoted =
-    fence !== null && first !== null && fence.index > first.start && fence.index < first.end;
-  const afterFence =
-    fence === null || quoted ? null : firstObject(text, fence.index + fence[0].length);
-  const chosen = afterFence ?? first;
-  return chosen === null ? null : text.slice(chosen.start, chosen.end + 1);
+  return accepted.map(({ text: candidateText, value }) => ({ text: candidateText, value }));
 };

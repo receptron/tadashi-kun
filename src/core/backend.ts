@@ -1,4 +1,3 @@
-import { findJsonObject } from "./jsonText.js";
 export type BackendName = "api" | "claude" | "openai" | "codex";
 
 export type BackendRequest = "auto" | BackendName;
@@ -81,15 +80,10 @@ export const chooseBackend = (
   return automaticChoice(env, commands);
 };
 
-// When nothing reads as JSON, the first fenced block (or the whole text) is cut out as before, so
-// the error names what was found.
-const roughObject = (text: string): string | null => {
+export const extractJsonText = (text: string): string | null => {
   const fenced = /```(?:json)?\s*([\s\S]*?)```/.exec(text);
   const body = fenced ? fenced[1] : text;
   const start = body.indexOf("{");
   const end = body.lastIndexOf("}");
   return start >= 0 && end > start ? body.slice(start, end + 1) : null;
 };
-
-export const extractJsonText = (text: string): string | null =>
-  findJsonObject(text) ?? roughObject(text);

@@ -46,7 +46,8 @@ const run = async (
 ) => {
   const prompts: Prompt[] = [];
   const io = fakeIo(options.script);
-  const made = { generators: 0, sendQuestions: 0 };
+  const offered: number[][] = [];
+  const made = { generators: 0, sendQuestions: 0, offered };
   const deps: ExampleDeps = {
     io,
     offline: options.offline ?? false,
@@ -54,8 +55,9 @@ const run = async (
       made.generators += 1;
       return scripted(options.replies ?? [], prompts);
     },
-    confirmSend: async () => {
+    confirmSend: async (missing) => {
       made.sendQuestions += 1;
+      offered.push(missing.map((source) => source.line));
       return options.send ?? true;
     },
     fileLabel: options.fileLabel ?? "例.txt",
@@ -103,10 +105,11 @@ describe("prepareExamples with saved readings", () => {
 
 describe("prepareExamples asking the model", () => {
   it("sends only the distinct texts that are missing, once", async () => {
-    const { prepared, prompts } = await run(
+    const { prepared, prompts, made } = await run(
       { replies: [{ examples: [answer("e1", APPLIED)] }] },
       cacheOf([DAY_TRIP]),
     );
+    assert.deepEqual(made.offered, [[2]]);
     assert.equal(prompts.length, 1);
     assert.match(prompts[0].user, /### e1\n場面: 申請済み/);
     assert.doesNotMatch(prompts[0].user, /日帰り →|場面: 日帰り/);
@@ -211,6 +214,27 @@ describe("prepareExamples stopping", () => {
 const REFUSED = { id: "e1", premise: [], expected: [], unsupported: ["日帰り"] };
 const MALFORMED_E2 = { ...answer("e2", APPLIED), expected: [{ index: 0.5, literal: lit("Paid") }] };
 
+// The first request gets this reply; the second fails as a dropped connection would.
+const failingSecondRequest = async (firstReply: unknown) => {
+  const io = fakeIo();
+  const prompts: Prompt[] = [];
+  const replies: unknown[] = [firstReply];
+  const generate = (async <Schema extends z.ZodType>(schema: Schema, prompt: Prompt) => {
+    prompts.push(prompt);
+    if (replies.length === 0) throw new Error("通信が切れました");
+    return schema.parse(replies.shift());
+  }) satisfies GenerateJson;
+  const deps: ExampleDeps = {
+    io,
+    offline: false,
+    getGenerator: () => generate,
+    confirmSend: async () => true,
+    fileLabel: "例.txt",
+  };
+  await assert.rejects(prepareExamples(TRAVEL, SOURCES, undefined, deps), /通信が切れました/);
+  return { io, prompts };
+};
+
 describe("prepareExamples asking again", () => {
   it("keeps a refusal while asking again about only the malformed other example", async () => {
     const { prepared, prompts, io } = await run({
@@ -236,26 +260,18 @@ describe("prepareExamples asking again", () => {
   });
 
   it("still reports a refusal when the second request fails, and passes the failure on", async () => {
-    const io = fakeIo();
-    const prompts: Prompt[] = [];
-    const replies: unknown[] = [{ examples: [REFUSED, MALFORMED_E2] }];
-    const generate = (async <Schema extends z.ZodType>(schema: Schema, prompt: Prompt) => {
-      prompts.push(prompt);
-      if (replies.length === 0) throw new Error("通信が切れました");
-      return schema.parse(replies.shift());
-    }) satisfies GenerateJson;
-    const deps: ExampleDeps = {
-      io,
-      offline: false,
-      getGenerator: () => generate,
-      confirmSend: async () => true,
-      fileLabel: "例.txt",
-    };
-    await assert.rejects(prepareExamples(TRAVEL, SOURCES, undefined, deps), /通信が切れました/);
+    const { io, prompts } = await failingSecondRequest({ examples: [REFUSED, MALFORMED_E2] });
     assert.equal(prompts.length, 2);
     assert.ok(io.lines.includes("確かめられません 4行目: 日帰り → 旅費は出ない"));
     assert.ok(io.lines.some((line) => line.includes("「日帰り」を今の述語で表せません")));
     assert.ok(!io.lines.some((line) => line.includes("申請済み")));
+  });
+
+  it("still reports an unusable answer when the second request fails", async () => {
+    const unknown = { ...answer("e1", DAY_TRIP), premise: [lit("Abroad")] };
+    const { io } = await failingSecondRequest({ examples: [unknown, MALFORMED_E2] });
+    assert.ok(io.lines.includes("確かめられません 1行目: 日帰り → 旅費は出ない"));
+    assert.ok(io.lines.some((line) => line.startsWith("  言語モデルの答えを使えません")));
   });
 
   it("shows a line break in the model's words as a code, not as a new line", async () => {

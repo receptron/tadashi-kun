@@ -38,11 +38,10 @@ const settledEntry = (id: string, entries: unknown[]): ReplyEntry | null => {
 export const normalizeExampleReply = (raw: unknown, requestedIds: string[]): unknown => {
   const loose = looseReplySchema.safeParse(raw);
   if (!loose.success) return raw;
-  const examples = requestedIds.flatMap((id) => {
-    const settled = settledEntry(
-      id,
-      loose.data.examples.filter((entry) => idOf(entry) === id),
-    );
+  const byId = new Map(requestedIds.map((id): [string, unknown[]] => [id, []]));
+  loose.data.examples.forEach((entry) => byId.get(idOf(entry) ?? "")?.push(entry));
+  const examples = [...byId].flatMap(([id, entries]) => {
+    const settled = settledEntry(id, entries);
     return settled === null ? [] : [settled];
   });
   return { examples };
