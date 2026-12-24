@@ -6,7 +6,7 @@ import {
   type ExpectedFailure,
 } from "./examples.js";
 import { predicatesIn } from "./lean.js";
-import { literalSchema, type Formalization, type Literal } from "./schema.js";
+import { formalizationSchema, literalSchema, type Formalization, type Literal } from "./schema.js";
 import type { Assignment } from "./search.js";
 import { completeAssignment } from "./solve.js";
 
@@ -143,28 +143,42 @@ const checkedExampleSchema: z.ZodType<CheckedExample> = z.object({
   ]),
 });
 
-// Lean is only shown plain data: structuredClone reads every value once, keeps shared objects
-// shared, drops inherited values and refuses functions, and the schema then checks the shape. The
-// checks after this see exactly what the theorems are made from.
-export const plainExamples = (examples: CheckedExample[]): CheckedExample[] => {
-  const copied: unknown = (() => {
-    try {
-      return structuredClone(examples);
-    } catch (error) {
-      throw new Error(`例の判定を写せません: ${String(error)}`, { cause: error });
-    }
-  })();
-  const parsed = z.array(z.unknown()).safeParse(copied);
-  if (!parsed.success) throw new Error("例の判定が一覧になっていません");
-  return parsed.data.map((example, index) => {
-    const one = checkedExampleSchema.safeParse(example);
-    if (!one.success)
-      throw new Error(`${index + 1}番目の例の判定の形が正しくありません: ${one.error.message}`);
-    return one.data;
-  });
+export type PlainInput = { formalization: Formalization; examples: CheckedExample[] };
+
+const cloneOnce = (input: PlainInput): unknown => {
+  try {
+    return structuredClone(input);
+  } catch (error) {
+    throw new Error(`規則と例の判定を写せません: ${String(error)}`, { cause: error });
+  }
 };
 
-// Every claim a verdict makes; the verdict must come from plainExamples.
+const parseExample = (example: unknown, index: number): CheckedExample => {
+  const parsed = checkedExampleSchema.safeParse(example);
+  if (!parsed.success)
+    throw new Error(`${index + 1}番目の例の判定の形が正しくありません: ${parsed.error.message}`);
+  return parsed.data;
+};
+
+const copiedInputSchema = z.object({
+  formalization: formalizationSchema,
+  examples: z.array(z.unknown()),
+});
+
+// Takes plain data only. structuredClone copies the rules and the verdicts together, so each value
+// is read once and an object shared between them stays one object; it drops inherited values and
+// refuses functions. The schemas then check the shape, and everything after sees only the copy.
+export const plainInput = (input: PlainInput): PlainInput => {
+  const copied = copiedInputSchema.safeParse(cloneOnce(input));
+  if (!copied.success)
+    throw new Error(`規則か例の判定の形が正しくありません: ${copied.error.message}`);
+  return {
+    formalization: copied.data.formalization,
+    examples: copied.data.examples.map(parseExample),
+  };
+};
+
+// Every claim a verdict makes; the rules and the verdict must come from plainInput.
 export const exampleObligations = (
   formalization: Formalization,
   checked: CheckedExample,

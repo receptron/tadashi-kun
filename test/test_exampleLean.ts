@@ -231,7 +231,33 @@ describe("generateExampleLean sees the verdict as one plain copy", () => {
     const expected = [lit("Paid", true)];
     Object.defineProperty(expected, "map", { value: () => [], enumerable: true });
     const forged = { ...passing, formula: { ...passing.formula, expected } };
-    assert.throws(() => generateExampleLean(TRAVEL, [forged]), /例の判定を写せません/);
+    assert.throws(() => generateExampleLean(TRAVEL, [forged]), /規則と例の判定を写せません/);
+  });
+});
+
+describe("generateExampleLean copies the rules with the verdicts", () => {
+  it("reads a literal shared by a rule and an example once", () => {
+    const reads = { count: 0 };
+    const shared = {
+      predicate: "A",
+      get negated() {
+        reads.count += 1;
+        return reads.count > 1;
+      },
+    };
+    const formalization = formalizationOf(["A"], [rule("r1", [], "all", [shared])]);
+    const example: CheckedExample = {
+      line: 1,
+      formula: { premise: [], expected: [shared] },
+      result: {
+        kind: "failed",
+        witness: { A: true },
+        failures: [{ expected: shared, counterexample: { A: false } }],
+      },
+    };
+    const document = generateExampleLean(formalization, [example]);
+    assert.equal(reads.count, 1);
+    assert.match(document.source, /\(∀ t : Fin 1, model_A t\)/);
   });
 });
 
@@ -426,6 +452,26 @@ describe(
       assert.equal(await leanAccepts(TRAVEL, [judged]), true);
       const forged = withResult(judged, { ...judged.result, failures });
       assert.equal(await leanAccepts(TRAVEL, [forged]), false);
+    });
+  },
+);
+
+describe(
+  "generateExampleLean refused by Lean when an any rule is broken",
+  { skip: skipWithoutLean },
+  () => {
+    it("fails Lean when a counterexample breaks only an any rule", async () => {
+      const formula = { premise: [lit("Member")], expected: [lit("Student")] };
+      const [judged] = checked(ANY_RULE, [formula]);
+      assert.ok(judged !== undefined && judged.result.kind === "failed");
+      const breaksAny = { Member: true, Student: false, Discount: false };
+      const failures = judged.result.failures.map((failure) => ({
+        ...failure,
+        counterexample: breaksAny,
+      }));
+      assert.equal(await leanAccepts(ANY_RULE, [judged]), true);
+      const forged = withResult(judged, { ...judged.result, failures });
+      assert.equal(await leanAccepts(ANY_RULE, [forged]), false);
     });
   },
 );

@@ -1,6 +1,6 @@
 import {
   exampleObligations,
-  plainExamples,
+  plainInput,
   type CheckedExample,
   type Claim,
 } from "./exampleEvidence.js";
@@ -77,12 +77,14 @@ const examplePiece = (formalization: Formalization, checked: CheckedExample): Pi
 // A Lean file with a theorem for each claim a verdict makes; a claim too wide to case-split on is
 // listed in skipped instead, and the caller must not count it as checked.
 export const generateExampleLean = (
-  formalization: Formalization,
-  examples: CheckedExample[],
+  givenFormalization: Formalization,
+  givenExamples: CheckedExample[],
 ): ExampleLeanDocument => {
-  const body = joinPieces(
-    plainExamples(examples).map((checked) => examplePiece(formalization, checked)),
-  );
+  const { formalization, examples } = plainInput({
+    formalization: givenFormalization,
+    examples: givenExamples,
+  });
+  const body = joinPieces(examples.map((checked) => examplePiece(formalization, checked)));
   const header = [
     `-- tadashi-kun が例を確かめるために作ったファイル（対象: ${commentText(formalization.entity)}）`,
     "",
