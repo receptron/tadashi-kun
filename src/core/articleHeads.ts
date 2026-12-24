@@ -57,21 +57,44 @@ export const isTitle = (article: Article): boolean => TITLE.test(article.text.tr
 // the line before it is checked too, so a wrapped line has to get past both.
 const PARTICLE = /^[のにをはがでとへやもかまよ]/u;
 const AFTER_A_MENTION = new RegExp(
-  `^(?:第${SPACE}${NUMBER}${SPACE}[項号]|中|及び|又は|並びに|若しくは|各${SPACE}[項号]|等|以[下上外内前後]|乃至|ないし|から|[、，,・。．]|本文|ただし書|但書|前段|後段|柱書|括弧書)`,
+  `^(?:第?${SPACE}${NUMBER}${SPACE}[項号]|中|及び|又は|並びに|若しくは|各${SPACE}[項号]|等|以[下上外内前後]|乃至|ないし|から|[、，,・。．」』）)】―‐-]|本文|ただし書|但書|前段|後段|柱書|括弧書)`,
   "u",
 );
-const TITLE_FIRST = /^(?:（[^（）]*）|\([^()]*\)|【[^【】]*】)/u;
 const HAN = /^\p{Script=Han}/u;
 const COUNTER = /^[日月年時分週人件回円箇ヶケかカ倍割名号項条]/u;
 const OPENING = /^[（(【「『]/u;
 
-const continuesLikeAMention = (text: string): boolean =>
-  PARTICLE.test(text) || AFTER_A_MENTION.test(text);
+const continuesLikeAMention = (text: string): boolean => {
+  const joined = text.replace(/[\s\u3000]+/gu, "");
+  return PARTICLE.test(joined) || AFTER_A_MENTION.test(joined);
+};
+
+const OPENS = "（(【";
+const CLOSES = "）)】";
+
+// The words after any titles right after the number (第1条（例外（臨時））に), or null when a title
+// is left open.
+const afterTitles = (rest: string): string | null => {
+  const walked = Array.from(rest).reduce(
+    (walk: { depth: number; at: number; done: boolean }, character, index) => {
+      if (walk.done) return walk;
+      if (OPENS.includes(character)) return { ...walk, depth: walk.depth + 1 };
+      if (CLOSES.includes(character) && walk.depth > 0) {
+        return { ...walk, depth: walk.depth - 1, at: index + 1 };
+      }
+      if (walk.depth > 0 || /[\s\u3000]/u.test(character)) return walk;
+      return { ...walk, done: true };
+    },
+    { depth: 0, at: 0, done: false },
+  );
+  return walked.depth > 0 ? null : Array.from(rest).slice(walked.at).join("").trim();
+};
 
 // A head with nothing after it (or only a title) is read from the next line's first words.
 const startsPlainly = (head: Parsed, next: Article | undefined): boolean => {
   // 第1条（支給）とする。 is a mention with the article's title after it.
-  const words = head.rest.replace(TITLE_FIRST, "").trim();
+  const words = afterTitles(head.rest.trim());
+  if (words === null) return false;
   if (words === "") return next === undefined || !continuesLikeAMention(next.text.trim());
   if (OPENING.test(words)) return true;
   if (head.branch !== null && COUNTER.test(words)) return false;
