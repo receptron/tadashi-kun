@@ -6,7 +6,7 @@ import { describe, it } from "node:test";
 import { stateWithReadings } from "../src/core/exampleSave.js";
 import { parseExamples } from "../src/core/examples.js";
 import { emptyState } from "../src/core/state.js";
-import { readExampleFile } from "../src/node/exampleCheck.js";
+import { MAX_EXAMPLE_FILE_BYTES, readExampleFile } from "../src/node/exampleCheck.js";
 import {
   exampleRequest,
   examplesOptionProblem,
@@ -90,6 +90,26 @@ describe("examplesToCheck and readExampleFile", () => {
   it("names the file it cannot read as text", async () => {
     const message = await readingFile(Buffer.from([0xff, 0xfe, 0x00]));
     assert.match(message, /例のファイル .*例\.txt を読めません/u);
+  });
+});
+
+const EXAMPLE_LINE = "日帰り → 旅費は出ない\n";
+const sized = (bytes: number): string =>
+  `${EXAMPLE_LINE}#${"x".repeat(bytes - Buffer.byteLength(EXAMPLE_LINE) - 1)}`;
+
+describe("readExampleFile limits", () => {
+  it("reads a file exactly at the size limit and refuses one byte more", async () => {
+    assert.equal(await readingFile(sized(MAX_EXAMPLE_FILE_BYTES)), "read");
+    assert.match(await readingFile(sized(MAX_EXAMPLE_FILE_BYTES + 1)), /大きすぎます/u);
+  });
+
+  it("refuses something that is not a plain file", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "tadashi-kun-examples-"));
+    try {
+      await assert.rejects(readExampleFile(dir), /ふつうのファイルではありません/u);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
 

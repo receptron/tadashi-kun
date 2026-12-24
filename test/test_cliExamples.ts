@@ -35,8 +35,10 @@ const READINGS: Record<string, { premise: unknown[]; expected: unknown[] }> = {
   承認された出張: { premise: [literal("Approved")], expected: [literal("Applied")] },
 };
 
+type LinkOnCall = { link: string; target: string };
+
 // Answers each example in the prompt by its scene, and counts how many times it was called.
-const readingClaude = (dir: string): string => {
+const readingClaude = (dir: string, linkOnCall?: LinkOnCall): string => {
   const bin = path.join(dir, "fake-bin");
   const script = [
     "#!/usr/bin/env node",
@@ -47,6 +49,11 @@ const readingClaude = (dir: string): string => {
     'process.stdin.on("data", (chunk) => chunks.push(chunk));',
     'process.stdin.on("end", () => {',
     `  fs.appendFileSync(${JSON.stringify(path.join(dir, "calls"))}, "x");`,
+    ...(linkOnCall === undefined
+      ? []
+      : [
+          `  fs.symlinkSync(${JSON.stringify(linkOnCall.target)}, ${JSON.stringify(linkOnCall.link)});`,
+        ]),
     '  const prompt = Buffer.concat(chunks).toString("utf8");',
     "  const examples = [...prompt.matchAll(/### (e\\d+)\\n場面: (.*)/gu)].map(([, id, scene]) => {",
     "    const reading = readings[scene.trim()];",
@@ -242,6 +249,24 @@ describe("check --examples guards", SHEBANG_SKIP, () => {
       assert.ok(notice < result.stdout.indexOf(EXAMPLES_SEND_QUESTION), result.stdout);
       assert.ok(!result.stdout.includes(secret), result.stdout);
       assert.equal(calls(dir), 0);
+    }));
+
+  it("refuses a Lean output link to the examples file made while the examples are read", () =>
+    inTempDir((dir) => {
+      const setup = setUp(dir, CLEAN, [DAY_TRIP_PAID]);
+      const link = path.join(dir, "proof.lean");
+      const before = readFileSync(setup.examples, "utf8");
+      const env = envWith(readingClaude(dir, { link, target: setup.examples }));
+      const args = ["check", setup.source, "--llm", "claude", "--examples", setup.examples];
+      const result = runCli(
+        [...args, "--lean", process.execPath, "--lean-out", link],
+        env,
+        "y\ny\n",
+      );
+      assert.equal(calls(dir), 1);
+      assert.equal(result.status, 2, result.stdout + result.stderr);
+      assert.ok(result.stderr.includes(LEAN_OUT_CLASH), result.stderr);
+      assert.equal(readFileSync(setup.examples, "utf8"), before);
     }));
 
   it("guards the text beside the answers file named on the command line", () =>

@@ -49,14 +49,29 @@ const tokenProblem = (token: ArgumentToken, options: OptionTypes): string | null
 
 // Read from the tokens a lenient parse gives, not from parseArgs' English messages, whose wording
 // is not ours to rely on.
+// parseArgs keeps only the last of a repeated option; for these that would drop a check unseen.
+const ONCE_ONLY: Record<string, string> = {
+  examples: "--examples は一度だけ指定できます。例は一つのファイルにまとめてください",
+};
+
+const repeatedProblem = (tokens: readonly ArgumentToken[]): string | null => {
+  const names = tokens.filter((token) => token.kind === "option").map((token) => token.name ?? "");
+  const repeated = Object.keys(ONCE_ONLY).find(
+    (name) => names.filter((given) => given === name).length > 1,
+  );
+  return repeated === undefined ? null : (ONCE_ONLY[repeated] ?? null);
+};
+
 export const optionProblem = (
   tokens: readonly ArgumentToken[],
   options: OptionTypes,
 ): string | null => {
-  const problems = tokens
-    .filter((token) => token.kind === "option")
-    .map((token) => tokenProblem(token, options))
-    .filter((problem) => problem !== null);
+  const problems = [
+    ...tokens
+      .filter((token) => token.kind === "option")
+      .map((token) => tokenProblem(token, options)),
+    repeatedProblem(tokens),
+  ].filter((problem) => problem !== null);
   return problems.length === 0 ? null : `${problems[0]}\n${HELP_HINT}`;
 };
 

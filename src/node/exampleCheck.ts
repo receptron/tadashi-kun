@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { visibleText } from "../core/articleList.js";
 import type { ExampleCache, Translated } from "../core/exampleCache.js";
 import type { CheckedExample } from "../core/exampleEvidence.js";
@@ -19,13 +19,17 @@ export type CheckedLine = CheckedExample & { source: ExampleSource };
 export type ExampleOutcome =
   { kind: "incomplete" } | { kind: "completed"; checked: CheckedLine[]; fresh: Translated[] };
 
-const MAX_EXAMPLE_FILE_BYTES = 1_000_000;
+export const MAX_EXAMPLE_FILE_BYTES = 1_000_000;
 
 const readText = async (file: string): Promise<string> => {
   try {
+    // Checked before reading, so a huge file or a pipe never gets buffered or waited on.
+    const found = await stat(file);
+    if (!found.isFile()) throw new Error("ふつうのファイルではありません");
+    const tooBig = `例のファイルが大きすぎます（上限 ${MAX_EXAMPLE_FILE_BYTES} バイト）`;
+    if (found.size > MAX_EXAMPLE_FILE_BYTES) throw new Error(tooBig);
     const bytes = await readFile(file);
-    if (bytes.length > MAX_EXAMPLE_FILE_BYTES)
-      throw new Error(`例のファイルが大きすぎます（上限 ${MAX_EXAMPLE_FILE_BYTES} バイト）`);
+    if (bytes.length > MAX_EXAMPLE_FILE_BYTES) throw new Error(tooBig);
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
