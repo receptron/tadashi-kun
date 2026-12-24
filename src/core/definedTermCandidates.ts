@@ -1,5 +1,6 @@
 import { startsArticle, type Article } from "./articles.js";
 import { PAIRED_OPENERS } from "./brackets.js";
+import { ADD_DIFFERENCE } from "./writeIns.js";
 import type { Candidate } from "./detect.js";
 import {
   isInsideQuote,
@@ -134,7 +135,7 @@ const definitionCandidate = (article: Article, { term, excerpt }: DefinedTerm): 
   options: [
     // The first answer is the one --yes saves, so it does not assert that a definition exists.
     "この文が言葉の意味を決めているなら、書いてある範囲でその意味で使う",
-    "いいえ、指すものか使う範囲が違う（どう違うかを書き足す）",
+    ADD_DIFFERENCE,
     // とは…をいう。 can also describe an act (「お客様」とは、…お礼をいう。); only the reader can tell.
     "この文は言葉の意味を決める文ではない",
   ],

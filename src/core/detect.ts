@@ -1,6 +1,14 @@
 import type { Article } from "./articles.js";
 import { splitSentences } from "./articles.js";
 import { PARTY } from "./documentKind.js";
+import {
+  ADD_CONDITION,
+  ADD_DEADLINE,
+  ADD_EXCEPTION,
+  ADD_MEMBERS,
+  ADD_NUMBER,
+  ADD_PERMISSION_CONDITION,
+} from "./writeIns.js";
 import { ACTOR_SUFFIX, documentSubjects, listedActorsIn } from "./documentActors.js";
 import {
   definedTermCandidates,
@@ -99,7 +107,7 @@ const TEXT_PATTERNS: TextPattern[] = [
     pattern:
       /(?:(?<!なく)てもよい(?:です)?|ことができ(?:る|ます)|でき(?:る|ます))(?:ものと(?:する|します))?(?=(?:[（(][^（）()]*[）)])?(?:。|$))/g,
     question: (match) => `「${match}」は、いつでもそうしてよいのですか？`,
-    options: ["いつでもしてよい（条件はない）", "してよい条件を書き足す"],
+    options: ["いつでもしてよい（条件はない）", ADD_PERMISSION_CONDITION],
     reason: "いつしてよいかがはっきりしない（できることを書いただけのこともある）",
   },
   {
@@ -116,21 +124,21 @@ const TEXT_PATTERNS: TextPattern[] = [
     // Someone's act (停止することがある), not a past (受けたことがある) or a mishap (切れることがある).
     pattern: /(?:する|させる|行う)ことがある/,
     question: (match) => `「${match}」は、どんなときにそうしますか？`,
-    options: ["条件を書き足す", "決めた条件はない（その時の判断に任せる）"],
+    options: [ADD_CONDITION, "決めた条件はない（その時の判断に任せる）"],
     reason: "するかどうかを決める条件が書かれていない",
   },
   {
     kind: "hedge",
     pattern: /原則として|原則|通常|必要に応じて|適宜|場合によっては/,
     question: (match) => `「${match}」の例外は、どんな場合ですか？`,
-    options: ["例外を条文に書き足す", "例外はない（いつも成り立つ）"],
+    options: [ADD_EXCEPTION, "例外はない（いつも成り立つ）"],
     reason: "例外がどこまで許されるかが決まっていない",
   },
   {
     kind: "vague_deadline",
     pattern: /速やかに|遅滞なく|直ちに|ただちに|早急に|できるだけ早く|なるべく早く/g,
     question: (match) => `「${match}」は、具体的にいつまでですか？`,
-    options: ["期限を書き足す（例: 3営業日以内）", "期限は決めない（目安でよい）"],
+    options: [ADD_DEADLINE, "期限は決めない（目安でよい）"],
     reason: "期限がはっきりせず、守ったかどうかを決められない",
   },
   {
@@ -138,7 +146,7 @@ const TEXT_PATTERNS: TextPattern[] = [
     pattern:
       /(?<!の)程度|おおむね|概ね|若干|多少|(?<![0-9０-９][0-9０-９,，.．]*[\s\u3000]*(?:万|千|百)?(?:円|ドル|ポイント|日分|時間分|か月分|ヶ月分|個|点|台))相当の|相当数/g,
     question: (match) => `「${match}」は、どれだけを指しますか？`,
-    options: ["数を書き足す", "数は決めない（目安でよい）"],
+    options: [ADD_NUMBER, "数は決めない（目安でよい）"],
     reason: "量がはっきりせず、足りているかどうかを決められない",
   },
   {
@@ -187,7 +195,7 @@ const openListCandidates = (article: Article, sentences: TokenizedSentence[]): C
     kind: "open_list",
     excerpt: sentence,
     question: `「${sentence}」の「${word}」には、挙げたもの以外も入りますか？`,
-    options: ["挙げたものだけ", "挙げたもの以外も入る（何が入るかを書き足す）"],
+    options: ["挙げたものだけ", ADD_MEMBERS],
     reason: "挙げたものだけか、ほかも含むかが二通りに読める",
   }));
 
