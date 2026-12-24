@@ -13,7 +13,6 @@ const ARTICLE_MENTION = new RegExp(
   `第${SPACE}(${NUMERAL})${SPACE}条(?:${SPACE}の${SPACE}(${NUMERAL})(?!${SPACE}[条項号]))?${PART}`,
   "g",
 );
-export const ARTICLE_MENTION_SOURCE = ARTICLE_MENTION.source;
 const LINE_MENTION = new RegExp(`(${NUMERAL})${SPACE}行目`, "g");
 const ARTICLE_LABEL = new RegExp(`^第(${NUMERAL})条(?:の(${NUMERAL}))?$`);
 const LINE_IN_LABEL = /([0-9]+)行目）?$/;

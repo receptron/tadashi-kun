@@ -1,8 +1,8 @@
 import type { Article } from "./articles.js";
 import { articleNumber } from "./articleNumber.js";
 import { articleStructure, type Structure } from "./articleHeads.js";
-import { cutLinesBy, missedHeads } from "./lineBreaks.js";
-import { ARTICLE_MENTION_SOURCE, articleMentions, withoutArticleMentions } from "./lineMentions.js";
+import { cutLines, missedHeads } from "./lineBreaks.js";
+import { articleMentions, withoutArticleMentions } from "./lineMentions.js";
 
 // The lines another line leans on, as an inclusive span of line indexes.
 export type Span = { from: number; to: number };
@@ -14,10 +14,8 @@ const SPACE = "[\\s\\u3000]*";
 const NOT_A_UNIT = "(?![件例約目令])";
 
 const PREVIOUS_LINE_WORDS = "ただし|但し|なお|この場合";
-// A paragraph number may come first (２ ただし、…).
-const PREVIOUS_LINE = new RegExp(
-  `^(?:[0-9０-９]+[\\s\\u3000]+)?(?:${PREVIOUS_LINE_WORDS})|[☑☐☒■□✓✔]`,
-);
+// Read with spaces taken out (ただ し), after any paragraph number (２ ただし、…).
+const PREVIOUS_LINE = new RegExp(`^[0-9０-９]*(?:${PREVIOUS_LINE_WORDS})|[☑☐☒■□✓✔]`);
 const PREVIOUS_PART = new RegExp(`前${SPACE}[項号]${NOT_A_UNIT}`);
 const SAME_PART = new RegExp(`同${SPACE}[条項号]${NOT_A_UNIT}`);
 const EARLIER_IN_ARTICLE = new RegExp(
@@ -49,7 +47,12 @@ const LEFTOVER = new RegExp(
   ].join("|"),
 );
 // A range (第1条から第3条まで, 前条から第5条まで, 第1条（甲）から, 第1条各号から) names lines between
-// its ends that no word names, so such a line names every line.
+// its ends that no word names, so such a line names every line. Either end gives it away: a reference
+// right before the connector, or one right after it (第1条後段（例外）から第3条, の規定から第3条).
+const RANGE_END = new RegExp(
+  `(?:から|乃至|ないし|[～〜])${SPACE}(?:\u0000|前${SPACE}(?:各|${NUMBER})?${SPACE}[条項号]|次${SPACE}[条項号]|[本同]${SPACE}[条項号]|第${SPACE}${NUMBER}${SPACE}[項号])`,
+  "u",
+);
 const RANGE = new RegExp(
   [
     `(?:\u0000|前${SPACE}(?:${NUMBER})?${SPACE}[条項号]|次${SPACE}[条項号]|[本同]${SPACE}[条項号])`,
@@ -59,27 +62,11 @@ const RANGE = new RegExp(
   ].join(""),
   "u",
 );
-// Every word the reading looks for, so a line break inside any of them is seen (前\n条, 第1条\nの2).
-// A word followed by a range connector (前条か\nら) counts too, since the range reads past its end.
-const CUT_WORDS = [
-  ...[PREVIOUS_PART, SAME_PART, EARLIER_IN_ARTICLE, PREVIOUS_ARTICLES, PREVIOUS_ARTICLE, NEXT_PART]
-    .concat([REST_OF_ARTICLE, NEXT_ARTICLE, OWN_ARTICLE, LEFTOVER])
-    .map((pattern) => pattern.source),
-  PREVIOUS_LINE_WORDS,
-  ARTICLE_MENTION_SOURCE,
-]
-  .flatMap((source) => [source, `(?:${source})${SPACE}(?:から|乃至|ないし|[～〜―-])`])
-  .map((source) => new RegExp(source, "uy"));
-
-// Lines a reference word is cut across, as the set of their indexes.
-export const cutLines = (articles: readonly Article[]): Set<number> =>
-  cutLinesBy(articles, CUT_WORDS);
-
 type Reading = Structure & {
   count: number;
   doubtfulSections: Set<number>;
-  // A sentence starts on the line (a plain head, or a paragraph number), so 同条 on it looks back
-  // within the line only; a sentence may run on past a 。 inside brackets.
+  // A sentence starts on the line (a plain head, or a paragraph number), so 同条 on it
+  // looks back within the line only; a sentence may run on past a 。 inside brackets.
   startsSentence: boolean[];
 };
 
@@ -210,12 +197,16 @@ const slot = (said: boolean, spans: () => Span[]): Span[][] => (said ? [spans()]
 // the article read the widest article it may sit in, and words naming other articles any line.
 const relativeSlots = (reading: Reading, line: number, text: string): Span[][] => {
   const articles = [...text.matchAll(PREVIOUS_ARTICLES)].map((found) => found[1] ?? "");
-  const known = !reading.doubtfulSections.has(reading.sectionOf[line] ?? 0);
+  // A line before the first head belongs to no article, so its 次条 or 前項 may mean anything.
+  const owned = reading.headOf[line] !== null && reading.headOf[line] !== undefined;
+  const known = owned && !reading.doubtfulSections.has(reading.sectionOf[line] ?? 0);
   const place = known ? placeOf : widestPlace;
   const other = (spans: () => Span[]) => (known ? spans : () => whole(reading));
   return [
     // ただし after a list may qualify the whole list, not only its last item.
-    ...slot(PREVIOUS_LINE.test(text), () => before(reading, line, place)),
+    ...slot(PREVIOUS_LINE.test(text.replace(/[\s\u3000]+/gu, "")), () =>
+      before(reading, line, place),
+    ),
     ...slot(PREVIOUS_PART.test(text), () => before(reading, line, place)),
     ...slot(SAME_PART.test(text), () => sameSpans(reading, line, text, place)),
     ...slot(EARLIER_IN_ARTICLE.test(text), () => before(reading, line, place)),
@@ -246,6 +237,8 @@ const mentionSlots = (reading: Reading, text: string): Span[][] =>
     ),
   );
 
+const isRange = (marked: string): boolean => RANGE.test(marked) || RANGE_END.test(marked);
+
 const isLeftover = (text: string): boolean => {
   const read = withoutArticleMentions(text)
     .replace(AFTER_MENTION, "")
@@ -274,7 +267,7 @@ const readSlots = (reading: Reading, articles: readonly Article[]): Span[][][] =
       ...mentionSlots(reading, text),
       ...asMention(reading, line),
       ...slot(isLeftover(text), () => whole(reading)),
-      ...slot(RANGE.test(withoutArticleMentions(written)), () => whole(reading)),
+      ...slot(isRange(withoutArticleMentions(written)), () => whole(reading)),
     ];
   });
 
@@ -285,6 +278,14 @@ const uncertain = (reading: Reading, slots: Span[][][], lines: Set<number>): Spa
   lines.size === 0
     ? slots
     : slots.map((each, line) => (each.length > 0 || lines.has(line) ? [whole(reading)] : []));
+
+// A line left open (ending in 、 or inside brackets) runs on, so a number on the next line may be
+// part of its sentence rather than a paragraph's (別表\n１ 第1条の者を除く。）).
+const runsOn = (text: string): boolean => {
+  const opened = (text.match(/[（(【「]/gu) ?? []).length;
+  const closed = (text.match(/[）)】」]/gu) ?? []).length;
+  return opened > closed || /[、，,]$/u.test(text.trim());
+};
 
 // Each line's references: one slot per kind the words use (直前の行, 前項, 同条, 前各項, 前条, 前N条,
 // 次項, 次の各号, 次条, 本条, in that order), then one per 第N条 mentioned, then one per 第N条 a
@@ -299,7 +300,9 @@ export const lineReferences = (articles: readonly Article[]): Span[][][] => {
   const plainHeads = new Set(structure.heads.flatMap((head) => (head.plain ? [head.line] : [])));
   const startsSentence = articles.map(
     (article, line) =>
-      line === 0 || plainHeads.has(line) || /^[0-9０-９]+[\s\u3000]/u.test(article.text),
+      line === 0 ||
+      plainHeads.has(line) ||
+      (/^[0-9０-９]+[\s\u3000]/u.test(article.text) && !runsOn(articles[line - 1]?.text ?? "")),
   );
   const reading: Reading = {
     ...structure,

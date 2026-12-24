@@ -57,7 +57,7 @@ export const isTitle = (article: Article): boolean => TITLE.test(article.text.tr
 // the line before it is checked too, so a wrapped line has to get past both.
 const PARTICLE = /^[のにをはがでとへやもかまよ]/u;
 const AFTER_A_MENTION = new RegExp(
-  `^(?:第${SPACE}${NUMBER}${SPACE}[項号]|中|及び|又は|並びに|若しくは|各${SPACE}[項号]|等|以[下上外内前後]|乃至|ないし|から|[、，,・]|本文|ただし書|但書|前段|後段)`,
+  `^(?:第${SPACE}${NUMBER}${SPACE}[項号]|中|及び|又は|並びに|若しくは|各${SPACE}[項号]|等|以[下上外内前後]|乃至|ないし|から|[、，,・。．]|本文|ただし書|但書|前段|後段|柱書|括弧書)`,
   "u",
 );
 const TITLE_FIRST = /^(?:（[^（）]*）|\([^()]*\)|【[^【】]*】)/u;
@@ -65,17 +65,19 @@ const HAN = /^\p{Script=Han}/u;
 const COUNTER = /^[日月年時分週人件回円箇ヶケかカ倍割名号項条]/u;
 const OPENING = /^[（(【「『]/u;
 
-const startsPlainly = (head: Parsed): boolean => {
-  const { rest } = head;
-  if (rest === "") return true;
+const continuesLikeAMention = (text: string): boolean =>
+  PARTICLE.test(text) || AFTER_A_MENTION.test(text);
+
+// A head with nothing after it (or only a title) is read from the next line's first words.
+const startsPlainly = (head: Parsed, next: Article | undefined): boolean => {
   // 第1条（支給）とする。 is a mention with the article's title after it.
-  const words = rest.replace(TITLE_FIRST, "").trim();
-  if (words === "") return true;
+  const words = head.rest.replace(TITLE_FIRST, "").trim();
+  if (words === "") return next === undefined || !continuesLikeAMention(next.text.trim());
   if (OPENING.test(words)) return true;
   if (head.branch !== null && COUNTER.test(words)) return false;
   // 第1条の一部 reads 一 as a branch; a branch written in kanji runs straight into a kanji word.
   if (head.kanjiBranch && HAN.test(words)) return false;
-  return !PARTICLE.test(words) && !AFTER_A_MENTION.test(words);
+  return !continuesLikeAMention(words);
 };
 
 // The line before a head ends a sentence, a title, or a heading-like noun, never mid-sentence.
@@ -102,7 +104,7 @@ const step =
     const section = mark ? previousSection + 1 : previousSection;
     const parsed = mark ? null : parseHead(article);
     if (parsed !== null) {
-      const plain = startsPlainly(parsed) && followsPlainly(articles, line);
+      const plain = startsPlainly(parsed, articles[line + 1]) && followsPlainly(articles, line);
       const { label, number, branch, rest } = parsed;
       structure.heads.push({ label, number, branch, rest, line, section, plain });
     }

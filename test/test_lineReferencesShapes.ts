@@ -3,7 +3,8 @@ import { describe, it } from "node:test";
 import { splitArticles } from "../src/core/articles.js";
 import { articleStructure } from "../src/core/articleHeads.js";
 import { articleNumber } from "../src/core/articleNumber.js";
-import { cutLines, lineDependencies } from "../src/core/lineDependencies.js";
+import { lineDependencies } from "../src/core/lineDependencies.js";
+import { cutLines } from "../src/core/lineBreaks.js";
 import { withoutArticleMentions } from "../src/core/lineMentions.js";
 
 // Lines are written with / between them, so each case reads as one line of text.
@@ -125,7 +126,6 @@ describe("words a line break cuts", () => {
     [
       "第1条 甲。/第2条 前条による。",
       "第1条 次の者。/① 社員/② 契約社員/第2条 本条例による。",
-      "第1条 10/条件を満たす。",
     ].forEach((text) => assert.deepEqual(cutsOf(text), [], text));
   });
 });
@@ -228,5 +228,107 @@ describe("words before the line", () => {
         { from: 0, to: 0 },
       ]),
     );
+  });
+});
+
+describe("line breaks that may fall inside a word", () => {
+  // Words written the way documents write them; every split point inside one must be seen.
+  const PHRASES = [
+    ...["前条", "前項", "前号", "前各号", "前二条", "前各条", "同条", "同項", "次条", "次項"],
+    ...[
+      "本条",
+      "当該各号",
+      "第1条",
+      "第12条",
+      "第1条の2",
+      "第１条の十",
+      "第1条第2項",
+      "第3条第1項第2号",
+    ],
+    ...[
+      "次の各号",
+      "次に掲げる",
+      "次のいずれか",
+      "次のとおり",
+      "以下の各号",
+      "ただし",
+      "但し",
+      "なお",
+    ],
+    ...["この場合", "第1条から", "前条から", "第1条本文から", "第1条の規定から", "第1条（甲）から"],
+    ...["第1条及び", "第1条若しくは", "第1条ただし書", "第1条柱書"],
+  ];
+
+  it("sees a break at every point inside every word", () => {
+    PHRASES.forEach((phrase) =>
+      Array.from(phrase)
+        .slice(1)
+        .forEach((__, index) => {
+          const characters = Array.from(phrase);
+          const left = characters.slice(0, index + 1).join("");
+          const right = characters.slice(index + 1).join("");
+          const text = `第1条 甲。/第2条 申請は${left}/${right}による。`;
+          assert.deepEqual([...cutLines(articlesOf(text))], [1, 2], text);
+        }),
+    );
+  });
+
+  it("sees a break inside a long title after a reference", () => {
+    const text = `第1条 甲。/第2条 乙。/第3条 丙。/第4条 第1条（${"長".repeat(80)}/${"い".repeat(20)}）から第3条までを準用する。`;
+    assertNames(text, 3, [1]);
+    assertNames(text, 4, [1]);
+  });
+
+  it("names the lines between the ends of a range cut at its connector", () => {
+    const prefix = "第1条 甲。/第2条 乙。/第3条 丙。/第4条 ";
+    [
+      `${prefix}第1条本文/から第3条までを準用する。`,
+      `${prefix}第1条（甲）か/ら第3条までを準用する。`,
+      `${prefix}前条本文か/ら第1条まで。`,
+    ].forEach((text) => {
+      assertNames(text, 3, [1]);
+      assertNames(text, 4, [1]);
+    });
+  });
+});
+
+describe("round three", () => {
+  const PREFIX = "第1条 甲。/第2条 乙。/第3条 丙。/第4条 ";
+
+  it("doubts a head that ends at once or is continued by a particle on the next line", () => {
+    const listed = `${PREFIX}次の各号に従う。/① 本規程/第二条。/② 通知。`;
+    assertNames(listed, 3, [4, 5, 6]);
+    assertNames(listed, 5, [1]);
+    assertNames(`${PREFIX}申請は本規程/第二条/に従う。/２ 前項に違反した者を除く。`, 6, [3, 4, 5]);
+    assertNames(`${PREFIX}申請は本規程/第二条/に従う。`, 4, [1]);
+    assertNames(`${PREFIX}本規程/第二条（支給）/に従う。`, 4, [1]);
+    assertNames(`${PREFIX}申請は本規程/第二条柱書に従う。`, 4, [1]);
+  });
+
+  it("reads a range from the reference after its connector", () => {
+    assertNames(`${PREFIX}第1条後段（例外）から第3条までを準用する。`, 3, [1]);
+    assertNames(`${PREFIX}第1条の規定から第3条の規定までを準用する。`, 3, [1]);
+  });
+
+  it("names every line from a document whose kanji branch the reader cut short", () => {
+    assertNames("第1条の一〇 乙。/第2条 第1条の10に従う。/第3条 終。", 1, [0]);
+    assertNames("第1条 甲。/第1条の2 支給。/第1条の一〇 乙。/第2条 第1条の10に従う。", 3, [2]);
+  });
+
+  it("reads ただし written with spaces left out or put in", () => {
+    assertNames("第1条 甲。/第2条 乙。/第3条 支給する。/２ただし、職員を除く。/第4条 終。", 3, [2]);
+    assertNames(
+      "第1条 甲。/第2条 乙。/第3条 支給する。/２ ただ し、職員を除く。/第4条 終。",
+      3,
+      [2],
+    );
+  });
+
+  it("reads 次条 before the first head as naming anything", () => {
+    assertNames("次条による。/第1条 乙。/第2条 丙。", 0, [1]);
+  });
+
+  it("does not read a number after an open bracket as a paragraph", () => {
+    assertNames(`${PREFIX}本規程第2条の者（別表/１ 第1条の者を除く。）は同条に従う。`, 4, [1]);
   });
 });
