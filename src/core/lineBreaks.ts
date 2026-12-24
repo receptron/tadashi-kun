@@ -53,7 +53,7 @@ const RUNS_ON = [
 ].join("|");
 const STARTS_RUNNING_ON = new RegExp(`^(?:${RUNS_ON})`, "u");
 const NUMBERED_LINE = /^[0-9０-９]/u;
-const PARAGRAPH_START = /^[0-9０-９]+[\s\u3000]+(?=[^\s\u3000])/u;
+const PARAGRAPH_START = /^[0-9０-９]+[\s\u3000]+/u;
 const LEADING_TITLES = /^(?:（[^（）]*）|\([^()]*\)|【[^【】]*】)+/u;
 
 const runsOnFrom = (words: string): boolean =>
