@@ -228,3 +228,27 @@ describe("readExampleReply with a repeated answer that refuses", () => {
     assert.deepEqual(first, { line: 1, kind: "unsupported", phrases: ["条件", "結果"] });
   });
 });
+
+describe("readExampleReply puts a refusal before any problem in the formula", () => {
+  const TWICE = sources("条件 → 結果\n条件 → 結果");
+  const complete = entry("e1", [lit("Applied")], [lit("Paid")]);
+  const empty: Entry = { id: "e1", premise: [], expected: [], unsupported: ["条件"] };
+  const unknown: Entry = {
+    ...entry("e1", [lit("Approved")], [lit("Paid")]),
+    unsupported: ["承認"],
+  };
+  const refused = (phrases: string[]) => [
+    { line: 1, kind: "unsupported", phrases },
+    { line: 2, kind: "unsupported", phrases },
+  ];
+
+  it("for a refusal with no formula, alone or beside a complete answer", () => {
+    [[empty], [empty, complete], [complete, empty]].forEach((examples) =>
+      assert.deepEqual(readExampleReply(TRAVEL, TWICE, { examples }), refused(["条件"])),
+    );
+  });
+
+  it("for a refusal whose formula names an unknown predicate", () => {
+    assert.deepEqual(readExampleReply(TRAVEL, TWICE, { examples: [unknown] }), refused(["承認"]));
+  });
+});

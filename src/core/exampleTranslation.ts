@@ -145,11 +145,15 @@ export const readExampleReply = (
   }));
 };
 
-const entriesById = (reply: ExampleReply): Map<string, ReplyEntry[]> =>
-  reply.examples.reduce(
-    (byId, entry) => byId.set(entry.id, [...(byId.get(entry.id) ?? []), entry]),
-    new Map<string, ReplyEntry[]>(),
-  );
+const entriesById = (reply: ExampleReply): Map<string, ReplyEntry[]> => {
+  const byId = new Map<string, ReplyEntry[]>();
+  reply.examples.forEach((entry) => {
+    const bucket = byId.get(entry.id);
+    if (bucket === undefined) byId.set(entry.id, [entry]);
+    else bucket.push(entry);
+  });
+  return byId;
+};
 
 // A refusal is never lost to a repeated answer: any words the model could not say are reported.
 const refusedPhrases = (entries: ReplyEntry[]): string[] => [
