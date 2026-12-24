@@ -76,7 +76,10 @@ describe("createClaudeGenerator with the answer's format", SHEBANG_SKIP, () => {
 
   it("asks once more, with the reason, when structured_output does not fit", () =>
     withFakeClaude(
-      [structured({ answer: "x", note: "ok" }), structured({ answer: 7, note: "ok" })],
+      [
+        structured({ answer: "x", note: "ok" }, { result: '{"answer":1,"note":"x"}' }),
+        structured({ answer: 7, note: "ok" }),
+      ],
       async (generate, dir) => {
         assert.deepEqual(await generate(schema, PROMPT), { answer: 7, note: "ok" });
         const [first, second] = callsIn(dir);
@@ -125,6 +128,28 @@ describe("createClaudeGenerator with an older claude", SHEBANG_SKIP, () => {
         assert.deepEqual(await generate(schema, PROMPT), { answer: 8, note: "ok" });
         const flags = callsIn(dir).map((call) => call.args.includes("--json-schema"));
         assert.deepEqual(flags, [true, false, false]);
+      },
+    ));
+
+  it("keeps the re-ask budget for the answer, and a new run tries the format again", () =>
+    withFakeClaude(
+      [
+        UNKNOWN_OPTION,
+        asText("読めない答え"),
+        asText('{"answer":7,"note":"ok"}'),
+        structured({ answer: 9, note: "ok" }),
+      ],
+      async (generate, dir) => {
+        assert.deepEqual(await generate(schema, PROMPT), { answer: 7, note: "ok" });
+        assert.deepEqual(await createGenerator("claude", null)(schema, PROMPT), {
+          answer: 9,
+          note: "ok",
+        });
+        const calls = callsIn(dir);
+        assert.equal(calls[0]?.input, calls[1]?.input);
+        assert.notEqual(calls[2]?.input, calls[1]?.input);
+        const flags = calls.map((call) => call.args.includes("--json-schema"));
+        assert.deepEqual(flags, [true, false, false, true]);
       },
     ));
 

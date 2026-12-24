@@ -8,6 +8,7 @@ import { parseClaudeStructuredOutput } from "../src/core/claudeOutput.js";
 describe("claudeArgs", () => {
   it("adds the format and the model only when given", () => {
     assert.deepEqual(claudeArgs(null, null), ["-p", "--output-format", "json"]);
+    assert.deepEqual(claudeArgs("m", null), ["-p", "--output-format", "json", "--model", "m"]);
     assert.deepEqual(claudeArgs("m", '{"type":"object"}'), [
       "-p",
       "--output-format",
@@ -33,6 +34,8 @@ describe("rejectsJsonSchemaOption", () => {
     [
       exit("Error: --json-schema is not valid JSON"),
       exit("error: unknown option '--model'"),
+      exit("Error: unrecognized argument 'foo' in --json-schema"),
+      exit("error: unknown option '--json-schema-file'"),
       exit(""),
       timedOut,
       notStarted,
@@ -46,7 +49,11 @@ const schema = z.object({ answer: z.number() });
 const read = (envelope: unknown) => parseClaudeStructuredOutput(schema, JSON.stringify(envelope));
 
 describe("parseClaudeStructuredOutput", () => {
-  it("reads structured_output, even without result", () => {
+  it("reads structured_output, even without result or with result null", () => {
+    assert.deepEqual(read({ structured_output: { answer: 2 }, result: null }), {
+      ok: true,
+      value: { answer: 2 },
+    });
     assert.deepEqual(read({ structured_output: { answer: 1 }, stop_reason: "tool_use" }), {
       ok: true,
       value: { answer: 1 },
@@ -65,6 +72,9 @@ describe("parseClaudeStructuredOutput", () => {
       refused: "失敗",
     });
     assert.deepEqual(read({ stop_reason: "refusal" }), { ok: false, refused: "" });
+    assert.deepEqual(read({ stop_reason: "refusal", result: null }), { ok: false, refused: "" });
+    assert.deepEqual(read({ is_error: true, result: null }), { ok: false, refused: "" });
+    assert.deepEqual(read({ is_error: true, result: { text: "x" } }), { ok: false, refused: "" });
   });
 
   it("says why a value or an output does not fit", () => {

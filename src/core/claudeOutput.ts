@@ -81,10 +81,11 @@ export const parseClaudeOutput = <Schema extends z.ZodType>(
   return parseAnswerText(schema, envelope.data.result);
 };
 
+// Every field is read on its own, so a malformed neighbour cannot turn a stop into a re-ask.
 const structuredEnvelopeSchema = z.object({
-  is_error: z.boolean().optional(),
-  stop_reason: z.string().nullable().optional(),
-  result: z.string().optional(),
+  is_error: z.unknown().optional(),
+  stop_reason: z.unknown().optional(),
+  result: z.unknown().optional(),
   structured_output: z.unknown().optional(),
 });
 
@@ -109,7 +110,7 @@ export const parseClaudeStructuredOutput = <Schema extends z.ZodType>(
     structured_output: answer,
   } = envelope.data;
   if (isError === true || stopReason === "refusal")
-    return { ok: false, refused: (result ?? "").trim() };
+    return { ok: false, refused: typeof result === "string" ? result.trim() : "" };
   return answer === undefined
     ? { ok: false, error: NO_STRUCTURED_OUTPUT }
     : checkedValue(schema, answer);

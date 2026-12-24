@@ -9,7 +9,10 @@ export const claudeArgs = (model: string | null, jsonSchema: string | null): str
   ...(model === null ? [] : ["--model", model]),
 ];
 
-const UNKNOWN_JSON_SCHEMA = /(unknown|unrecognized) (option|argument)[^\n]*--json-schema/iu;
+// The rejected token itself must be --json-schema: "unrecognized argument 'x' in --json-schema" is a
+// refused value, and "--json-schema-file" another option.
+const UNKNOWN_JSON_SCHEMA =
+  /(unknown|unrecognized) (option|argument)[:\s]*['"`]?--json-schema(?![\w-])/iu;
 
 // Only a claude that does not know the option is asked again without it; a schema it refused is not.
 export const rejectsJsonSchemaOption = (failure: CommandFailure): boolean =>
