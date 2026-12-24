@@ -199,6 +199,8 @@ describe("numbers that do not carry on the numbering", () => {
 
   it("checks each part of a clean start on its own", () => {
     assert.deepEqual(unprovenBreaks(articlesOf("第1条 甲。/第2条 （対象）違反の者。")), [0]);
+    assert.deepEqual(unprovenBreaks(articlesOf("第1条 甲．/第2条 乙。")), []);
+    assert.deepEqual(unprovenBreaks(articlesOf("第1条 次の者。/① 第1号/② 役員。")), [1]);
     assert.deepEqual(unprovenBreaks(articlesOf("第1条 甲。/第2条 違反の場合。")), [0]);
     assert.deepEqual(unprovenBreaks(articlesOf("第1条 甲。/第2条 違 反の場合。")), [0]);
     assert.deepEqual(unprovenBreaks(articlesOf("第1条 甲。/第2条該当者は除く。")), [0]);
@@ -249,6 +251,18 @@ describe("references cut across lines", () => {
     assert.deepEqual(
       lineDependencies(articlesOf("第1条 社員/に支給する。/第2条 記録する。"))[0],
       [],
+    );
+  });
+
+  it("names every line from a branch number that opens a run, which may be a mention", () => {
+    const text =
+      "第3条 出張手当として２万円を支給する。/第３条の２ 万円の/一部を前払いできる。/第4条 記録する。";
+    [1, 2].forEach((line) => assert.ok(namesAll(text, line), `${line}`));
+    [1, 0].forEach((line) =>
+      assert.ok(
+        namesAll("第1条の/2に該当する者を除く。/第1条の2 支給する。/第2条 記録する。", line),
+        `${line}`,
+      ),
     );
   });
 
