@@ -7,7 +7,8 @@ import {
   withoutExcerpts,
 } from "./lineMentions.js";
 import { renderedLine, splitArticles, type Article } from "./articles.js";
-import { isSpan, type Span } from "./lineDependencies.js";
+import type { Span } from "./lineDependencies.js";
+import { startsMidSentence } from "./wrappedLine.js";
 import { lineDigest, lineMarks } from "./lineMarks.js";
 import type { Formalization, Rule } from "./schema.js";
 import type { Answer, LineMark } from "./state.js";
@@ -37,7 +38,7 @@ type Pairing = {
   // Current lines to read again; it only grows, until nothing more joins it.
   redo: Set<number>;
   dependencies: Span[][];
-  references: (Span | null)[][];
+  references: Span[][][];
   oldByLabel: Map<string, number[]>;
   oldByDigest: Map<string, number[]>;
   origins: Map<Rule, Origins>;
@@ -290,18 +291,12 @@ const keptInPlace = (pairing: Pairing, oldIndex: number, sameLabel: (label: stri
   return isKept(pairing, oldIndex) && label !== undefined && sameLabel(label);
 };
 
-// A wrapped line can begin with 第N条 (「…手続は、」「第1条に準ずる。」): the sentence before it is still
-// open and the text after the number goes on with a particle. Such a 第N条 is no clear end of an article.
-// The particle may come after a paragraph or item number (「第1条第2項に準ずる。」); a line ending in 、
-// before it is wrapped whatever follows.
-const GOES_ON =
-  /^(?:[\s\u3000]*の?[\s\u3000]*第?[\s\u3000]*[0-9０-９一二三四五六七八九十]+[\s\u3000]*[項号])*[\s\u3000]*[にのをでとがはもへ、。]/;
-const OPEN_CLAUSE = /[、，,][\s\u3000]*$/;
-
 const wrappedInto = (pairing: Pairing, last: number, next: number): boolean =>
   pairing.lines.old[last]?.continues === true &&
-  (OPEN_CLAUSE.test(pairing.lines.articles[next - 1]?.text ?? "") ||
-    GOES_ON.test(pairing.lines.articles[next]?.text ?? ""));
+  startsMidSentence(
+    pairing.lines.articles[next - 1]?.text ?? "",
+    pairing.lines.articles[next]?.text ?? "",
+  );
 
 // The heading keeps its number, every line is kept in the same order, and nothing joins the article.
 const spanStays = (pairing: Pairing, span: readonly number[], article: string): boolean => {
@@ -468,7 +463,7 @@ const keepAll = (pairing: Pairing, saved: SavedWork, formalization: Formalizatio
 const oldTargetsOf = (pairing: Pairing, mark: LineMark): number[] => {
   const last = pairing.lines.old.length - 1;
   return (mark.leansOn ?? [])
-    .filter(isSpan)
+    .flat()
     .flatMap((span) => indexesIn({ from: span.from, to: Math.min(span.to, last) }));
 };
 
@@ -482,10 +477,13 @@ const movedIndexes = (pairing: Pairing, span: Span): (number | undefined)[] => {
 const sameIndexes = (before: (number | undefined)[], now: number[]): boolean =>
   before.length === now.length && before.every((index, position) => index === now[position]);
 
-const sameReference = (pairing: Pairing, before: Span | null, now: Span | null): boolean =>
-  before === null || now === null
-    ? before === now
-    : sameIndexes(movedIndexes(pairing, before), indexesIn(now));
+// A slot lists every place its words may point to; it holds when each place is the same lines.
+const sameReference = (pairing: Pairing, before: readonly Span[], now: readonly Span[]): boolean =>
+  before.length === now.length &&
+  before.every((span, place) => {
+    const current = now[place];
+    return current !== undefined && sameIndexes(movedIndexes(pairing, span), indexesIn(current));
+  });
 
 // A kept line has the same words, so the same reference slots; it keeps its reading only when every
 // slot names the same lines as before, "none" included. Anything else is read again.
@@ -494,7 +492,7 @@ const lostTarget = (pairing: Pairing, oldIndex: number, mark: LineMark): boolean
   const now = pairing.references[pairing.oldToNew.get(oldIndex) ?? -1] ?? [];
   if (now.length !== mark.leansOn.length) return true;
   return mark.leansOn.some(
-    (before, position) => !sameReference(pairing, before, now[position] ?? null),
+    (before, position) => !sameReference(pairing, before, now[position] ?? []),
   );
 };
 
@@ -593,7 +591,7 @@ const startPairing = (old: LineMark[], articles: readonly Article[]): Pairing =>
     oldToNew,
     newToOld,
     redo,
-    dependencies: lines.current.map((mark) => (mark.leansOn ?? []).filter(isSpan)),
+    dependencies: lines.current.map((mark) => (mark.leansOn ?? []).flat()),
     references: lines.current.map((mark) => mark.leansOn ?? []),
     oldByLabel: indexBy(old, (mark) => mark.label),
     oldByDigest: indexBy(old, (mark) => mark.digest),

@@ -102,7 +102,7 @@ describe("carryOver: what a save recorded about where its lines pointed", () => 
 
   it("ignores a recorded line that is not in the save", () => {
     const work = savedFor(EXCEPTION);
-    const outOfRange = [{ from: 7, to: Number.MAX_SAFE_INTEGER }];
+    const outOfRange = [[{ from: 7, to: Number.MAX_SAFE_INTEGER }]];
     const lines = work.lines?.map((mark) =>
       mark.label === "第2条" ? { ...mark, leansOn: outOfRange } : mark,
     );
@@ -112,7 +112,7 @@ describe("carryOver: what a save recorded about where its lines pointed", () => 
 
   it("reads kept lines again when what they recorded no longer matches the text", () => {
     const work = savedFor(EXCEPTION);
-    const lines = work.lines?.map((mark) => ({ ...mark, leansOn: [{ from: 2, to: 2 }] }));
+    const lines = work.lines?.map((mark) => ({ ...mark, leansOn: [[{ from: 2, to: 2 }]] }));
     const after = EXCEPTION.replace("前条の規定にかかわらず、", "");
     assert.equal(carryOver({ ...work, lines }, splitArticles(after)).ok, false);
   });
@@ -127,20 +127,12 @@ const ITEM =
 describe("carryOver: references to branch articles and from numbered items", () => {
   it("reads 第1条 again, not 第1条の2, when 第2条 stops naming it", () => {
     const after = BRANCH.replace("第1条の規定にかかわらず、", "");
-    assert.deepEqual(redoLabels(carriedOrFail(savedFor(BRANCH), after)), [
-      "第1条",
-      "第1条の2",
-      "第2条",
-    ]);
+    assert.deepEqual(redoLabels(carriedOrFail(savedFor(BRANCH), after)), ["第1条", "第2条"]);
   });
 
   it("reads 第2条 again when only the 第1条 it names changed", () => {
     const after = BRANCH.replace("出張には旅費を", "出張には日当を");
-    assert.deepEqual(redoLabels(carriedOrFail(savedFor(BRANCH), after)), [
-      "第1条",
-      "第1条の2",
-      "第2条",
-    ]);
+    assert.deepEqual(redoLabels(carriedOrFail(savedFor(BRANCH), after)), ["第1条", "第2条"]);
   });
 
   it("reads 第1条 again when an item that named it is deleted", () => {
@@ -205,5 +197,37 @@ describe("carryOver: articles missing, repeated or wrapped", () => {
   it("reads 第1条 again when the wrapped line naming it is removed", () => {
     const after = WRAPPED.replace("\n第1条の3日以内の期限を適用しない。", "");
     assert.ok(redoLabels(carriedOrFail(savedFor(WRAPPED), after)).includes("第1条"));
+  });
+});
+
+const WRAPPED_KANJI = `${"第1条 出張には旅費を支給する。\n国内出張には日当を支給する。\n第2条 私用を兼ねる出張には、\n第一条の規定を適用しない。\n第3条 精算する。"}${UNRELATED}`;
+
+const WRAPPED_BRANCH = `${"第1条 申請は3日以内に行う。\n第1条の2 海外出張には承認を要する。\n海外出張には宿泊費を支給する。\n第2条 前条の規定にかかわらず、私用には支給しない。\n第3条 災害時には、\n第1条の3日以内の期限を適用しない。\n第4条 報告する。"}${UNRELATED}`;
+
+const SUPPLEMENT =
+  "第1条 旅費を支給する。\n第2条 前条に従う。\n第3条 申請する。\n第4条 精算する。\n第5条 報告する。\n第6条 保存する。\n附則\n第1条 この規程は公布の日から施行する。";
+
+describe("carryOver: wrapped headings and supplementary numbering", () => {
+  it("reads a wrapped 「第一条の規定」 again when a body line of 第1条 changed", () => {
+    const after = WRAPPED_KANJI.replace("国内出張には日当", "国内出張には宿泊費");
+    assert.ok(redoLabels(carriedOrFail(savedFor(WRAPPED_KANJI), after)).includes("第2条"));
+  });
+
+  it("reads the body of 第1条 again when the wrapped sentence naming it is removed", () => {
+    const after = WRAPPED_KANJI.replace(
+      "第2条 私用を兼ねる出張には、\n第一条の規定を適用しない。",
+      "第2条 削除",
+    );
+    assert.ok(redoLabels(carriedOrFail(savedFor(WRAPPED_KANJI), after)).includes("2行目"));
+  });
+
+  it("keeps 前条 on the real branch, not on a wrapped 「第1条の3日以内」 further down", () => {
+    const after = WRAPPED_BRANCH.replace("宿泊費を支給する", "日当を支給する");
+    assert.ok(redoLabels(carriedOrFail(savedFor(WRAPPED_BRANCH), after)).includes("第2条"));
+  });
+
+  it("keeps a recheck partial when 附則 numbers its articles again", () => {
+    const after = SUPPLEMENT.replace("第5条 報告する。", "第5条 月末に報告する。");
+    assert.deepEqual(redoLabels(carriedOrFail(savedFor(SUPPLEMENT), after)), ["第5条"]);
   });
 });

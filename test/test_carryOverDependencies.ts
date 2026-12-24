@@ -385,14 +385,14 @@ const assertKeptPointsSame = (
     const found = current.flatMap((article, index) => (article.text === text ? [index] : []));
     return found.length === 1 ? (found[0] ?? -1) : -1;
   };
-  const linesOf = (span: Span | null): number[] | null => (span === null ? null : spanLines(span));
+  const linesOf = (places: readonly Span[]): number[][] => places.map(spanLines);
   lineReferences(old).forEach((references, index) => {
     const kept = onlyMatch(old[index]?.text ?? "");
     if (kept === -1 || redoIndexes.has(kept)) return;
-    const before = references.map(
-      (span) => linesOf(span)?.map((line) => onlyMatch(old[line]?.text ?? "")) ?? null,
+    const before = references.map((places) =>
+      linesOf(places).map((lines) => lines.map((line) => onlyMatch(old[line]?.text ?? ""))),
     );
-    if (before.some((lines) => lines?.includes(-1) === true)) return;
+    if (before.flat(2).includes(-1)) return;
     assert.deepEqual(before, (now[kept] ?? []).map(linesOf), message);
   });
 };

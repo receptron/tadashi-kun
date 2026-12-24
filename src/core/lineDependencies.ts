@@ -1,4 +1,5 @@
 import type { Article } from "./articles.js";
+import { startsMidSentence } from "./wrappedLine.js";
 
 // The lines another line leans on, as an inclusive span of line indexes.
 export type Span = { from: number; to: number };
@@ -64,35 +65,28 @@ const textHeadKey = (article: Article): ArticleKey | null => {
   return head?.[1] === undefined ? null : keyOf(head[1], undefined);
 };
 
-const headKey = (article: Article): ArticleKey | null => {
-  const head = ARTICLE_LABEL.exec(article.label.trim());
+const labelHead = (article: Article): RegExpExecArray | null =>
+  ARTICLE_LABEL.exec(article.label.trim());
+
+// A 第N条 the splitter took as a heading may be a wrapped 「…には、\n第1条の規定を…」: then it names
+// that article and the line goes on with the article before it.
+const isWrapped = (articles: readonly Article[], index: number): boolean =>
+  index > 0 &&
+  labelHead(articles[index] ?? { label: "", text: "" }) !== null &&
+  startsMidSentence(articles[index - 1]?.text ?? "", articles[index]?.text ?? "");
+
+const headKey = (articles: readonly Article[], index: number): ArticleKey | null => {
+  const article = articles[index];
+  if (article === undefined || isWrapped(articles, index)) return null;
+  const head = labelHead(article);
   return head?.[1] === undefined ? textHeadKey(article) : keyOf(head[1], head[2]);
 };
 
+// Each written heading of a number has its own span; a number written twice (本則 and 附則) has two.
 type Articles = {
   keyOf: (string | null)[];
-  spans: Map<string, Span>;
-};
-
-const joined = (first: Span | undefined, second: Span | undefined): Span | null => {
-  if (first === undefined || second === undefined) return first ?? second ?? null;
-  return { from: Math.min(first.from, second.from), to: Math.max(first.to, second.to) };
-};
-
-// An article number written twice covers every line from its first heading to the end of its last.
-const articleSpans = (articles: readonly Article[]): Articles => {
-  const spans = new Map<string, Span>();
-  const keys = articles.reduce((found: (string | null)[], article, index) => {
-    const head = headKey(article);
-    const current = head === null ? (found[index - 1] ?? null) : keyText(head);
-    if (current !== null) {
-      const span = joined(spans.get(current), { from: index, to: index });
-      if (span !== null) spans.set(current, span);
-    }
-    found.push(current);
-    return found;
-  }, []);
-  return { keyOf: keys, spans };
+  spans: Map<string, Span[]>;
+  ordered: ArticleKey[];
 };
 
 const parsedKey = (text: string): ArticleKey => {
@@ -100,41 +94,60 @@ const parsedKey = (text: string): ArticleKey => {
   return keyOf(main ?? "", branch);
 };
 
-const before = (left: ArticleKey, right: ArticleKey): boolean =>
-  left.main < right.main || (left.main === right.main && left.branch < right.branch);
+const byNumber = (left: ArticleKey, right: ArticleKey): number =>
+  left.main - right.main || left.branch - right.branch;
+
+const extendLast = (spans: readonly Span[], index: number): Span[] =>
+  spans.map((span, place) => (place === spans.length - 1 ? { from: span.from, to: index } : span));
+
+const articleSpans = (articles: readonly Article[]): Articles => {
+  const spans = new Map<string, Span[]>();
+  const keys = articles.reduce((found: (string | null)[], _, index) => {
+    const head = headKey(articles, index);
+    const current = head === null ? (found[index - 1] ?? null) : keyText(head);
+    if (current !== null) {
+      const known = spans.get(current) ?? [];
+      spans.set(
+        current,
+        head === null ? extendLast(known, index) : [...known, { from: index, to: index }],
+      );
+    }
+    found.push(current);
+    return found;
+  }, []);
+  const ordered = [...spans.keys()].map(parsedKey).sort(byNumber);
+  return { keyOf: keys, spans, ordered };
+};
 
 // 前条 and 次条 are the nearest article that exists before or after this one, whatever numbers are
 // missing between them (第2条 after 第1条の3, 第2条の2 after 第1条 with no 第2条).
 const neighbourKey = (own: string, groups: Articles, step: "previous" | "next"): string | null => {
   const self = parsedKey(own);
-  const others = [...groups.spans.keys()]
-    .map(parsedKey)
-    .filter((other) => (step === "previous" ? before(other, self) : before(self, other)));
-  const nearest = others.reduce<ArticleKey | null>((best, other) => {
-    if (best === null) return other;
-    return before(best, other) === (step === "previous") ? other : best;
-  }, null);
-  return nearest === null ? null : keyText(nearest);
+  const nearest =
+    step === "previous"
+      ? groups.ordered.filter((other) => byNumber(other, self) < 0).pop()
+      : groups.ordered.find((other) => byNumber(other, self) > 0);
+  return nearest === undefined ? null : keyText(nearest);
 };
+
+const spansOf = (groups: Articles, key: string | null): Span[] =>
+  key === null ? [] : (groups.spans.get(key) ?? []);
+
+// The span of the heading this line sits under, when its number is written more than once.
+const ownSpan = (index: number, groups: Articles): Span | undefined =>
+  spansOf(groups, groups.keyOf[index] ?? null).find(
+    (span) => span.from <= index && index <= span.to,
+  );
 
 const lineSpan = (index: number, count: number): Span[] =>
   index >= 0 && index < count ? [{ from: index, to: index }] : [];
 
-// One slot per kind of reference the words make, null when it names no line here.
-const slot = (said: boolean, spans: Span[]): (Span | null)[] => (said ? [spans[0] ?? null] : []);
+// One slot per kind of reference the words make, listing every place it may point to.
+const slot = (said: boolean, spans: Span[]): Span[][] => (said ? [spans] : []);
 
-const relativeSpans = (
-  index: number,
-  text: string,
-  groups: Articles,
-  count: number,
-): (Span | null)[] => {
+const relativeSpans = (index: number, text: string, groups: Articles, count: number): Span[][] => {
   const own = groups.keyOf[index] ?? null;
-  const span = own === null ? undefined : groups.spans.get(own);
-  const spanOf = (key: string | null): Span[] => {
-    const found = key === null ? undefined : groups.spans.get(key);
-    return found === undefined ? [] : [found];
-  };
+  const span = ownSpan(index, groups);
   return [
     ...slot(PREVIOUS_LINE.test(text), lineSpan(index - 1, count)),
     ...slot(
@@ -143,54 +156,52 @@ const relativeSpans = (
     ),
     ...slot(
       PREVIOUS_ARTICLE.test(text),
-      own !== null ? spanOf(neighbourKey(own, groups, "previous")) : [],
+      own === null ? [] : spansOf(groups, neighbourKey(own, groups, "previous")),
     ),
     ...slot(NEXT_LINE.test(text), lineSpan(index + 1, count)),
     ...slot(
       REST_OF_ARTICLE.test(text),
       span !== undefined && span.to > index ? [{ from: index + 1, to: span.to }] : [],
     ),
-    ...slot(NEXT_ARTICLE.test(text), own !== null ? spanOf(neighbourKey(own, groups, "next")) : []),
+    ...slot(
+      NEXT_ARTICLE.test(text),
+      own === null ? [] : spansOf(groups, neighbourKey(own, groups, "next")),
+    ),
   ];
 };
 
-// 「第1条の3」 with a 第1条の3 in the text could still be 第1条 and 「3日以内」, so it covers both.
-const mentionedSpan = (match: RegExpMatchArray, groups: Articles): Span | null => {
-  const base = groups.spans.get(keyText(keyOf(match[1] ?? "", undefined)));
-  if (match[2] === undefined) return base ?? null;
-  return joined(base, groups.spans.get(keyText(keyOf(match[1] ?? "", match[2]))));
-};
+// 「第1条の3」 with a 第1条の3 in the text could still be 第1条 and 「3日以内」, so it lists both.
+const mentionedSpans = (main: string, branch: string | undefined, groups: Articles): Span[] => [
+  ...spansOf(groups, keyText(keyOf(main, undefined))),
+  ...(branch === undefined ? [] : spansOf(groups, keyText(keyOf(main, branch)))),
+];
 
-// A heading read from the text starts with its own number, which is not a mention of it.
-const mentionedSpans = (article: Article, groups: Articles): (Span | null)[] => {
+// A wrapped heading names its number; a heading read from a plain line's text does not.
+const mentionSlots = (articles: readonly Article[], index: number, groups: Articles): Span[][] => {
+  const article = articles[index];
+  if (article === undefined) return [];
+  const wrapped = isWrapped(articles, index) ? labelHead(article) : null;
   const ownHead = textHeadKey(article) !== null;
-  return [...article.text.matchAll(ARTICLE_MENTION)].flatMap((match) =>
-    ownHead && match.index === 0 ? [] : [mentionedSpan(match, groups)],
-  );
+  return [
+    ...(wrapped?.[1] === undefined ? [] : [mentionedSpans(wrapped[1], wrapped[2], groups)]),
+    ...[...article.text.matchAll(ARTICLE_MENTION)].flatMap((match) =>
+      ownHead && match.index === 0 ? [] : [mentionedSpans(match[1] ?? "", match[2], groups)],
+    ),
+  ];
 };
 
-// A 第1条の3 heading may be a wrapped 「…第1条の3日以内…」, so it also leans on 第1条.
-const branchBase = (article: Article, groups: Articles): (Span | null)[] => {
-  const head = ARTICLE_LABEL.exec(article.label.trim());
-  if (head?.[1] === undefined || head[2] === undefined) return [];
-  return [groups.spans.get(keyText(keyOf(head[1], undefined))) ?? null];
-};
-
-// Each line's references, null where one names no line: one slot per kind the words use (直前の行,
-// 前各項, 前条, 次項, 次の各号, 次条, in that order), then one for the base of a branch heading,
-// then one per 第N条 mentioned, in order. The same words always give the same slots, so two
-// readings compare slot by slot.
-export const lineReferences = (articles: readonly Article[]): (Span | null)[][] => {
+// Each line's references: one slot per kind the words use (直前の行, 前各項, 前条, 次項, 次の各号,
+// 次条, in that order), then one for the number of a heading that may be a wrapped line, then one per
+// 第N条 mentioned, in order. A slot lists every place it may point to, empty when it names no line.
+// The same words always give the same slots, so two readings compare slot by slot.
+export const lineReferences = (articles: readonly Article[]): Span[][][] => {
   const groups = articleSpans(articles);
   return articles.map((article, index) => [
     ...relativeSpans(index, article.text, groups, articles.length),
-    ...branchBase(article, groups),
-    ...mentionedSpans(article, groups),
+    ...mentionSlots(articles, index, groups),
   ]);
 };
 
-export const isSpan = (reference: Span | null): reference is Span => reference !== null;
-
 // Which lines each line refers to, so a change on one side reaches the other.
 export const lineDependencies = (articles: readonly Article[]): Span[][] =>
-  lineReferences(articles).map((references) => references.filter(isSpan));
+  lineReferences(articles).map((slots) => slots.flat());
