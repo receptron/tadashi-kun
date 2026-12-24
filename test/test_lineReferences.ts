@@ -23,8 +23,14 @@ describe("lineReferences", () => {
   });
 
   it("does not count the number a line opens its own article with", () => {
-    const text = "第1条 支給する。\n第2条 精算する。\n第2条の規定は私用に及ぶ。";
-    assert.deepEqual(referencesOf(text)[2], []);
+    const text = "第1条 支給する。\n第2条 第1条に従い精算する。";
+    assert.deepEqual(referencesOf(text)[1], [[line(0)]]);
+  });
+
+  it("reads a head that may be a wrapped mention both ways", () => {
+    const text = "第1条 支給する。\n第2条 前条に従い精算する。\n第2条の規定は私用に及ぶ。";
+    const all = { from: 0, to: 2 };
+    assert.deepEqual(referencesOf(text), [[], [[all]], [[{ from: 1, to: 2 }, line(2)]]]);
   });
 
   it("gives no slot to a line without references", () => {

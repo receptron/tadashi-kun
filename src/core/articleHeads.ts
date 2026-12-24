@@ -1,0 +1,98 @@
+import type { Article } from "./articles.js";
+import { articleNumber } from "./articleNumber.js";
+
+// A line that opens an article (第3条, 第3条の2), with the part of the line after the number.
+export type Head = {
+  line: number;
+  section: number;
+  label: string;
+  number: number;
+  branch: number | null;
+  rest: string;
+  inLabel: boolean;
+  // Plainly a head, not a wrapped line that starts with a mention.
+  plain: boolean;
+};
+
+export type Structure = {
+  heads: Head[];
+  // The head each line belongs to (an index into heads), or null before the first head of a section.
+  headOf: (number | null)[];
+  sectionOf: number[];
+};
+
+const NUMBER = "[0-9０-９〇一二三四五六七八九十百千]+";
+const SPACE = "[\\s\\u3000]*";
+const HEAD = new RegExp(`^第${SPACE}(${NUMBER})${SPACE}条(?:${SPACE}の${SPACE}(${NUMBER}))?`);
+// 附則 restarts the numbering, so it opens a section of its own.
+const SECTION_MARK = /^附[\s\u3000]*則(?:[（(][^）)]*[）)])?$/;
+const TITLE = /^(?:（[^（）]*）|\([^()]*\)|【[^【】]*】)$/;
+
+type Parsed = Omit<Head, "line" | "section" | "plain">;
+
+const parseHead = (article: Article): Parsed | null => {
+  const inLabel = HEAD.exec(article.label);
+  const found = inLabel ?? HEAD.exec(article.text);
+  if (found === null || found[1] === undefined) return null;
+  const number = articleNumber(found[1]);
+  const branch = found[2] === undefined ? null : articleNumber(found[2]);
+  const label = branch === null ? `第${number}条` : `第${number}条の${branch}`;
+  const rest = inLabel === null ? article.text.slice(found[0].length) : article.text;
+  return { label, number, branch, rest: rest.trim(), inLabel: inLabel !== null };
+};
+
+export const isSectionMark = (article: Article): boolean =>
+  !HEAD.test(article.label) && SECTION_MARK.test(article.text.replace(/[\s\u3000]/g, ""));
+
+// What follows the number of a head is its title or the first word of a sentence. Words that follow
+// a mention instead (第2条に…, 第2条中…, 第2条第1項…, 第1条の3日以内…) make it a possible wrapped line;
+// the line before it is checked too, so a wrapped line has to get past both.
+const PARTICLE = /^[のにをはがでとへやもかまよ]/u;
+const AFTER_A_MENTION = new RegExp(
+  `^(?:第${SPACE}${NUMBER}${SPACE}[項号]|[中及又並若各等以乃])`,
+  "u",
+);
+const COUNTER = /^[日月年時分週人件回円箇ヶケかカ倍割名号項条]/u;
+const OPENING = /^[（(【「『]/u;
+
+const startsPlainly = (head: Parsed): boolean => {
+  const { rest } = head;
+  if (rest === "" || OPENING.test(rest)) return true;
+  if (head.branch !== null && COUNTER.test(rest)) return false;
+  return !PARTICLE.test(rest) && !AFTER_A_MENTION.test(rest);
+};
+
+// The line before a head ends a sentence, a title, or a heading-like noun, never mid-sentence.
+const ENDS_PLAINLY = /(?:[。．.）)」』】]|[\p{Script=Han}\p{Script=Katakana}0-9０-９])$/u;
+
+const followsPlainly = (articles: readonly Article[], line: number): boolean => {
+  const before = articles[line - 1];
+  if (before === undefined) return true;
+  const text = before.text.trim();
+  return isSectionMark(before) || TITLE.test(text) || ENDS_PLAINLY.test(text);
+};
+
+// A head owns its own line; a section mark owns nothing; any other line goes with the line before.
+const ownerOf = (structure: Structure, line: number, isHead: boolean, isMark: boolean) => {
+  if (isHead) return structure.heads.length - 1;
+  return isMark || line === 0 ? null : (structure.headOf[line - 1] ?? null);
+};
+
+const step =
+  (articles: readonly Article[]) =>
+  (structure: Structure, article: Article, line: number): Structure => {
+    const previousSection = structure.sectionOf[line - 1] ?? 0;
+    const mark = isSectionMark(article);
+    const section = mark ? previousSection + 1 : previousSection;
+    const parsed = mark ? null : parseHead(article);
+    if (parsed !== null) {
+      const plain = startsPlainly(parsed) && followsPlainly(articles, line);
+      structure.heads.push({ ...parsed, line, section, plain });
+    }
+    structure.headOf.push(ownerOf(structure, line, parsed !== null, mark));
+    structure.sectionOf.push(section);
+    return structure;
+  };
+
+export const articleStructure = (articles: readonly Article[]): Structure =>
+  articles.reduce(step(articles), { heads: [], headOf: [], sectionOf: [] });
