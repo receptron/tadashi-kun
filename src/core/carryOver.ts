@@ -7,7 +7,7 @@ import {
   withoutExcerpts,
 } from "./lineMentions.js";
 import { renderedLine, splitArticles, type Article } from "./articles.js";
-import { lineDependencies, type Span } from "./lineDependencies.js";
+import type { Span } from "./lineDependencies.js";
 import { lineDigest, lineMarks } from "./lineMarks.js";
 import type { Formalization, Rule } from "./schema.js";
 import type { Answer, LineMark } from "./state.js";
@@ -37,6 +37,7 @@ type Pairing = {
   // Current lines to read again; it only grows, until nothing more joins it.
   redo: Set<number>;
   dependencies: Span[][];
+  references: Span[][][];
   oldByLabel: Map<string, number[]>;
   oldByDigest: Map<string, number[]>;
   origins: Map<Rule, Origins>;
@@ -464,12 +465,65 @@ const keepAll = (pairing: Pairing, saved: SavedWork, formalization: Formalizatio
   return { rules, answers };
 };
 
+const oldTargetsOf = (pairing: Pairing, mark: LineMark): number[] => {
+  const last = pairing.lines.old.length - 1;
+  return (mark.leansOn ?? [])
+    .flat()
+    .flatMap((span) => indexesIn({ from: span.from, to: Math.min(span.to, last) }));
+};
+
+const movedIndexes = (pairing: Pairing, span: Span): (number | undefined)[] => {
+  const last = pairing.lines.old.length - 1;
+  return indexesIn({ from: span.from, to: Math.min(span.to, last) }).map((index) =>
+    pairing.oldToNew.get(index),
+  );
+};
+
+const sameIndexes = (before: (number | undefined)[], now: number[]): boolean =>
+  before.length === now.length && before.every((index, position) => index === now[position]);
+
+// A slot lists every place its words may point to; it holds when each place is the same lines.
+const sameReference = (pairing: Pairing, before: readonly Span[], now: readonly Span[]): boolean =>
+  before.length === now.length &&
+  before.every((span, place) => {
+    const current = now[place];
+    return current !== undefined && sameIndexes(movedIndexes(pairing, span), indexesIn(current));
+  });
+
+// A kept line has the same words, so the same reference slots; it keeps its reading only when every
+// slot names the same lines as before, "none" included. Anything else is read again.
+const lostTarget = (pairing: Pairing, oldIndex: number, mark: LineMark): boolean => {
+  if (mark.leansOn === undefined) return false;
+  const now = pairing.references[pairing.oldToNew.get(oldIndex) ?? -1] ?? [];
+  if (now.length !== mark.leansOn.length) return true;
+  return mark.leansOn.some(
+    (before, position) => !sameReference(pairing, before, now[position] ?? []),
+  );
+};
+
+// A line read again or gone may no longer point where it did (前条の規定にかかわらず taken out), so
+// what it pointed at before is read again too. A save from before this was recorded has no leansOn.
+const spreadOverOldReferences = (pairing: Pairing): void => {
+  pairing.lines.old.forEach((mark, index) => {
+    if (mark.leansOn !== undefined && mark.leansOn.length > 0 && !isKept(pairing, index))
+      redoOld(pairing, oldTargetsOf(pairing, mark));
+  });
+};
+
+// Depends only on how lines paired, not on what is read again, so it is decided once.
+const redoLinesThatLostTargets = (pairing: Pairing): void => {
+  pairing.lines.old.forEach((mark, index) => {
+    if (pairing.oldToNew.has(index) && lostTarget(pairing, index, mark)) redoOld(pairing, [index]);
+  });
+};
+
 // Line-to-line spreading repeats on its own first, since it is cheap and a chain moves one step a pass.
 const spreadOverLines = (pairing: Pairing): void => {
   const before = pairing.redo.size;
   spreadOverLabels(pairing);
   spreadOverSentences(pairing);
   spreadOverReferences(pairing);
+  spreadOverOldReferences(pairing);
   if (pairing.redo.size !== before) spreadOverLines(pairing);
 };
 
@@ -542,13 +596,15 @@ const startPairing = (old: LineMark[], articles: readonly Article[]): Pairing =>
     oldToNew,
     newToOld,
     redo,
-    dependencies: lineDependencies(articles),
+    dependencies: lines.current.map((mark) => (mark.leansOn ?? []).flat()),
+    references: lines.current.map((mark) => mark.leansOn ?? []),
     oldByLabel: indexBy(old, (mark) => mark.label),
     oldByDigest: indexBy(old, (mark) => mark.digest),
     origins: new Map<Rule, Origins>(),
     sentences: { old: sentencesOf(old), current: sentencesOf(lines.current) },
   };
   unpairedNew(pairing).forEach((index) => redo.add(index));
+  redoLinesThatLostTargets(pairing);
   return pairing;
 };
 

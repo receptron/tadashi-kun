@@ -65,3 +65,18 @@ export const unformalizedArticles = (
   const copied = new Set(formalization.rules.map((rule) => copiedLine(rule, lines)));
   return articles.filter((article) => !copied.has(article));
 };
+
+// Shown with every result read against the text, so a check from saved formulas still names the lines
+// it never looked at.
+export const UNFORMALIZED_HEADING =
+  "式にしなかった条文（どの式とも結び付けられなかった行。多くは調べていません）:";
+
+export const describeUnformalized = (
+  articles: readonly Article[],
+  formalization: Formalization,
+): string[] => {
+  const left = unformalizedArticles(articles, formalization);
+  return left.length === 0
+    ? []
+    : ["", UNFORMALIZED_HEADING, ...left.map((article) => `  - ${article.label} ${article.text}`)];
+};

@@ -64,40 +64,51 @@ const articleSpans = (articles: readonly Article[]): Articles => {
 const lineSpan = (index: number, count: number): Span[] =>
   index >= 0 && index < count ? [{ from: index, to: index }] : [];
 
-const relativeSpans = (index: number, text: string, groups: Articles, count: number): Span[] => {
+// One slot per kind of reference the words make, listing the place it points to (empty when none);
+// the place is looked up only for words that are there.
+const slot = (said: boolean, spans: () => Span[]): Span[][] => (said ? [spans()] : []);
+
+const spanOf = (groups: Articles, number: number | null): Span[] => {
+  const found = number === null ? undefined : groups.spans.get(number);
+  return found === undefined ? [] : [found];
+};
+
+const relativeSpans = (index: number, text: string, groups: Articles, count: number): Span[][] => {
   const own = groups.numberOf[index] ?? null;
   const span = own === null ? undefined : groups.spans.get(own);
-  const spanOf = (number: number | null): Span[] => {
-    const found = number === null ? undefined : groups.spans.get(number);
-    return found === undefined ? [] : [found];
-  };
   return [
-    ...(PREVIOUS_LINE.test(text) ? lineSpan(index - 1, count) : []),
-    ...(EARLIER_IN_ARTICLE.test(text) && span !== undefined && span.from < index
-      ? [{ from: span.from, to: index - 1 }]
-      : []),
-    ...(PREVIOUS_ARTICLE.test(text) && own !== null ? spanOf(own - 1) : []),
-    ...(NEXT_LINE.test(text) ? lineSpan(index + 1, count) : []),
-    ...(REST_OF_ARTICLE.test(text) && span !== undefined && span.to > index
-      ? [{ from: index + 1, to: span.to }]
-      : []),
-    ...(NEXT_ARTICLE.test(text) && own !== null ? spanOf(own + 1) : []),
+    ...slot(PREVIOUS_LINE.test(text), () => lineSpan(index - 1, count)),
+    ...slot(EARLIER_IN_ARTICLE.test(text), () =>
+      span !== undefined && span.from < index ? [{ from: span.from, to: index - 1 }] : [],
+    ),
+    ...slot(PREVIOUS_ARTICLE.test(text), () => spanOf(groups, own === null ? null : own - 1)),
+    ...slot(NEXT_LINE.test(text), () => lineSpan(index + 1, count)),
+    ...slot(REST_OF_ARTICLE.test(text), () =>
+      span !== undefined && span.to > index ? [{ from: index + 1, to: span.to }] : [],
+    ),
+    ...slot(NEXT_ARTICLE.test(text), () => spanOf(groups, own === null ? null : own + 1)),
   ];
 };
 
-const mentionedSpans = (index: number, text: string, groups: Articles): Span[] =>
+// A line opening an article with its own number does not mention it.
+const mentionSlots = (index: number, text: string, groups: Articles): Span[][] =>
   [...text.matchAll(ARTICLE_MENTION)].flatMap((match) => {
     const number = articleNumber(match[1] ?? "");
-    const span = groups.spans.get(number);
     const isOwn = groups.numberOf[index] === number && match.index === 0;
-    return span === undefined || isOwn ? [] : [span];
+    return isOwn ? [] : [spanOf(groups, number)];
   });
 
-// Which lines each line refers to (前項, 前条, 第N条, ただし…), so a change on one side reaches the other.
-export const lineDependencies = (articles: readonly Article[]): Span[][] => {
+// Each line's references: one slot per kind the words use (直前の行, 前各項, 前条, 次項, 次の各号,
+// 次条, in that order), then one per 第N条 mentioned, in order. A slot lists the lines it points to,
+// empty when it names no line, so the same words always give the same slots.
+export const lineReferences = (articles: readonly Article[]): Span[][][] => {
   const groups = articleSpans(articles);
   return articles.map((article, index) => [
     ...relativeSpans(index, article.text, groups, articles.length),
-    ...mentionedSpans(index, article.text, groups),
+    ...mentionSlots(index, article.text, groups),
   ]);
 };
+
+// Which lines each line refers to (前項, 前条, 第N条, ただし…), so a change on one side reaches the other.
+export const lineDependencies = (articles: readonly Article[]): Span[][] =>
+  lineReferences(articles).map((slots) => slots.flat());

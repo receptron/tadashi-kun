@@ -1,0 +1,44 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { splitArticles } from "../src/core/articles.js";
+import { lineDependencies, lineReferences, type Span } from "../src/core/lineDependencies.js";
+
+const referencesOf = (text: string): Span[][][] => lineReferences(splitArticles(text));
+
+const line = (index: number): Span => ({ from: index, to: index });
+
+describe("lineReferences", () => {
+  it("gives one slot per kind of reference, in order, then one per 第N条 mentioned", () => {
+    const text = "第1条 支給する。\n第2条 次条及び前条並びに第3条に従う。\n第3条 精算する。";
+    assert.deepEqual(referencesOf(text)[1], [[line(0)], [line(2)], [line(2)]]);
+  });
+
+  it("keeps a slot that names no line, empty, so its place in the order stays", () => {
+    const text = "第1条 前条及び第9条に従う。\n第2条 精算する。";
+    assert.deepEqual(referencesOf(text)[0], [[], []]);
+  });
+
+  it("gives a ただし on the first line an empty slot", () => {
+    assert.deepEqual(referencesOf("ただし、私用は除く。\n第1条 支給する。")[0], [[]]);
+  });
+
+  it("does not count the number a line opens its own article with", () => {
+    const text = "第1条 支給する。\n第2条 精算する。\n第2条の規定は私用に及ぶ。";
+    assert.deepEqual(referencesOf(text)[2], []);
+  });
+
+  it("gives no slot to a line without references", () => {
+    assert.deepEqual(referencesOf("第1条 支給する。\n第2条 精算する。"), [[], []]);
+  });
+
+  it("flattens the slots into the lines each line depends on", () => {
+    const text =
+      "第1条 支給する。\n国内は日当とする。\n第2条 前条及び第9条に従う。\n前各項の場合を除く。";
+    const articles = splitArticles(text);
+    assert.deepEqual(
+      lineDependencies(articles),
+      lineReferences(articles).map((slots) => slots.flat()),
+    );
+    assert.deepEqual(lineDependencies(articles)[2], [{ from: 0, to: 1 }]);
+  });
+});
