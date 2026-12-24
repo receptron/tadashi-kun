@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { checkExample, type ExampleFormula, type ExampleResult } from "../src/core/examples.js";
-import { generateExampleLean, type CheckedExample } from "../src/core/exampleLean.js";
+import type { CheckedExample } from "../src/core/exampleEvidence.js";
+import { generateExampleLean } from "../src/core/exampleLean.js";
 import { MAX_LEAN_CASE_SPLITS, modelProof } from "../src/core/lean.js";
 import { judgeLeanRun } from "../src/core/leanOutput.js";
 import type { Formalization, Literal } from "../src/core/schema.js";
+import type { Assignment } from "../src/core/search.js";
 import { findLean, runLean } from "../src/node/lean.js";
 import {
   createRandom,
@@ -114,6 +116,65 @@ describe("generateExampleLean", () => {
     );
     assert.equal(document.skipped.length, 1);
     assert.equal(document.skipped[0]?.line, 1);
+  });
+});
+
+describe("generateExampleLean takes evidence only as given", () => {
+  it("refuses a value inherited rather than the entity's own", () => {
+    const [passing] = checked(TRAVEL, [PASSES]);
+    assert.ok(passing !== undefined);
+    const witness: Assignment = { DayTrip: true, Paid: false };
+    Reflect.setPrototypeOf(witness, { Applied: false });
+    const forged = withResult(passing, { kind: "passed", witness });
+    assert.throws(() => generateExampleLean(TRAVEL, [forged]), /Applied の値がありません/);
+  });
+
+  it("refuses a value that is not true or false", () => {
+    const [passing] = checked(TRAVEL, [PASSES]);
+    assert.ok(passing !== undefined);
+    const witness: Assignment = { DayTrip: true, Paid: false };
+    Object.defineProperty(witness, "Applied", { value: 0, enumerable: true });
+    const forged = withResult(passing, { kind: "passed", witness });
+    assert.throws(() => generateExampleLean(TRAVEL, [forged]), /Applied の値がありません/);
+  });
+
+  it("reads each value of the evidence once", () => {
+    const [failing] = checked(TRAVEL, [FAILS]);
+    assert.ok(failing !== undefined && failing.result.kind === "failed");
+    const reads = { expected: 0, applied: 0 };
+    const counterexample: Assignment = { DayTrip: true, Paid: true };
+    Object.defineProperty(counterexample, "Applied", {
+      enumerable: true,
+      get: () => {
+        reads.applied += 1;
+        return true;
+      },
+    });
+    const failure = {
+      get expected() {
+        reads.expected += 1;
+        return lit("Paid", true);
+      },
+      counterexample,
+    };
+    generateExampleLean(TRAVEL, [withResult(failing, { ...failing.result, failures: [failure] })]);
+    assert.deepEqual(reads, { expected: 1, applied: 1 });
+  });
+
+  it("reads each literal of the example once", () => {
+    const reads = { count: 0 };
+    const dayTrip = {
+      get predicate() {
+        reads.count += 1;
+        return "DayTrip";
+      },
+      negated: false,
+    };
+    const formula = { premise: [dayTrip, lit("Applied", true)], expected: [lit("Paid", true)] };
+    const [judged] = checked(TRAVEL, [PASSES]);
+    assert.ok(judged !== undefined);
+    generateExampleLean(TRAVEL, [{ ...judged, formula }]);
+    assert.equal(reads.count, 1);
   });
 });
 
@@ -266,6 +327,33 @@ describe(
       const [judged] = checked(TRAVEL, [formula]);
       assert.ok(judged !== undefined && judged.result.kind === "failed");
       const forged = withResult(judged, { kind: "passed", witness: judged.result.witness });
+      assert.equal(await leanAccepts(TRAVEL, [forged]), false);
+    });
+
+    it("fails Lean when a result changes after it was checked", async () => {
+      const formula = { premise: [lit("DayTrip")], expected: [lit("DayTrip")] };
+      const [judged] = checked(TRAVEL, [formula]);
+      assert.ok(judged !== undefined && judged.result.kind === "passed");
+      const reads = { predicate: 0, negated: 0 };
+      const changing = {
+        get predicate() {
+          reads.predicate += 1;
+          return reads.predicate === 1 ? "DayTrip" : "Paid";
+        },
+        get negated() {
+          reads.negated += 1;
+          return reads.negated !== 1;
+        },
+      };
+      const failure = {
+        expected: changing,
+        counterexample: { DayTrip: true, Applied: true, Paid: true },
+      };
+      const forged = withResult(judged, {
+        kind: "failed",
+        witness: judged.result.witness,
+        failures: [failure],
+      });
       assert.equal(await leanAccepts(TRAVEL, [forged]), false);
     });
 
