@@ -333,7 +333,7 @@ describe("generateExampleLean theorem list", () => {
       { name: "example_line1_happens.holds", kind: "model" },
       { name: "example_line1_result_1", kind: "refutation" },
     ]);
-    assert.match(document.source, /\(r1 : ∀ t : Entity,/);
+    assert.match(document.source, /\(«r1» : ∀ t : Entity,/);
     assert.doesNotMatch(document.source, /\(r2 : ∀ t : Entity,/);
   });
 
