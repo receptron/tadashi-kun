@@ -4,7 +4,7 @@ import type { LeanRun } from "../core/leanOutput.js";
 import { findLean, runLean } from "./lean.js";
 
 export const LEAN_OUT_CLASH =
-  "--lean-out に、文章のファイルや答えのファイルと同じ場所は指定できません（Lean で確かめる前に上書きされるため）。別の名前を指定してください";
+  "--lean-out に、文章のファイル・答えのファイル・例のファイルと同じ場所は指定できません（Lean で確かめる前に上書きされるため）。別の名前を指定してください";
 
 // A path and, when the file exists, the file itself: hard links share one file under two paths.
 const identityOf = async (file: string): Promise<string[]> => {

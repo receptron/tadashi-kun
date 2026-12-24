@@ -10,6 +10,7 @@ import { parseExamples } from "../src/core/examples.js";
 import { lineMarks } from "../src/core/lineMarks.js";
 import { sourceDigest } from "../src/core/sourceChange.js";
 import { stateSchema } from "../src/core/state.js";
+import { LEAN_OUT_CLASH } from "../src/node/leanRunner.js";
 import { calledIn, envWith, inTempDir, markingClaude, SHEBANG_SKIP } from "./cliFakes.js";
 import { childEnv, cli } from "./cliRun.js";
 
@@ -201,6 +202,7 @@ describe("check --examples stops before sending", SHEBANG_SKIP, () => {
       const before = readFileSync(setup.examples, "utf8");
       const result = check(setup, childEnv, ["--no-llm", "--lean-out", setup.examples], "");
       assert.equal(result.status, 2);
+      assert.ok(result.stderr.includes(LEAN_OUT_CLASH), result.stderr);
       assert.equal(readFileSync(setup.examples, "utf8"), before);
     }));
 });
