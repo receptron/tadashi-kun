@@ -1,4 +1,4 @@
-import { articleNumber } from "./lineDependencies.js";
+import { articleNumber } from "./articleNumber.js";
 
 // Numbers written in a person's words, read the way labels are: 「第２条」「第 二 条」 are 第2条,
 // 「２ 行目」 is line 2.
@@ -7,7 +7,8 @@ const NUMERAL = `${DIGIT}+(?!${DIGIT})`;
 const SPACE = "[\\s\\u3000]*";
 // A paragraph or item after the article (「第16条2項」「第8条第2項第1号」) is part of the mention: the
 // mention names the whole article, so its paragraphs are covered.
-const PART = `(?:${SPACE}の?${SPACE}第?${SPACE}${NUMERAL}${SPACE}[項号])*`;
+// Each run of spaces has one place to go, so a long run cannot be split many ways.
+const PART = `(?:${SPACE}(?:の${SPACE})?(?:第${SPACE})?${NUMERAL}${SPACE}[項号])*`;
 const ARTICLE_MENTION = new RegExp(
   `第${SPACE}(${NUMERAL})${SPACE}条(?:${SPACE}の${SPACE}(${NUMERAL})(?!${SPACE}[条項号]))?${PART}`,
   "g",
@@ -63,6 +64,10 @@ export const withoutExcerpts = (text: string, isExcerpt: (quoted: string) => boo
     const inner = inBrackets ?? inDouble ?? "";
     return inner !== "" && isExcerpt(inner) ? "" : quote;
   });
+
+// The text with each readable 第N条 mention (and the 項・号 after it) taken out.
+export const withoutArticleMentions = (text: string): string =>
+  text.replace(ARTICLE_MENTION, "\u0000");
 
 export const lineMentions = (text: string): number[] =>
   [...text.matchAll(LINE_MENTION)].map((found) => articleNumber(found[1] ?? ""));

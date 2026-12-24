@@ -42,10 +42,10 @@ describe("carryOver: a line that no longer points where it did", () => {
     assert.deepEqual(redoLabels(carriedOrFail(savedFor(before), after)), ["第1条"]);
   });
 
-  it("reads the line before again when a ただし line after it was removed", () => {
+  it("reads the lines before again when a ただし line after them was removed", () => {
     const before = "第1条 申請する。\n国内は届け出る。\nただし近場を除く。\n第2条 精算する。";
     const after = "第1条 申請する。\n国内は届け出る。\n第2条 精算する。";
-    assert.deepEqual(redoLabels(carriedOrFail(savedFor(before), after)), ["2行目"]);
+    assert.deepEqual(redoLabels(carriedOrFail(savedFor(before), after)), ["第1条", "2行目"]);
   });
 
   it("reads a kept line and what it pointed at again when a heading above it was removed", () => {
