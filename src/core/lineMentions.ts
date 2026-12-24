@@ -24,7 +24,7 @@ const canonicalArticle = (number: string, branch: string | undefined): string =>
 
 // Digits run together before a paragraph (「第1条の２二項」「第1条の22項」) may be the branch and then
 // the paragraph (第1条の2 第2項), which the reading above takes as article 1's paragraph, so every
-// shorter branch is read too.
+// shorter branch of up to three digits is read too.
 const RUN_TOGETHER_BRANCH = new RegExp(
   `第${SPACE}(${NUMERAL})${SPACE}条${SPACE}の${SPACE}(${DIGIT}{2,})${SPACE}[項号]`,
   "g",

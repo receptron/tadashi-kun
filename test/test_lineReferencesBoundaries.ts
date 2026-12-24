@@ -196,6 +196,23 @@ describe("numbers that do not carry on the numbering", () => {
     assert.deepEqual(unprovenBreaks(articlesOf("第1条 次の者。/① 第2条の社員/② 役員")), []);
   });
 
+  it("checks each part of a clean start on its own", () => {
+    assert.deepEqual(unprovenBreaks(articlesOf("第1条 甲。/第2条 違反の場合。")), [0]);
+    assert.deepEqual(unprovenBreaks(articlesOf("第1条 甲。/第2条 違 反の場合。")), [0]);
+    assert.deepEqual(unprovenBreaks(articlesOf("第1条 甲。/第2条該当者は除く。")), [0]);
+    assert.deepEqual(unprovenBreaks(articlesOf("第1条 甲。/第2条 該当者は除く。")), []);
+    assert.deepEqual(unprovenBreaks(articlesOf("第1条 甲。/① 別表/２ 記載の者。")), [1]);
+    // A number that goes back does not move the numbering, so the articles after 第4条 stay doubtful.
+    assert.deepEqual(
+      unprovenBreaks(articlesOf("第1条 甲。/第4条 乙。/第2条 丙。/第3条 丁。")),
+      [1, 2],
+    );
+    assert.deepEqual(
+      unprovenBreaks(articlesOf("第1条 甲。/第4条 乙。/第2条 丙。/第5条 丁。")),
+      [1],
+    );
+  });
+
   it("does not prove a break before words that carry on from a number, or after 別添", () => {
     assert.deepEqual(unprovenBreaks(articlesOf("第1条 甲。/第2条 第2項まで準用する。")), [0]);
     assert.deepEqual(unprovenBreaks(articlesOf("第1条 甲。/第2条 二以上の者。")), []);
