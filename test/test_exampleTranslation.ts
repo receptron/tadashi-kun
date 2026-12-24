@@ -118,7 +118,8 @@ describe("readExampleReply", () => {
 
 describe("readExampleReply refuses", () => {
   it("refuses a missing or repeated answer", () => {
-    assert.match(problemOf({ examples: [GOOD.examples[1]] }), /答えがありません/);
+    const [missing] = readExampleReply(TRAVEL, SOURCES, { examples: [GOOD.examples[1]] });
+    assert.deepEqual(missing, { line: 2, kind: "missing" });
     assert.match(problemOf({ examples: [...GOOD.examples, GOOD.examples[0]] }), /答えが 2 個/);
     const thrice = [...GOOD.examples, GOOD.examples[0], GOOD.examples[0]];
     assert.match(problemOf({ examples: thrice }), /答えが 3 個/);
