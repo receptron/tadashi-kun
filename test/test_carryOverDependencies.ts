@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { splitArticles, type Article } from "../src/core/articles.js";
 import { carryOver, type Carried, type SavedWork } from "../src/core/carryOver.js";
-import { lineDependencies } from "../src/core/lineDependencies.js";
+import { lineDependencies, lineReferences, type Span } from "../src/core/lineDependencies.js";
 import { lineMarks } from "../src/core/lineMarks.js";
 import type { Formalization, Rule } from "../src/core/schema.js";
 import { analyze } from "../src/core/solve.js";
@@ -77,11 +77,15 @@ describe("carryOver: lines that lean on other lines", () => {
     assert.deepEqual(redoLabels(carriedOrFail(savedFor(before), after)), ["第1条", "第3条"]);
   });
 
-  it("reads 前項 again when a line was put in before it", () => {
+  it("reads 前項 again when a line was put in before it, and the line it pointed at before", () => {
     const before = "第1条 申請する。\n前項の申請は書面で行う。\n第2条 精算する。";
     const after =
       "第1条 申請する。\n急ぐときは口頭でよい。\n前項の申請は書面で行う。\n第2条 精算する。";
-    assert.deepEqual(redoLabels(carriedOrFail(savedFor(before), after)), ["2行目", "3行目"]);
+    assert.deepEqual(redoLabels(carriedOrFail(savedFor(before), after)), [
+      "第1条",
+      "2行目",
+      "3行目",
+    ]);
   });
 
   it("reads a ただし line again, with the line before it, when the line it followed was removed", () => {
@@ -303,6 +307,8 @@ const SENTENCES = [
   "精算する。",
   "次項の場合を除く。",
   "日当を支払う。",
+  "前条の規定にかかわらず、第1条の対象には支給しない。",
+  "前条の場合は支給せず、次条の場合は支給する。",
 ];
 
 type Draft = string[];
@@ -317,16 +323,79 @@ const randomDraft = (random: () => number): Draft => {
   );
 };
 
+const HEADING = /^第\d+条 /;
+
+// Adding, taking away or renumbering a heading moves what 前条 points at without changing the line
+// that says it.
+const withHeadingEdited = (line: string, number: number): string => {
+  if (!HEADING.test(line)) return `第${number}条 ${line}`;
+  return number % 2 === 0 ? line.replace(HEADING, "") : line.replace(HEADING, `第${number}条 `);
+};
+
 const edited = (random: () => number, draft: Draft): Draft => {
   const at = Math.floor(random() * draft.length);
   const kind = random();
-  if (kind < 0.33) return draft.filter((_, index) => index !== at);
-  if (kind < 0.66)
+  if (kind < 0.25) return draft.filter((_, index) => index !== at);
+  if (kind < 0.5)
     return [...draft.slice(0, at), `追加の文${Math.floor(random() * 1000)}。`, ...draft.slice(at)];
-  return draft.map((line, index) => (index === at ? `${line}変更` : line));
+  if (kind < 0.75) return draft.map((line, index) => (index === at ? `${line}変更` : line));
+  const number = 1 + Math.floor(random() * draft.length);
+  return draft.map((line, index) => (index === at ? withHeadingEdited(line, number) : line));
 };
 
 const RUNS = 400;
+
+// A line that is gone or read again: every line it pointed at before, if still there unchanged, is read again.
+const assertOldTargetsRedone = (
+  beforeText: string,
+  current: readonly Article[],
+  redoIndexes: ReadonlySet<number>,
+  message: string,
+): void => {
+  const old = splitArticles(beforeText);
+  const unchanged = (text: string): number[] =>
+    current.flatMap((article, index) => (article.text === text ? [index] : []));
+  lineDependencies(old).forEach((spans, index) => {
+    const [kept] = unchanged(old[index]?.text ?? "");
+    if (kept !== undefined && !redoIndexes.has(kept)) return;
+    spans.forEach((span) =>
+      Array.from({ length: span.to - span.from + 1 }, (_, offset) => span.from + offset).forEach(
+        (line) => {
+          const found = unchanged(old[line]?.text ?? "");
+          if (found.length === 1) assert.ok(redoIndexes.has(found[0] ?? -1), message);
+        },
+      ),
+    );
+  });
+};
+
+const spanLines = (span: Span): number[] =>
+  Array.from({ length: span.to - span.from + 1 }, (_, offset) => span.from + offset);
+
+// A line kept as it was still points at the same lines, reference by reference, as before.
+const assertKeptPointsSame = (
+  beforeText: string,
+  current: readonly Article[],
+  redoIndexes: ReadonlySet<number>,
+  message: string,
+): void => {
+  const old = splitArticles(beforeText);
+  const now = lineReferences(current);
+  const onlyMatch = (text: string): number => {
+    const found = current.flatMap((article, index) => (article.text === text ? [index] : []));
+    return found.length === 1 ? (found[0] ?? -1) : -1;
+  };
+  const linesOf = (places: readonly Span[]): number[][] => places.map(spanLines);
+  lineReferences(old).forEach((references, index) => {
+    const kept = onlyMatch(old[index]?.text ?? "");
+    if (kept === -1 || redoIndexes.has(kept)) return;
+    const before = references.map((places) =>
+      linesOf(places).map((lines) => lines.map((line) => onlyMatch(old[line]?.text ?? ""))),
+    );
+    if (before.flat(2).includes(-1)) return;
+    assert.deepEqual(before, (now[kept] ?? []).map(linesOf), message);
+  });
+};
 
 describe("carryOver over generated edits", () => {
   const seed = seedFromEnv();
@@ -366,6 +435,8 @@ describe("carryOver over generated edits", () => {
       result.carried.answers.forEach((answer) =>
         answer.articles.forEach((label) => assert.equal(redo.has(label), false, message)),
       );
+      assertOldTargetsRedone(before.join("\n"), current, redoIndexes, message);
+      assertKeptPointsSame(before.join("\n"), current, redoIndexes, message);
     });
   });
 });

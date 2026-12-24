@@ -1,4 +1,5 @@
 import type { Article } from "./articles.js";
+import { lineReferences } from "./lineDependencies.js";
 import { PAIRED_CLOSERS, PAIRED_OPENERS } from "./brackets.js";
 import { shortDigest } from "./sourceChange.js";
 import type { LineMark } from "./state.js";
@@ -79,10 +80,13 @@ const CONTINUES: Pick<LineMark, "continues"> = { continues: true };
 export const lineMarks = (articles: readonly Article[]): LineMark[] => {
   const continues = continuesFlags(articles);
   const defines = definingFlags(articles, continues);
+  const references = lineReferences(articles);
+  // Written even when empty: a save without it is from an older version, which recorded nothing.
   return articles.map((article, index) => ({
     label: article.label,
     digest: lineDigest(article.text),
     ...(defines[index] === true ? DEFINES : {}),
     ...(continues[index] === true ? CONTINUES : {}),
+    leansOn: references[index] ?? [],
   }));
 };
