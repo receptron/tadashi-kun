@@ -260,3 +260,31 @@ describe("carryOver: headings that only look wrapped, and numbering that starts 
     assert.ok(redoLabels(carriedOrFail(savedFor(SUPPLEMENT_BRANCH), after)).includes("第2条"));
   });
 });
+
+const AFTER_WRAP = `${"第1条 出張には事前申請を要する。\n第2条 出張には旅費を支給する。\n第3条 災害時には、\n第一条の手続を省略できる。\n前条の規定にかかわらず、私用の出張には支給しない。\n第4条 精算する。"}${UNRELATED}`;
+
+const SPACED_BRANCH = `${"第1条 旅費を支給する。\n第1条の2 海外出張には宿泊費を支給する。\n海外出張には日当も支給する。\n第2条 災害時には、\n第1条 の 2の規定を適用しない。\n第3条 精算する。"}${UNRELATED}`;
+
+const CAPTION = `${"（用語の定義）\n第1条 出張とは、業務のための旅行をいう。\n国内出張には日当を支給する。\n第2条 申請する。\n第3条 精算する。"}${UNRELATED}`;
+
+describe("carryOver: lines after a wrapped heading, spaced branches and captions", () => {
+  it("reads the line after a wrapped heading again when 第2条, its 前条, changed", () => {
+    const after = AFTER_WRAP.replace("旅費を支給する", "日当を支給する");
+    assert.ok(redoLabels(carriedOrFail(savedFor(AFTER_WRAP), after)).includes("5行目"));
+  });
+
+  it("reads 第2条 again when the line after a wrapped heading naming it as 前条 is removed", () => {
+    const after = AFTER_WRAP.replace("\n前条の規定にかかわらず、私用の出張には支給しない。", "");
+    assert.ok(redoLabels(carriedOrFail(savedFor(AFTER_WRAP), after)).includes("第2条"));
+  });
+
+  it("reads a wrapped 「第1条 の 2」 again when the branch body changed", () => {
+    const after = SPACED_BRANCH.replace("日当も支給する", "交通費も支給する");
+    assert.ok(redoLabels(carriedOrFail(savedFor(SPACED_BRANCH), after)).includes("第1条"));
+  });
+
+  it("keeps a recheck partial when a body line under a captioned definition changed", () => {
+    const after = CAPTION.replace("国内出張には日当", "国内出張には宿泊費");
+    assert.deepEqual(redoLabels(carriedOrFail(savedFor(CAPTION), after)), ["3行目"]);
+  });
+});

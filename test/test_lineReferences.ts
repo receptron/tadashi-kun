@@ -108,14 +108,14 @@ describe("lineReferences with gaps, unusual headings and wrapped lines", () => {
     const text =
       "第1条 申請は3日以内に行う。\n第2条 災害時には\n第1条の3日以内の期限を適用しない。\n第3条 前条に従う。";
     const references = referencesOf(text);
-    assert.deepEqual(references[2], [[line(0), line(2)]]);
-    assert.deepEqual(references[3], [[line(1), line(2)]]);
+    assert.deepEqual(references[2], [[line(0)]]);
+    assert.deepEqual(references[3], [[{ from: 1, to: 2 }, line(2)]]);
   });
 
-  it("lets a wrapped 「第一条の規定」 name every 第1条, the body included", () => {
+  it("lets a wrapped 「第一条の規定」 name the other 第1条, the body included", () => {
     const text =
       "第1条 旅費を支給する。\n国内出張には日当を支給する。\n第2条 私用を兼ねる出張には、\n第一条の規定を適用しない。\n第3条 精算する。";
-    assert.deepEqual(referencesOf(text)[3], [[{ from: 0, to: 1 }, line(3)]]);
+    assert.deepEqual(referencesOf(text)[3], [[{ from: 0, to: 1 }]]);
   });
 
   it("does not take a heading after a finished sentence as a wrapped line (「できる限り」)", () => {
@@ -130,5 +130,25 @@ describe("lineReferences with gaps, unusual headings and wrapped lines", () => {
     const text =
       "第1条 旅費を支給する。\n国内出張には日当を支給する。\n第2条 前条の日当は、私用には支給しない。\n第3条 報告する。\n附則\n第1条 施行する。\n第1条の2 経過措置を定める。";
     assert.deepEqual(referencesOf(text)[2], [[line(6), { from: 0, to: 1 }]]);
+  });
+});
+
+describe("lineReferences for lines after a heading that may be wrapped", () => {
+  it("lets a line after a wrapped 「第一条」 belong to 第3条 too, so its 前条 reaches 第2条", () => {
+    const text =
+      "第1条 事前申請を要する。\n第2条 旅費を支給する。\n第3条 災害時には、\n第一条の手続を省略できる。\n前条の規定にかかわらず、私用には支給しない。\n第4条 精算する。";
+    assert.deepEqual(referencesOf(text)[4], [[line(1), { from: 2, to: 4 }]]);
+  });
+
+  it("reads a wrapped 「第1条 の 2」 with its spaces as naming 第1条の2", () => {
+    const text =
+      "第1条 旅費を支給する。\n第1条の2 宿泊費を支給する。\n日当も支給する。\n第2条 災害時には、\n第1条 の 2の規定を適用しない。\n第3条 精算する。";
+    assert.deepEqual(referencesOf(text)[4], [[line(0), { from: 1, to: 2 }]]);
+  });
+
+  it("does not let a heading after a caption point at its own article", () => {
+    const text =
+      "（用語の定義）\n第1条 出張とは、業務のための旅行をいう。\n国内出張には日当を支給する。\n第2条 申請する。";
+    assert.deepEqual(referencesOf(text)[1], [[]]);
   });
 });
