@@ -4,6 +4,7 @@ import { generateLean, MAX_LEAN_CASE_SPLITS, type LeanTheorem } from "../src/cor
 import { judgeLeanRun, parseAxioms, type LeanRun } from "../src/core/leanOutput.js";
 import { type Formalization } from "../src/core/schema.js";
 import { analyze } from "../src/core/solve.js";
+import { validateFormalization } from "../src/core/validate.js";
 import { findLean, runLean } from "../src/node/lean.js";
 import {
   createRandom,
@@ -51,7 +52,7 @@ describe("generateLean", () => {
     const document = generateLean(formalization, analyze(formalization));
     assert.deepEqual(document.theorems, [{ name: "conflict_1", kind: "conflict" }]);
     assert.match(document.source, /\(«someDayTrip» : «DayTrip» witness\) : False := by/);
-    assert.doesNotMatch(document.source, /\(rule1 :/);
+    assert.doesNotMatch(document.source, /\(«rule1» :/);
     assert.match(document.source, /#print axioms conflict_1/);
   });
 
@@ -301,8 +302,8 @@ describe("generated Lean passes the real checker", { skip: skipWithoutLean }, ()
 
 describe("Lean keywords used as names", { skip: skipWithoutLean }, () => {
   const [first, second, third, fourth] = ["axiom", "lemma", "universe", "abbrev"];
-  const RULE_NAMES = ["inductive", "structure"];
-  const ASSUMPTION_NAMES = ["variable", "opaque"];
+  const RULE_NAMES = ["inductive", "mutual"];
+  const ASSUMPTION_NAMES = ["opaque", "macro"];
 
   const keywordNames = (assumptions: ReturnType<typeof lit>[][]): Formalization => {
     const formalization = formalizationOf(
@@ -323,6 +324,7 @@ describe("Lean keywords used as names", { skip: skipWithoutLean }, () => {
   };
 
   const assertChecks = async (formalization: Formalization, kind: LeanTheorem["kind"]) => {
+    assert.deepEqual(validateFormalization(formalization), []);
     const document = generateLean(formalization, analyze(formalization));
     assert.ok(document.theorems.length > 0 && document.theorems.every((t) => t.kind === kind));
     const run = await runLean(leanPath ?? "lean", document.source, undefined);

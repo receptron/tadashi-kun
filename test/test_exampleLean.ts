@@ -334,7 +334,7 @@ describe("generateExampleLean theorem list", () => {
       { name: "example_line1_result_1", kind: "refutation" },
     ]);
     assert.match(document.source, /\(«r1» : ∀ t : Entity,/);
-    assert.doesNotMatch(document.source, /\(r2 : ∀ t : Entity,/);
+    assert.doesNotMatch(document.source, /\(«r2» : ∀ t : Entity,/);
   });
 
   it("gives a failed example a model of each counterexample", () => {
