@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { formulaProblem } from "./exampleFormulaCheck.js";
 import type { ExampleFormula, ExampleSource } from "./examples.js";
-import { literalSchema, type Formalization } from "./schema.js";
+import { literalSchema, type Formalization, type Literal } from "./schema.js";
 import { shortDigest } from "./sourceChange.js";
 
 const VOCABULARY_PREFIX = "examples-vocabulary-v1:";
@@ -62,8 +62,15 @@ export const cachedFormula = (
 
 export type Translated = { source: ExampleSource; formula: ExampleFormula };
 
+const literalText = (literal: Literal): string =>
+  `${literal.negated ? "¬" : ""}${literal.predicate}`;
+
+// The situation is a conjunction, so its order and repeats do not change what it says.
 const formulaText = (formula: ExampleFormula): string =>
-  JSON.stringify([formula.premise, formula.expected]);
+  JSON.stringify([
+    [...new Set(formula.premise.map(literalText))].sort(),
+    formula.expected.map(literalText),
+  ]);
 
 // Keeps what was saved for other examples while the vocabulary is the same; a new translation of
 // the same text replaces the old one, and texts given two different formulas at once are not saved.

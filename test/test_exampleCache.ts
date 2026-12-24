@@ -74,13 +74,36 @@ describe("cachedFormula", () => {
       formalizationOf(["DayTrip", "Applied"], []),
       { ...TRAVEL, predicates: TRAVEL.predicates.map((p) => ({ ...p, label: `${p.label}。` })) },
       formalizationOf(["DayTrip", "Applied", "Paid2"], []),
+      {
+        ...TRAVEL,
+        predicates: [...TRAVEL.predicates, { id: "Abroad", label: "海外である" }],
+      },
     ];
+    const withAbroad = changed[changed.length - 1];
+    const renamed: Formalization = {
+      ...withAbroad,
+      predicates: withAbroad.predicates.map((p) =>
+        p.id === "Abroad" ? { ...p, id: "Abroad2" } : p,
+      ),
+    };
+    assert.notEqual(vocabularyDigest(renamed), vocabularyDigest(withAbroad));
+    assert.equal(
+      lookUp(
+        rememberTranslations(undefined, withAbroad, [
+          { source: SOURCE ?? twoResults(), formula: FORMULA },
+        ]),
+        renamed,
+      ),
+      null,
+    );
     changed.forEach((formalization) => {
       assert.notEqual(vocabularyDigest(formalization), vocabularyDigest(TRAVEL));
       assert.equal(lookUp(remembered(), formalization), null);
     });
   });
+});
 
+describe("cachedFormula keeps or misses", () => {
   it("keeps it when only the order of predicates changes", () => {
     const reordered = formalizationOf(["Paid", "DayTrip", "Applied"], []);
     assert.deepEqual(lookUp(remembered(), reordered), FORMULA);
@@ -118,10 +141,25 @@ describe("cachedFormula refuses a saved formula", () => {
     assert.equal(lookUp(broken({ premise: [] }), TRAVEL), null);
     assert.equal(lookUp(broken({ premise: [lit("Approved")] }), TRAVEL), null);
     assert.equal(lookUp(broken({ expected: [lit("Approved")] }), TRAVEL), null);
-    assert.equal(
-      lookUp(broken({ expected: [lit("Paid"), lit("Paid", true)] }), TRAVEL, twoResults()),
-      null,
-    );
+  });
+
+  it("whose results contradict each other, though the same entry is used when they agree", () => {
+    const source = twoResults();
+    const saved = (expected: ReturnType<typeof lit>[]): ExampleCache =>
+      rememberTranslations(undefined, TRAVEL, [
+        { source, formula: { premise: FORMULA.premise, expected } },
+      ]);
+    const agreeing = [lit("Paid"), lit("DayTrip")];
+    assert.deepEqual(lookUp(saved(agreeing), TRAVEL, source)?.expected, agreeing);
+    const cache = saved(agreeing);
+    const contradicting: ExampleCache = {
+      ...cache,
+      entries: cache.entries.map((entry) => ({
+        ...entry,
+        expected: [lit("Paid"), lit("Paid", true)],
+      })),
+    };
+    assert.equal(lookUp(contradicting, TRAVEL, source), null);
   });
 
   it("misses when the same text was saved twice, in either order", () => {
@@ -164,6 +202,18 @@ describe("rememberTranslations", () => {
     const again = rememberTranslations(both, TRAVEL, [{ source: SOURCE, formula: changed }]);
     assert.equal(again.entries.length, 2);
     assert.deepEqual(lookUp(again, TRAVEL), changed);
+  });
+});
+
+describe("rememberTranslations with the same text twice", () => {
+  it("treats a situation in another order as the same formula", () => {
+    assert.ok(SOURCE !== undefined);
+    const reordered: ExampleFormula = { ...FORMULA, premise: [...FORMULA.premise].reverse() };
+    const both = rememberTranslations(undefined, TRAVEL, [
+      { source: SOURCE, formula: FORMULA },
+      { source: SOURCE, formula: reordered },
+    ]);
+    assert.deepEqual(lookUp(both, TRAVEL), reordered);
   });
 
   it("saves nothing for a text given two different formulas at once", () => {

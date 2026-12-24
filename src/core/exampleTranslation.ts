@@ -46,7 +46,7 @@ export const buildExamplesPrompt = (
   user: [
     `## 対象\n${formalization.entity}`,
     `## 述語\n${predicateLines(formalization)}`,
-    `## 例\n${exampleLines(sources)}`,
+    `## 例\n${exampleLines(distinctTexts(sources))}`,
   ].join("\n\n"),
 });
 
@@ -109,33 +109,29 @@ const translateEntry = (
   return { line, kind: "translated", formula: { premise: entry.premise, expected } };
 };
 
-const sameText = (left: ExampleSource, right: ExampleSource): boolean =>
-  exampleTextDigest(left) === exampleTextDigest(right);
+// Lines with the same words are sent once and share one answer, so the same text can never get two
+// different formulas.
+export const distinctTexts = (sources: ExampleSource[]): ExampleSource[] =>
+  sources.filter((source, index) =>
+    sources
+      .slice(0, index)
+      .every((earlier) => exampleTextDigest(earlier) !== exampleTextDigest(source)),
+  );
 
-const formulaKey = (translation: ExampleTranslation): string =>
-  translation.kind === "translated" ? JSON.stringify(translation.formula) : translation.kind;
-
-// The same words must mean the same thing on every line, or the verdict would depend on which line
-// was saved last.
-const agreeOnSameText = (
-  sources: ExampleSource[],
-  translations: ExampleTranslation[],
-): ExampleTranslation[] =>
-  translations.map((translation, index) => {
-    const twins = translations.filter((__, other) => sameText(sources[index], sources[other]));
-    const agreed = twins.every((twin) => formulaKey(twin) === formulaKey(translation));
-    return agreed
-      ? translation
-      : { line: translation.line, kind: "invalid", problem: "同じ文の例が、違う式に直されました" };
-  });
-
-// One translation per example, in the order given; a reply that is partial, repeated or names a
-// predicate outside the vocabulary is never used.
+// One translation per example line, in the order given; a reply that is partial, repeated or names
+// a predicate outside the vocabulary is never used.
 export const readExampleReply = (
   formalization: Formalization,
   sources: ExampleSource[],
   reply: ExampleReply,
-): ExampleTranslation[] => agreeOnSameText(sources, readEntries(formalization, sources, reply));
+): ExampleTranslation[] => {
+  const texts = distinctTexts(sources);
+  const translations = readEntries(formalization, texts, reply);
+  return sources.map((source) => {
+    const index = texts.findIndex((text) => exampleTextDigest(text) === exampleTextDigest(source));
+    return { ...translations[index], line: source.line };
+  });
+};
 
 const readEntries = (
   formalization: Formalization,
@@ -150,7 +146,9 @@ const readEntries = (
         line: source.line,
         kind: "invalid",
         problem:
-          entries.length === 0 ? "言語モデルの答えがありません" : "言語モデルの答えが二つあります",
+          entries.length === 0
+            ? "言語モデルの答えがありません"
+            : `言語モデルの答えが ${entries.length} 個あります`,
       };
     return translateEntry(formalization, source, entry);
   });

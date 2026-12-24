@@ -119,7 +119,9 @@ describe("readExampleReply", () => {
 describe("readExampleReply refuses", () => {
   it("refuses a missing or repeated answer", () => {
     assert.match(problemOf({ examples: [GOOD.examples[1]] }), /答えがありません/);
-    assert.match(problemOf({ examples: [...GOOD.examples, GOOD.examples[0]] }), /二つあります/);
+    assert.match(problemOf({ examples: [...GOOD.examples, GOOD.examples[0]] }), /答えが 2 個/);
+    const thrice = [...GOOD.examples, GOOD.examples[0], GOOD.examples[0]];
+    assert.match(problemOf({ examples: thrice }), /答えが 3 個/);
   });
 
   it("refuses an empty situation", () => {
@@ -165,27 +167,40 @@ describe("readExampleReply refuses", () => {
 });
 
 describe("readExampleReply with the same text on two lines", () => {
-  const TWICE = sources("申請済み → 旅費が出る\n申請済み → 旅費が出る");
+  const TWICE = sources(
+    "申請済み → 旅費が出る\n# 間\n申請済み → 旅費が出る\n日帰りで → 旅費は出ない",
+  );
 
-  it("keeps them when both lines got the same formula", () => {
-    const same = entry("e1", [lit("Applied")], [lit("Paid")]);
-    const kinds = readExampleReply(TRAVEL, TWICE, {
-      examples: [same, { ...same, id: "e2" }],
-    }).map((translation) => translation.kind);
-    assert.deepEqual(kinds, ["translated", "translated"]);
+  it("asks about each text once", () => {
+    const { user } = buildExamplesPrompt(TRAVEL, TWICE);
+    assert.match(user, /### e1\n場面: 申請済み/);
+    assert.match(user, /### e2\n場面: 日帰りで/);
+    assert.doesNotMatch(user, /### e3/);
   });
 
-  it("refuses both when the lines got different formulas", () => {
+  it("gives every line of a text the one answer, under its own line", () => {
     const reply: ExampleReply = {
       examples: [
         entry("e1", [lit("Applied")], [lit("Paid")]),
-        entry("e2", [lit("Applied")], [lit("Applied")]),
+        { ...entry("e2", [lit("DayTrip")], [lit("Paid", true)]), unsupported: ["日帰り"] },
       ],
     };
-    const translations = readExampleReply(TRAVEL, TWICE, reply);
-    assert.deepEqual(
-      translations.map((translation) => translation.kind),
-      ["invalid", "invalid"],
-    );
+    const formula = { premise: [lit("Applied")], expected: [lit("Paid")] };
+    assert.deepEqual(readExampleReply(TRAVEL, TWICE, reply), [
+      { line: 1, kind: "translated", formula },
+      { line: 3, kind: "translated", formula },
+      { line: 4, kind: "unsupported", phrases: ["日帰り"] },
+    ]);
+  });
+
+  it("keeps an explicit refusal on every line of the text", () => {
+    const reply: ExampleReply = {
+      examples: [
+        { ...entry("e1", [lit("Applied")], [lit("Paid")]), unsupported: ["申請"] },
+        entry("e2", [lit("DayTrip")], [lit("Paid", true)]),
+      ],
+    };
+    const kinds = readExampleReply(TRAVEL, TWICE, reply).map((translation) => translation.kind);
+    assert.deepEqual(kinds, ["unsupported", "unsupported", "translated"]);
   });
 });
