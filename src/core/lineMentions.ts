@@ -7,7 +7,8 @@ const NUMERAL = `${DIGIT}+(?!${DIGIT})`;
 const SPACE = "[\\s\\u3000]*";
 // A paragraph or item after the article (「第16条2項」「第8条第2項第1号」) is part of the mention: the
 // mention names the whole article, so its paragraphs are covered.
-const PART = `(?:${SPACE}の?${SPACE}第?${SPACE}${NUMERAL}${SPACE}[項号])*`;
+// Each run of spaces has one place to go, so a long run cannot be split many ways.
+const PART = `(?:${SPACE}(?:の${SPACE})?(?:第${SPACE})?${NUMERAL}${SPACE}[項号])*`;
 const ARTICLE_MENTION = new RegExp(
   `第${SPACE}(${NUMERAL})${SPACE}条(?:${SPACE}の${SPACE}(${NUMERAL})(?!${SPACE}[条項号]))?${PART}`,
   "g",

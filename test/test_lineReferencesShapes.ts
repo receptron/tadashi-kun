@@ -4,6 +4,7 @@ import { splitArticles } from "../src/core/articles.js";
 import { articleStructure } from "../src/core/articleHeads.js";
 import { articleNumber } from "../src/core/articleNumber.js";
 import { cutLines, lineDependencies } from "../src/core/lineDependencies.js";
+import { withoutArticleMentions } from "../src/core/lineMentions.js";
 
 // Lines are written with / between them, so each case reads as one line of text.
 const articlesOf = (text: string) => splitArticles(text.split("/").join("\n"));
@@ -126,5 +127,19 @@ describe("words a line break cuts", () => {
       "第1条 次の者。/① 社員/② 契約社員/第2条 本条例による。",
       "第1条 10/条件を満たす。",
     ].forEach((text) => assert.deepEqual(cutsOf(text), [], text));
+  });
+});
+
+describe("long runs of spaces", () => {
+  // A run of spaces a pattern can split between several places makes the work grow far faster than the run.
+  const RUN = 3000;
+  const LIMIT_MS = 1000;
+
+  it("reads a mention followed by a long run of spaces without slowing down", () => {
+    const text = `第1条${" ".repeat(RUN)}1`;
+    const started = Date.now();
+    assert.equal(withoutArticleMentions(text), `\u0000${" ".repeat(RUN)}1`);
+    lineDependencies(articlesOf(`第1条 甲。/第2条 第1条${" ".repeat(RUN)}1による。`));
+    assert.ok(Date.now() - started < LIMIT_MS);
   });
 });
