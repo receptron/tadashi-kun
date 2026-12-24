@@ -105,11 +105,20 @@ describe("prepareExamples with saved readings", () => {
 
 describe("prepareExamples asking the model", () => {
   it("sends only the distinct texts that are missing, once", async () => {
-    const { prepared, prompts, made } = await run(
+    const { prepared, prompts, made, io } = await run(
       { replies: [{ examples: [answer("e1", APPLIED)] }] },
       cacheOf([DAY_TRIP]),
     );
     assert.deepEqual(made.offered, [[2]]);
+    const shown = io.lines.slice(io.lines.indexOf("利用者の例を次のように読みました。"));
+    assert.deepEqual(shown.slice(1, 7), [
+      "1行目: 日帰り → 旅費は出ない（保存した読み方）",
+      "  場面: 「DayTrip」が成り立つ",
+      "  結果: 「Paid」が成り立たない",
+      "2行目: 申請済み → 旅費が出る",
+      "  場面: 「Applied」が成り立つ",
+      "  結果: 「Paid」が成り立つ",
+    ]);
     assert.equal(prompts.length, 1);
     assert.match(prompts[0].user, /### e1\n場面: 申請済み/);
     assert.doesNotMatch(prompts[0].user, /日帰り →|場面: 日帰り/);
