@@ -5,7 +5,9 @@ import { commentText } from "./leanComment.js";
 
 export const MAX_LEAN_CASE_SPLITS = 12;
 
-export type LeanTheorem = { name: string; kind: "conflict" | "model" };
+// conflict: the rules contradict an assumption; refutation: they rule out a situation; model: a
+// finite model shows they can hold together.
+export type LeanTheorem = { name: string; kind: "conflict" | "refutation" | "model" };
 
 export type LeanSkip = { conflictIndex: number; reason: string };
 
@@ -51,7 +53,7 @@ const leanRuleBody = (rule: Rule, term: string, nameOf: Naming): string => {
   return `(${leanJoin(rule.when, term, nameOf, "∧")}) → (${conclusion})`;
 };
 
-const predicatesIn = (rules: Rule[], assumption: Assumption): string[] => {
+export const predicatesIn = (rules: Rule[], assumption: Assumption): string[] => {
   const literals = [
     ...rules.flatMap((rule) => [...rule.when, ...rule.then.literals]),
     ...assumption.literals,
@@ -79,7 +81,12 @@ const caseSplit = (predicateIds: string[]): string => {
   return `  ${[...splits, "simp_all"].join(" <;> ")}`;
 };
 
-const conflictTheorem = (name: string, rules: Rule[], assumption: Assumption): string[] => {
+// A theorem that the rules and the assumption cannot hold together for any one entity.
+export const refutationTheorem = (
+  name: string,
+  rules: Rule[],
+  assumption: Assumption,
+): string[] => {
   const predicateIds = predicatesIn(rules, assumption);
   return [
     `-- ${commentText(assumption.description)}`,
@@ -117,13 +124,13 @@ const INSTANCES_PER_LITERAL = 3;
 const INSTANCES_PER_CLAUSE = 3;
 const LEAN_DEFAULT_INSTANCE_SIZE = 128;
 
-const literalCounts = (formalization: Formalization, analysis: Analysis): number[] => [
-  ...formalization.rules.map((rule) => rule.when.length + rule.then.literals.length),
-  ...analysis.assumptions.map((assumption) => assumption.literals.length),
+const literalCounts = (rules: Rule[], existentials: Literal[][]): number[] => [
+  ...rules.map((rule) => rule.when.length + rule.then.literals.length),
+  ...existentials.map((literals) => literals.length),
 ];
 
-const instanceSizeOption = (formalization: Formalization, analysis: Analysis): string => {
-  const widest = literalCounts(formalization, analysis).reduce(
+const instanceSizeOption = (rules: Rule[], existentials: Literal[][]): string => {
+  const widest = literalCounts(rules, existentials).reduce(
     (most, count) => Math.max(most, count),
     0,
   );
@@ -132,30 +139,47 @@ const instanceSizeOption = (formalization: Formalization, analysis: Analysis): s
   return `set_option synthInstance.maxSize ${size} in`;
 };
 
-const modelTheorem = (formalization: Formalization, analysis: Analysis, size: number): string[] => {
-  const ruleClauses = formalization.rules.map(
+type ModelClaim = { name: string; rules: Rule[]; existentials: Literal[][]; size: number };
+
+const modelTheorem = ({ name, rules, existentials, size }: ModelClaim): string[] => {
+  const ruleClauses = rules.map(
     (rule) => `(∀ t : Fin ${size}, ${leanRuleBody(rule, "t", modelName)})`,
   );
-  const assumptionClauses = analysis.assumptions.map(
-    (assumption) => `(∃ t : Fin ${size}, ${leanJoin(assumption.literals, "t", modelName, "∧")})`,
+  const assumptionClauses = existentials.map(
+    (literals) => `(∃ t : Fin ${size}, ${leanJoin(literals, "t", modelName, "∧")})`,
   );
   const conjuncts = [...ruleClauses, ...assumptionClauses];
   return [
-    instanceSizeOption(formalization, analysis),
-    "theorem consistent :",
+    instanceSizeOption(rules, existentials),
+    `theorem ${name} :`,
     `    ${balanced(conjuncts, (left, right) => `(${left} ∧\n    ${right})`)} := by`,
     proveEachConjunct(conjuncts.length),
     "",
   ];
 };
 
-const conflictSkip = (predicateCount: number, conflictIndex: number): LeanSkip | null =>
+// A model of the rules in which each list of literals holds for some entity: the entities are the
+// assignments, numbered from 0.
+export const modelProof = (
+  formalization: Formalization,
+  model: Assignment[],
+  existentials: Literal[][],
+  name: string,
+): string[] => [
+  ...modelDefinitions(formalization, model),
+  "",
+  ...modelTheorem({ name, rules: formalization.rules, existentials, size: model.length }),
+];
+
+export const caseSplitLimitReason = (predicateCount: number): string | null =>
   predicateCount > MAX_LEAN_CASE_SPLITS
-    ? {
-        conflictIndex,
-        reason: `述語が ${predicateCount} 個あり、Lean で場合分けする上限 ${MAX_LEAN_CASE_SPLITS} 個を超えています`,
-      }
+    ? `述語が ${predicateCount} 個あり、Lean で場合分けする上限 ${MAX_LEAN_CASE_SPLITS} 個を超えています`
     : null;
+
+const conflictSkip = (predicateCount: number, conflictIndex: number): LeanSkip | null => {
+  const reason = caseSplitLimitReason(predicateCount);
+  return reason === null ? null : { conflictIndex, reason };
+};
 
 const conflictSection = (
   formalization: Formalization,
@@ -165,7 +189,7 @@ const conflictSection = (
     const rules = rulesOfConflict(formalization, conflict);
     const skip = conflictSkip(predicatesIn(rules, conflict.assumption).length, index);
     const name = `conflict_${index + 1}`;
-    return { skip, name, lines: skip ? [] : conflictTheorem(name, rules, conflict.assumption) };
+    return { skip, name, lines: skip ? [] : refutationTheorem(name, rules, conflict.assumption) };
   });
   return {
     lines: entries.flatMap((entry) => entry.lines),
@@ -176,7 +200,7 @@ const conflictSection = (
   };
 };
 
-const printAxioms = (theorems: LeanTheorem[]): string[] =>
+export const printAxioms = (theorems: LeanTheorem[]): string[] =>
   theorems.map((theorem) => `#print axioms ${theorem.name}`);
 
 export const generateLean = (formalization: Formalization, analysis: Analysis): LeanDocument => {
@@ -190,11 +214,8 @@ export const generateLean = (formalization: Formalization, analysis: Analysis): 
     return { source, theorems: section.theorems, skipped: section.skipped };
   }
   const theorems: LeanTheorem[] = [{ name: "consistent", kind: "model" }];
-  const body = [
-    ...modelDefinitions(formalization, analysis.model),
-    "",
-    ...modelTheorem(formalization, analysis, analysis.model.length),
-  ];
+  const existentials = analysis.assumptions.map((assumption) => assumption.literals);
+  const body = modelProof(formalization, analysis.model, existentials, "consistent");
   return {
     source: [...header, ...body, ...printAxioms(theorems), ""].join("\n"),
     theorems,
