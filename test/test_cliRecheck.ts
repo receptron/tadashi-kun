@@ -514,3 +514,42 @@ describe("check on a changed text lists unformalized lines", SHEBANG_SKIP, () =>
     });
   });
 });
+
+// A save from before digests were kept: same answers and formulas, no digest and no line marks.
+const withoutDigest = () => ({
+  version: savedState.version,
+  sourceFile: savedState.sourceFile,
+  answers: savedState.answers,
+  formalization: savedState.formalization,
+});
+
+describe(
+  "check lists unformalized lines only from a digest made for this text",
+  SHEBANG_SKIP,
+  () => {
+    it("lists them after making formulas from saved answers that carry no digest", () => {
+      inTempDir((dir) => {
+        const { source, state } = prepare(dir);
+        writeFileSync(state, JSON.stringify({ ...withoutDigest(), formalization: null }));
+        const result = run(dir, "check", source, "--llm", "claude", "--no-lean", "--yes");
+        assert.equal(result.status, 0, result.stderr);
+        const listed = result.stdout.slice(result.stdout.lastIndexOf(UNFORMALIZED_HEADING));
+        assertInOrder(listed, [
+          UNFORMALIZED_HEADING,
+          "  - 第2条 日帰りの出張には日当を支払わない。",
+        ]);
+      });
+    });
+
+    it("lists nothing when saved formulas carry no digest", () => {
+      inTempDir((dir) => {
+        const { source, state } = prepare(dir);
+        writeFileSync(state, JSON.stringify(withoutDigest()));
+        writeFileSync(source, `${CLOSING}${AFTER}`);
+        const result = run(dir, "check", source, "--no-llm", "--no-lean", "--yes");
+        assert.equal(result.status, 0, result.stderr);
+        assert.equal(result.stdout.includes(UNFORMALIZED_HEADING), false, result.stdout);
+      });
+    });
+  },
+);
