@@ -108,6 +108,8 @@ describe("words a line break cuts", () => {
       ["第1条 甲。/乙とする。な/お丙とする。", [1, 2]],
       ["第1条 次のいず/れかに当たる者。", [0, 1]],
       ["第1条 甲。/第2条 前/二/条による。", [1, 2, 3]],
+      ["第1条 次の/いず/れかに当たる者。", [0, 1, 2]],
+      ["第1条 甲。/第2条/の2による。", [1, 2]],
     ].forEach(([text, lines]) => assert.deepEqual(cutsOf(String(text)), lines, String(text)));
   });
 
