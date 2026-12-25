@@ -100,7 +100,8 @@ const examine = (search: Search, base: Assumption, first: Rule, second: Rule): v
   if (search.named.has(key)) return;
   const result = sceneResult(search, key, { ...base, literals });
   if (result?.kind !== "fails") return;
-  // Without both rules the scene is one rule forbidding the other's condition, not a clash.
+  // The chosen set must hold both rules; otherwise the scene fails for some other reason, such as
+  // one rule forbidding the other's condition.
   if (![first.id, second.id].every((id) => result.ruleIds.includes(id))) return;
   if (search.clashes.some((clash) => sameRules(clash.ruleIds, result.ruleIds))) return;
   const pair: [string, string] = [first.id, second.id];

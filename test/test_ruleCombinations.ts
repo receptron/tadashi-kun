@@ -72,7 +72,7 @@ describe("combinedClashes", () => {
   });
 
   it("reads an assumption with a literal written twice as the same scene", () => {
-    const twice = [[lit("Private", true), lit("Private", true), lit("Day")]];
+    const twice = [[lit("Private", true), lit("Private", true), lit("Day")], []];
     const formalization = formalizationOf(PREDICATES, [notPrivatePaid, dayUnpaid], twice);
     assert.equal(analyze(formalization).conflicts.length, 1);
     assert.deepEqual(pairsOf(formalization), []);

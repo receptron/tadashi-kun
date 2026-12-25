@@ -163,6 +163,10 @@ const solutionFrom = (problem: Problem, values: Values, budget: Budget): Values 
     : null;
 };
 
+// V8 and JavaScriptCore both word a stack overflow this way; any other RangeError is a defect.
+const isStackOverflow = (error: unknown): boolean =>
+  error instanceof RangeError && /call stack/i.test(error.message);
+
 export const assertSearchable = (predicateIds: string[]): void => {
   if (predicateIds.length > MAX_SEARCH_PREDICATES)
     throw new SearchLimit(
@@ -283,7 +287,7 @@ export const firstSatisfying = (
   try {
     return firstWithin(predicateIds, clauses, { remaining: maxSteps, limit: maxSteps });
   } catch (error) {
-    if (!(error instanceof RangeError)) throw error;
+    if (!isStackOverflow(error)) throw error;
     throw new SearchLimit(
       `検査を終えられませんでした（決めることが多く、探索が深くなりすぎました）。${SPLIT_ADVICE}`,
       { cause: error },
