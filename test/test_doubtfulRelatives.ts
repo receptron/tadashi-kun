@@ -278,6 +278,13 @@ describe("the edges of the line's section", () => {
     assert.deepEqual(dependencies[0], [{ from: 1, to: 1 }]);
   });
 
+  it("names nothing for 次条 when no head follows the line in its section", () => {
+    const dependencies = dependenciesOf(
+      "第1条 甲。/第1条の2 乙。/第3条 次条による。/２ 追記する。/附則/第5条 終。",
+    );
+    assert.deepEqual(dependencies[2], []);
+  });
+
   it("starts 次条 at the first head after the line, and 前各条 at the line's section", () => {
     const next = dependenciesOf(
       "第1条 次条による。/２ 追加する。/第3条 甲。/第3条の2 乙。/第4条 丙。",
@@ -309,6 +316,17 @@ describe("前N条 counted back over several articles", () => {
     assert.deepEqual(dependenciesOf(BRANCH.replace("WORDS", "前各条及び前二条による。"))[5], [
       { from: 0, to: 4 },
     ]);
+  });
+
+  it("reads the farthest count whichever comes first, and a count of more than one digit", () => {
+    assert.deepEqual(dependenciesOf(BRANCH.replace("WORDS", "前二条及び前三条による。"))[5], [
+      { from: 2, to: 4 },
+    ]);
+    const heads = Array.from({ length: 13 }, (_, index) => `第${index + 1}条 甲。`);
+    const twelve = dependenciesOf(
+      [...heads, "第14条 前１２条による。", "第14条の2 乙。"].join("/"),
+    );
+    assert.deepEqual(twelve[13], [{ from: 1, to: 12 }]);
   });
 
   it("reads a mixed count as every earlier article, after several plain heads", () => {
