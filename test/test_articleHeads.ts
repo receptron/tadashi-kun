@@ -21,22 +21,23 @@ const headsOf = (text: string): string[] =>
 
 describe("article heads", () => {
   it("reads a branch article (第1条の2) both as an article and as words after 第1条", () => {
-    // 第1条の2 要件 may be 第1条の2つの要件, so where 第1条 ends is not known and 前条 names every line.
+    // 第1条の2 要件 may be 第1条の2つの要件, so where 第1条 ends is not known: 前条 names both.
     const text = "第1条 申請する。\n第1条の2 届け出る。\n第2条 前条に従う。";
     assert.deepEqual(headsOf(text), ["第1条", "第1条の2?", "第2条"]);
     assert.deepEqual(dependenciesOf(text)[1], [span(0, 1)]);
-    assert.deepEqual(dependenciesOf(text)[2], [span(0, 2)]);
+    assert.deepEqual(dependenciesOf(text)[2], [span(0, 1)]);
   });
 
-  it("rereads every line after a change beside a branch article that 前条 may reach", () => {
-    // Deliberately coarse: 前条 there names every line, so one change spreads to all of them.
+  it("rereads only the changed article beside a branch article that 前条 may reach", () => {
     const before =
       "第1条 申請する。\n第1条の2 届け出る。\n第2条 前条の規定にかかわらず、私用には支給しない。\n第3条 精算する。\n第4条 報告する。\n第5条 保存する。";
     const result = carryOver(
       savedFor(before),
       splitArticles(before.replace("精算する", "清算する")),
     );
-    assert.deepEqual(result.ok ? null : result.reason, "確かめ直す行が全部の行になったため");
+    assert.deepEqual(result.ok ? result.carried.redo.map((article) => article.label) : [], [
+      "第3条",
+    ]);
   });
 
   it("names every line from references in a text whose numbers start again after 附則", () => {

@@ -1,6 +1,5 @@
 import type { Article } from "./articles.js";
 import { articleNumber } from "./articleNumber.js";
-import { articleStructure } from "./articleHeads.js";
 import { headKey, linesRunTogether, missedHeads, unprovenBreaks } from "./lineBreaks.js";
 import {
   RELATIVE,
@@ -11,7 +10,18 @@ import {
 } from "./lineMentions.js";
 import { PAIRED_CLOSERS, PAIRED_OPENERS } from "./brackets.js";
 import { cutLines } from "./cutPairs.js";
-import { type Reading, placeOf, spanOfHead, spansOfNumber, widestPlace } from "./readingPlaces.js";
+import {
+  type Reading,
+  articleAfter,
+  articlesBefore,
+  besideByStartNumber,
+  placeOf,
+  readingOf,
+  spanOfHead,
+  spansOfNumber,
+  startsInSection,
+  widestPlace,
+} from "./readingPlaces.js";
 import { CHECK_MARKS, PREVIOUS_LINE_WORDS, hasReferenceShape } from "./referenceShape.js";
 
 // The lines another line leans on, as an inclusive span of line indexes.
@@ -172,15 +182,23 @@ const sameSpans = (reading: Reading, line: number, text: string, place: PlaceOf)
 
 const slot = (said: boolean, spans: () => Span[]): Span[][] => (said ? [spans()] : []);
 
+const previousCount = (written: string[]): number | "all" =>
+  written.includes("各")
+    ? "all"
+    : written.reduce((farthest, each) => Math.max(farthest, articleNumber(each)), 0);
+
 // Where a section holds a doubtful head, which article a line sits in is not known: words inside
-// the article read the widest article it may sit in, and words naming other articles any line.
+// the article read the widest article it may sit in, and words naming other articles read every
+// article it may start after or before, or any line when no plain head comes before it.
 const relativeSlots = (reading: Reading, line: number, text: string): Span[][] => {
   const articles = [...text.matchAll(PREVIOUS_ARTICLES)].map((found) => found[1] ?? "");
   // A line before the first head belongs to no article, so its 次条 or 前項 may mean anything.
   const owned = reading.headOf[line] !== null && reading.headOf[line] !== undefined;
   const known = owned && !reading.doubtfulSections.has(reading.sectionOf[line] ?? 0);
   const place = known ? placeOf : widestPlace;
-  const other = (spans: () => Span[]) => (known ? spans : () => whole(reading));
+  const narrowed = !known && owned && startsInSection(reading, line);
+  const other = (spans: () => Span[], doubted: () => Span[]) =>
+    known ? spans : narrowed ? doubted : () => whole(reading);
   return [
     // ただし after a list may qualify the whole list, not only its last item.
     ...slot(PREVIOUS_LINE.test(text.replace(/[\s\u3000]+/gu, "")), () =>
@@ -191,17 +209,30 @@ const relativeSlots = (reading: Reading, line: number, text: string): Span[][] =
     ...slot(EARLIER_IN_ARTICLE.test(text), () => before(reading, line, place)),
     ...slot(
       PREVIOUS_ARTICLE.test(text),
-      other(() => beside(reading, line, -1)),
+      other(
+        () => beside(reading, line, -1),
+        () =>
+          distinct([
+            ...articlesBefore(reading, line, 1),
+            ...besideByStartNumber(reading, line, -1),
+          ]),
+      ),
     ),
     ...slot(
       articles.length > 0,
-      other(() => previousHeads(reading, line, articles)),
+      other(
+        () => previousHeads(reading, line, articles),
+        () => articlesBefore(reading, line, previousCount(articles)),
+      ),
     ),
     ...slot(NEXT_PART.test(text), () => after(reading, line, place)),
     ...slot(REST_OF_ARTICLE.test(text), () => after(reading, line, place)),
     ...slot(
       NEXT_ARTICLE.test(text),
-      other(() => beside(reading, line, 1)),
+      other(
+        () => beside(reading, line, 1),
+        () => distinct([...articleAfter(reading, line), ...besideByStartNumber(reading, line, 1)]),
+      ),
     ),
     ...slot(OWN_ARTICLE.test(withoutArticleMentions(text)), () => [place(reading, line)]),
   ];
@@ -370,24 +401,7 @@ const repeatedLabels = (articles: readonly Article[], breaks: readonly number[])
 // the slots the reading with spaces taken out adds. When the structure is uncertain a line has one
 // slot naming every line instead. A slot lists the lines it points to, empty when it names none.
 export const lineReferences = (articles: readonly Article[]): Span[][][] => {
-  const structure = articleStructure(articles);
-  const doubtfulSections = new Set(
-    structure.heads.flatMap((head) => (head.plain ? [] : [head.section])),
-  );
-  const plainHeads = new Set(structure.heads.flatMap((head) => (head.plain ? [head.line] : [])));
-  // Only read when every break is proved to fall between sentences, so a paragraph number does
-  // start one.
-  const startsSentence = articles.map(
-    (article, line) =>
-      line === 0 || plainHeads.has(line) || /^[0-9０-９]+[\s\u3000]/u.test(article.text),
-  );
-  const reading: Reading = {
-    ...structure,
-    count: articles.length,
-    doubtfulSections,
-    plainHeads,
-    startsSentence,
-  };
+  const reading = readingOf(articles);
   const slots = readSlots(reading, articles);
   const breaks = unprovenBreaks(articles);
   const missed = missedHeads(articles);

@@ -1,0 +1,243 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { articleStructure } from "../src/core/articleHeads.js";
+import { splitArticles } from "../src/core/articles.js";
+import { lineDependencies, type Span } from "../src/core/lineDependencies.js";
+import { besideByStartNumber, readingOf } from "../src/core/readingPlaces.js";
+import { createRandom, seedFromEnv } from "./helpers.js";
+
+const SEED = seedFromEnv();
+
+// Lines are written with / between them, so each case reads as one line of text.
+const linesOf = (text: string) => splitArticles(text.split("/").join("\n"));
+const dependenciesOf = (text: string): Span[][] => lineDependencies(linesOf(text));
+const reaches = (spans: Span[] | undefined, target: number): boolean =>
+  (spans ?? []).some((span) => span.from <= target && target <= span.to);
+const reachesEach = (spans: Span[] | undefined, targets: number[]): boolean =>
+  targets.every((target) => reaches(spans, target));
+
+describe("前条・次条 in a section holding a branch article", () => {
+  it("reads 前条 as the articles the line's article may start after, not the whole document", () => {
+    const dependencies = dependenciesOf(
+      "第1条 甲。/第2条 乙。/第2条の2 丙。/第3条 前条による。/第4条 丁。",
+    );
+    assert.ok(reachesEach(dependencies[3], [1, 2]));
+    assert.ok(!reaches(dependencies[3], 0) && !reaches(dependencies[3], 4));
+  });
+
+  it("reads 次条 as the articles the line's article may run into", () => {
+    const dependencies = dependenciesOf("第1条 次条による。/第2条 乙。/第2条の2 丙。/第3条 丁。");
+    assert.ok(reachesEach(dependencies[0], [1, 2]));
+    assert.ok(!reaches(dependencies[0], 3));
+  });
+
+  it("reads 前条 on the branch line both as article 2-2's and as article 2's", () => {
+    const dependencies = dependenciesOf("第1条 甲。/第2条 乙。/第2条の2 前条による。/第3条 丁。");
+    assert.ok(reachesEach(dependencies[2], [0, 1]));
+    assert.ok(!reaches(dependencies[2], 3));
+  });
+
+  it("reads 前各条 and 前二条 back from the plain head before the line", () => {
+    const text = "第1条 甲。/第2条 乙。/第2条の2 丙。/第3条 戊。/第4条 前各条による。";
+    assert.ok(reachesEach(dependenciesOf(text)[4], [0, 1, 2, 3]));
+    const two = dependenciesOf(text.replace("前各条", "前二条"))[4];
+    assert.ok(reachesEach(two, [1, 2, 3]));
+    assert.ok(!reaches(two, 0) && !reaches(two, 4));
+  });
+
+  it("does not read 前条 back past the start of the line's section", () => {
+    const dependencies = dependenciesOf(
+      "第1条 甲。/附則/第2条 前条による。/第2条の2 乙。/第3条 丙。",
+    );
+    assert.ok(!reaches(dependencies[2], 0));
+  });
+
+  it("still names every line when no plain head comes before the line in its section", () => {
+    const dependencies = dependenciesOf("第1条の2 前条による。/第2条 乙。/第3条 丙。");
+    assert.ok(reachesEach(dependencies[0], [0, 1, 2]));
+  });
+});
+
+// Numbers out of written order make the break before them unproven today, so the document as a whole
+// names every line; the reading by number is checked on the reading itself.
+describe("前条・次条 by number in a section holding a doubtful head", () => {
+  it("names the article whose number is one more than any head the article may start at", () => {
+    const reading = readingOf(
+      linesOf("第2条 甲。/第1条 乙。/第1条の2 丙。/２ 次条による。/第3条 丁。"),
+    );
+    assert.ok(reaches(besideByStartNumber(reading, 3, 1), 0));
+    assert.ok(!reaches(besideByStartNumber(reading, 3, 1), 4));
+  });
+
+  it("names the whole section past a few numbers", () => {
+    const many = (count: number): string =>
+      [
+        "第1条 甲。",
+        ...Array.from({ length: count }, (_, index) => `第${index + 1}条の2 乙。`),
+        "２ 次条による。",
+        "第50条 丁。",
+      ].join("/");
+    const few = 7;
+    const fewReading = readingOf(linesOf(many(few)));
+    assert.ok(!reaches(besideByStartNumber(fewReading, few + 1, 1), few + 2));
+    const lots = 9;
+    const lotsReading = readingOf(linesOf(many(lots)));
+    assert.ok(reaches(besideByStartNumber(lotsReading, lots + 1, 1), lots + 2));
+  });
+});
+
+// The true 前条・次条・前N条・前各条 of a line, once each doubtful head is decided to be an article or not.
+type Head = { line: number; number: number; plain: boolean; section: number };
+type Decided = { heads: Head[]; sectionOf: number[] };
+const RELATIVE_WORDS = ["前条", "次条", "前二条", "前各条"] as const;
+type RelativeWord = (typeof RELATIVE_WORDS)[number];
+
+const lineRange = (from: number, to: number): number[] =>
+  Array.from({ length: Math.max(0, to - from + 1) }, (_, offset) => from + offset);
+
+const articleEnd = (decided: Decided, real: Head[], head: Head): number => {
+  const next = real.find((other) => other.line > head.line);
+  return next === undefined ? decided.sectionOf.lastIndexOf(head.section) : next.line - 1;
+};
+
+const previousTargets = (real: Head[], start: Head, word: RelativeWord): number[] => {
+  const before = real.filter((head) => head.line < start.line);
+  const wanted = { 前条: 1, 前二条: 2, 前各条: before.length, 次条: 0 }[word];
+  const first = before.at(-Math.min(wanted, before.length));
+  return first === undefined ? [] : lineRange(first.line, start.line - 1);
+};
+
+const trueTargets = (
+  decided: Decided,
+  real: Head[],
+  line: number,
+  word: RelativeWord,
+): number[] => {
+  const start = real.filter((head) => head.line <= line).at(-1);
+  if (start === undefined) return lineRange(0, decided.sectionOf.length - 1);
+  const offset = word === "次条" ? 1 : -1;
+  const byNumber = real
+    .filter((head) => head.number === start.number + offset)
+    .flatMap((head) => lineRange(head.line, articleEnd(decided, real, head)));
+  if (word !== "次条" && word !== "前条") return previousTargets(real, start, word);
+  const next = real.find((head) => head.line > line);
+  const written =
+    word === "前条"
+      ? previousTargets(real, start, word)
+      : next === undefined
+        ? []
+        : lineRange(next.line, articleEnd(decided, real, next));
+  return [...written, ...byNumber];
+};
+
+const BODIES = ["申請する。", "前条による。", "次条による。", "前二条による。", "前各条による。"];
+const generatedDocument = (random: () => number): string[] => {
+  const body = (): string => BODIES[Math.floor(random() * BODIES.length)] ?? "";
+  const used = new Set<string>();
+  return Array.from({ length: 3 + Math.floor(random() * 8) }).reduce<{
+    lines: string[];
+    next: number;
+  }>(
+    ({ lines, next }) => {
+      const kind = random();
+      const branch = `第${Math.max(1, next - 1)}条の${2 + Math.floor(random() * 3)}`;
+      if (kind < 0.15 && lines.length > 0) return { lines: [...lines, `２ ${body()}`], next };
+      if (kind < 0.35 && lines.length > 0 && !used.has(branch)) {
+        used.add(branch);
+        return { lines: [...lines, `${branch} ${body()}`], next };
+      }
+      if (kind < 0.4) return { lines: [...lines, "附則"], next };
+      const number = random() < 0.2 ? next + 1 : next;
+      used.add(`第${number}条`);
+      return { lines: [...lines, `第${number}条 ${body()}`], next: number + 1 };
+    },
+    { lines: [], next: 1 },
+  ).lines;
+};
+
+const MOST_DOUBTFUL = 8;
+const DOCUMENTS = 300;
+
+type Checked = { checked: number; missed: string[]; narrowed: number };
+
+// Lines in a section with a doubtful head whose words name fewer lines than the whole document.
+const narrowedLines = (
+  articles: ReturnType<typeof splitArticles>,
+  dependencies: Span[][],
+): number => {
+  const decided = articleStructure(articles);
+  const doubtfulSections = new Set(
+    decided.heads.flatMap((head) => (head.plain ? [] : [head.section])),
+  );
+  return articles.filter(
+    (article, line) =>
+      RELATIVE_WORDS.some((word) => article.text.includes(word)) &&
+      doubtfulSections.has(decided.sectionOf[line] ?? -1) &&
+      !reachesEach(dependencies[line], lineRange(0, articles.length - 1)),
+  ).length;
+};
+
+const missesOf = (lines: string[]): Checked => {
+  const articles = splitArticles(lines.join("\n"));
+  const dependencies = lineDependencies(articles);
+  const decided = articleStructure(articles);
+  const doubtful = decided.heads.filter((head) => !head.plain);
+  const narrowed = narrowedLines(articles, dependencies);
+  if (doubtful.length > MOST_DOUBTFUL) return { checked: 0, missed: [], narrowed };
+  const missed: string[] = [];
+  const checks = Array.from({ length: 2 ** doubtful.length }).flatMap((_, mask) => {
+    const chosen = new Set(
+      doubtful.filter((__, bit) => (mask >> bit) & 1).map((head) => head.line),
+    );
+    return articles.flatMap((article, line) =>
+      RELATIVE_WORDS.filter((word) => article.text.includes(word)).map((word) => {
+        const real = decided.heads.filter(
+          (head) =>
+            head.section === decided.sectionOf[line] && (head.plain || chosen.has(head.line)),
+        );
+        const lost = trueTargets(decided, real, line, word).filter(
+          (target) => !reaches(dependencies[line], target),
+        );
+        if (lost.length > 0)
+          missed.push(`${word} on line ${line}, mask ${mask}: ${lost.join(",")}`);
+        return word;
+      }),
+    );
+  });
+  return { checked: checks.length, missed, narrowed };
+};
+
+describe("前条・次条 in sections with doubtful heads, against every way the heads may be read", () => {
+  it(`names every line the words may mean (seed ${SEED})`, () => {
+    const random = createRandom(SEED);
+    const results = Array.from({ length: DOCUMENTS }, () => {
+      const lines = generatedDocument(random);
+      return { lines, ...missesOf(lines) };
+    });
+    const failed = results.find((result) => result.missed.length > 0);
+    assert.equal(failed, undefined, JSON.stringify(failed));
+    assert.ok(results.reduce((sum, result) => sum + result.checked, 0) > 0);
+    assert.ok(results.reduce((sum, result) => sum + result.narrowed, 0) > 0);
+  });
+});
+
+const MANY_LINES = 64000;
+const BUDGET_MS = 8000;
+
+describe("reading many 前条 lines after a branch head", () => {
+  it("in time", () => {
+    const words = ["前条", "次条", "前各条", "前九九九条"];
+    const text = [
+      "第1条 甲。",
+      "第1条の2 乙。",
+      ...Array.from(
+        { length: MANY_LINES },
+        (_, index) => `２ ${words[index % words.length]}による。`,
+      ),
+      "第2条 丙。",
+    ].join("\n");
+    const started = performance.now();
+    lineDependencies(splitArticles(text));
+    assert.ok(performance.now() - started < BUDGET_MS);
+  });
+});

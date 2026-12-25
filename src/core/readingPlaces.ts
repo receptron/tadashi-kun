@@ -1,4 +1,5 @@
-import type { Structure } from "./articleHeads.js";
+import type { Article } from "./articles.js";
+import { articleStructure, type Structure } from "./articleHeads.js";
 import type { Span } from "./lineDependencies.js";
 
 // Where each line and head sits: its section, its article, and the widest article it may sit in.
@@ -9,6 +10,27 @@ export type Reading = Structure & {
   // A sentence starts on the line (a plain head, or a paragraph number), so 同条 on it
   // looks back within the line only; a sentence may run on past a 。 inside brackets.
   startsSentence: boolean[];
+};
+
+export const readingOf = (articles: readonly Article[]): Reading => {
+  const structure = articleStructure(articles);
+  const doubtfulSections = new Set(
+    structure.heads.flatMap((head) => (head.plain ? [] : [head.section])),
+  );
+  const plainHeads = new Set(structure.heads.flatMap((head) => (head.plain ? [head.line] : [])));
+  // Only read when every break is proved to fall between sentences, so a paragraph number does
+  // start one.
+  const startsSentence = articles.map(
+    (article, line) =>
+      line === 0 || plainHeads.has(line) || /^[0-9０-９]+[\s\u3000]/u.test(article.text),
+  );
+  return {
+    ...structure,
+    count: articles.length,
+    doubtfulSections,
+    plainHeads,
+    startsSentence,
+  };
 };
 
 // The last line of the run of lines each line's section covers.
@@ -144,3 +166,87 @@ export const spansOfNumber = (reading: Reading, number: number): Span[] => {
   spansByNumber.set(reading, grouped);
   return (grouped.get(number) ?? []).map((span) => ({ ...span }));
 };
+
+// In a section with a doubtful head, a line's article starts at the plain head before it or at a
+// doubtful head after that one. So the articles before it start no earlier than the plain heads
+// before that plain head, and those after it end no later than the article of the plain head after it.
+type PlainOrder = { lines: number[]; rank: Map<number, number> };
+const knownOrders = new WeakMap<Reading, PlainOrder>();
+const plainOrder = (reading: Reading): PlainOrder => {
+  const known = knownOrders.get(reading);
+  if (known !== undefined) return known;
+  const lines = [...reading.plainHeads].sort((one, other) => one - other);
+  const built = { lines, rank: new Map(lines.map((line, index) => [line, index])) };
+  knownOrders.set(reading, built);
+  return built;
+};
+
+export const articlesBefore = (reading: Reading, line: number, count: number | "all"): Span[] => {
+  const { sections, widest } = placesOf(reading);
+  const sectionFrom = sections[line]?.from ?? 0;
+  const start = widest[line]?.from ?? line;
+  const { lines, rank } = plainOrder(reading);
+  const at = rank.get(start);
+  const back = count === "all" || at === undefined ? undefined : lines[at - count];
+  const from = back !== undefined && back >= sectionFrom ? back : sectionFrom;
+  return from < line ? [{ from, to: line - 1 }] : [];
+};
+
+export const articleAfter = (reading: Reading, line: number): Span[] => {
+  const { sections, widest } = placesOf(reading);
+  const sectionTo = sections[line]?.to ?? line;
+  const next = (widest[line]?.to ?? line) + 1;
+  const to = next <= sectionTo ? (widest[next]?.to ?? sectionTo) : sectionTo;
+  return to > line ? [{ from: line + 1, to }] : [];
+};
+
+// The numbers of every head a line's article may start at; past a few, none is told apart.
+const grown = (numbers: number[] | null, here: number[]): number[] | null => {
+  if (numbers === null) return null;
+  const all = [...new Set([...numbers, ...here])];
+  return all.length > MOST_SPANS_APART ? null : all;
+};
+
+const knownStarts = new WeakMap<Reading, (number[] | null)[]>();
+const startNumbers = (reading: Reading): (number[] | null)[] => {
+  const known = knownStarts.get(reading);
+  if (known !== undefined) return known;
+  const built = placesOf(reading).widest.reduce<(number[] | null)[]>((found, place, line) => {
+    const head = reading.heads[reading.headOf[line] ?? -1];
+    const here = head !== undefined && head.line === line ? [head.number] : [];
+    const earlier = place.from < line ? found[line - 1] : [];
+    found.push(grown(earlier === undefined ? [] : earlier, here));
+    return found;
+  }, []);
+  knownStarts.set(reading, built);
+  return built;
+};
+
+const spansBySectionNumber = new WeakMap<Reading, Map<string, Span[]>>();
+const sectionGroups = (reading: Reading): Map<string, Span[]> => {
+  const grouped = reading.heads.reduce((groups, head, index) => {
+    const key = `${head.section}:${head.number}`;
+    const group = groups.get(key) ?? [];
+    group.push(spanOfHead(reading, index));
+    return groups.set(key, group);
+  }, new Map<string, Span[]>());
+  return new Map([...grouped].map(([key, spans]) => [key, fewSpans(spans)]));
+};
+const spansInSection = (reading: Reading, section: number, number: number): Span[] => {
+  const grouped = spansBySectionNumber.get(reading) ?? sectionGroups(reading);
+  spansBySectionNumber.set(reading, grouped);
+  return (grouped.get(`${section}:${number}`) ?? []).map((span) => ({ ...span }));
+};
+
+// 前条・次条 by number: an article of the section whose number is one less (more) than that of any
+// head the line's article may start at.
+export const besideByStartNumber = (reading: Reading, line: number, offset: number): Span[] => {
+  const numbers = startNumbers(reading)[line];
+  if (numbers === null || numbers === undefined) return [sectionSpan(reading, line)];
+  const section = reading.sectionOf[line] ?? 0;
+  return numbers.flatMap((number) => spansInSection(reading, section, number + offset));
+};
+
+// Whether the line's article is known to start within its section: a plain head comes before it.
+export const startsInSection = (reading: Reading, line: number): boolean =>
+  reading.plainHeads.has(placesOf(reading).widest[line]?.from ?? -1);
