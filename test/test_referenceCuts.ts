@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import { splitArticles } from "../src/core/articles.js";
 import { carryOver } from "../src/core/carryOver.js";
 import { unprovenBreaks } from "../src/core/lineBreaks.js";
+import { continuesFlags } from "../src/core/lineScan.js";
 import { lineDependencies } from "../src/core/lineDependencies.js";
 import { hasReferenceShape } from "../src/core/referenceShape.js";
 import { savedFor } from "./savedWork.js";
@@ -188,6 +189,33 @@ describe("a named number inside brackets", () => {
     assert.deepEqual(unprovenBreaks(articlesOf(text)), [3]);
     assert.ok(reaches(text, 4, 0));
     assert.deepEqual(unprovenBreaks(articlesOf("第1条 旅費（別表 1）を支給する。/第2条 乙。")), []);
+  });
+});
+
+describe("a named number in one bracket", () => {
+  const listed =
+    "第1条 甲。/第2条 乙。/第3条 丙。/第4条 第1条の者（次の各号 1）やむを得ない事由のある者。/２ 第2条の者。）は同条に従";
+  it("does not close an earlier bracket because a later one is left open", () => {
+    [
+      `${listed}い旅費（別表 1）を請求できる。`,
+      `${listed}う。/第5条 旅費（別表 1）を支給する。`,
+    ].forEach((text) => {
+      assert.ok(unprovenBreaks(articlesOf(text)).includes(3), text);
+      assert.ok(reaches(text, 4, 0), text);
+    });
+  });
+
+  it("is a possible list mark however long its number runs", () => {
+    const text = `第1条 甲。/第2条 乙。/第3条 丙。/第4条 第1条の者（次の者を除く ${"1".repeat(25)}）学生。/２ 第2条の者。）は同条に従う。`;
+    assert.deepEqual(unprovenBreaks(articlesOf(text)), [3]);
+    assert.ok(reaches(text, 4, 0));
+  });
+});
+
+describe("continuesFlags", () => {
+  it("counts only the characters that are not spaces toward the window", () => {
+    const text = `第1条 社員（除外事項${" ".repeat(22)}1）やむを得ない事情。/第2条 乙。`;
+    assert.deepEqual(continuesFlags(articlesOf(text)), [true, true]);
   });
 });
 

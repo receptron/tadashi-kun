@@ -50,30 +50,30 @@ const mayBeListMark = (line: Line, index: number, words: number): boolean =>
   (line.chars[index] === "）" || line.chars[index] === ")") &&
   MAY_BE_LIST_MARK_BEFORE.test(textBefore(line, index, words));
 
-const mayBeListMarkUnlessNamed = (line: Line, index: number, words: number): boolean => {
-  if (!mayBeListMark(line, index, words)) return false;
-  const before = textBefore(line, index, words);
-  return !(NAMED_NUMBER_BEFORE.test(before) && CLOSE_FOLLOWED_BY.test(line.chars[index + 1] ?? ""));
-};
+const namedCloser = (line: Line, index: number, words: number): boolean =>
+  NAMED_NUMBER_BEFORE.test(textBefore(line, index, words)) &&
+  CLOSE_FOLLOWED_BY.test(line.chars[index + 1] ?? "");
 
-type MarkTest = (line: Line, index: number, words: number) => boolean;
+// at names where the character stands: its line, then its place in the line.
+type MarkTest = (line: Line, index: number, words: number, at: string) => boolean;
 
 // Brackets are followed in order and by kind: a closer only closes the bracket it matches, so a
 // list mark like 1） never closes an open 「 or （. The stack is the closers still owed.
-const follow = (stack: string[], text: string, isMark: MarkTest): void => {
+const follow = (stack: string[], text: string, row: number, isMark: MarkTest): void => {
   const line = lineOf(text);
   line.chars.reduce((words, char, index) => {
     const closer = CLOSER_OF.get(char);
     if (closer !== undefined) stack.push(closer);
-    else if (char === stack[stack.length - 1] && !isMark(line, index, words)) stack.pop();
+    else if (char === stack[stack.length - 1] && !isMark(line, index, words, `${row}:${index}`))
+      stack.pop();
     return /[\s\u3000]/u.test(char) ? words : words + 1;
   }, 0);
 };
 
 const openAfterEachLine = (articles: readonly Article[], isMark: MarkTest): number[] => {
   const stack: string[] = [];
-  return articles.map((article) => {
-    follow(stack, article.text.trim(), isMark);
+  return articles.map((article, row) => {
+    follow(stack, article.text.trim(), row, isMark);
     return stack.length;
   });
 };
@@ -82,12 +82,41 @@ const openAfterEachLine = (articles: readonly Article[], isMark: MarkTest): numb
 export const openBrackets = (articles: readonly Article[]): number[] =>
   openAfterEachLine(articles, isListMark);
 
+// A bracket still owed, with the named numbers followed by a particle (別表 1）を) met while it was
+// the innermost one, each of which might have closed it.
+type Owed = { closer: string; named: string[] };
+
+const followOwed = (stack: Owed[], text: string, row: number): void => {
+  const line = lineOf(text);
+  line.chars.reduce((words, char, index) => {
+    const closer = CLOSER_OF.get(char);
+    const top = stack[stack.length - 1];
+    if (closer !== undefined) stack.push({ closer, named: [] });
+    else if (top !== undefined && char === top.closer) {
+      if (!mayBeListMark(line, index, words)) stack.pop();
+      else if (namedCloser(line, index, words)) top.named.push(`${row}:${index}`);
+    }
+    return /[\s\u3000]/u.test(char) ? words : words + 1;
+  }, 0);
+};
+
+// The named numbers that closed their bracket: for each bracket nothing else ever closes, the first
+// named number met inside it.
+const namedClosers = (articles: readonly Article[]): Set<string> => {
+  const stack: Owed[] = [];
+  articles.forEach((article, row) => followOwed(stack, article.text.trim(), row));
+  return new Set(stack.flatMap((owed) => owed.named.slice(0, 1)));
+};
+
 // The same for a proof that a line break falls outside brackets, taking every possible list mark as
-// one. A named number followed by a particle (別表 1）を) is taken as a list mark too, unless that leaves a
-// bracket open at the end of the text: then nothing later closed it, so it closed the bracket.
+// one. A named number followed by a particle (別表 1）を) is taken as one too, unless the bracket it
+// sits in is never closed otherwise: then it is what closed that bracket.
 export const mayBeOpenBrackets = (articles: readonly Article[]): number[] => {
-  const open = openAfterEachLine(articles, mayBeListMark);
-  return (open.at(-1) ?? 0) === 0 ? open : openAfterEachLine(articles, mayBeListMarkUnlessNamed);
+  const closers = namedClosers(articles);
+  return openAfterEachLine(
+    articles,
+    (line, index, words, at) => mayBeListMark(line, index, words) && !closers.has(at),
+  );
 };
 
 // A sentence ends only on a line ending in 。 with every bracket opened so far closed again;
