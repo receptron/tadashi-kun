@@ -156,14 +156,37 @@ const readsInTime = (text: string): void => {
   assert.ok(performance.now() - started < BUDGET_MS);
 };
 
+// Collecting what each line of a run starts with grew with the square of the run when it was copied
+// for every line, which only a run this long shows.
+const LONG_RUN_LINES = 64000;
+
 describe("reading many lines", () => {
   it("run together by breaks that are not proved, in time", () => {
-    readsInTime(Array.from({ length: MANY_LINES }, () => "申請者は書類を提出する").join("\n"));
+    readsInTime(Array.from({ length: LONG_RUN_LINES }, () => "申請者は書類を提出する").join("\n"));
   });
 
   it("with one number written many times, in time", () => {
     readsInTime(
       `第1条 甲。\n${Array.from({ length: MANY_LINES }, () => "附則\n第1条 乙。").join("\n")}`,
     );
+  });
+});
+
+// Each branch head names every article with its number; without leaving out spans another holds, a
+// run of branches named each other over and over.
+const BRANCHES = 500;
+
+describe("a run of branches of one article", () => {
+  it("names the lines each may belong to, each span once", () => {
+    const text = [
+      "第1条 申請する。",
+      ...Array.from({ length: BRANCHES }, (_, index) => `第1条の${index + 2} 申請する。`),
+    ].join("/");
+    const dependencies = dependenciesOf(text);
+    dependencies.slice(1).forEach((spans, index) => {
+      assert.ok(reaches(spans, 0), `line ${index + 1}`);
+      assert.ok(reaches(spans, BRANCHES), `line ${index + 1}`);
+      assert.ok(spans.length <= 2, `line ${index + 1}: ${spans.length}`);
+    });
   });
 });

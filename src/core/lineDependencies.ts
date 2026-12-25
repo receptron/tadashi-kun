@@ -302,15 +302,40 @@ const namesUnreadPlace = (written: string): boolean =>
   hasUntriedBranch(written) || lineMentions(written).length > 0;
 
 // A doubtful head's number may be a mention whose branch the reader split off (第1条の2 3日以内 →
-// 第1条の23日), so it names every article with that number.
+// 第1条の23日), so it names every article with that number. Spans another of them holds are left out,
+// as a run of branches (第1条の2, 第1条の3, …) would otherwise name each other over and over.
+const widestSpans = (spans: Span[]): Span[] =>
+  [...spans]
+    .sort((one, other) => one.from - other.from || other.to - one.to)
+    .reduce<{ kept: Span[]; reach: number }>(
+      (walk, span) => {
+        if (span.to <= walk.reach) return walk;
+        walk.kept.push(span);
+        return { kept: walk.kept, reach: span.to };
+      },
+      { kept: [], reach: -1 },
+    ).kept;
+
+// Worked out for every number at once, as each head would otherwise look through all the others.
+const spansByNumber = new WeakMap<Reading, Map<number, Span[]>>();
+const groupedSpans = (reading: Reading): Map<number, Span[]> => {
+  const grouped = reading.heads.reduce((groups, head, index) => {
+    const group = groups.get(head.number) ?? [];
+    group.push(spanOfHead(reading, index));
+    return groups.set(head.number, group);
+  }, new Map<number, Span[]>());
+  return new Map([...grouped].map(([number, spans]) => [number, widestSpans(spans)]));
+};
+const spansOfNumber = (reading: Reading, number: number): Span[] => {
+  const grouped = spansByNumber.get(reading) ?? groupedSpans(reading);
+  spansByNumber.set(reading, grouped);
+  return (grouped.get(number) ?? []).map((span) => ({ ...span }));
+};
+
 const asMention = (reading: Reading, line: number): Span[][] => {
-  const head = reading.heads.find((each) => each.line === line);
-  if (head === undefined || head.plain) return [];
-  return [
-    reading.heads.flatMap((each, index) =>
-      each.number === head.number ? [spanOfHead(reading, index)] : [],
-    ),
-  ];
+  const head = reading.heads[reading.headOf[line] ?? -1];
+  if (head === undefined || head.line !== line || head.plain) return [];
+  return [spansOfNumber(reading, head.number)];
 };
 
 const slotsOfText = (reading: Reading, line: number, text: string, written: string): Span[][] => [
@@ -397,13 +422,13 @@ const cutHeadKeys = (articles: readonly Article[], run: readonly number[]): stri
     (articles[line] === undefined ? "" : writtenText(articles[line])).replace(/[\s\u3000]+/gu, ""),
   );
   const joined = pieces.join("");
-  return pieces.reduce<{ keys: string[][]; offset: number }>(
-    ({ keys, offset }, piece) => ({
-      keys: [...keys, piece.startsWith("第") ? keysAt(joined, offset) : []],
-      offset: offset + piece.length,
-    }),
-    { keys: [], offset: 0 },
-  ).keys;
+  const offsets = pieces.reduce<number[]>((starts, piece, at) => {
+    starts.push((starts[at - 1] ?? 0) + (pieces[at - 1]?.length ?? 0));
+    return starts;
+  }, []);
+  return pieces.map((piece, at) =>
+    piece.startsWith("第") ? keysAt(joined, offsets[at] ?? 0) : [],
+  );
 };
 
 const headKeysOf = (articles: readonly Article[], breaks: readonly number[]): string[][] => {

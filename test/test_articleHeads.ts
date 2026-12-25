@@ -24,7 +24,7 @@ describe("article heads", () => {
     // 第1条の2 要件 may be 第1条の2つの要件, so where 第1条 ends is not known and 前条 names every line.
     const text = "第1条 申請する。\n第1条の2 届け出る。\n第2条 前条に従う。";
     assert.deepEqual(headsOf(text), ["第1条", "第1条の2?", "第2条"]);
-    assert.deepEqual(dependenciesOf(text)[1], [span(0, 1), line(1)]);
+    assert.deepEqual(dependenciesOf(text)[1], [span(0, 1)]);
     assert.deepEqual(dependenciesOf(text)[2], [span(0, 2)]);
   });
 
