@@ -107,7 +107,7 @@ const sectionEnds = (reading: Reading): number[] =>
 
 // An article runs to the next head that is plainly one, so a doubtful head in between counts both as
 // an article of its own and as part of the article before it. Worked out for every head at once, as
-// many lines may name the same articles.
+// many lines may name the same articles. Each caller gets its own copy, as the spans are handed out.
 const headSpans = (reading: Reading): Span[] => {
   const ends = sectionEnds(reading);
   const nextPlain = new Map<number, number>();
@@ -124,7 +124,8 @@ const knownSpans = new WeakMap<Reading, Span[]>();
 const spanOfHead = (reading: Reading, index: number): Span => {
   const spans = knownSpans.get(reading) ?? headSpans(reading);
   knownSpans.set(reading, spans);
-  return spans[index] ?? { from: 0, to: 0 };
+  const span = spans[index];
+  return span === undefined ? { from: 0, to: 0 } : { ...span };
 };
 
 const sectionSpan = (reading: Reading, line: number): Span => {

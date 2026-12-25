@@ -26,6 +26,16 @@ describe("how far an article runs", () => {
 const MANY_LINES = 2000;
 const BUDGET_MS = 10_000;
 
+describe("the spans handed out", () => {
+  it("are separate objects, so changing one leaves another line's alone", () => {
+    const dependencies = dependenciesOf("第1条 甲。/第2条 第1条による。/第3条 第1条による。");
+    const first = dependencies[1]?.[0];
+    assert.ok(first !== undefined);
+    first.to = 9;
+    assert.deepEqual(dependencies[2], [{ from: 0, to: 0 }]);
+  });
+});
+
 describe("many lines naming the same article", () => {
   it("are read in time", () => {
     const articles = splitArticles(`第1条 甲。\n${"第1条を\n".repeat(MANY_LINES)}`);
