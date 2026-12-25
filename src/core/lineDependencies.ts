@@ -1,5 +1,6 @@
 import type { Article } from "./articles.js";
 import { articleNumber } from "./articleNumber.js";
+import { headsLabelled, headsNumbered } from "./headIndex.js";
 import { headKey, linesRunTogether, missedHeads, unprovenBreaks } from "./lineBreaks.js";
 import {
   RELATIVE,
@@ -137,20 +138,20 @@ const neighbours = (reading: Reading, line: number, offsets: number[]): Span[] =
 const besideByNumber = (reading: Reading, line: number, offset: number): Span[] => {
   const own = reading.heads[reading.headOf[line] ?? -1];
   if (own === undefined) return [];
-  return reading.heads.flatMap((head, index) =>
-    head.section === own.section &&
-    head.number === own.number + offset &&
-    index !== reading.headOf[line]
-      ? [spanOfHead(reading, index)]
-      : [],
+  return headsNumbered(reading.heads, own.section, own.number + offset).flatMap((index) =>
+    index !== reading.headOf[line] ? [spanOfHead(reading, index)] : [],
   );
 };
 
-const distinct = (spans: Span[]): Span[] =>
-  spans.filter(
-    (span, index) =>
-      spans.findIndex((other) => other.from === span.from && other.to === span.to) === index,
-  );
+const distinct = (spans: Span[]): Span[] => {
+  const seen = new Set<string>();
+  return spans.filter((span) => {
+    const key = `${span.from}-${span.to}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+};
 
 const beside = (reading: Reading, line: number, offset: number): Span[] =>
   distinct([...neighbours(reading, line, [offset]), ...besideByNumber(reading, line, offset)]);
@@ -265,9 +266,7 @@ const relativeSlots = (reading: Reading, line: number, text: string): Span[][] =
 // article 2-3 or article 2 followed by words, so it names both.
 const mentionSlots = (reading: Reading, text: string): Span[][] =>
   articleMentions(text).map((labels) =>
-    reading.heads.flatMap((head, index) =>
-      labels.includes(head.label) ? [spanOfHead(reading, index)] : [],
-    ),
+    headsLabelled(reading.heads, labels).map((index) => spanOfHead(reading, index)),
   );
 
 const isRange = (marked: string): boolean =>
