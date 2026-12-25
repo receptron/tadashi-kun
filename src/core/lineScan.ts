@@ -40,25 +40,54 @@ const isListMark = (line: Line, index: number, words: number): boolean => {
   return !(NAMED_NUMBER_BEFORE.test(before) && CLOSE_FOLLOWED_BY.test(chars[index + 1] ?? ""));
 };
 
+// A proof that a bracket closed takes any number after a space, a mark or the start (．1）, 100）,
+// 別表 1）を) as a possible list mark, and a number running back past the window as one too.
+const MAY_BE_LIST_MARK_BEFORE = new RegExp(
+  `(?:^|[${OUTSIDE_TEXT}\\s\u3000、。．，,：:；;「『])[0-9０-９]+$`,
+  "u",
+);
+const mayBeListMark = (line: Line, index: number, words: number): boolean =>
+  (line.chars[index] === "）" || line.chars[index] === ")") &&
+  MAY_BE_LIST_MARK_BEFORE.test(textBefore(line, index, words));
+
+const mayBeListMarkUnlessNamed = (line: Line, index: number, words: number): boolean => {
+  if (!mayBeListMark(line, index, words)) return false;
+  const before = textBefore(line, index, words);
+  return !(NAMED_NUMBER_BEFORE.test(before) && CLOSE_FOLLOWED_BY.test(line.chars[index + 1] ?? ""));
+};
+
+type MarkTest = (line: Line, index: number, words: number) => boolean;
+
 // Brackets are followed in order and by kind: a closer only closes the bracket it matches, so a
 // list mark like 1） never closes an open 「 or （. The stack is the closers still owed.
-const follow = (stack: string[], text: string): void => {
+const follow = (stack: string[], text: string, isMark: MarkTest): void => {
   const line = lineOf(text);
   line.chars.reduce((words, char, index) => {
     const closer = CLOSER_OF.get(char);
     if (closer !== undefined) stack.push(closer);
-    else if (char === stack[stack.length - 1] && !isListMark(line, index, words)) stack.pop();
+    else if (char === stack[stack.length - 1] && !isMark(line, index, words)) stack.pop();
     return /[\s\u3000]/u.test(char) ? words : words + 1;
   }, 0);
 };
 
-// How many brackets are still open after each line, counted from the start of the text.
-export const openBrackets = (articles: readonly Article[]): number[] => {
+const openAfterEachLine = (articles: readonly Article[], isMark: MarkTest): number[] => {
   const stack: string[] = [];
   return articles.map((article) => {
-    follow(stack, article.text.trim());
+    follow(stack, article.text.trim(), isMark);
     return stack.length;
   });
+};
+
+// How many brackets are still open after each line, counted from the start of the text.
+export const openBrackets = (articles: readonly Article[]): number[] =>
+  openAfterEachLine(articles, isListMark);
+
+// The same for a proof that a line break falls outside brackets, taking every possible list mark as
+// one. A named number followed by a particle (別表 1）を) is taken as a list mark too, unless that leaves a
+// bracket open at the end of the text: then nothing later closed it, so it closed the bracket.
+export const mayBeOpenBrackets = (articles: readonly Article[]): number[] => {
+  const open = openAfterEachLine(articles, mayBeListMark);
+  return (open.at(-1) ?? 0) === 0 ? open : openAfterEachLine(articles, mayBeListMarkUnlessNamed);
 };
 
 // A sentence ends only on a line ending in 。 with every bracket opened so far closed again;

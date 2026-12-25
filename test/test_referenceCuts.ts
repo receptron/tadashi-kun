@@ -166,3 +166,40 @@ describe("carryOver after a target is read again", () => {
     );
   });
 });
+
+describe("a list number inside brackets", () => {
+  it("is not taken to close them when proving a break, so 同条 still reaches the article before", () => {
+    [
+      "次の者を除く．1）学生。",
+      "次のとおり。100）学生。",
+      "次の各号 1）やむを得ない事由のある者。",
+    ].forEach((inside) => {
+      const text = `第1条 甲。/第2条 乙。/第3条 丙。/第4条 第1条の者（${inside}/２ 第2条の者。）は同条に従う。`;
+      assert.deepEqual(unprovenBreaks(articlesOf(text)), [3], inside);
+      assert.ok(reaches(text, 4, 0), inside);
+    });
+  });
+});
+
+describe("a named number inside brackets", () => {
+  it("is taken as a list mark when a later bracket would close what it opened", () => {
+    const text =
+      "第1条 甲。/第2条 乙。/第3条 丙。/第4条 第1条の者（別表 1）を除く。/２ 第2条の者。）は同条に従う。";
+    assert.deepEqual(unprovenBreaks(articlesOf(text)), [3]);
+    assert.ok(reaches(text, 4, 0));
+    assert.deepEqual(unprovenBreaks(articlesOf("第1条 旅費（別表 1）を支給する。/第2条 乙。")), []);
+  });
+});
+
+describe("the break table main used", () => {
+  it("doubts a word cut at a break that is proved", () => {
+    const text = "第1条 甲。/① 柱/② 書の要件。/第2条 乙。";
+    assert.deepEqual(unprovenBreaks(articlesOf(text)), []);
+    assert.deepEqual(lineDependencies(articlesOf(text)), [
+      [],
+      [{ from: 0, to: 3 }],
+      [{ from: 0, to: 3 }],
+      [],
+    ]);
+  });
+});

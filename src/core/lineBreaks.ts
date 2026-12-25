@@ -1,7 +1,7 @@
 import type { Article } from "./articles.js";
 import { isSectionMark } from "./articleHeads.js";
 import { articleNumber } from "./articleNumber.js";
-import { openBrackets } from "./lineScan.js";
+import { mayBeOpenBrackets } from "./lineScan.js";
 import { hasReferenceShape } from "./referenceShape.js";
 
 const SPACES = /[\s\u3000]+/gu;
@@ -159,7 +159,7 @@ const provenAfter = (article: Article, next: Article, nextStartsCleanly: boolean
 
 // The breaks not proved to fall between sentences, each as the index of the line before it.
 export const unprovenBreaks = (articles: readonly Article[]): number[] => {
-  const open = openBrackets(articles);
+  const open = mayBeOpenBrackets(articles);
   const carriesOn = carriesOnNumbering(articles);
   return articles.slice(0, -1).flatMap((article, line) => {
     const next = articles[line + 1];
