@@ -233,34 +233,39 @@ const SAME_LABEL_NOTE = /（[0-9]+つ目の[^）]+）/g;
 // name is kept where it was. A 第N条 names its whole article (its heading and the lines up to the next
 // 第N条), which must stay whole and in order; a 第N条 the old text did not have names something
 // outside it. A line number no label carries, and a reference that cannot be followed, re-ask it.
-type MentionIndex = { byArticle: Map<string, number[][]>; byLine: Map<number, number[]> };
+// An article's lines, from its heading up to (not including) the end.
+type LineRun = { start: number; end: number };
+type MentionIndex = { byArticle: Map<string, LineRun[]>; byLine: Map<number, number[]> };
 const mentionIndexes = new WeakMap<Pairing, MentionIndex>();
 
 const isArticleLine = (mark: LineMark | undefined): boolean =>
   mark?.label.startsWith("第") === true;
 
-// For each line, where the next 第N条 after it starts (or the end of the text).
+// A branch head (第3条の2 要件…) may be words after a mention (第3条の2つの要件), so it ends no article.
+const endsArticle = (mark: LineMark): boolean =>
+  isArticleLine(mark) && articleOfLabel(mark.label)?.includes("の") !== true;
+
+// For each line, where the next 第N条 without a branch after it starts (or the end of the text).
 const nextArticleStarts = (marks: readonly LineMark[]): number[] =>
   marks.reduceRight<{ starts: number[]; next: number }>(
     ({ starts, next }, mark, index) => {
       starts[index] = next;
-      return { starts, next: isArticleLine(mark) ? index : next };
+      return { starts, next: endsArticle(mark) ? index : next };
     },
     { starts: [], next: marks.length },
   ).starts;
 
-const spansByArticle = (marks: readonly LineMark[]): Map<string, number[][]> => {
+const spansByArticle = (marks: readonly LineMark[]): Map<string, LineRun[]> => {
   const ends = nextArticleStarts(marks);
   return marks.reduce((spans, mark, index) => {
     const article = articleOfLabel(mark.label);
     if (article === null) return spans;
-    const end = ends[index] ?? marks.length;
-    const span = Array.from({ length: end - index }, (_, offset) => index + offset);
+    const span = { start: index, end: ends[index] ?? marks.length };
     const known = spans.get(article);
     if (known === undefined) return spans.set(article, [span]);
     known.push(span);
     return spans;
-  }, new Map<string, number[][]>());
+  }, new Map<string, LineRun[]>());
 };
 
 const linesByNumber = (marks: readonly LineMark[]): Map<number, number[]> =>
@@ -304,17 +309,17 @@ const wrappedInto = (pairing: Pairing, last: number, next: number): boolean =>
     GOES_ON.test(pairing.lines.articles[next]?.text ?? ""));
 
 // The heading keeps its number, every line is kept in the same order, and nothing joins the article.
-const spanStays = (pairing: Pairing, span: readonly number[], article: string): boolean => {
-  const [heading = -1] = span;
-  if (!keptInPlace(pairing, heading, (label) => articleOfLabel(label) === article)) return false;
-  const start = pairing.oldToNew.get(heading) ?? -1;
-  const inOrder = span.every(
+const spanStays = (pairing: Pairing, span: LineRun, article: string): boolean => {
+  if (!keptInPlace(pairing, span.start, (label) => articleOfLabel(label) === article)) return false;
+  const start = pairing.oldToNew.get(span.start) ?? -1;
+  const length = span.end - span.start;
+  const inOrder = Array.from({ length }, (_, offset) => span.start + offset).every(
     (index, offset) => isKept(pairing, index) && pairing.oldToNew.get(index) === start + offset,
   );
-  const end = start + span.length;
+  const end = start + length;
   const next = pairing.lines.current[end];
   if (next === undefined) return inOrder;
-  return inOrder && isArticleLine(next) && !wrappedInto(pairing, span[span.length - 1] ?? -1, end);
+  return inOrder && endsArticle(next) && !wrappedInto(pairing, span.end - 1, end);
 };
 
 const articleStays = (pairing: Pairing, candidates: readonly string[]): boolean =>
@@ -363,6 +368,8 @@ const excerptOf = (pairing: Pairing, oldLines: readonly number[]) => {
 const namesMovedLine = (pairing: Pairing, answer: Answer, oldLines: readonly number[]): boolean =>
   [answer.question.replace(SAME_LABEL_NOTE, ""), answer.answer]
     .map((text) => withoutExcerpts(text, excerptOf(pairing, oldLines)))
+    // Words may be written with spaces inside them (２行 目, 次 二 条), so they are read both ways.
+    .flatMap((text) => (unspaced(text) === text ? [text] : [text, unspaced(text)]))
     .some(
       (text) =>
         unreadableReference(text) ||

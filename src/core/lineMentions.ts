@@ -46,6 +46,12 @@ const shorterBranches = (found: RegExpMatchArray): string[][] => {
 
 // Each mention as the labels it may name: 「第2条の3」 is article 2-3, or article 2 and then words
 // (「第2条の3日以内」), so both are given.
+// A run longer than the shortest branches tried (「第1条の百二十三２項」) may hold a branch never tried.
+export const hasUntriedBranch = (text: string): boolean =>
+  [...text.matchAll(RUN_TOGETHER_BRANCH)].some(
+    (found) => Array.from(found[2] ?? "").length > LONGEST_BRANCH_DIGITS + 1,
+  );
+
 export const articleMentions = (text: string): string[][] => [
   ...[...text.matchAll(ARTICLE_MENTION)].map((found) => {
     const base = canonicalArticle(found[1] ?? "", undefined);
@@ -59,7 +65,7 @@ export const articleMentions = (text: string): string[][] => [
 // 「同条件」「全3項目」「本条例」 are words of their own, not references.
 const NOT_A_UNIT = "(?![件例約目令])";
 // 前・次 always name a place (前条例外規定, 前二条例); only 本・同 and the like start words of their own.
-const RELATIVE = new RegExp(
+export const RELATIVE = new RegExp(
   `[前次]${SPACE}(?:(?:各|${NUMERAL})${SPACE})?[条項号]|[同本当該各]${SPACE}[条項号]${NOT_A_UNIT}`,
 );
 // A dangling 第N names a line only with a unit or in a list (「第2項」「第2、3条」), not 「第1営業日」.
@@ -72,6 +78,7 @@ const PART_ALONE = new RegExp(`第${SPACE}${NUMERAL}${SPACE}[項号]`, "g");
 const SENTENCES = /(?<=。)/;
 
 const unreadableSentence = (sentence: string): boolean => {
+  if (hasUntriedBranch(sentence)) return true;
   const marked = sentence.replace(ARTICLE_MENTION, "\u0000");
   if (RANGE_AFTER_MENTION.test(marked)) return true;
   const rest = marked.replace(LINE_MENTION, "");

@@ -2,7 +2,13 @@ import type { Article } from "./articles.js";
 import { articleNumber } from "./articleNumber.js";
 import { articleStructure, type Structure } from "./articleHeads.js";
 import { headKey, linesRunTogether, missedHeads, unprovenBreaks } from "./lineBreaks.js";
-import { articleMentions, withoutArticleMentions } from "./lineMentions.js";
+import {
+  RELATIVE,
+  articleMentions,
+  hasUntriedBranch,
+  lineMentions,
+  withoutArticleMentions,
+} from "./lineMentions.js";
 import { PAIRED_CLOSERS, PAIRED_OPENERS } from "./brackets.js";
 import { cutLines } from "./cutPairs.js";
 import { CHECK_MARKS, PREVIOUS_LINE_WORDS, hasReferenceShape } from "./referenceShape.js";
@@ -47,10 +53,11 @@ const RECOGNIZED = new RegExp(
     .join("|"),
   "g",
 );
-// What still names a place once the readable words are taken out (各号, 当該条, 5条, 第2、3条).
+// What still names a place once the readable words are taken out (各号, 当該条, 次二条, 5条, 第2、3条),
+// read as an answer's words are.
 const LEFTOVER = new RegExp(
   [
-    `[前次同本当該各]${SPACE}[条項号]${NOT_A_UNIT}`,
+    RELATIVE.source,
     `${NUMBER_START}${NUMBER}${SPACE}[条項号]${NOT_A_UNIT}`,
     `第${SPACE}${NUMBER}${SPACE}(?:[、，,・～〜]|及び|又は|若しくは|から|乃至|ないし)`,
   ].join("|"),
@@ -128,11 +135,54 @@ const spanOfHead = (reading: Reading, index: number): Span => {
   return span === undefined ? { from: 0, to: 0 } : { ...span };
 };
 
-const sectionSpan = (reading: Reading, line: number): Span => {
-  const section = reading.sectionOf[line];
-  const lines = reading.sectionOf.flatMap((each, index) => (each === section ? [index] : []));
-  return { from: lines[0] ?? line, to: lines[lines.length - 1] ?? line };
+// Sections and plain heads, for every line at once: many lines may ask for the same section.
+type Places = { sections: Span[]; widest: Span[] };
+
+const sectionStarts = (reading: Reading): number[] =>
+  reading.sectionOf.reduce<number[]>((starts, section, line) => {
+    const previous = starts[line - 1];
+    starts.push(
+      previous !== undefined && reading.sectionOf[line - 1] === section ? previous : line,
+    );
+    return starts;
+  }, []);
+
+// Whichever doubtful heads are real, a line's article starts no earlier than the plain head before
+// it and ends before the plain head after it, so that span holds every article it may sit in.
+const widestPlaces = (reading: Reading, sections: Span[]): Span[] => {
+  const starts = sections.reduce<number[]>((found, section, line) => {
+    const previous = found[line - 1];
+    if (reading.plainHeads.has(line)) found.push(line);
+    else found.push(previous !== undefined && section.from < line ? previous : section.from);
+    return found;
+  }, []);
+  return sections.reduceRight<Span[]>((spans, section, line) => {
+    const next = spans[line + 1];
+    const to =
+      line >= section.to
+        ? section.to
+        : reading.plainHeads.has(line + 1)
+          ? line
+          : (next?.to ?? line);
+    spans[line] = { from: starts[line] ?? section.from, to };
+    return spans;
+  }, []);
 };
+
+const knownPlaces = new WeakMap<Reading, Places>();
+const placesOf = (reading: Reading): Places => {
+  const known = knownPlaces.get(reading);
+  if (known !== undefined) return known;
+  const ends = sectionEnds(reading);
+  const sections = sectionStarts(reading).map((from, line) => ({ from, to: ends[line] ?? line }));
+  const built = { sections, widest: widestPlaces(reading, sections) };
+  knownPlaces.set(reading, built);
+  return built;
+};
+
+const sectionSpan = (reading: Reading, line: number): Span => ({
+  ...(placesOf(reading).sections[line] ?? { from: line, to: line }),
+});
 
 const whole = (reading: Reading): Span[] => [{ from: 0, to: reading.count - 1 }];
 
@@ -144,17 +194,9 @@ const placeOf = (reading: Reading, line: number): Span => {
     : spanOfHead(reading, head);
 };
 
-// Whichever doubtful heads are real, a line's article starts no earlier than the plain head before
-// it and ends before the plain head after it, so that span holds every article it may sit in.
-const widestPlace = (reading: Reading, line: number): Span => {
-  const section = sectionSpan(reading, line);
-  const plain = reading.heads.filter(
-    (head) => head.plain && head.section === reading.sectionOf[line],
-  );
-  const start = plain.filter((head) => head.line <= line).at(-1)?.line ?? section.from;
-  const next = plain.find((head) => head.line > line)?.line;
-  return { from: start, to: next === undefined ? section.to : next - 1 };
-};
+const widestPlace = (reading: Reading, line: number): Span => ({
+  ...(placesOf(reading).widest[line] ?? sectionSpan(reading, line)),
+});
 
 type PlaceOf = (reading: Reading, line: number) => Span;
 
@@ -289,22 +331,61 @@ const isLeftover = (text: string): boolean => {
   return LEFTOVER.test(read);
 };
 
+// A head's own number may hold the digits these read (第1条の２行目, 第1条の12342項), so the head is
+// read with the words.
+const namesUnreadPlace = (written: string): boolean =>
+  hasUntriedBranch(written) || lineMentions(written).length > 0;
+
 // A doubtful head's number may be a mention whose branch the reader split off (第1条の2 3日以内 →
-// 第1条の23日), so it names every article with that number.
+// 第1条の23日), so it names every article with that number. Spans another of them holds are left out,
+// as a run of branches (第1条の2, 第1条の3, …) would otherwise name each other over and over.
+const widestSpans = (spans: Span[]): Span[] =>
+  [...spans]
+    .sort((one, other) => one.from - other.from || other.to - one.to)
+    .reduce<{ kept: Span[]; reach: number }>(
+      (walk, span) => {
+        if (span.to <= walk.reach) return walk;
+        walk.kept.push(span);
+        return { kept: walk.kept, reach: span.to };
+      },
+      { kept: [], reach: -1 },
+    ).kept;
+
+// Past this many apart (a branch in each of many 附則), one span holding them all is named instead, so
+// what each such head names stays small.
+const MOST_SPANS_APART = 8;
+const fewSpans = (spans: Span[]): Span[] => {
+  const widest = widestSpans(spans);
+  if (widest.length <= MOST_SPANS_APART) return widest;
+  return [{ from: widest[0]?.from ?? 0, to: widest[widest.length - 1]?.to ?? 0 }];
+};
+
+// Worked out for every number at once, as each head would otherwise look through all the others.
+const spansByNumber = new WeakMap<Reading, Map<number, Span[]>>();
+const groupedSpans = (reading: Reading): Map<number, Span[]> => {
+  const grouped = reading.heads.reduce((groups, head, index) => {
+    const group = groups.get(head.number) ?? [];
+    group.push(spanOfHead(reading, index));
+    return groups.set(head.number, group);
+  }, new Map<number, Span[]>());
+  return new Map([...grouped].map(([number, spans]) => [number, fewSpans(spans)]));
+};
+const spansOfNumber = (reading: Reading, number: number): Span[] => {
+  const grouped = spansByNumber.get(reading) ?? groupedSpans(reading);
+  spansByNumber.set(reading, grouped);
+  return (grouped.get(number) ?? []).map((span) => ({ ...span }));
+};
+
 const asMention = (reading: Reading, line: number): Span[][] => {
-  const head = reading.heads.find((each) => each.line === line);
-  if (head === undefined || head.plain) return [];
-  return [
-    reading.heads.flatMap((each, index) =>
-      each.number === head.number ? [spanOfHead(reading, index)] : [],
-    ),
-  ];
+  const head = reading.heads[reading.headOf[line] ?? -1];
+  if (head === undefined || head.line !== line || head.plain) return [];
+  return [spansOfNumber(reading, head.number)];
 };
 
 const slotsOfText = (reading: Reading, line: number, text: string, written: string): Span[][] => [
   ...relativeSlots(reading, line, text),
   ...mentionSlots(reading, text),
-  ...slot(isLeftover(text), () => whole(reading)),
+  ...slot(isLeftover(text) || namesUnreadPlace(written), () => whole(reading)),
   ...slot(isRange(withoutArticleMentions(written)), () => whole(reading)),
 ];
 
@@ -363,15 +444,65 @@ const mayRefer = (articles: readonly Article[], run: readonly number[]): boolean
       .join(""),
   );
 
-// A 第N条 written on more than one line (第2条, 第二条) may be a mention on all but one of them, and
-// the reading cannot tell which, so each names every line.
-const repeatedLabels = (articles: readonly Article[]): number[] => {
-  const keys = articles.map(({ label }) => headKey(label)?.join("の") ?? null);
-  const counts = keys.reduce(
-    (seen, key) => (key === null ? seen : seen.set(key, (seen.get(key) ?? 0) + 1)),
-    new Map<string, number>(),
+// A head cut across lines a break may fall inside (第\n2条) is read from the line it starts on through
+// the rest of its run, both with its branch and without (第\n2条の２項 may be 第2条 第2項).
+const HEAD_AT = new RegExp(`第(${NUMBER})条(?:の(${NUMBER}))?`, "uy");
+const writtenText = ({ label, text }: Article): string =>
+  /^第/u.test(label) ? `${label}${text}` : text;
+
+const keysAt = (joined: string, offset: number): string[] => {
+  HEAD_AT.lastIndex = offset;
+  const found = HEAD_AT.exec(joined);
+  if (found === null) return [];
+  const number = articleNumber(found[1] ?? "");
+  return found[2] === undefined
+    ? [`${number}の0`]
+    : [`${number}の${articleNumber(found[2])}`, `${number}の0`];
+};
+
+// The run is joined once, and each line read from where it starts in the joined text.
+const cutHeadKeys = (articles: readonly Article[], run: readonly number[]): string[][] => {
+  const pieces = run.map((line) =>
+    (articles[line] === undefined ? "" : writtenText(articles[line])).replace(/[\s\u3000]+/gu, ""),
   );
-  return keys.flatMap((key, line) => (key !== null && (counts.get(key) ?? 0) > 1 ? [line] : []));
+  const joined = pieces.join("");
+  const offsets = pieces.reduce<number[]>((starts, piece, at) => {
+    starts.push((starts[at - 1] ?? 0) + (pieces[at - 1]?.length ?? 0));
+    return starts;
+  }, []);
+  return pieces.map((piece, at) =>
+    piece.startsWith("第") ? keysAt(joined, offsets[at] ?? 0) : [],
+  );
+};
+
+const headKeysOf = (articles: readonly Article[], breaks: readonly number[]): string[][] => {
+  const keys = articles.map(({ label }) => {
+    const key = headKey(label)?.join("の");
+    return key === undefined ? [] : [key];
+  });
+  linesRunTogether(articles.length, breaks)
+    .filter((run) => run.length > 1)
+    .forEach((run) => {
+      const cut = cutHeadKeys(articles, run);
+      run.forEach((line, at) => keys[line]?.push(...(cut[at] ?? [])));
+    });
+  return keys;
+};
+
+// A 第N条 written on more than one line (第2条, 第二条, 第\n2条) may be a mention on all but one of
+// them, and the reading cannot tell which, so each names every line.
+const repeatedLabels = (articles: readonly Article[], breaks: readonly number[]): number[] => {
+  const keys = headKeysOf(articles, breaks);
+  const linesOf = keys.reduce((seen, each, line) => {
+    each.forEach((key) => {
+      const lines = seen.get(key) ?? new Set<number>();
+      seen.set(key, lines.add(line));
+    });
+    return seen;
+  }, new Map<string, Set<number>>());
+  return keys.flatMap((each, line) =>
+    each.some((key) => (linesOf.get(key)?.size ?? 0) > 1) ? [line] : [],
+  );
 };
 
 // Each line's references: one slot per kind the words use (直前の行, 前項, 同条, 前各項, 前条, 前N条,
@@ -403,7 +534,7 @@ export const lineReferences = (articles: readonly Article[]): Span[][][] => {
   const missed = missedHeads(articles);
   // A number written twice (附則 starts the numbering again) may be a mention that moved the articles
   // after it, so it makes the structure uncertain even when every break is proved.
-  const repeated = repeatedLabels(articles);
+  const repeated = repeatedLabels(articles, breaks);
   const cut = cutLines(articles);
   if (breaks.length === 0 && missed.length === 0 && repeated.length === 0 && cut.size === 0)
     return slots;
