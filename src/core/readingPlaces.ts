@@ -168,8 +168,9 @@ export const spansOfNumber = (reading: Reading, number: number): Span[] => {
 };
 
 // In a section with a doubtful head, a line's article starts at the plain head before it or at a
-// doubtful head after that one. So the articles before it start no earlier than the plain heads
-// before that plain head, and those after it end no later than the article of the plain head after it.
+// doubtful head after that one, up to the line. So the articles before it start no earlier than the
+// plain heads before that plain head, and the one after it ends no later than the article of the plain
+// head after it.
 type PlainOrder = { lines: number[]; rank: Map<number, number> };
 const knownOrders = new WeakMap<Reading, PlainOrder>();
 const plainOrder = (reading: Reading): PlainOrder => {
@@ -189,7 +190,9 @@ export const articlesBefore = (reading: Reading, line: number, count: number | "
   const at = rank.get(start);
   const back = count === "all" || at === undefined ? undefined : lines[at - count];
   const from = back !== undefined && back >= sectionFrom ? back : sectionFrom;
-  return from < line ? [{ from, to: line - 1 }] : [];
+  // The line's article starts at a head no later than the last one at or before it.
+  const to = (reading.heads[reading.headOf[line] ?? -1]?.line ?? line) - 1;
+  return from <= to ? [{ from, to }] : [];
 };
 
 export const articleAfter = (reading: Reading, line: number): Span[] => {
@@ -197,7 +200,10 @@ export const articleAfter = (reading: Reading, line: number): Span[] => {
   const sectionTo = sections[line]?.to ?? line;
   const next = (widest[line]?.to ?? line) + 1;
   const to = next <= sectionTo ? (widest[next]?.to ?? sectionTo) : sectionTo;
-  return to > line ? [{ from: line + 1, to }] : [];
+  // The next article starts at a head, the first after the line at the earliest.
+  const following = reading.heads[(reading.headOf[line] ?? -1) + 1];
+  const from = following === undefined || following.line > sectionTo ? to + 1 : following.line;
+  return from <= to ? [{ from, to }] : [];
 };
 
 // The numbers of every head a line's article may start at; past a few, none is told apart.

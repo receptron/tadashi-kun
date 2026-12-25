@@ -154,14 +154,29 @@ const distinct = (spans: Span[]): Span[] =>
 const beside = (reading: Reading, line: number, offset: number): Span[] =>
   distinct([...neighbours(reading, line, [offset]), ...besideByNumber(reading, line, offset)]);
 
+// A count written in digits or in kanji alone is read; one mixing them (２十) is not read reliably,
+// so it reaches every earlier article, as 前各条 does.
+const ARABIC_COUNT = /^[0-9０-９]+$/u;
+const KANJI_COUNT = /^[〇一二三四五六七八九十百千]+$/u;
+const countOf = (written: string): number | "all" => {
+  if (written !== "各" && (ARABIC_COUNT.test(written) || KANJI_COUNT.test(written))) {
+    const count = articleNumber(written);
+    return count >= 1 ? count : "all";
+  }
+  return "all";
+};
+
 // Every 前N条 and 前各条 of the line counts; the farthest one reaches all the nearer ones.
+const previousCount = (written: string[]): number | "all" =>
+  written.reduce<number | "all">((farthest, each) => {
+    const count = countOf(each);
+    return farthest === "all" || count === "all" ? "all" : Math.max(farthest, count);
+  }, 0);
+
 const previousHeads = (reading: Reading, line: number, written: string[]): Span[] => {
   const own = reading.headOf[line] ?? 0;
-  const count = written.reduce(
-    (farthest, each) =>
-      Math.min(own, Math.max(farthest, each === "各" ? own : articleNumber(each))),
-    0,
-  );
+  const wanted = previousCount(written);
+  const count = wanted === "all" ? own : Math.min(own, wanted);
   return neighbours(
     reading,
     line,
@@ -181,11 +196,6 @@ const sameSpans = (reading: Reading, line: number, text: string, place: PlaceOf)
 };
 
 const slot = (said: boolean, spans: () => Span[]): Span[][] => (said ? [spans()] : []);
-
-const previousCount = (written: string[]): number | "all" =>
-  written.includes("各")
-    ? "all"
-    : written.reduce((farthest, each) => Math.max(farthest, articleNumber(each)), 0);
 
 // Where a section holds a doubtful head, which article a line sits in is not known: words inside
 // the article read the widest article it may sit in, and words naming other articles read every

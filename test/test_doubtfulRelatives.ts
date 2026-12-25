@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { articleStructure } from "../src/core/articleHeads.js";
+import { carryOver } from "../src/core/carryOver.js";
 import { splitArticles } from "../src/core/articles.js";
 import { lineDependencies, type Span } from "../src/core/lineDependencies.js";
 import { besideByStartNumber, readingOf } from "../src/core/readingPlaces.js";
 import { createRandom, seedFromEnv } from "./helpers.js";
+import { savedFor } from "./savedWork.js";
 
 const SEED = seedFromEnv();
 
@@ -38,8 +40,10 @@ describe("前条・次条 in a section holding a branch article", () => {
   });
 
   it("reads 前各条 and 前二条 back from the plain head before the line", () => {
-    const text = "第1条 甲。/第2条 乙。/第2条の2 丙。/第3条 戊。/第4条 前各条による。";
-    assert.ok(reachesEach(dependenciesOf(text)[4], [0, 1, 2, 3]));
+    const text = "第1条 甲。/第2条 乙。/第2条の2 丙。/第3条 戊。/第4条 前各条による。/第5条 己。";
+    const all = dependenciesOf(text)[4];
+    assert.ok(reachesEach(all, [0, 1, 2, 3]));
+    assert.ok(!reaches(all, 4) && !reaches(all, 5));
     const two = dependenciesOf(text.replace("前各条", "前二条"))[4];
     assert.ok(reachesEach(two, [1, 2, 3]));
     assert.ok(!reaches(two, 0) && !reaches(two, 4));
@@ -58,9 +62,31 @@ describe("前条・次条 in a section holding a branch article", () => {
   });
 });
 
-// Numbers out of written order make the break before them unproven today, so the document as a whole
-// names every line; the reading by number is checked on the reading itself.
 describe("前条・次条 by number in a section holding a doubtful head", () => {
+  // 第2条の2 with no 第2条 before it: the line after may sit in article 1 or in article 2-2.
+  it("reads 次条 as the article one number past any head the line's article may start at", () => {
+    const dependencies = dependenciesOf(
+      "第1条 甲。/第2条の2 乙。/２ 次条による。/第4条 丁。/第5条 戊。",
+    );
+    assert.ok(reachesEach(dependencies[2], [1, 2, 3]));
+    assert.ok(!reaches(dependencies[2], 4));
+  });
+
+  it("reads 前条 as the article one number before any head the line's article may start at", () => {
+    const dependencies = dependenciesOf(
+      "第1条 甲。/第2条の2 乙。/２ 前条による。/第4条 丁。/第5条 戊。",
+    );
+    assert.ok(reachesEach(dependencies[2], [0, 1, 2]));
+    assert.ok(!reaches(dependencies[2], 3) && !reaches(dependencies[2], 4));
+  });
+
+  it("names no article of the same number in another section", () => {
+    const reading = readingOf(
+      linesOf("第2条 甲。/附則/第1条 乙。/第1条の2 丙。/２ 次条による。/第3条 丁。"),
+    );
+    assert.ok(!reaches(besideByStartNumber(reading, 4, 1), 0));
+  });
+
   it("names the article whose number is one more than any head the article may start at", () => {
     const reading = readingOf(
       linesOf("第2条 甲。/第1条 乙。/第1条の2 丙。/２ 次条による。/第3条 丁。"),
@@ -77,7 +103,7 @@ describe("前条・次条 by number in a section holding a doubtful head", () =>
         "２ 次条による。",
         "第50条 丁。",
       ].join("/");
-    const few = 7;
+    const few = 8;
     const fewReading = readingOf(linesOf(many(few)));
     assert.ok(!reaches(besideByStartNumber(fewReading, few + 1, 1), few + 2));
     const lots = 9;
@@ -147,6 +173,11 @@ const generatedDocument = (random: () => number): string[] => {
         return { lines: [...lines, `${branch} ${body()}`], next };
       }
       if (kind < 0.4) return { lines: [...lines, "附則"], next };
+      // A branch of a number not written yet (第2条の2 with no 第2条) starts its own number.
+      if (kind < 0.5 && !used.has(`第${next}条の2`)) {
+        used.add(`第${next}条の2`);
+        return { lines: [...lines, `第${next}条の2 ${body()}`], next: next + 1 };
+      }
       const number = random() < 0.2 ? next + 1 : next;
       used.add(`第${number}条`);
       return { lines: [...lines, `第${number}条 ${body()}`], next: number + 1 };
@@ -224,6 +255,25 @@ describe("前条・次条 in sections with doubtful heads, against every way the
 const MANY_LINES = 64000;
 const BUDGET_MS = 8000;
 
+describe("a count mixing digits and kanji (前２十条)", () => {
+  it("reaches every earlier article, with or without a doubtful head", () => {
+    const plain = dependenciesOf("第1条 甲。/第2条 乙。/第3条 前２十条による。");
+    assert.ok(reachesEach(plain[2], [0, 1]));
+    const doubtful = dependenciesOf("第1条 甲。/第1条の2 乙。/第2条 前２十条による。");
+    assert.ok(reachesEach(doubtful[2], [0, 1]));
+  });
+
+  it("reaches every earlier article when a mixed count reads as a smaller number (前十2条)", () => {
+    const articles = Array.from({ length: 11 }, (_, index) => `第${index + 1}条 甲。`);
+    const dependencies = dependenciesOf([...articles, "第12条 前十2条による。"].join("/"));
+    assert.ok(reachesEach(dependencies[11], [0, 1, 10]));
+  });
+
+  it("reaches every earlier article when the count reads as zero (前〇条)", () => {
+    assert.ok(reachesEach(dependenciesOf("第1条 甲。/第2条 乙。/第3条 前〇条による。")[2], [0, 1]));
+  });
+});
+
 describe("reading many 前条 lines after a branch head", () => {
   it("in time", () => {
     const words = ["前条", "次条", "前各条", "前九九九条"];
@@ -239,5 +289,48 @@ describe("reading many 前条 lines after a branch head", () => {
     const started = performance.now();
     lineDependencies(splitArticles(text));
     assert.ok(performance.now() - started < BUDGET_MS);
+  });
+});
+
+const timed = (work: () => void): number => {
+  const started = performance.now();
+  work();
+  return performance.now() - started;
+};
+
+describe("reading many plain articles after a branch head, each naming those before it", () => {
+  it("in time", () => {
+    const text = [
+      "第1条 甲。",
+      "第1条の2 乙。",
+      ...Array.from({ length: MANY_LINES }, (_, index) =>
+        index % 2 === 0 ? `第${index / 2 + 2}条 前各条による。` : "２ 前九九九条による。",
+      ),
+    ].join("\n");
+    assert.ok(timed(() => lineDependencies(splitArticles(text))) < BUDGET_MS);
+  });
+});
+
+// Lines that each say 前各条 under one head share what they name, so carrying saved work over does not
+// check a different span for each of them.
+const CARRIED_LINES = 16000;
+const KANJI_DIGITS = "甲乙丙丁戊己庚辛壬癸";
+const uniqueName = (index: number): string =>
+  Array.from(String(index), (digit) => KANJI_DIGITS[Number(digit)] ?? "").join("");
+
+describe("carrying saved work over many lines saying 前各条 after a branch head", () => {
+  it("in time", () => {
+    const before = [
+      "第1条 申請する。",
+      "第1条の2 届け出る。",
+      ...Array.from(
+        { length: CARRIED_LINES },
+        (_, index) => `申請${uniqueName(index)}は前各条による。`,
+      ),
+      "第2条 保存する。",
+    ].join("\n");
+    const work = savedFor(before);
+    const after = splitArticles(before.replace("保存する", "保管する"));
+    assert.ok(timed(() => assert.ok(carryOver(work, after).ok)) < BUDGET_MS);
   });
 });
