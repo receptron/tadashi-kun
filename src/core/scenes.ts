@@ -6,6 +6,8 @@ export type SceneResult =
   { kind: "holds" } | { kind: "fails"; ruleIds: string[] } | { kind: "tooLarge" };
 
 // Predicates are numbered once per run, so a key's length does not grow with a predicate's name.
+// One numbering must cover every literal put in a scene while its keys are in use: names it does
+// not know share one number, so their scenes would share a key.
 export type Numbering = Map<string, number>;
 
 export const numberingOf = (rules: Rule[], literals: Literal[]): Numbering => {
