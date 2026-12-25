@@ -63,6 +63,21 @@ describe(`openFinder and closeOpen (seed ${seed})`, () => {
   });
 });
 
+const LONG_RUN = 2000;
+const CHECKS_PER_LINE = 4;
+
+describe("openFinder over a long closed run", () => {
+  it("jumps over lines it has already passed instead of checking them again", () => {
+    const checked = { count: 0 };
+    const find = openFinder((line) => {
+      checked.count += 1;
+      return line < LONG_RUN - 1;
+    }, LONG_RUN);
+    Array.from({ length: LONG_RUN }).forEach((_, from) => assert.equal(find(from), LONG_RUN - 1));
+    assert.ok(checked.count <= CHECKS_PER_LINE * LONG_RUN, `${checked.count} checks`);
+  });
+});
+
 describe(`spanWaits (seed ${seed})`, () => {
   it("hands back every owner whose span holds a taken line, and no other", () => {
     const random = createRandom(seed);

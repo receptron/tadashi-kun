@@ -285,3 +285,25 @@ describe("spreading along a long chain", () => {
     assert.ok(elapsed < BUDGET_MS, `${Math.round(elapsed)}ms`);
   });
 });
+
+const LONG_SENTENCE = 40000;
+
+describe("spreading through one long sentence", () => {
+  it("sends a sentence back once, not once for each of its lines", () => {
+    const lines = Array.from({ length: LONG_SENTENCE }, (_, line) => line);
+    const marks = lines.map((line) => mark(`L${line}`));
+    const spreadable: Spreadable = {
+      lines: { old: marks, current: marks },
+      oldToNew: new Map(lines.map((line) => [line, line])),
+      newToOld: new Map(lines.map((line) => [line, line])),
+      redo: new Set([0]),
+      dependencies: lines.map(() => []),
+      sentences: { old: [lines], current: [lines] },
+    };
+    const started = performance.now();
+    spreadOverLines(spreadable);
+    const elapsed = performance.now() - started;
+    assert.equal(spreadable.redo.size, LONG_SENTENCE);
+    assert.ok(elapsed < BUDGET_MS, `${Math.round(elapsed)}ms`);
+  });
+});

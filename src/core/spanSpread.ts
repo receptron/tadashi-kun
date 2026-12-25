@@ -17,8 +17,9 @@ export const shiftsOf = (moved: readonly (number | undefined)[]): Shifts => {
 export const movedTogether = (shifts: Shifts, from: number, to: number, shift: number): boolean =>
   from > to || (shifts.moved[from] === shift && (shifts.runEnd[from] ?? -1) >= to);
 
-// The first line at or after `from` that is still open (below `size`, or `size` when none is).
-// A closed line stays closed, so a run of closed lines is jumped over once and remembered.
+// The first open line at or after `from`: `size` when none below it is open, and `from` itself when
+// it is past `size`, so callers keep their spans below `size`. A closed line stays closed, so a run
+// of closed lines is jumped over once and remembered.
 export const openFinder = (
   isClosed: (line: number) => boolean,
   size: number,
@@ -50,7 +51,8 @@ export const closeOpen = (
 };
 
 // Spans waiting for any of their lines. Taking a line hands back the owner of every span that holds
-// it, once: a span is kept at a few nodes of a tree over the lines, and a node is emptied when taken.
+// it. A span is kept at a few nodes of a tree over the lines and a node is emptied when taken, so an
+// owner can come back once from each of its span's nodes; callers ignore owners already added.
 export type SpanWaits = {
   wait: (span: Span, owner: number) => void;
   take: (line: number) => number[];
