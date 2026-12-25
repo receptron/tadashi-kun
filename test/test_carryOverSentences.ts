@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { splitArticles } from "../src/core/articles.js";
 import { carryOver, type SavedWork } from "../src/core/carryOver.js";
+import { continuesFlags } from "../src/core/lineScan.js";
 import { unformalizedArticles } from "../src/core/coverage.js";
 import type { Rule } from "../src/core/schema.js";
 import { savedFor } from "./savedWork.js";
@@ -259,10 +260,13 @@ describe("carryOver: a number at the start of a sentence", () => {
     assert.deepEqual(redoOf(before, after), ["第6条"]);
   });
 
-  it("closes a bracket after a spaced number followed by a particle", () => {
+  // The sentence ends at 1）を, but a proof that a line break falls outside brackets cannot rule out a
+  // list mark there, so every line names the whole text and the definition is read again.
+  it("closes a bracket after a spaced number followed by a particle, for sentences only", () => {
     const before =
       "第1条 旅費（別表 1）を支給する。\n第2条 「社員」とは正社員をいう。\n第3条 署名する。";
-    assert.deepEqual(redoOf(before, before.replace("署名する", "押印する")), ["第3条"]);
+    assert.deepEqual(continuesFlags(splitArticles(before)), [false, false, false]);
+    assert.equal(redoOf(before, before.replace("署名する", "押印する")), null);
   });
 });
 

@@ -183,12 +183,28 @@ describe("a list number inside brackets", () => {
 });
 
 describe("a named number inside brackets", () => {
-  it("is taken as a list mark when a later bracket would close what it opened", () => {
+  it("is taken as a list mark when proving a break, whatever else closes the bracket", () => {
     const text =
       "第1条 甲。/第2条 乙。/第3条 丙。/第4条 第1条の者（別表 1）を除く。/２ 第2条の者。）は同条に従う。";
     assert.deepEqual(unprovenBreaks(articlesOf(text)), [3]);
     assert.ok(reaches(text, 4, 0));
-    assert.deepEqual(unprovenBreaks(articlesOf("第1条 旅費（別表 1）を支給する。/第2条 乙。")), []);
+    assert.deepEqual(
+      unprovenBreaks(articlesOf("第1条 旅費（別表 1）を支給する。/第2条 乙。")),
+      [0],
+    );
+  });
+
+  it("does not let a later list mark close the outer bracket", () => {
+    const listed =
+      "第1条 甲。/第2条 乙。/第3条 丙。/第4条 第1条の者（次の各号 1）やむを得ない事由のある者。/２ ";
+    [
+      "第2条の者（別表 1）を除く。）は同条に従う。",
+      "第2条の者で申請区分が別表 1）を除き、同条に従う。",
+    ].forEach((end) => {
+      assert.deepEqual(unprovenBreaks(articlesOf(listed + end)), [3], end);
+      assert.ok(reaches(listed + end, 4, 0), end);
+    });
+    assert.deepEqual(unprovenBreaks(articlesOf("第1条 対象（次の各号 1）学生。/２ 社員。")), [0]);
   });
 });
 
