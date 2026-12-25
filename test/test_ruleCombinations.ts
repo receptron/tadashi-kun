@@ -119,6 +119,21 @@ describe("combinedClashes leaves out", () => {
     assert.deepEqual(pairsOf(formalization), []);
   });
 
+  it("only a set of rules equal to one already reported, not one that contains it", () => {
+    const rules = [
+      rule("a", [lit("Abroad")], "all", [lit("Paid")]),
+      rule("b", [lit("Day")], "all", [lit("Paid", true)]),
+      rule("c", [lit("Private")], "all", [lit("Day")]),
+    ];
+    assert.deepEqual(
+      clashesOf(formalizationOf(PREDICATES, rules, [])).clashes.map((clash) => clash.ruleIds),
+      [
+        ["a", "b"],
+        ["a", "b", "c"],
+      ],
+    );
+  });
+
   it("a second report of the same clashing rules", () => {
     const formalization = formalizationOf(PREDICATES, [notPrivatePaid, dayUnpaid], each);
     assert.equal(pairsOf(formalization).length, 1);
