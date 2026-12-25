@@ -17,6 +17,7 @@ import {
   besideByStartNumber,
   placeOf,
   readingOf,
+  sectionSpan,
   spanOfHead,
   spansOfNumber,
   startsInSection,
@@ -154,28 +155,37 @@ const distinct = (spans: Span[]): Span[] =>
 const beside = (reading: Reading, line: number, offset: number): Span[] =>
   distinct([...neighbours(reading, line, [offset]), ...besideByNumber(reading, line, offset)]);
 
-// A count written in digits or in kanji alone is read; one mixing them (２十) is not read reliably,
-// so it reaches every earlier article, as 前各条 does.
+// A count written in digits or in kanji alone is read; one mixing them (２十), or zero, is not read
+// reliably, so it reaches every earlier article, as 前各条 does, named as one span.
 const ARABIC_COUNT = /^[0-9０-９]+$/u;
 const KANJI_COUNT = /^[〇一二三四五六七八九十百千]+$/u;
-const countOf = (written: string): number | "all" => {
-  if (written !== "各" && (ARABIC_COUNT.test(written) || KANJI_COUNT.test(written))) {
-    const count = articleNumber(written);
-    return count >= 1 ? count : "all";
-  }
-  return "all";
+type Count = number | "all" | "unread";
+const countOf = (written: string): Count => {
+  if (written === "各") return "all";
+  if (!ARABIC_COUNT.test(written) && !KANJI_COUNT.test(written)) return "unread";
+  const count = articleNumber(written);
+  return count >= 1 ? count : "unread";
 };
 
+const RANK: Record<"all" | "unread", number> = { all: 1, unread: 2 };
+const rankOf = (count: Count): number => (typeof count === "number" ? 0 : RANK[count]);
+
 // Every 前N条 and 前各条 of the line counts; the farthest one reaches all the nearer ones.
-const previousCount = (written: string[]): number | "all" =>
-  written.reduce<number | "all">((farthest, each) => {
+const previousCount = (written: string[]): Count =>
+  written.reduce<Count>((farthest, each) => {
     const count = countOf(each);
-    return farthest === "all" || count === "all" ? "all" : Math.max(farthest, count);
+    if (typeof farthest === "number" && typeof count === "number") return Math.max(farthest, count);
+    return rankOf(count) > rankOf(farthest) ? count : farthest;
   }, 0);
 
 const previousHeads = (reading: Reading, line: number, written: string[]): Span[] => {
   const own = reading.headOf[line] ?? 0;
   const wanted = previousCount(written);
+  if (wanted === "unread") {
+    const from = sectionSpan(reading, line).from;
+    const to = (reading.heads[own]?.line ?? line) - 1;
+    return from <= to ? [{ from, to }] : [];
+  }
   const count = wanted === "all" ? own : Math.min(own, wanted);
   return neighbours(
     reading,
@@ -232,7 +242,10 @@ const relativeSlots = (reading: Reading, line: number, text: string): Span[][] =
       articles.length > 0,
       other(
         () => previousHeads(reading, line, articles),
-        () => articlesBefore(reading, line, previousCount(articles)),
+        () => {
+          const count = previousCount(articles);
+          return articlesBefore(reading, line, count === "unread" ? "all" : count);
+        },
       ),
     ),
     ...slot(NEXT_PART.test(text), () => after(reading, line, place)),

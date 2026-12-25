@@ -255,6 +255,58 @@ describe("前条・次条 in sections with doubtful heads, against every way the
 const MANY_LINES = 64000;
 const BUDGET_MS = 8000;
 
+describe("the edges of the line's section", () => {
+  it("names the whole of its own section past a few numbers, and nothing beyond it", () => {
+    const lines = [
+      "第100条 前。",
+      "附則",
+      "第1条 甲。",
+      ...Array.from({ length: 9 }, (_, index) => `第${index + 1}条の2 乙。`),
+      "２ 次条による。",
+      "第50条 丁。",
+      "附則",
+      "第200条 終。",
+    ];
+    const reading = readingOf(splitArticles(lines.join("\n")));
+    assert.deepEqual(besideByStartNumber(reading, 12, 1), [{ from: 1, to: 13 }]);
+  });
+
+  it("does not read 次条 past the end of the line's section", () => {
+    const dependencies = dependenciesOf("第1条 次条による。/第1条の2 乙。/附則/第5条 丙。");
+    assert.deepEqual(dependencies[0], [{ from: 1, to: 1 }]);
+  });
+});
+
+describe("前N条 counted back over several articles", () => {
+  const PLAIN = "第1条 甲。/第2条 乙。/第3条 丙。/第4条 丁。/第5条 WORDS/第6条 戊。";
+  const BRANCH = "第1条 甲。/第1条の2 乙。/第2条 丙。/第3条 丁。/第4条 戊。/第5条 WORDS/第6条 己。";
+
+  it("reads 前２条 as the two articles before, without a doubtful head", () => {
+    assert.deepEqual(dependenciesOf(PLAIN.replace("WORDS", "前２条による。"))[4], [
+      { from: 3, to: 3 },
+      { from: 2, to: 2 },
+    ]);
+  });
+
+  it("reads 前２条 and the farthest of several counts back from the plain heads", () => {
+    assert.deepEqual(dependenciesOf(BRANCH.replace("WORDS", "前２条による。"))[5], [
+      { from: 3, to: 4 },
+    ]);
+    assert.deepEqual(dependenciesOf(BRANCH.replace("WORDS", "前三条及び前二条による。"))[5], [
+      { from: 2, to: 4 },
+    ]);
+    assert.deepEqual(dependenciesOf(BRANCH.replace("WORDS", "前各条及び前二条による。"))[5], [
+      { from: 0, to: 4 },
+    ]);
+  });
+
+  it("reads a mixed count as every earlier article, after several plain heads", () => {
+    assert.deepEqual(dependenciesOf(BRANCH.replace("WORDS", "前２十条による。"))[5], [
+      { from: 0, to: 4 },
+    ]);
+  });
+});
+
 describe("a count mixing digits and kanji (前２十条)", () => {
   it("reaches every earlier article, with or without a doubtful head", () => {
     const plain = dependenciesOf("第1条 甲。/第2条 乙。/第3条 前２十条による。");
@@ -269,8 +321,15 @@ describe("a count mixing digits and kanji (前２十条)", () => {
     assert.ok(reachesEach(dependencies[11], [0, 1, 10]));
   });
 
-  it("reaches every earlier article when the count reads as zero (前〇条)", () => {
-    assert.ok(reachesEach(dependenciesOf("第1条 甲。/第2条 乙。/第3条 前〇条による。")[2], [0, 1]));
+  it("names every earlier article as one span when the count reads as zero (前〇条)", () => {
+    assert.deepEqual(dependenciesOf("第1条 甲。/第2条 乙。/第3条 前〇条による。")[2], [
+      { from: 0, to: 1 },
+    ]);
+  });
+
+  it("starts that span at the line's section", () => {
+    const later = dependenciesOf("第1条 甲。/附則/第2条 乙。/第3条 前〇条による。");
+    assert.deepEqual(later[3], [{ from: 1, to: 2 }]);
   });
 });
 
