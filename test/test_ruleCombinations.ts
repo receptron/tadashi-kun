@@ -1,12 +1,19 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { combinedClashes } from "../src/core/ruleCombinations.js";
-import type { Formalization } from "../src/core/schema.js";
+import { describeCombinations } from "../src/core/combinationReport.js";
+import {
+  COMBINATION_LIMITS,
+  combinedClashes,
+  type CombinationLimits,
+} from "../src/core/ruleCombinations.js";
+import type { Formalization, Rule } from "../src/core/schema.js";
 import { analyze } from "../src/core/solve.js";
 import { formalizationOf, lit, rule } from "./helpers.js";
 
-const clashesOf = (formalization: Formalization, limit?: number) =>
-  combinedClashes(formalization, analyze(formalization), limit);
+const clashesOf = (formalization: Formalization, limits?: CombinationLimits) =>
+  combinedClashes(formalization, analyze(formalization), limits);
+const pairsOf = (formalization: Formalization, limits?: CombinationLimits) =>
+  clashesOf(formalization, limits).clashes.map((clash) => clash.pair);
 
 const PREDICATES = ["Private", "Day", "Paid", "Settle", "Abroad"];
 const notPrivatePaid = rule("rule1", [lit("Private", true)], "all", [lit("Paid")]);
@@ -17,54 +24,80 @@ describe("combinedClashes", () => {
   it("finds two rules that clash where both conditions hold, though no assumption named it", () => {
     const formalization = formalizationOf(PREDICATES, [notPrivatePaid, dayUnpaid], each);
     assert.deepEqual(analyze(formalization).conflicts, []);
-    const { clashes, unsearched } = clashesOf(formalization);
+    const result = clashesOf(formalization);
     assert.deepEqual(
-      clashes.map((clash) => ({ pair: clash.pair, ruleIds: clash.ruleIds })),
+      result.clashes.map((clash) => ({ pair: clash.pair, ruleIds: clash.ruleIds })),
       [{ pair: ["rule1", "rule2"], ruleIds: ["rule1", "rule2"] }],
     );
     assert.deepEqual(
-      clashes[0]?.assumption.literals.map((literal) => [literal.predicate, literal.negated]),
+      result.clashes[0]?.assumption.literals.map((literal) => [literal.predicate, literal.negated]),
       [
         ["Private", true],
         ["Day", false],
       ],
     );
-    assert.equal(unsearched, 0);
+    assert.deepEqual([result.unsearched, result.tooLarge, result.unexamined], [0, 0, 0]);
   });
 
   it("uses the default assumption when the formalization names none", () => {
     const formalization = formalizationOf(PREDICATES, [notPrivatePaid, dayUnpaid], []);
-    assert.deepEqual(
-      clashesOf(formalization).clashes.map((clash) => clash.pair),
-      [["rule1", "rule2"]],
+    assert.deepEqual(pairsOf(formalization), [["rule1", "rule2"]]);
+  });
+
+  it("keeps the assumption's own literals in the scene, so a clash that needs them is found", () => {
+    const rules = [
+      rule("dayPaid", [lit("Day")], "all", [lit("Paid")]),
+      rule("lateLimits", [lit("Late")], "any", [lit("Paid", true), lit("Settle", true)]),
+      rule("abroadSettles", [lit("Abroad")], "all", [lit("Settle")]),
+    ];
+    const ids = [...PREDICATES, "Late"];
+    assert.deepEqual(pairsOf(formalizationOf(ids, rules, [[lit("Abroad")]])), [
+      ["dayPaid", "lateLimits"],
+    ]);
+    assert.deepEqual(pairsOf(formalizationOf(ids, rules, [[lit("Abroad", true)]])), []);
+  });
+
+  it("finds the clash of the last pair when every pair shares one scene", () => {
+    const paid = Array.from({ length: 29 }, (__, index) =>
+      rule(`paid${index}`, [lit("Day")], "all", [lit("Paid")]),
     );
-  });
-
-  it("does not count one rule forbidding the other's condition as a clash", () => {
-    const paidSettles = rule("rule3", [lit("Paid")], "all", [lit("Settle")]);
-    const formalization = formalizationOf(PREDICATES, [dayUnpaid, paidSettles], []);
-    assert.deepEqual(clashesOf(formalization).clashes, []);
-  });
-
-  it("skips a pair whose conditions cannot hold together", () => {
-    const abroadPaid = rule("rule4", [lit("Abroad")], "all", [lit("Paid")]);
-    const homeUnpaid = rule("rule5", [lit("Abroad", true)], "all", [lit("Paid", true)]);
+    const unpaid = rule("unpaid", [lit("Day")], "all", [lit("Paid", true)]);
+    const result = clashesOf(formalizationOf(PREDICATES, [...paid, unpaid], []));
     assert.deepEqual(
-      clashesOf(formalizationOf(PREDICATES, [abroadPaid, homeUnpaid], [])).clashes,
-      [],
+      result.clashes.map((clash) => clash.pair),
+      [["paid28", "unpaid"]],
     );
+    assert.deepEqual([result.unsearched, result.unexamined], [0, 0]);
   });
 
-  it("leaves out a scene an assumption already named", () => {
-    const both = [...each, [lit("Private", true), lit("Day")]];
-    const formalization = formalizationOf(PREDICATES, [notPrivatePaid, dayUnpaid], both);
+  it("reads an assumption with a literal written twice as the same scene", () => {
+    const twice = [[lit("Private", true), lit("Private", true), lit("Day")]];
+    const formalization = formalizationOf(PREDICATES, [notPrivatePaid, dayUnpaid], twice);
     assert.equal(analyze(formalization).conflicts.length, 1);
-    assert.deepEqual(clashesOf(formalization).clashes, []);
+    assert.deepEqual(pairsOf(formalization), []);
   });
 });
 
 describe("combinedClashes leaves out", () => {
-  it("builds no scene on an assumption already in conflict", () => {
+  it("one rule forbidding the other's condition", () => {
+    const paidSettles = rule("rule3", [lit("Paid")], "all", [lit("Settle")]);
+    assert.deepEqual(pairsOf(formalizationOf(PREDICATES, [dayUnpaid, paidSettles], [])), []);
+  });
+
+  it("a pair whose conditions cannot hold together", () => {
+    const abroadPaid = rule("rule4", [lit("Abroad")], "all", [lit("Paid")]);
+    const homeUnpaid = rule("rule5", [lit("Abroad", true)], "all", [lit("Paid", true)]);
+    assert.deepEqual(pairsOf(formalizationOf(PREDICATES, [abroadPaid, homeUnpaid], [])), []);
+  });
+
+  it("a scene an assumption already named", () => {
+    const both = [...each, [lit("Private", true), lit("Day")]];
+    const formalization = formalizationOf(PREDICATES, [notPrivatePaid, dayUnpaid], both);
+    assert.equal(analyze(formalization).conflicts.length, 1);
+    assert.deepEqual(pairsOf(formalization), []);
+  });
+
+  it("scenes built on an assumption already in conflict", () => {
     const formalization = formalizationOf(
       ["X", "Y", "A"],
       [
@@ -75,29 +108,99 @@ describe("combinedClashes leaves out", () => {
       [[lit("X")]],
     );
     assert.equal(analyze(formalization).conflicts.length, 1);
-    assert.deepEqual(clashesOf(formalization).clashes, []);
+    assert.deepEqual(pairsOf(formalization), []);
   });
 
-  it("pairs only rules that have a condition", () => {
+  it("rules without a condition, as either rule of a pair", () => {
     const neverPaid = rule("rule0", [], "all", [lit("Paid", true)]);
     const formalization = formalizationOf(PREDICATES, [neverPaid, notPrivatePaid], []);
     assert.deepEqual(analyze(formalization).conflicts, []);
-    assert.deepEqual(clashesOf(formalization).clashes, []);
+    assert.deepEqual(pairsOf(formalization), []);
   });
 
-  it("names the same set of clashing rules once", () => {
+  it("a second report of the same clashing rules", () => {
     const formalization = formalizationOf(PREDICATES, [notPrivatePaid, dayUnpaid], each);
-    const pairs = clashesOf(formalization).clashes.map((clash) => clash.ruleIds.join(","));
-    assert.deepEqual(pairs, [...new Set(pairs)]);
-    assert.equal(pairs.length, 1);
+    assert.equal(pairsOf(formalization).length, 1);
+  });
+});
+
+const threeRules: Rule[] = [
+  notPrivatePaid,
+  dayUnpaid,
+  rule("rule3", [lit("Abroad")], "all", [lit("Settle")]),
+];
+
+describe("combinedClashes limits", () => {
+  it("counts distinct scenes past the scene limit instead of searching them", () => {
+    const formalization = formalizationOf(PREDICATES, threeRules, []);
+    const none = clashesOf(formalization, { ...COMBINATION_LIMITS, scenes: 0 });
+    assert.deepEqual([none.clashes, none.unsearched, none.unexamined], [[], 3, 0]);
+    const one = clashesOf(formalization, { ...COMBINATION_LIMITS, scenes: 1 });
+    assert.deepEqual(
+      [pairsOf(formalization, { ...COMBINATION_LIMITS, scenes: 1 }), one.unsearched],
+      [[["rule1", "rule2"]], 2],
+    );
   });
 
-  it("counts the scenes past the limit instead of searching them", () => {
-    const formalization = formalizationOf(PREDICATES, [notPrivatePaid, dayUnpaid], each);
-    const all = clashesOf(formalization);
-    const none = clashesOf(formalization, 0);
-    assert.deepEqual(none.clashes, []);
-    assert.ok(none.unsearched > 0);
-    assert.equal(all.unsearched, 0);
+  it("counts pairs past the pair limit instead of looking at them", () => {
+    const formalization = formalizationOf(PREDICATES, threeRules, []);
+    const one = clashesOf(formalization, { ...COMBINATION_LIMITS, pairs: 1 });
+    assert.deepEqual([one.clashes.length, one.unexamined], [1, 2]);
+    const none = clashesOf(formalization, { ...COMBINATION_LIMITS, pairs: 0 });
+    assert.deepEqual([none.clashes.length, none.unexamined], [0, 3]);
+  });
+
+  it("says what it left unsearched", () => {
+    const formalization = formalizationOf(PREDICATES, threeRules, []);
+    const lines = describeCombinations(formalization, {
+      clashes: [],
+      unsearched: 2,
+      tooLarge: 1,
+      unexamined: 4,
+    }).join("\n");
+    assert.match(lines, /ほかの 2 個の場面は調べていません/);
+    assert.match(lines, /1 個の場面は、調べきれる大きさを超えた/);
+    assert.match(lines, /ほかの 4 組は見ていません/);
+  });
+});
+
+const HOLES = 9;
+const at = (pigeon: number, hole: number) => `p${pigeon}h${hole}`;
+// Pigeons into one fewer holes, placed only when A holds: the plain analysis takes A false and
+// finishes, while the scene of two placement rules forces A and runs past the search limit.
+const pigeonsWhenA = (): Rule[] => {
+  const pigeons = Array.from({ length: HOLES + 1 }, (__, pigeon) => pigeon);
+  const holes = Array.from({ length: HOLES }, (__, hole) => hole);
+  const placed = pigeons.map((pigeon) =>
+    rule(
+      `in${pigeon}`,
+      [lit("A")],
+      "any",
+      holes.map((hole) => lit(at(pigeon, hole))),
+    ),
+  );
+  const alone = pigeons.flatMap((pigeon) =>
+    holes.map((hole) =>
+      rule(
+        `only${pigeon}_${hole}`,
+        [lit(at(pigeon, hole))],
+        "all",
+        pigeons.filter((other) => other > pigeon).map((other) => lit(at(other, hole), true)),
+      ),
+    ),
+  );
+  return [...placed, ...alone];
+};
+
+describe("combinedClashes on a search too large to finish", () => {
+  it("counts the scene and goes on instead of stopping the check", () => {
+    const rules = pigeonsWhenA();
+    const ids = [
+      ...new Set(rules.flatMap((r) => [...r.when, ...r.then.literals]).map((l) => l.predicate)),
+    ];
+    const formalization = formalizationOf(ids, rules, []);
+    assert.deepEqual(analyze(formalization).conflicts, []);
+    const result = clashesOf(formalization, { ...COMBINATION_LIMITS, scenes: 1 });
+    assert.deepEqual([result.clashes, result.tooLarge], [[], 1]);
   });
 });

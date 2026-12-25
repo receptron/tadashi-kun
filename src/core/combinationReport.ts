@@ -13,8 +13,19 @@ const clashLines = (formalization: Formalization, combinations: Combinations): s
       .map((rule) => `    ${rule.article}（${rule.id}）: ${describeRule(formalization, rule)}`),
   ]);
 
-const unsearchedLine = (unsearched: number): string[] =>
-  unsearched === 0 ? [] : [`  場面が多いため、ほかの ${unsearched} 個の場面は調べていません。`];
+const countLines = (combinations: Combinations): string[] => [
+  ...(combinations.unsearched === 0
+    ? []
+    : [`  場面が多いため、ほかの ${combinations.unsearched} 個の場面は調べていません。`]),
+  ...(combinations.tooLarge === 0
+    ? []
+    : [
+        `  ${combinations.tooLarge} 個の場面は、調べきれる大きさを超えたため、調べきれていません。`,
+      ]),
+  ...(combinations.unexamined === 0
+    ? []
+    : [`  組が多いため、ほかの ${combinations.unexamined} 組は見ていません。`]),
+];
 
 export const describeCombinations = (
   formalization: Formalization,
@@ -25,5 +36,5 @@ export const describeCombinations = (
   ...(combinations.clashes.length === 0
     ? ["  同時に効くと矛盾する組は見つかりませんでした。"]
     : clashLines(formalization, combinations)),
-  ...unsearchedLine(combinations.unsearched),
+  ...countLines(combinations),
 ];
