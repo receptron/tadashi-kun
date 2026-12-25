@@ -269,11 +269,22 @@ describe("the edges of the line's section", () => {
     ];
     const reading = readingOf(splitArticles(lines.join("\n")));
     assert.deepEqual(besideByStartNumber(reading, 12, 1), [{ from: 1, to: 13 }]);
+    // The next plain head starts counting again: 第50条 has no 第51条 after it.
+    assert.deepEqual(besideByStartNumber(reading, 13, 1), []);
   });
 
   it("does not read 次条 past the end of the line's section", () => {
     const dependencies = dependenciesOf("第1条 次条による。/第1条の2 乙。/附則/第5条 丙。");
     assert.deepEqual(dependencies[0], [{ from: 1, to: 1 }]);
+  });
+
+  it("starts 次条 at the first head after the line, and 前各条 at the line's section", () => {
+    const next = dependenciesOf(
+      "第1条 次条による。/２ 追加する。/第3条 甲。/第3条の2 乙。/第4条 丙。",
+    );
+    assert.deepEqual(next[0], [{ from: 2, to: 3 }]);
+    const all = dependenciesOf("第1条 甲。/附則/第2条 乙。/第2条の2 丙。/第3条 前各条による。");
+    assert.deepEqual(all[4], [{ from: 1, to: 3 }]);
   });
 });
 
@@ -331,6 +342,13 @@ describe("a count mixing digits and kanji (前２十条)", () => {
     const later = dependenciesOf("第1条 甲。/附則/第2条 乙。/第3条 前〇条による。");
     assert.deepEqual(later[3], [{ from: 1, to: 2 }]);
   });
+
+  it("names one span when 前各条 and an unreadable count come together, in either order", () => {
+    const plain = "第1条 甲。/第2条 乙。/第3条 丙。/第4条 丁。/第5条 WORDS/第6条 戊。";
+    ["前各条及び前〇条による。", "前〇条及び前各条による。"].forEach((words) => {
+      assert.deepEqual(dependenciesOf(plain.replace("WORDS", words))[4], [{ from: 0, to: 3 }]);
+    });
+  });
 });
 
 describe("reading many 前条 lines after a branch head", () => {
@@ -363,7 +381,9 @@ describe("reading many plain articles after a branch head, each naming those bef
       "第1条 甲。",
       "第1条の2 乙。",
       ...Array.from({ length: MANY_LINES }, (_, index) =>
-        index % 2 === 0 ? `第${index / 2 + 2}条 前各条による。` : "２ 前九九九条による。",
+        index % 2 === 0
+          ? `第${index / 2 + 2}条 ${index % 4 === 0 ? "前各条" : "次条"}による。`
+          : "２ 前九九九条による。",
       ),
     ].join("\n");
     assert.ok(timed(() => lineDependencies(splitArticles(text))) < BUDGET_MS);
