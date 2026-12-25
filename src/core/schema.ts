@@ -29,6 +29,16 @@ export const ruleSchema = z.object({
   then: conclusionSchema,
 });
 
+// A permission says what may be done, never what must: it has no conclusion, so it cannot be
+// mistaken for a rule.
+export const permissionSchema = z.object({
+  id: identifierSchema.describe("permission1 など"),
+  article: z.string().describe("もとの条文の番号（例: 第3条）"),
+  source: z.string().describe("もとの条文の文章"),
+  when: z.array(literalSchema).describe("全部満たすときにこの許可が効く条件。空なら常に効く"),
+  permits: literalSchema.describe("してもよい行い。「しなくてもよい」なら negated: true"),
+});
+
 export const assumptionSchema = z.object({
   id: identifierSchema,
   description: z.string().describe("前提の日本語（例: 日帰りの出張が少なくとも一件ある）"),
@@ -50,4 +60,5 @@ export type Predicate = z.infer<typeof predicateSchema>;
 export type Conclusion = z.infer<typeof conclusionSchema>;
 export type Rule = z.infer<typeof ruleSchema>;
 export type Assumption = z.infer<typeof assumptionSchema>;
+export type Permission = z.infer<typeof permissionSchema>;
 export type Formalization = z.infer<typeof formalizationSchema>;

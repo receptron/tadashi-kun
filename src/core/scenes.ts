@@ -82,6 +82,15 @@ export const sceneResult = (
   return result;
 };
 
+// The key is made here from the same literals the search is given, so the two cannot disagree.
+// The literals must already be distinct (as `together` returns them).
+export const searchLiterals = (
+  cache: SceneCache,
+  numbering: Numbering,
+  base: Assumption,
+  literals: Literal[],
+): SceneResult | null => sceneResult(cache, sceneKey(numbering, literals), { ...base, literals });
+
 export const tooLargeCount = (cache: SceneCache): number =>
   [...cache.results.values()].filter((result) => result.kind === "tooLarge").length;
 
