@@ -293,8 +293,13 @@ const isLeftover = (text: string): boolean => {
   const read = withoutArticleMentions(text)
     .replace(AFTER_MENTION, "")
     .replace(RECOGNIZED, "\u0001");
-  return LEFTOVER.test(read) || hasUntriedBranch(text) || lineMentions(text).length > 0;
+  return LEFTOVER.test(read);
 };
+
+// A head's own number may hold the digits these read (第1条の２行目, 第1条の12342項), so the head is
+// read with the words.
+const namesUnreadPlace = (written: string): boolean =>
+  hasUntriedBranch(written) || lineMentions(written).length > 0;
 
 // A doubtful head's number may be a mention whose branch the reader split off (第1条の2 3日以内 →
 // 第1条の23日), so it names every article with that number.
@@ -311,7 +316,7 @@ const asMention = (reading: Reading, line: number): Span[][] => {
 const slotsOfText = (reading: Reading, line: number, text: string, written: string): Span[][] => [
   ...relativeSlots(reading, line, text),
   ...mentionSlots(reading, text),
-  ...slot(isLeftover(text), () => whole(reading)),
+  ...slot(isLeftover(text) || namesUnreadPlace(written), () => whole(reading)),
   ...slot(isRange(withoutArticleMentions(written)), () => whole(reading)),
 ];
 
@@ -371,21 +376,34 @@ const mayRefer = (articles: readonly Article[], run: readonly number[]): boolean
   );
 
 // A head cut across lines a break may fall inside (第\n2条) is read from the line it starts on through
-// the rest of its run.
-const HEAD_AT_START = new RegExp(`^第(${NUMBER})条(?:の(${NUMBER}))?`, "u");
+// the rest of its run, both with its branch and without (第\n2条の２項 may be 第2条 第2項).
+const HEAD_AT = new RegExp(`第(${NUMBER})条(?:の(${NUMBER}))?`, "uy");
 const writtenText = ({ label, text }: Article): string =>
   /^第/u.test(label) ? `${label}${text}` : text;
 
-const cutHeadKey = (articles: readonly Article[], run: readonly number[], at: number): string[] => {
-  const joined = run
-    .slice(at)
-    .map((line) => (articles[line] === undefined ? "" : writtenText(articles[line])))
-    .join("")
-    .replace(/[\s\u3000]+/gu, "");
-  const found = HEAD_AT_START.exec(joined);
+const keysAt = (joined: string, offset: number): string[] => {
+  HEAD_AT.lastIndex = offset;
+  const found = HEAD_AT.exec(joined);
   if (found === null) return [];
-  const branch = found[2] === undefined ? 0 : articleNumber(found[2]);
-  return [`${articleNumber(found[1] ?? "")}の${branch}`];
+  const number = articleNumber(found[1] ?? "");
+  return found[2] === undefined
+    ? [`${number}の0`]
+    : [`${number}の${articleNumber(found[2])}`, `${number}の0`];
+};
+
+// The run is joined once, and each line read from where it starts in the joined text.
+const cutHeadKeys = (articles: readonly Article[], run: readonly number[]): string[][] => {
+  const pieces = run.map((line) =>
+    (articles[line] === undefined ? "" : writtenText(articles[line])).replace(/[\s\u3000]+/gu, ""),
+  );
+  const joined = pieces.join("");
+  return pieces.reduce<{ keys: string[][]; offset: number }>(
+    ({ keys, offset }, piece) => ({
+      keys: [...keys, piece.startsWith("第") ? keysAt(joined, offset) : []],
+      offset: offset + piece.length,
+    }),
+    { keys: [], offset: 0 },
+  ).keys;
 };
 
 const headKeysOf = (articles: readonly Article[], breaks: readonly number[]): string[][] => {
@@ -395,9 +413,10 @@ const headKeysOf = (articles: readonly Article[], breaks: readonly number[]): st
   });
   linesRunTogether(articles.length, breaks)
     .filter((run) => run.length > 1)
-    .forEach((run) =>
-      run.forEach((line, at) => keys[line]?.push(...cutHeadKey(articles, run, at))),
-    );
+    .forEach((run) => {
+      const cut = cutHeadKeys(articles, run);
+      run.forEach((line, at) => keys[line]?.push(...(cut[at] ?? [])));
+    });
   return keys;
 };
 
@@ -406,7 +425,10 @@ const headKeysOf = (articles: readonly Article[], breaks: readonly number[]): st
 const repeatedLabels = (articles: readonly Article[], breaks: readonly number[]): number[] => {
   const keys = headKeysOf(articles, breaks);
   const linesOf = keys.reduce((seen, each, line) => {
-    each.forEach((key) => seen.set(key, new Set([...(seen.get(key) ?? []), line])));
+    each.forEach((key) => {
+      const lines = seen.get(key) ?? new Set<number>();
+      seen.set(key, lines.add(line));
+    });
     return seen;
   }, new Map<string, Set<number>>());
   return keys.flatMap((each, line) =>

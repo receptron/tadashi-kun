@@ -239,12 +239,16 @@ const mentionIndexes = new WeakMap<Pairing, MentionIndex>();
 const isArticleLine = (mark: LineMark | undefined): boolean =>
   mark?.label.startsWith("第") === true;
 
-// For each line, where the next 第N条 after it starts (or the end of the text).
+// A branch head (第3条の2 要件…) may be words after a mention (第3条の2つの要件), so it ends no article.
+const endsArticle = (mark: LineMark): boolean =>
+  isArticleLine(mark) && articleOfLabel(mark.label)?.includes("の") !== true;
+
+// For each line, where the next 第N条 without a branch after it starts (or the end of the text).
 const nextArticleStarts = (marks: readonly LineMark[]): number[] =>
   marks.reduceRight<{ starts: number[]; next: number }>(
     ({ starts, next }, mark, index) => {
       starts[index] = next;
-      return { starts, next: isArticleLine(mark) ? index : next };
+      return { starts, next: endsArticle(mark) ? index : next };
     },
     { starts: [], next: marks.length },
   ).starts;
@@ -314,7 +318,7 @@ const spanStays = (pairing: Pairing, span: readonly number[], article: string): 
   const end = start + span.length;
   const next = pairing.lines.current[end];
   if (next === undefined) return inOrder;
-  return inOrder && isArticleLine(next) && !wrappedInto(pairing, span[span.length - 1] ?? -1, end);
+  return inOrder && endsArticle(next) && !wrappedInto(pairing, span[span.length - 1] ?? -1, end);
 };
 
 const articleStays = (pairing: Pairing, candidates: readonly string[]): boolean =>
@@ -363,6 +367,8 @@ const excerptOf = (pairing: Pairing, oldLines: readonly number[]) => {
 const namesMovedLine = (pairing: Pairing, answer: Answer, oldLines: readonly number[]): boolean =>
   [answer.question.replace(SAME_LABEL_NOTE, ""), answer.answer]
     .map((text) => withoutExcerpts(text, excerptOf(pairing, oldLines)))
+    // Words may be written with spaces inside them (２行 目, 次 二 条), so they are read both ways.
+    .flatMap((text) => (unspaced(text) === text ? [text] : [text, unspaced(text)]))
     .some(
       (text) =>
         unreadableReference(text) ||

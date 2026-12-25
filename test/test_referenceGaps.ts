@@ -1,12 +1,25 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { splitArticles } from "../src/core/articles.js";
+import { carryOver } from "../src/core/carryOver.js";
 import { lineDependencies, type Span } from "../src/core/lineDependencies.js";
 import { hasUntriedBranch, unreadableReference } from "../src/core/lineMentions.js";
+import { savedFor } from "./savedWork.js";
 
 // Lines are written with / between them, so each case reads as one line of text.
 const dependenciesOf = (text: string): Span[][] =>
   lineDependencies(splitArticles(text.split("/").join("\n")));
+// Whether an answer saved on one line, its words naming others, is kept after 部長 becomes 課長.
+const answerKept = (text: string, on: string, words: string): boolean => {
+  const before = text.split("/").join("\n");
+  const work = {
+    ...savedFor(before),
+    answers: [{ questionId: "q1", articles: [on], question: "どうなりますか？", answer: words }],
+  };
+  const result = carryOver(work, splitArticles(before.replace("部長", "課長")));
+  assert.ok(result.ok, result.ok ? "" : result.reason);
+  return result.carried.answers.length > 0;
+};
 const reaches = (spans: Span[] | undefined, target: number): boolean =>
   (spans ?? []).some((span) => span.from <= target && target <= span.to);
 
@@ -80,5 +93,77 @@ describe("branches run together with a paragraph", () => {
     assert.equal(hasUntriedBranch("第1条の百二十号"), false);
     assert.equal(unreadableReference("第1条の百二十三２項を準用する。"), true);
     assert.equal(unreadableReference("第1条の1232項を準用する。"), false);
+  });
+});
+
+describe("an answer reads a branch head as the text does", () => {
+  const text =
+    "第1条 甲。/第2条 申請する。/第3条の2 要件を満たすこと。/２ 部長が承認する。/第4条 保存する。/第5条 報告する。";
+
+  it("takes 第2条 past a branch head, as the lines after it may be 第2条's", () => {
+    assert.equal(answerKept(text, "第4条", "第2条第2項と同じ"), false);
+    assert.equal(answerKept(text, "第4条", "第2条と同じ"), false);
+    assert.equal(answerKept(text, "第5条", "第1条と同じ"), true);
+  });
+});
+
+describe("a head's own number read with the words after it", () => {
+  it("第1条の２行目 and 第1条の12342項 name every line", () => {
+    const lines = dependenciesOf(
+      "第1条の２行目による。/第2条 部長が承認する。/第3条 保存する。/第4条 報告する。",
+    );
+    assert.ok(reaches(lines[0], 3));
+    const branch = dependenciesOf("第1条の12342項を準用する。/第2条 甲。/第3条 乙。");
+    assert.ok(reaches(branch[0], 2));
+  });
+});
+
+describe("a head cut across lines with a branch after it", () => {
+  it("counts the number without the branch too", () => {
+    [
+      "第2条 該当者は除く。/第/2条の２項を変更する。",
+      "第2条 該当者は除く。/第/2条 の2つの要件を満たすこと。",
+    ].forEach((text) => assert.ok(reaches(dependenciesOf(text)[0], 2), text));
+  });
+});
+
+describe("an answer's words written with spaces inside them", () => {
+  const text = "第1条 甲。/第2条 部長が承認する。/第3条 保存する。/第4条 報告する。";
+
+  it("are read with the spaces taken out too", () => {
+    ["２行 目による", "次 二 十 条例外による", "第1条の12 342項による"].forEach((words) =>
+      assert.equal(answerKept(text, "第4条", words), false, words),
+    );
+    assert.equal(answerKept(text, "第4条", "第3条 による"), true);
+  });
+
+  it("次 with a number or 各 is not read in an answer either", () => {
+    ["次二条例外規定による", "次各条例外規定による", "次二項目による"].forEach((words) =>
+      assert.equal(unreadableReference(words), true, words),
+    );
+  });
+});
+
+// Reading every line from each line it joins, or copying the lines of a number each time it is written,
+// made these grow with the square of the lines.
+const MANY_LINES = 16000;
+const BUDGET_MS = 8000;
+
+const readsInTime = (text: string): void => {
+  const articles = splitArticles(text);
+  const started = performance.now();
+  lineDependencies(articles);
+  assert.ok(performance.now() - started < BUDGET_MS);
+};
+
+describe("reading many lines", () => {
+  it("run together by breaks that are not proved, in time", () => {
+    readsInTime(Array.from({ length: MANY_LINES }, () => "申請者は書類を提出する").join("\n"));
+  });
+
+  it("with one number written many times, in time", () => {
+    readsInTime(
+      `第1条 甲。\n${Array.from({ length: MANY_LINES }, () => "附則\n第1条 乙。").join("\n")}`,
+    );
   });
 });
