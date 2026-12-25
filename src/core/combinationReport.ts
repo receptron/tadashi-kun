@@ -24,7 +24,9 @@ const countLines = (combinations: Combinations): string[] => [
       ]),
   ...(combinations.unexamined === 0
     ? []
-    : [`  組が多いため、ほかの ${combinations.unexamined} 組は見ていません。`]),
+    : [
+        `  組が多いため、前提ごとに数えて、残りの延べ ${combinations.unexamined} 組は見ていません。`,
+      ]),
 ];
 
 export const describeCombinations = (

@@ -62,7 +62,8 @@ describe("combinedClashes", () => {
       rule(`paid${index}`, [lit("Day")], "all", [lit("Paid")]),
     );
     const unpaid = rule("unpaid", [lit("Day")], "all", [lit("Paid", true)]);
-    const result = clashesOf(formalizationOf(PREDICATES, [...paid, unpaid], []));
+    const scenes = { ...COMBINATION_LIMITS, scenes: 1 };
+    const result = clashesOf(formalizationOf(PREDICATES, [...paid, unpaid], []), scenes);
     assert.deepEqual(
       result.clashes.map((clash) => clash.pair),
       [["paid28", "unpaid"]],
@@ -130,7 +131,51 @@ const threeRules: Rule[] = [
   rule("rule3", [lit("Abroad")], "all", [lit("Settle")]),
 ];
 
+const ab = (second: Rule): Rule[] => [
+  rule("a", [lit("Abroad")], "all", [lit("Paid")]),
+  second,
+  rule("c", [lit("Abroad")], "all", [lit("Paid", true)]),
+];
+
+describe("combinedClashes at a full scene limit", () => {
+  it("does not spend the only scene on a pair whose conditions contradict", () => {
+    const rules = ab(rule("b", [lit("Abroad", true)], "all", [lit("Paid")]));
+    const one = { ...COMBINATION_LIMITS, scenes: 1 };
+    assert.deepEqual(pairsOf(formalizationOf(PREDICATES, rules, []), one), [["a", "c"]]);
+  });
+
+  it("reuses the only scene for a later pair that builds it again", () => {
+    const rules = ab(rule("b", [lit("Abroad")], "all", [lit("Paid")]));
+    const result = clashesOf(formalizationOf(PREDICATES, rules, []), {
+      ...COMBINATION_LIMITS,
+      scenes: 1,
+    });
+    assert.deepEqual(
+      [result.clashes.map((clash) => clash.pair), result.unsearched],
+      [[["b", "c"]], 0],
+    );
+  });
+
+  it("counts a scene left unsearched once, however many pairs build it", () => {
+    const rules = ab(rule("b", [lit("Abroad")], "all", [lit("Paid")]));
+    const none = clashesOf(formalizationOf(PREDICATES, rules, []), {
+      ...COMBINATION_LIMITS,
+      scenes: 0,
+    });
+    assert.deepEqual([none.unsearched, none.unexamined], [1, 0]);
+  });
+});
+
 describe("combinedClashes limits", () => {
+  it("counts pair visits per assumption past the pair limit", () => {
+    const formalization = formalizationOf(PREDICATES, threeRules, [
+      [lit("Settle")],
+      [lit("Settle", true)],
+    ]);
+    const none = clashesOf(formalization, { ...COMBINATION_LIMITS, pairs: 0 });
+    assert.equal(none.unexamined, 6);
+  });
+
   it("counts distinct scenes past the scene limit instead of searching them", () => {
     const formalization = formalizationOf(PREDICATES, threeRules, []);
     const none = clashesOf(formalization, { ...COMBINATION_LIMITS, scenes: 0 });
@@ -160,7 +205,7 @@ describe("combinedClashes limits", () => {
     }).join("\n");
     assert.match(lines, /ほかの 2 個の場面は調べていません/);
     assert.match(lines, /1 個の場面は、調べきれる大きさを超えた/);
-    assert.match(lines, /ほかの 4 組は見ていません/);
+    assert.match(lines, /残りの延べ 4 組は見ていません/);
   });
 });
 
@@ -191,6 +236,23 @@ const pigeonsWhenA = (): Rule[] => {
   );
   return [...placed, ...alone];
 };
+
+describe("combinedClashes on a failing search", () => {
+  it("lets an error that is not a search limit through", () => {
+    const clean = formalizationOf(PREDICATES, [notPrivatePaid, dayUnpaid], []);
+    const reads = { count: 0 };
+    const trap: Rule = {
+      ...dayUnpaid,
+      get then() {
+        reads.count += 1;
+        if (reads.count > 1) throw new TypeError("broken rule");
+        return dayUnpaid.then;
+      },
+    };
+    const broken = { ...clean, rules: [notPrivatePaid, trap] };
+    assert.throws(() => combinedClashes(broken, analyze(clean)), TypeError);
+  });
+});
 
 describe("combinedClashes on a search too large to finish", () => {
   it("counts the scene and goes on instead of stopping the check", () => {
