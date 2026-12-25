@@ -135,11 +135,54 @@ const spanOfHead = (reading: Reading, index: number): Span => {
   return span === undefined ? { from: 0, to: 0 } : { ...span };
 };
 
-const sectionSpan = (reading: Reading, line: number): Span => {
-  const section = reading.sectionOf[line];
-  const lines = reading.sectionOf.flatMap((each, index) => (each === section ? [index] : []));
-  return { from: lines[0] ?? line, to: lines[lines.length - 1] ?? line };
+// Sections and plain heads, for every line at once: many lines may ask for the same section.
+type Places = { sections: Span[]; widest: Span[] };
+
+const sectionStarts = (reading: Reading): number[] =>
+  reading.sectionOf.reduce<number[]>((starts, section, line) => {
+    const previous = starts[line - 1];
+    starts.push(
+      previous !== undefined && reading.sectionOf[line - 1] === section ? previous : line,
+    );
+    return starts;
+  }, []);
+
+// Whichever doubtful heads are real, a line's article starts no earlier than the plain head before
+// it and ends before the plain head after it, so that span holds every article it may sit in.
+const widestPlaces = (reading: Reading, sections: Span[]): Span[] => {
+  const starts = sections.reduce<number[]>((found, section, line) => {
+    const previous = found[line - 1];
+    if (reading.plainHeads.has(line)) found.push(line);
+    else found.push(previous !== undefined && section.from < line ? previous : section.from);
+    return found;
+  }, []);
+  return sections.reduceRight<Span[]>((spans, section, line) => {
+    const next = spans[line + 1];
+    const to =
+      line >= section.to
+        ? section.to
+        : reading.plainHeads.has(line + 1)
+          ? line
+          : (next?.to ?? line);
+    spans[line] = { from: starts[line] ?? section.from, to };
+    return spans;
+  }, []);
 };
+
+const knownPlaces = new WeakMap<Reading, Places>();
+const placesOf = (reading: Reading): Places => {
+  const known = knownPlaces.get(reading);
+  if (known !== undefined) return known;
+  const ends = sectionEnds(reading);
+  const sections = sectionStarts(reading).map((from, line) => ({ from, to: ends[line] ?? line }));
+  const built = { sections, widest: widestPlaces(reading, sections) };
+  knownPlaces.set(reading, built);
+  return built;
+};
+
+const sectionSpan = (reading: Reading, line: number): Span => ({
+  ...(placesOf(reading).sections[line] ?? { from: line, to: line }),
+});
 
 const whole = (reading: Reading): Span[] => [{ from: 0, to: reading.count - 1 }];
 
@@ -151,17 +194,9 @@ const placeOf = (reading: Reading, line: number): Span => {
     : spanOfHead(reading, head);
 };
 
-// Whichever doubtful heads are real, a line's article starts no earlier than the plain head before
-// it and ends before the plain head after it, so that span holds every article it may sit in.
-const widestPlace = (reading: Reading, line: number): Span => {
-  const section = sectionSpan(reading, line);
-  const plain = reading.heads.filter(
-    (head) => head.plain && head.section === reading.sectionOf[line],
-  );
-  const start = plain.filter((head) => head.line <= line).at(-1)?.line ?? section.from;
-  const next = plain.find((head) => head.line > line)?.line;
-  return { from: start, to: next === undefined ? section.to : next - 1 };
-};
+const widestPlace = (reading: Reading, line: number): Span => ({
+  ...(placesOf(reading).widest[line] ?? sectionSpan(reading, line)),
+});
 
 type PlaceOf = (reading: Reading, line: number) => Span;
 
@@ -316,6 +351,15 @@ const widestSpans = (spans: Span[]): Span[] =>
       { kept: [], reach: -1 },
     ).kept;
 
+// Past this many apart (a branch in each of many 附則), one span holding them all is named instead, so
+// what each such head names stays small.
+const MOST_SPANS_APART = 8;
+const fewSpans = (spans: Span[]): Span[] => {
+  const widest = widestSpans(spans);
+  if (widest.length <= MOST_SPANS_APART) return widest;
+  return [{ from: widest[0]?.from ?? 0, to: widest[widest.length - 1]?.to ?? 0 }];
+};
+
 // Worked out for every number at once, as each head would otherwise look through all the others.
 const spansByNumber = new WeakMap<Reading, Map<number, Span[]>>();
 const groupedSpans = (reading: Reading): Map<number, Span[]> => {
@@ -324,7 +368,7 @@ const groupedSpans = (reading: Reading): Map<number, Span[]> => {
     group.push(spanOfHead(reading, index));
     return groups.set(head.number, group);
   }, new Map<number, Span[]>());
-  return new Map([...grouped].map(([number, spans]) => [number, widestSpans(spans)]));
+  return new Map([...grouped].map(([number, spans]) => [number, fewSpans(spans)]));
 };
 const spansOfNumber = (reading: Reading, number: number): Span[] => {
   const grouped = spansByNumber.get(reading) ?? groupedSpans(reading);

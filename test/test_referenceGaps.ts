@@ -190,3 +190,24 @@ describe("a run of branches of one article", () => {
     });
   });
 });
+
+describe("a branch of one article in each of many 附則", () => {
+  it("names every one of them with few spans", () => {
+    const text = Array.from({ length: BRANCHES }, (_, index) => `第1条の${index + 2} 要件。`).join(
+      "/附則/",
+    );
+    const dependencies = dependenciesOf(text);
+    const last = dependencies.length - 1;
+    dependencies.forEach((spans, line) => {
+      if (spans.length === 0) return;
+      assert.ok(reaches(spans, 0) && reaches(spans, last), `line ${line}`);
+      assert.ok(spans.length <= 2, `line ${line}: ${spans.length}`);
+    });
+  });
+});
+
+describe("前項 on many lines after one branch head", () => {
+  it("is read in time", () => {
+    readsInTime(`第1条の2 申請する。${"\n前項による。".repeat(LONG_RUN_LINES)}`);
+  });
+});
