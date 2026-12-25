@@ -1,6 +1,5 @@
 import type { Article } from "./articles.js";
 import { articleNumber } from "./articleNumber.js";
-import { articleStructure, type Structure } from "./articleHeads.js";
 import { headKey, linesRunTogether, missedHeads, unprovenBreaks } from "./lineBreaks.js";
 import {
   RELATIVE,
@@ -11,6 +10,19 @@ import {
 } from "./lineMentions.js";
 import { PAIRED_CLOSERS, PAIRED_OPENERS } from "./brackets.js";
 import { cutLines } from "./cutPairs.js";
+import {
+  type Reading,
+  articleAfter,
+  articlesBefore,
+  besideByStartNumber,
+  placeOf,
+  readingOf,
+  sectionSpan,
+  spanOfHead,
+  spansOfNumber,
+  startsInSection,
+  widestPlace,
+} from "./readingPlaces.js";
 import { CHECK_MARKS, PREVIOUS_LINE_WORDS, hasReferenceShape } from "./referenceShape.js";
 
 // The lines another line leans on, as an inclusive span of line indexes.
@@ -92,111 +104,7 @@ const RANGE = new RegExp(
   ].join(""),
   "u",
 );
-type Reading = Structure & {
-  count: number;
-  doubtfulSections: Set<number>;
-  plainHeads: Set<number>;
-  // A sentence starts on the line (a plain head, or a paragraph number), so 同条 on it
-  // looks back within the line only; a sentence may run on past a 。 inside brackets.
-  startsSentence: boolean[];
-};
-
-// The last line of the run of lines each line's section covers.
-const sectionEnds = (reading: Reading): number[] =>
-  reading.sectionOf.reduceRight<number[]>(
-    (ends, section, line) => {
-      const next = ends[line + 1];
-      ends[line] = next !== undefined && reading.sectionOf[line + 1] === section ? next : line;
-      return ends;
-    },
-    Array.from({ length: reading.count }, () => reading.count - 1),
-  );
-
-// An article runs to the next head that is plainly one, so a doubtful head in between counts both as
-// an article of its own and as part of the article before it. Worked out for every head at once, as
-// many lines may name the same articles. Each caller gets its own copy, as the spans are handed out.
-const headSpans = (reading: Reading): Span[] => {
-  const ends = sectionEnds(reading);
-  const nextPlain = new Map<number, number>();
-  return reading.heads.reduceRight<Span[]>((spans, head, index) => {
-    const next = nextPlain.get(head.section);
-    const end = ends[head.line] ?? reading.count - 1;
-    spans[index] = { from: head.line, to: next === undefined ? end : Math.min(next - 1, end) };
-    if (head.plain) nextPlain.set(head.section, head.line);
-    return spans;
-  }, []);
-};
-
-const knownSpans = new WeakMap<Reading, Span[]>();
-const spanOfHead = (reading: Reading, index: number): Span => {
-  const spans = knownSpans.get(reading) ?? headSpans(reading);
-  knownSpans.set(reading, spans);
-  const span = spans[index];
-  return span === undefined ? { from: 0, to: 0 } : { ...span };
-};
-
-// Sections and plain heads, for every line at once: many lines may ask for the same section.
-type Places = { sections: Span[]; widest: Span[] };
-
-const sectionStarts = (reading: Reading): number[] =>
-  reading.sectionOf.reduce<number[]>((starts, section, line) => {
-    const previous = starts[line - 1];
-    starts.push(
-      previous !== undefined && reading.sectionOf[line - 1] === section ? previous : line,
-    );
-    return starts;
-  }, []);
-
-// Whichever doubtful heads are real, a line's article starts no earlier than the plain head before
-// it and ends before the plain head after it, so that span holds every article it may sit in.
-const widestPlaces = (reading: Reading, sections: Span[]): Span[] => {
-  const starts = sections.reduce<number[]>((found, section, line) => {
-    const previous = found[line - 1];
-    if (reading.plainHeads.has(line)) found.push(line);
-    else found.push(previous !== undefined && section.from < line ? previous : section.from);
-    return found;
-  }, []);
-  return sections.reduceRight<Span[]>((spans, section, line) => {
-    const next = spans[line + 1];
-    const to =
-      line >= section.to
-        ? section.to
-        : reading.plainHeads.has(line + 1)
-          ? line
-          : (next?.to ?? line);
-    spans[line] = { from: starts[line] ?? section.from, to };
-    return spans;
-  }, []);
-};
-
-const knownPlaces = new WeakMap<Reading, Places>();
-const placesOf = (reading: Reading): Places => {
-  const known = knownPlaces.get(reading);
-  if (known !== undefined) return known;
-  const ends = sectionEnds(reading);
-  const sections = sectionStarts(reading).map((from, line) => ({ from, to: ends[line] ?? line }));
-  const built = { sections, widest: widestPlaces(reading, sections) };
-  knownPlaces.set(reading, built);
-  return built;
-};
-
-const sectionSpan = (reading: Reading, line: number): Span => ({
-  ...(placesOf(reading).sections[line] ?? { from: line, to: line }),
-});
-
 const whole = (reading: Reading): Span[] => [{ from: 0, to: reading.count - 1 }];
-
-// The article a line sits in, or its section when no article has begun there yet.
-const placeOf = (reading: Reading, line: number): Span => {
-  const head = reading.headOf[line];
-  return head === null || head === undefined
-    ? sectionSpan(reading, line)
-    : spanOfHead(reading, head);
-};
-
-const widestPlace = (reading: Reading, line: number): Span => ({
-  ...(placesOf(reading).widest[line] ?? sectionSpan(reading, line)),
-});
 
 type PlaceOf = (reading: Reading, line: number) => Span;
 
@@ -247,14 +155,38 @@ const distinct = (spans: Span[]): Span[] =>
 const beside = (reading: Reading, line: number, offset: number): Span[] =>
   distinct([...neighbours(reading, line, [offset]), ...besideByNumber(reading, line, offset)]);
 
+// A count written in digits or in kanji alone is read; one mixing them (２十), or zero, is not read
+// reliably, so it reaches every earlier article, as 前各条 does, named as one span.
+const ARABIC_COUNT = /^[0-9０-９]+$/u;
+const KANJI_COUNT = /^[〇一二三四五六七八九十百千]+$/u;
+type Count = number | "all" | "unread";
+const countOf = (written: string): Count => {
+  if (written === "各") return "all";
+  if (!ARABIC_COUNT.test(written) && !KANJI_COUNT.test(written)) return "unread";
+  const count = articleNumber(written);
+  return count >= 1 ? count : "unread";
+};
+
+const RANK: Record<"all" | "unread", number> = { all: 1, unread: 2 };
+const rankOf = (count: Count): number => (typeof count === "number" ? 0 : RANK[count]);
+
 // Every 前N条 and 前各条 of the line counts; the farthest one reaches all the nearer ones.
+const previousCount = (written: string[]): Count =>
+  written.reduce<Count>((farthest, each) => {
+    const count = countOf(each);
+    if (typeof farthest === "number" && typeof count === "number") return Math.max(farthest, count);
+    return rankOf(count) > rankOf(farthest) ? count : farthest;
+  }, 0);
+
 const previousHeads = (reading: Reading, line: number, written: string[]): Span[] => {
   const own = reading.headOf[line] ?? 0;
-  const count = written.reduce(
-    (farthest, each) =>
-      Math.min(own, Math.max(farthest, each === "各" ? own : articleNumber(each))),
-    0,
-  );
+  const wanted = previousCount(written);
+  if (wanted === "unread") {
+    const from = sectionSpan(reading, line).from;
+    const to = (reading.heads[own]?.line ?? line) - 1;
+    return from <= to ? [{ from, to }] : [];
+  }
+  const count = wanted === "all" ? own : Math.min(own, wanted);
   return neighbours(
     reading,
     line,
@@ -276,14 +208,17 @@ const sameSpans = (reading: Reading, line: number, text: string, place: PlaceOf)
 const slot = (said: boolean, spans: () => Span[]): Span[][] => (said ? [spans()] : []);
 
 // Where a section holds a doubtful head, which article a line sits in is not known: words inside
-// the article read the widest article it may sit in, and words naming other articles any line.
+// the article read the widest article it may sit in, and words naming other articles read every
+// article it may start after or before, or any line when no plain head comes before it.
 const relativeSlots = (reading: Reading, line: number, text: string): Span[][] => {
   const articles = [...text.matchAll(PREVIOUS_ARTICLES)].map((found) => found[1] ?? "");
   // A line before the first head belongs to no article, so its 次条 or 前項 may mean anything.
   const owned = reading.headOf[line] !== null && reading.headOf[line] !== undefined;
   const known = owned && !reading.doubtfulSections.has(reading.sectionOf[line] ?? 0);
   const place = known ? placeOf : widestPlace;
-  const other = (spans: () => Span[]) => (known ? spans : () => whole(reading));
+  const narrowed = !known && owned && startsInSection(reading, line);
+  const other = (spans: () => Span[], doubted: () => Span[]) =>
+    known ? spans : narrowed ? doubted : () => whole(reading);
   return [
     // ただし after a list may qualify the whole list, not only its last item.
     ...slot(PREVIOUS_LINE.test(text.replace(/[\s\u3000]+/gu, "")), () =>
@@ -294,17 +229,33 @@ const relativeSlots = (reading: Reading, line: number, text: string): Span[][] =
     ...slot(EARLIER_IN_ARTICLE.test(text), () => before(reading, line, place)),
     ...slot(
       PREVIOUS_ARTICLE.test(text),
-      other(() => beside(reading, line, -1)),
+      other(
+        () => beside(reading, line, -1),
+        () =>
+          distinct([
+            ...articlesBefore(reading, line, 1),
+            ...besideByStartNumber(reading, line, -1),
+          ]),
+      ),
     ),
     ...slot(
       articles.length > 0,
-      other(() => previousHeads(reading, line, articles)),
+      other(
+        () => previousHeads(reading, line, articles),
+        () => {
+          const count = previousCount(articles);
+          return articlesBefore(reading, line, count === "unread" ? "all" : count);
+        },
+      ),
     ),
     ...slot(NEXT_PART.test(text), () => after(reading, line, place)),
     ...slot(REST_OF_ARTICLE.test(text), () => after(reading, line, place)),
     ...slot(
       NEXT_ARTICLE.test(text),
-      other(() => beside(reading, line, 1)),
+      other(
+        () => beside(reading, line, 1),
+        () => distinct([...articleAfter(reading, line), ...besideByStartNumber(reading, line, 1)]),
+      ),
     ),
     ...slot(OWN_ARTICLE.test(withoutArticleMentions(text)), () => [place(reading, line)]),
   ];
@@ -337,45 +288,7 @@ const namesUnreadPlace = (written: string): boolean =>
   hasUntriedBranch(written) || lineMentions(written).length > 0;
 
 // A doubtful head's number may be a mention whose branch the reader split off (第1条の2 3日以内 →
-// 第1条の23日), so it names every article with that number. Spans another of them holds are left out,
-// as a run of branches (第1条の2, 第1条の3, …) would otherwise name each other over and over.
-const widestSpans = (spans: Span[]): Span[] =>
-  [...spans]
-    .sort((one, other) => one.from - other.from || other.to - one.to)
-    .reduce<{ kept: Span[]; reach: number }>(
-      (walk, span) => {
-        if (span.to <= walk.reach) return walk;
-        walk.kept.push(span);
-        return { kept: walk.kept, reach: span.to };
-      },
-      { kept: [], reach: -1 },
-    ).kept;
-
-// Past this many apart (a branch in each of many 附則), one span holding them all is named instead, so
-// what each such head names stays small.
-const MOST_SPANS_APART = 8;
-const fewSpans = (spans: Span[]): Span[] => {
-  const widest = widestSpans(spans);
-  if (widest.length <= MOST_SPANS_APART) return widest;
-  return [{ from: widest[0]?.from ?? 0, to: widest[widest.length - 1]?.to ?? 0 }];
-};
-
-// Worked out for every number at once, as each head would otherwise look through all the others.
-const spansByNumber = new WeakMap<Reading, Map<number, Span[]>>();
-const groupedSpans = (reading: Reading): Map<number, Span[]> => {
-  const grouped = reading.heads.reduce((groups, head, index) => {
-    const group = groups.get(head.number) ?? [];
-    group.push(spanOfHead(reading, index));
-    return groups.set(head.number, group);
-  }, new Map<number, Span[]>());
-  return new Map([...grouped].map(([number, spans]) => [number, fewSpans(spans)]));
-};
-const spansOfNumber = (reading: Reading, number: number): Span[] => {
-  const grouped = spansByNumber.get(reading) ?? groupedSpans(reading);
-  spansByNumber.set(reading, grouped);
-  return (grouped.get(number) ?? []).map((span) => ({ ...span }));
-};
-
+// 第1条の23日), so it names every article with that number.
 const asMention = (reading: Reading, line: number): Span[][] => {
   const head = reading.heads[reading.headOf[line] ?? -1];
   if (head === undefined || head.line !== line || head.plain) return [];
@@ -511,24 +424,7 @@ const repeatedLabels = (articles: readonly Article[], breaks: readonly number[])
 // the slots the reading with spaces taken out adds. When the structure is uncertain a line has one
 // slot naming every line instead. A slot lists the lines it points to, empty when it names none.
 export const lineReferences = (articles: readonly Article[]): Span[][][] => {
-  const structure = articleStructure(articles);
-  const doubtfulSections = new Set(
-    structure.heads.flatMap((head) => (head.plain ? [] : [head.section])),
-  );
-  const plainHeads = new Set(structure.heads.flatMap((head) => (head.plain ? [head.line] : [])));
-  // Only read when every break is proved to fall between sentences, so a paragraph number does
-  // start one.
-  const startsSentence = articles.map(
-    (article, line) =>
-      line === 0 || plainHeads.has(line) || /^[0-9０-９]+[\s\u3000]/u.test(article.text),
-  );
-  const reading: Reading = {
-    ...structure,
-    count: articles.length,
-    doubtfulSections,
-    plainHeads,
-    startsSentence,
-  };
+  const reading = readingOf(articles);
   const slots = readSlots(reading, articles);
   const breaks = unprovenBreaks(articles);
   const missed = missedHeads(articles);
