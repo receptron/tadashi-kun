@@ -22,6 +22,19 @@ describe("lineReferences", () => {
     assert.deepEqual(referencesOf("ただし、私用は除く。\n第1条 支給する。")[0], [[]]);
   });
 
+  it("does not read an article as its own 次条 when one more is the same number", () => {
+    assert.deepEqual(referencesOf("第9007199254740992条 次条による。")[0], [[]]);
+  });
+
+  it("does not reach across 附則 for a 前条 by number", () => {
+    assert.deepEqual(referencesOf("第1条 甲。\n附則\n第2条 前条による。")[2], [[]]);
+  });
+
+  it("keeps two overlapping spans a 次条 names, in the order they were found", () => {
+    const text = "第1条 次条による。\n第1条の2 甲。\n第2条 乙。";
+    assert.deepEqual(referencesOf(text)[0], [[{ from: 1, to: 2 }, line(2)]]);
+  });
+
   it("does not count the number a line opens its own article with", () => {
     const text = "第1条 支給する。\n第2条 第1条に従い精算する。";
     assert.deepEqual(referencesOf(text)[1], [[line(0)]]);
