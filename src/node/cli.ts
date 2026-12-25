@@ -94,6 +94,7 @@ const USAGE = `使い方: tadashi-kun <コマンド> <ファイル> [オプシ�
   --no-lean               Lean での確認を省く
   --lean-out <ファイル>   作った Lean のファイルを保存する（rewrite では使えない）
   --examples <ファイル>   「場面 → 結果」の例を規則で確かめる（check だけ。一行に一つ）
+  --pairs                 条件つきの規則を二つずつ組み合わせた場面も調べ、同時に効くと矛盾する組を警告に出す（check と verify。結果と終了値には数えない）
   --yes                   質問に最初の候補で答え、確認を「はい」にする（全部やり直すときに捨てる答え・読み方・途中の作業があれば止まる。変わった条文だけを確かめ直すときは止まらず、その行の答えは捨てて新しく作った質問に答える。--llm を付けずに claude か codex が選ばれたときは、条文を送る前に止まる）
   -h, --help              この説明を出す
 
@@ -107,6 +108,7 @@ const OPTIONS = {
   "no-lean": { type: "boolean", default: false },
   "lean-out": { type: "string" },
   examples: { type: "string" },
+  pairs: { type: "boolean", default: false },
   yes: { type: "boolean", default: false },
   help: { type: "boolean", short: "h", default: false },
 } satisfies ParseArgsOptionsConfig;
@@ -332,6 +334,7 @@ const buildDeps = async (
   written: Written,
 ): Promise<Deps> => ({
   ...examplesFor(values, io),
+  combinations: values.pairs === true,
   io,
   save: (state) => saveState(paths, withSourceFile(paths, state), written),
   tokenize: plan.ask ? await createTokenizer() : () => [],
