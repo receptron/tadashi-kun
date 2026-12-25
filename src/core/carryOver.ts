@@ -7,6 +7,7 @@ import {
   withoutExcerpts,
 } from "./lineMentions.js";
 import { renderedLine, splitArticles, type Article } from "./articles.js";
+import { sameLines, spreadOverLines } from "./carrySpread.js";
 import type { Span } from "./lineDependencies.js";
 import { lineDigest, lineMarks } from "./lineMarks.js";
 import type { Formalization, Rule } from "./schema.js";
@@ -399,20 +400,6 @@ const keptAnswer = (pairing: Pairing, answer: Answer): Answer | null => {
   return null;
 };
 
-const linesByLabel = (pairing: Pairing): Map<string, number[]> =>
-  indexBy(pairing.lines.current, (mark) => mark.label);
-
-// Lines sharing a label are asked about and answered together, so they are read again together.
-const spreadOverLabels = (pairing: Pairing): void => {
-  linesByLabel(pairing).forEach((indexes) => {
-    const oldLabels = new Set(
-      indexes.map((index) => pairing.lines.old[pairing.newToOld.get(index) ?? -1]?.label),
-    );
-    if (oldLabels.size > 1 || indexes.some((index) => pairing.redo.has(index)))
-      indexes.forEach((index) => pairing.redo.add(index));
-  });
-};
-
 // The lines of each sentence, a sentence running on until a line ends with 。.
 const sentencesOf = (marks: readonly LineMark[]): number[][] =>
   marks.reduce<number[][]>((sentences, mark, index) => {
@@ -422,80 +409,6 @@ const sentencesOf = (marks: readonly LineMark[]): number[][] =>
     else sentences.push([index]);
     return sentences;
   }, []);
-
-// A sentence is read whole: one changed line, before or now, sends every line of it back.
-const spreadOverSentences = (pairing: Pairing): void => {
-  pairing.sentences.current.forEach((sentence) => {
-    if (sentence.some((index) => pairing.redo.has(index)))
-      sentence.forEach((index) => pairing.redo.add(index));
-  });
-  pairing.sentences.old.forEach((sentence) => {
-    if (sentence.some((index) => !isKept(pairing, index))) redoOld(pairing, sentence);
-  });
-};
-
-const indexesIn = (span: Span): number[] =>
-  Array.from({ length: span.to - span.from + 1 }, (_, offset) => span.from + offset);
-
-// A span still says the same thing when its lines sit at the same distance as before, with nothing
-// added or removed inside it or right after it. Many lines check the same span (a doubtful text
-// names its whole), so both halves are remembered: the pairing does not change while lines spread,
-// and lines are only ever added to redo, so a span once found holding one always holds one.
-const shiftedSpans = new WeakMap<Pairing, Map<string, boolean>>();
-const linesKeptShifted = (pairing: Pairing, shift: number, span: Span): boolean => {
-  const known = shiftedSpans.get(pairing) ?? new Map<string, boolean>();
-  shiftedSpans.set(pairing, known);
-  const key = `${shift}:${span.from}-${span.to}`;
-  const found = known.get(key);
-  if (found !== undefined) return found;
-  const shifted = indexesIn(span).every((line) => pairing.newToOld.get(line) === line + shift);
-  known.set(key, shifted);
-  return shifted;
-};
-
-// A span maps to true once it holds a line read again, or to the size redo had when it held none.
-const rereadSpans = new WeakMap<Pairing, Map<string, true | number>>();
-const holdsReread = (pairing: Pairing, span: Span): boolean => {
-  const known = rereadSpans.get(pairing) ?? new Map<string, true | number>();
-  rereadSpans.set(pairing, known);
-  const key = `${span.from}-${span.to}`;
-  const found = known.get(key);
-  if (found === true) return true;
-  if (found === pairing.redo.size) return false;
-  const holds = indexesIn(span).some((line) => pairing.redo.has(line));
-  known.set(key, holds ? true : pairing.redo.size);
-  return holds;
-};
-
-const spanHolds = (pairing: Pairing, index: number, span: Span): boolean => {
-  const at = pairing.newToOld.get(index);
-  if (at === undefined) return false;
-  const after = span.to + 1;
-  const endHolds =
-    after < pairing.lines.current.length
-      ? !pairing.newToOld.has(after) || pairing.newToOld.get(after) === at + (after - index)
-      : at + (span.to - index) === pairing.lines.old.length - 1;
-  return linesKeptShifted(pairing, at - index, span) && !holdsReread(pairing, span) && endHolds;
-};
-
-const redoesEverything = (pairing: Pairing): boolean =>
-  pairing.redo.size === pairing.lines.current.length;
-
-// Once every line is read again nothing more can be added, so the walk stops there; a line read
-// again that names the whole text adds every line at once instead of span by span.
-const spreadOverReferences = (pairing: Pairing): void => {
-  const last = pairing.lines.current.length - 1;
-  pairing.dependencies.some((spans, index) => {
-    const reread = pairing.redo.has(index);
-    spans.forEach((span) => {
-      if (reread && span.from <= 0 && span.to >= last)
-        indexesIn({ from: 0, to: last }).forEach((line) => pairing.redo.add(line));
-      else if (reread) indexesIn(span).forEach((line) => pairing.redo.add(line));
-      else if (!spanHolds(pairing, index, span)) pairing.redo.add(index);
-    });
-    return redoesEverything(pairing);
-  });
-};
 
 type Kept = { rules: Rule[]; answers: Answer[] };
 
@@ -507,43 +420,12 @@ const keepAll = (pairing: Pairing, saved: SavedWork, formalization: Formalizatio
   return { rules, answers };
 };
 
-const oldTargetsOf = (pairing: Pairing, mark: LineMark): number[] => {
-  const last = pairing.lines.old.length - 1;
-  return (mark.leansOn ?? [])
-    .flat()
-    .flatMap((span) => indexesIn({ from: span.from, to: Math.min(span.to, last) }));
-};
-
-const movedIndexes = (pairing: Pairing, span: Span): (number | undefined)[] => {
-  const last = pairing.lines.old.length - 1;
-  return indexesIn({ from: span.from, to: Math.min(span.to, last) }).map((index) =>
-    pairing.oldToNew.get(index),
-  );
-};
-
-const sameIndexes = (before: (number | undefined)[], now: number[]): boolean =>
-  before.length === now.length && before.every((index, position) => index === now[position]);
-
-// Many lines name the same spans (every line of a doubtful text names the whole of it), and the
-// answer depends only on the two spans and the pairing, so it is worked out once per pair of spans.
-const movedSpans = new WeakMap<Pairing, Map<string, boolean>>();
-const sameSpan = (pairing: Pairing, span: Span, current: Span): boolean => {
-  const known = movedSpans.get(pairing) ?? new Map<string, boolean>();
-  movedSpans.set(pairing, known);
-  const key = `${span.from}-${span.to}>${current.from}-${current.to}`;
-  const found = known.get(key);
-  if (found !== undefined) return found;
-  const same = sameIndexes(movedIndexes(pairing, span), indexesIn(current));
-  known.set(key, same);
-  return same;
-};
-
 // A slot lists every place its words may point to; it holds when each place is the same lines.
 const sameReference = (pairing: Pairing, before: readonly Span[], now: readonly Span[]): boolean =>
   before.length === now.length &&
   before.every((span, place) => {
     const current = now[place];
-    return current !== undefined && sameSpan(pairing, span, current);
+    return current !== undefined && sameLines(pairing, span, current);
   });
 
 // A kept line has the same words, so the same reference slots; it keeps its reading only when every
@@ -557,16 +439,6 @@ const lostTarget = (pairing: Pairing, oldIndex: number, mark: LineMark): boolean
   );
 };
 
-// A line read again or gone may no longer point where it did (前条の規定にかかわらず taken out), so
-// what it pointed at before is read again too. A save from before this was recorded has no leansOn.
-const spreadOverOldReferences = (pairing: Pairing): void => {
-  pairing.lines.old.some((mark, index) => {
-    if (mark.leansOn !== undefined && mark.leansOn.length > 0 && !isKept(pairing, index))
-      redoOld(pairing, oldTargetsOf(pairing, mark));
-    return redoesEverything(pairing);
-  });
-};
-
 // Depends only on how lines paired, not on what is read again, so it is decided once.
 const redoLinesThatLostTargets = (pairing: Pairing): void => {
   pairing.lines.old.forEach((mark, index) => {
@@ -574,22 +446,16 @@ const redoLinesThatLostTargets = (pairing: Pairing): void => {
   });
 };
 
-// Line-to-line spreading repeats on its own first, since it is cheap and a chain moves one step a pass.
-const spreadOverLines = (pairing: Pairing): void => {
-  const before = pairing.redo.size;
-  spreadOverLabels(pairing);
-  spreadOverSentences(pairing);
-  spreadOverReferences(pairing);
-  spreadOverOldReferences(pairing);
-  if (pairing.redo.size !== before) spreadOverLines(pairing);
-};
-
 // Dropping one thing can make another line be read again, so this repeats until nothing more moves.
 const settle = (pairing: Pairing, saved: SavedWork, formalization: Formalization): Kept => {
-  spreadOverLines(pairing);
-  const before = pairing.redo.size;
-  const kept = keepAll(pairing, saved, formalization);
-  return pairing.redo.size === before ? kept : settle(pairing, saved, formalization);
+  let settled: Kept | null = null;
+  while (settled === null) {
+    spreadOverLines(pairing);
+    const before = pairing.redo.size;
+    const kept = keepAll(pairing, saved, formalization);
+    if (pairing.redo.size === before) settled = kept;
+  }
+  return settled;
 };
 
 const LIMITATION_LABEL = /^\s*([^:：\s]+)\s*[:：]/;
