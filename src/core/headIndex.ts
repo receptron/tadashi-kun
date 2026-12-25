@@ -30,11 +30,14 @@ export const headsNumbered = (
   heads: readonly Indexed[],
   section: number,
   number: number,
-): number[] =>
+): readonly number[] =>
   Number.isNaN(number) ? [] : (indexOf(heads).byNumber.get(numberKey(section, number)) ?? []);
 
 // Indexes of the heads carrying any of these labels, in written order, each once.
-export const headsLabelled = (heads: readonly Indexed[], labels: readonly string[]): number[] =>
+export const headsLabelled = (
+  heads: readonly Indexed[],
+  labels: readonly string[],
+): readonly number[] =>
   [...new Set(labels.flatMap((label) => indexOf(heads).byLabel.get(label) ?? []))].sort(
     (a, b) => a - b,
   );
