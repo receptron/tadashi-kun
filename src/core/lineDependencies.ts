@@ -94,22 +94,37 @@ type Reading = Structure & {
   startsSentence: boolean[];
 };
 
-const sectionEnd = (reading: Reading, line: number): number => {
-  const section = reading.sectionOf[line];
-  const next = reading.sectionOf.findIndex((each, index) => index > line && each !== section);
-  return next === -1 ? reading.count - 1 : next - 1;
-};
+// The last line of the run of lines each line's section covers.
+const sectionEnds = (reading: Reading): number[] =>
+  reading.sectionOf.reduceRight<number[]>(
+    (ends, section, line) => {
+      const next = ends[line + 1];
+      ends[line] = next !== undefined && reading.sectionOf[line + 1] === section ? next : line;
+      return ends;
+    },
+    Array.from({ length: reading.count }, () => reading.count - 1),
+  );
 
 // An article runs to the next head that is plainly one, so a doubtful head in between counts both as
-// an article of its own and as part of the article before it.
+// an article of its own and as part of the article before it. Worked out for every head at once, as
+// many lines may name the same articles.
+const headSpans = (reading: Reading): Span[] => {
+  const ends = sectionEnds(reading);
+  const nextPlain = new Map<number, number>();
+  return reading.heads.reduceRight<Span[]>((spans, head, index) => {
+    const next = nextPlain.get(head.section);
+    const end = ends[head.line] ?? reading.count - 1;
+    spans[index] = { from: head.line, to: next === undefined ? end : Math.min(next - 1, end) };
+    if (head.plain) nextPlain.set(head.section, head.line);
+    return spans;
+  }, []);
+};
+
+const knownSpans = new WeakMap<Reading, Span[]>();
 const spanOfHead = (reading: Reading, index: number): Span => {
-  const head = reading.heads[index];
-  if (head === undefined) return { from: 0, to: 0 };
-  const next = reading.heads.find(
-    (other) => other.line > head.line && other.plain && other.section === head.section,
-  );
-  const end = sectionEnd(reading, head.line);
-  return { from: head.line, to: next === undefined ? end : Math.min(next.line - 1, end) };
+  const spans = knownSpans.get(reading) ?? headSpans(reading);
+  knownSpans.set(reading, spans);
+  return spans[index] ?? { from: 0, to: 0 };
 };
 
 const sectionSpan = (reading: Reading, line: number): Span => {
