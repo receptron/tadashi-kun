@@ -31,7 +31,8 @@ describe("articleMentions", () => {
 
   it("reads a paragraph or item number after の as words, whole numerals only", () => {
     assert.deepEqual(articleMentions("第5条の2項"), [["第5条"]]);
-    assert.deepEqual(articleMentions("第2条の12項"), [["第2条"]]);
+    // The digits may also be a branch and then the paragraph (第2条の1 第2項).
+    assert.deepEqual(articleMentions("第2条の12項"), [["第2条"], ["第2条の1", "第2条"]]);
     assert.deepEqual(articleMentions("第5条第2項"), [["第5条"]]);
   });
 
@@ -99,6 +100,10 @@ describe("unreadableReference", () => {
       "第16条2項の「前項に違反する事実」には",
       "第1条の2～第3条",
       "第1条は書式だけ。承認者は第2項に合わせる。",
+      "前条例外規定を準用する",
+      "次条件による",
+      "前二条例による",
+      "前各条例による",
     ].forEach((text) => assert.equal(unreadableReference(text), true, text));
   });
 

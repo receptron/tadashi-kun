@@ -6,7 +6,7 @@ import { splitArticles } from "../src/core/articles.js";
 import { articleStructure } from "../src/core/articleHeads.js";
 import { carryOver, type Carried, type SavedWork } from "../src/core/carryOver.js";
 import { lineDependencies, type Span } from "../src/core/lineDependencies.js";
-import { cutLines } from "../src/core/lineBreaks.js";
+import { unprovenBreaks } from "../src/core/lineBreaks.js";
 import { lineMarks } from "../src/core/lineMarks.js";
 import { lit } from "./helpers.js";
 import { savedFor } from "./savedWork.js";
@@ -26,11 +26,13 @@ describe("article heads", () => {
     assert.deepEqual(dependenciesOf(text)[2], [line(1), line(0)]);
   });
 
-  it("starts the numbering again after 附則, and lets a 第N条 name the article in every section", () => {
+  it("names every line from references in a text whose numbers start again after 附則", () => {
+    // A number written twice may be a mention that moved the articles after it, so nothing is narrowed.
     const text =
       "第1条 申請する。\n第2条 第1条に従う。\n附則\n第1条 施行する。\n第2条 前条の日から適用する。";
-    assert.deepEqual(dependenciesOf(text)[4], [line(3)]);
-    assert.deepEqual(dependenciesOf(text)[1], [line(0), line(3)]);
+    const everything = { from: 0, to: 4 };
+    assert.deepEqual(dependenciesOf(text)[4], [everything]);
+    assert.deepEqual(dependenciesOf(text)[1], [everything]);
   });
 
   it("follows the written order when a number is skipped", () => {
@@ -115,14 +117,15 @@ describe("reference words", () => {
 
   it("lets the lines a line break cuts a reference word across name any line", () => {
     const text = "第1条 申請する。\n第2条 これは前\n条に従う。";
-    assert.deepEqual([...cutLines(splitArticles(text))], [1, 2]);
-    assert.ok(dependenciesOf(text)[2]?.some((each) => each.from === 0 && each.to === 2));
+    assert.deepEqual(unprovenBreaks(splitArticles(text)), [1]);
+    [1, 2].forEach((at) => assert.deepEqual(dependenciesOf(text)[at], [span(0, 2)]));
   });
 });
 
 const CORPUS = ["examples", path.join("eval", "cases")].flatMap((dir) =>
   readdirSync(dir)
-    .filter((file) => file.endsWith(".txt"))
+    // An examples file (出張規程.例.txt) lists cases, not a regulation.
+    .filter((file) => file.endsWith(".txt") && !file.endsWith(".例.txt"))
     .map((file) => path.join(dir, file)),
 );
 
@@ -135,7 +138,7 @@ describe("the bundled documents", () => {
         [],
         file,
       );
-      assert.equal(cutLines(articles).size, 0, file);
+      assert.deepEqual(unprovenBreaks(articles), [], file);
       const all = (each: Span): boolean => each.from === 0 && each.to === articles.length - 1;
       assert.ok(!lineDependencies(articles).some((spans) => spans.some(all)), file);
     });

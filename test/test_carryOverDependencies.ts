@@ -100,10 +100,16 @@ describe("carryOver: lines that lean on other lines", () => {
     assert.deepEqual(redoLabels(carriedOrFail(savedFor(before), after)), ["第1条", "第2条"]);
   });
 
-  it("reads a kept line again when a new line takes the same label", () => {
+  it("reads everything again when a new line takes a label already written", () => {
+    const before = "第1条 申請する。\n第2条 精算する。\n第3条 報告する。\n附則\n第2条 保存する。";
+    const after = before.replace("附則\n", "附則\n第1条 届け出る。\n");
+    assert.equal(carryOver(savedFor(before), splitArticles(after)).ok, false);
+  });
+
+  it("reads everything again when a number goes back without 附則, as one may be a mention", () => {
     const before = "第1条 申請する。\n第2条 精算する。";
-    const after = "第1条 申請する。\n第1条 届け出る。\n第2条 精算する。";
-    assert.deepEqual(redoLabels(carriedOrFail(savedFor(before), after)), ["第1条", "第1条"]);
+    const after = "第1条 申請する。\n第2条 精算する。\n第1条 届け出る。";
+    assert.equal(carryOver(savedFor(before), splitArticles(after)).ok, false);
   });
 
   it("leaves lines that point nowhere near the change alone", () => {

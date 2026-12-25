@@ -4,8 +4,14 @@ import { splitArticles } from "../src/core/articles.js";
 import { articleStructure } from "../src/core/articleHeads.js";
 import { articleNumber } from "../src/core/articleNumber.js";
 import { lineDependencies } from "../src/core/lineDependencies.js";
-import { cutLines, hasLooseBreak } from "../src/core/lineBreaks.js";
+import { unprovenBreaks } from "../src/core/lineBreaks.js";
 import { withoutArticleMentions } from "../src/core/lineMentions.js";
+
+// The lines on either side of a break not proved to fall between sentences.
+const unprovenSides = (articles: ReturnType<typeof splitArticles>): Set<number> =>
+  new Set(unprovenBreaks(articles).flatMap((line) => [line, line + 1]));
+const hasLooseBreak = (articles: ReturnType<typeof splitArticles>): boolean =>
+  unprovenBreaks(articles).length > 0;
 
 // Lines are written with / between them, so each case reads as one line of text.
 const articlesOf = (text: string) => splitArticles(text.split("/").join("\n"));
@@ -99,7 +105,7 @@ describe("reference words read in full", () => {
 });
 
 describe("words a line break cuts", () => {
-  const cutsOf = (text: string): number[] => [...cutLines(articlesOf(text))];
+  const cutsOf = (text: string): number[] => [...unprovenSides(articlesOf(text))];
 
   it("sees a break inside any word the reading looks for", () => {
     [
@@ -111,7 +117,8 @@ describe("words a line break cuts", () => {
       ["第1条 次のいず/れかに当たる者。", [0, 1]],
       ["第1条 甲。/第2条 前/二/条による。", [1, 2, 3]],
       ["第1条 次の/いず/れかに当たる者。", [0, 1, 2]],
-      ["第1条 甲。/第2条/の2による。", [1, 2]],
+      // A number alone may also end a cut mention, so the break before it is not proved either.
+      ["第1条 甲。/第2条/の2による。", [0, 1, 2]],
     ].forEach(([text, lines]) => assert.deepEqual(cutsOf(String(text)), lines, String(text)));
   });
 
@@ -270,7 +277,7 @@ describe("line breaks that may fall inside a word", () => {
           const left = characters.slice(0, index + 1).join("");
           const right = characters.slice(index + 1).join("");
           const text = `第1条 甲。/第2条 申請は${left}/${right}による。`;
-          assert.deepEqual([...cutLines(articlesOf(text))], [1, 2], text);
+          assert.deepEqual([...unprovenSides(articlesOf(text))], [1, 2], text);
         }),
     );
   });
@@ -354,7 +361,7 @@ describe("round four", () => {
       `${PREFIX}第1条の2/第1項による。`,
       `${PREFIX}申請は第1条（支給）/第2項による。`,
       `${PREFIX}申請は当該/条に従う。`,
-    ].forEach((text) => assert.deepEqual([...cutLines(articlesOf(text))], [3, 4], text));
+    ].forEach((text) => assert.deepEqual([...unprovenSides(articlesOf(text))], [3, 4], text));
   });
 
   it("doubts a head followed by a closing quote or nested titles, and names the article", () => {
@@ -439,9 +446,9 @@ describe("round five", () => {
   it("sees no cut after an item that ends in an ordinary word with 号 in it", () => {
     const text =
       "第1条 甲。/第2条 乙。/第3条 登録事項は次のとおり。/① 氏名/② 登録番号/第4条 申請。";
-    assert.deepEqual([...cutLines(articlesOf(text))], []);
+    assert.deepEqual([...unprovenSides(articlesOf(text))], []);
     assert.deepEqual(
-      [...cutLines(articlesOf("第1条 甲。/第2条 次の各号。/① 第1号/第2項による。"))],
+      [...unprovenSides(articlesOf("第1条 甲。/第2条 次の各号。/① 第1号/第2項による。"))],
       [2, 3],
     );
   });
@@ -494,11 +501,11 @@ describe("items, which may end without a full stop", () => {
       "① 第1条（支給/（対象）/）から本規程第3条まで",
     ].forEach((item) => {
       const text = `${LIST}${item}/② 記録`;
-      assert.ok(cutLines(articlesOf(text)).has(4), text);
+      assert.ok(unprovenSides(articlesOf(text)).has(4), text);
       assertNames(text, 4, [1]);
     });
     const titleLine = `${LIST}① 第1条（支給/（対象）/）から本規程第3条まで/② 記録`;
-    assert.ok(cutLines(articlesOf(titleLine)).has(6), titleLine);
+    assert.ok(unprovenSides(articlesOf(titleLine)).has(6), titleLine);
   });
 
   it("reads a number after a 。 inside square brackets as running on", () => {
@@ -566,7 +573,7 @@ describe("round six, one rule at a time", () => {
 
   it("sees a cut word at any paired bracket after 条", () => {
     const text = "第1条 甲。/第2条 乙。/第3条 次の各号。/① 第1条/［支給］から本規程第3条まで。";
-    assert.ok(cutLines(articlesOf(text)).has(3));
+    assert.ok(unprovenSides(articlesOf(text)).has(3));
   });
 
   it("doubts a head after an item that runs on, or whose words follow a mention", () => {

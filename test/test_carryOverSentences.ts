@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { splitArticles } from "../src/core/articles.js";
 import { carryOver, type SavedWork } from "../src/core/carryOver.js";
+import { continuesFlags } from "../src/core/lineScan.js";
 import { unformalizedArticles } from "../src/core/coverage.js";
 import type { Rule } from "../src/core/schema.js";
 import { savedFor } from "./savedWork.js";
@@ -192,7 +193,8 @@ describe("carryOver: other quotation marks and inline list marks", () => {
     ["“”", "｢｣"].forEach(([open, close]) => {
       const before = `第1条 申請欄に${open}承認済み。\n第2条${close}と記した者に支給する。\n第4条 署名する。\n第5条 届け出る。`;
       const after = before.replace("第2条", "第3条").replace("\n第4条 署名する。", "");
-      assert.deepEqual(redoOf(before, after), ["第1条", "第3条"], open);
+      // The number inside the open quotation may be a mention, as with 「」 above.
+      assert.equal(redoOf(before, after), null, open);
     });
   });
 
@@ -258,10 +260,13 @@ describe("carryOver: a number at the start of a sentence", () => {
     assert.deepEqual(redoOf(before, after), ["第6条"]);
   });
 
-  it("closes a bracket after a spaced number followed by a particle", () => {
+  // The sentence ends at 1）を, but a proof that a line break falls outside brackets cannot rule out a
+  // list mark there, so every line names the whole text and the definition is read again.
+  it("closes a bracket after a spaced number followed by a particle, for sentences only", () => {
     const before =
       "第1条 旅費（別表 1）を支給する。\n第2条 「社員」とは正社員をいう。\n第3条 署名する。";
-    assert.deepEqual(redoOf(before, before.replace("署名する", "押印する")), ["第3条"]);
+    assert.deepEqual(continuesFlags(splitArticles(before)), [false, false, false]);
+    assert.equal(redoOf(before, before.replace("署名する", "押印する")), null);
   });
 });
 

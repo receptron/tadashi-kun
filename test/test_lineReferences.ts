@@ -30,7 +30,8 @@ describe("lineReferences", () => {
   it("reads a head that may be a wrapped mention both ways", () => {
     const text = "第1条 支給する。\n第2条 前条に従い精算する。\n第2条の規定は私用に及ぶ。";
     const all = { from: 0, to: 2 };
-    assert.deepEqual(referencesOf(text), [[], [[all]], [[{ from: 1, to: 2 }, line(2)]]]);
+    // 第2条の規定は… runs on from its number, so the break before it is not proved.
+    assert.deepEqual(referencesOf(text), [[], [[all]], [[all]]]);
   });
 
   it("gives no slot to a line without references", () => {

@@ -162,8 +162,9 @@ describe("carryOver: lines that moved or repeat", () => {
 });
 
 describe("carryOver: lines a rule may have come from", () => {
-  it("redoes an unchanged line too when a rule could have come from it or a changed one", () => {
-    const text = "第1条 申請する。\n第1条 届け出る。\n第2条 精算する。";
+  it("reads everything again when the changed line shares its label with another", () => {
+    // Either 第1条 may be a mention of the other, so each names every line.
+    const text = "第1条 申請する。\n附則\n第1条 届け出る。\n第2条 精算する。";
     const work = saved(text, {
       answers: [],
       formalization: {
@@ -176,15 +177,7 @@ describe("carryOver: lines a rule may have come from", () => {
         limitations: [],
       },
     });
-    const carried = carriedOrFail(work, text.replace("届け出る", "報告する"));
-    assert.deepEqual(
-      carried.redo.map((article) => article.text),
-      ["申請する。", "報告する。"],
-    );
-    assert.deepEqual(
-      carried.formalization.rules.map((rule) => rule.id),
-      ["rule2"],
-    );
+    assert.equal(carryOver(work, splitArticles(text.replace("届け出る", "報告する"))).ok, false);
   });
 
   it("treats two lines with the same text as changed, since they cannot be told apart", () => {
