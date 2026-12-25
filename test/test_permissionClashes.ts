@@ -60,6 +60,23 @@ describe("permissionClashes finds", () => {
     ]);
   });
 
+  it("a prohibition that has the act in its condition, in the rest of that condition", () => {
+    const dayAnyway = rule("rule1", [lit("Day")], "any", [lit("Remote"), lit("Report")]);
+    const dayTrains = rule("rule2", [lit("Day")], "all", [lit("Training")]);
+    const noRemoteTraining = rule("rule3", [lit("Training"), lit("Remote")], "any", []);
+    assert.deepEqual(found(check([dayAnyway, dayTrains, noRemoteTraining], [mayWorkRemotely])), [
+      { permission: "permission1", scene: ["Training"], ruleIds: ["rule3"] },
+    ]);
+  });
+
+  it("the same rules once for each permission they deny", () => {
+    const onDays = permission("permission3", [lit("Day")], lit("Remote"));
+    assert.deepEqual(
+      found(check([trainingStaysIn], [mayWorkRemotely, onDays])).map((each) => each.permission),
+      ["permission1", "permission3"],
+    );
+  });
+
   it("each set of rules once per permission, across assumptions", () => {
     const result = check([trainingStaysIn], [mayWorkRemotely], [[lit("Day")], [lit("Day", true)]]);
     assert.equal(result.clashes.length, 1);
@@ -109,13 +126,22 @@ describe("permissionClashes leaves out", () => {
 });
 
 describe("permissionClashes limits and report", () => {
+  it("spends no searches on assumptions the rules already contradict", () => {
+    const trainingAlwaysIn = rule("rule3", [lit("Training")], "all", [lit("Remote")]);
+    const assumptions = [[lit("Training")], [lit("Day")]];
+    // The quiet assumption needs three searches: its scene, the act in it, and the training scene.
+    const result = check([trainingStaysIn, trainingAlwaysIn], [mayWorkRemotely], assumptions, 3);
+    assert.equal(result.unsearched, 0);
+  });
+
   it("counts the scenes past the limit instead of searching them", () => {
     const result = check([trainingStaysIn], [mayWorkRemotely], [], 0);
     assert.deepEqual([result.clashes, result.unsearched], [[], 2]);
   });
 
   it("names the permission, the scene and the rules in the warning", () => {
-    const formalization = formalizationOf(PREDICATES, [trainingStaysIn], []);
+    const unrelated = rule("rule9", [lit("Day")], "all", [lit("Apply")]);
+    const formalization = formalizationOf(PREDICATES, [unrelated, trainingStaysIn], []);
     const result = permissionClashes(formalization, analyze(formalization), [mayWorkRemotely]);
     assert.deepEqual(describePermissionClashes(formalization, result), [
       "",

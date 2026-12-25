@@ -24,18 +24,30 @@ export type PermissionClashes = {
 
 type Search = { numbering: Numbering; scenes: SceneCache; clashes: PermissionClash[] };
 
+const sameLiteral = (left: Literal, right: Literal): boolean =>
+  left.predicate === right.predicate && left.negated === right.negated;
+
 const opposes = (rule: Rule, permitted: Literal): boolean =>
   rule.then.literals.some(
     (literal) => literal.predicate === permitted.predicate && literal.negated !== permitted.negated,
   );
 
+// Where a rule could deny the act: its condition when it concludes the opposite, or its condition
+// without the act itself when the act is part of the condition (「在宅で研修を受けてはならない」).
+const denyingCondition = (rule: Rule, permitted: Literal): Literal[] | null => {
+  if (opposes(rule, permitted)) return rule.when;
+  if (!rule.when.some((literal) => sameLiteral(literal, permitted))) return null;
+  return rule.when.filter((literal) => !sameLiteral(literal, permitted));
+};
+
 // The permission's own scene, and that scene narrowed by each rule that could deny the permitted
 // act: a broad permission can meet a narrow prohibition only where the prohibition applies.
 const scenesFor = (rules: Rule[], base: Assumption, permission: Permission): Literal[][] => [
   [...base.literals, ...permission.when],
-  ...rules
-    .filter((rule) => opposes(rule, permission.permits))
-    .map((rule) => [...base.literals, ...permission.when, ...rule.when]),
+  ...rules.flatMap((rule) => {
+    const condition = denyingCondition(rule, permission.permits);
+    return condition === null ? [] : [[...base.literals, ...permission.when, ...condition]];
+  }),
 ];
 
 // A clash needs a scene the rules allow, where taking the permitted act is not ruled out by the
