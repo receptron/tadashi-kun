@@ -2,7 +2,13 @@ import type { Article } from "./articles.js";
 import { articleNumber } from "./articleNumber.js";
 import { articleStructure, type Structure } from "./articleHeads.js";
 import { headKey, linesRunTogether, missedHeads, unprovenBreaks } from "./lineBreaks.js";
-import { articleMentions, withoutArticleMentions } from "./lineMentions.js";
+import {
+  RELATIVE,
+  articleMentions,
+  hasUntriedBranch,
+  lineMentions,
+  withoutArticleMentions,
+} from "./lineMentions.js";
 import { PAIRED_CLOSERS, PAIRED_OPENERS } from "./brackets.js";
 import { cutLines } from "./cutPairs.js";
 import { CHECK_MARKS, PREVIOUS_LINE_WORDS, hasReferenceShape } from "./referenceShape.js";
@@ -47,10 +53,11 @@ const RECOGNIZED = new RegExp(
     .join("|"),
   "g",
 );
-// What still names a place once the readable words are taken out (各号, 当該条, 5条, 第2、3条).
+// What still names a place once the readable words are taken out (各号, 当該条, 次二条, 5条, 第2、3条),
+// read as an answer's words are.
 const LEFTOVER = new RegExp(
   [
-    `[前次同本当該各]${SPACE}[条項号]${NOT_A_UNIT}`,
+    RELATIVE.source,
     `${NUMBER_START}${NUMBER}${SPACE}[条項号]${NOT_A_UNIT}`,
     `第${SPACE}${NUMBER}${SPACE}(?:[、，,・～〜]|及び|又は|若しくは|から|乃至|ないし)`,
   ].join("|"),
@@ -286,7 +293,7 @@ const isLeftover = (text: string): boolean => {
   const read = withoutArticleMentions(text)
     .replace(AFTER_MENTION, "")
     .replace(RECOGNIZED, "\u0001");
-  return LEFTOVER.test(read);
+  return LEFTOVER.test(read) || hasUntriedBranch(text) || lineMentions(text).length > 0;
 };
 
 // A doubtful head's number may be a mention whose branch the reader split off (第1条の2 3日以内 →
@@ -363,15 +370,48 @@ const mayRefer = (articles: readonly Article[], run: readonly number[]): boolean
       .join(""),
   );
 
-// A 第N条 written on more than one line (第2条, 第二条) may be a mention on all but one of them, and
-// the reading cannot tell which, so each names every line.
-const repeatedLabels = (articles: readonly Article[]): number[] => {
-  const keys = articles.map(({ label }) => headKey(label)?.join("の") ?? null);
-  const counts = keys.reduce(
-    (seen, key) => (key === null ? seen : seen.set(key, (seen.get(key) ?? 0) + 1)),
-    new Map<string, number>(),
+// A head cut across lines a break may fall inside (第\n2条) is read from the line it starts on through
+// the rest of its run.
+const HEAD_AT_START = new RegExp(`^第(${NUMBER})条(?:の(${NUMBER}))?`, "u");
+const writtenText = ({ label, text }: Article): string =>
+  /^第/u.test(label) ? `${label}${text}` : text;
+
+const cutHeadKey = (articles: readonly Article[], run: readonly number[], at: number): string[] => {
+  const joined = run
+    .slice(at)
+    .map((line) => (articles[line] === undefined ? "" : writtenText(articles[line])))
+    .join("")
+    .replace(/[\s\u3000]+/gu, "");
+  const found = HEAD_AT_START.exec(joined);
+  if (found === null) return [];
+  const branch = found[2] === undefined ? 0 : articleNumber(found[2]);
+  return [`${articleNumber(found[1] ?? "")}の${branch}`];
+};
+
+const headKeysOf = (articles: readonly Article[], breaks: readonly number[]): string[][] => {
+  const keys = articles.map(({ label }) => {
+    const key = headKey(label)?.join("の");
+    return key === undefined ? [] : [key];
+  });
+  linesRunTogether(articles.length, breaks)
+    .filter((run) => run.length > 1)
+    .forEach((run) =>
+      run.forEach((line, at) => keys[line]?.push(...cutHeadKey(articles, run, at))),
+    );
+  return keys;
+};
+
+// A 第N条 written on more than one line (第2条, 第二条, 第\n2条) may be a mention on all but one of
+// them, and the reading cannot tell which, so each names every line.
+const repeatedLabels = (articles: readonly Article[], breaks: readonly number[]): number[] => {
+  const keys = headKeysOf(articles, breaks);
+  const linesOf = keys.reduce((seen, each, line) => {
+    each.forEach((key) => seen.set(key, new Set([...(seen.get(key) ?? []), line])));
+    return seen;
+  }, new Map<string, Set<number>>());
+  return keys.flatMap((each, line) =>
+    each.some((key) => (linesOf.get(key)?.size ?? 0) > 1) ? [line] : [],
   );
-  return keys.flatMap((key, line) => (key !== null && (counts.get(key) ?? 0) > 1 ? [line] : []));
 };
 
 // Each line's references: one slot per kind the words use (直前の行, 前項, 同条, 前各項, 前条, 前N条,
@@ -403,7 +443,7 @@ export const lineReferences = (articles: readonly Article[]): Span[][][] => {
   const missed = missedHeads(articles);
   // A number written twice (附則 starts the numbering again) may be a mention that moved the articles
   // after it, so it makes the structure uncertain even when every break is proved.
-  const repeated = repeatedLabels(articles);
+  const repeated = repeatedLabels(articles, breaks);
   const cut = cutLines(articles);
   if (breaks.length === 0 && missed.length === 0 && repeated.length === 0 && cut.size === 0)
     return slots;
