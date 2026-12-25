@@ -246,3 +246,34 @@ describe("verifyStep write-in list", () => {
     assert.ok(io.lines.join("\n").endsWith(line));
   });
 });
+
+describe("verifyStep with --pairs", () => {
+  const formalization = formalizationOf(
+    ["Private", "Day", "Paid"],
+    [
+      rule("rule1", [lit("Private", true)], "all", [lit("Paid")]),
+      rule("rule2", [lit("Day")], "all", [lit("Paid", true)]),
+    ],
+    [[lit("Private")], [lit("Private", true)], [lit("Day")], [lit("Day", true)]],
+  );
+  const state = { ...emptyState("x"), formalization };
+
+  it("warns about two rules that clash only where both apply, and keeps the result", async () => {
+    const io = fakeIo();
+    const result = await verifyStep(state, deps({ io, runLean: null, combinations: true }));
+    const text = io.lines.join("\n");
+    assertInOrder(text, [
+      "矛盾は見つかりませんでした",
+      "--pairs",
+      "組 1: rule1 と rule2",
+      "rule1）",
+      "rule2）",
+    ]);
+    assert.equal(result.analysis.conflicts.length, 0);
+  });
+
+  it("prints nothing about pairs without the option", async () => {
+    const text = await printedBy(state, null);
+    assert.equal(text.includes("--pairs"), false);
+  });
+});

@@ -1,5 +1,8 @@
 import type { Literal } from "./schema.js";
 
+// Thrown when a search stops at one of its own limits, so a caller can tell it from a defect.
+export class SearchLimit extends Error {}
+
 export const SPLIT_ADVICE =
   "条文を減らした文章か、いくつかに分けた文章を、それぞれ別の名前（.txt などの前の部分を変えた名前）のファイルに保存して、check で調べてください（分けて調べると、分けた部分どうしにまたがる矛盾は見つけられません）";
 
@@ -38,7 +41,7 @@ const problemOf = (clauses: Clause[]): Problem => {
 const spend = (budget: Budget, cost: number): void => {
   budget.remaining -= cost;
   if (budget.remaining < 0)
-    throw new Error(
+    throw new SearchLimit(
       `検査を終えられませんでした（組み合わせが多く、上限 ${budget.limit} 手のうちに調べ終わりませんでした）。${SPLIT_ADVICE}`,
     );
 };
@@ -160,9 +163,13 @@ const solutionFrom = (problem: Problem, values: Values, budget: Budget): Values 
     : null;
 };
 
+// V8 and JavaScriptCore both word a stack overflow this way; any other RangeError is a defect.
+const isStackOverflow = (error: unknown): boolean =>
+  error instanceof RangeError && /call stack/i.test(error.message);
+
 export const assertSearchable = (predicateIds: string[]): void => {
   if (predicateIds.length > MAX_SEARCH_PREDICATES)
-    throw new Error(
+    throw new SearchLimit(
       `述語が ${predicateIds.length} 個あり、扱える上限 ${MAX_SEARCH_PREDICATES} 個を超えています。${SPLIT_ADVICE}`,
     );
 };
@@ -280,8 +287,8 @@ export const firstSatisfying = (
   try {
     return firstWithin(predicateIds, clauses, { remaining: maxSteps, limit: maxSteps });
   } catch (error) {
-    if (!(error instanceof RangeError)) throw error;
-    throw new Error(
+    if (!isStackOverflow(error)) throw error;
+    throw new SearchLimit(
       `検査を終えられませんでした（決めることが多く、探索が深くなりすぎました）。${SPLIT_ADVICE}`,
       { cause: error },
     );

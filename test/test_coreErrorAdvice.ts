@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { DocumentProblem } from "../src/core/documentProblem.js";
 import type { Literal } from "../src/core/schema.js";
-import { firstSatisfying } from "../src/core/search.js";
+import { firstSatisfying, SearchLimit } from "../src/core/search.js";
 import { walkXmlTree } from "../src/core/wordXmlTree.js";
 
 const SPLIT =
@@ -21,9 +21,22 @@ describe("errors from the core say what to do next", () => {
     assert.throws(
       () => firstSatisfying(["p"], deep, 1),
       (error: unknown) =>
-        error instanceof Error &&
+        error instanceof SearchLimit &&
         error.message ===
           `検査を終えられませんでした（決めることが多く、探索が深くなりすぎました）。${SPLIT}`,
+    );
+  });
+
+  it("any other RangeError from the search is a defect and passes through unchanged", () => {
+    const defect = new RangeError("broken index");
+    const broken = new Proxy<Literal[][]>([], {
+      get: () => {
+        throw defect;
+      },
+    });
+    assert.throws(
+      () => firstSatisfying(["p"], broken, 1),
+      (error: unknown) => error === defect,
     );
   });
 

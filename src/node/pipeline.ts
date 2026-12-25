@@ -1,3 +1,5 @@
+import { describeCombinations } from "../core/combinationReport.js";
+import { combinedClashes } from "../core/ruleCombinations.js";
 import { anchoredToAsked } from "../core/freshAnswers.js";
 import { splitArticles, type Article } from "../core/articles.js";
 import type { Carried } from "../core/carryOver.js";
@@ -65,6 +67,8 @@ export type Deps = {
   generate: GenerateJson | null;
   runLean: ((source: string) => Promise<LeanRun>) | null;
   examples?: ExampleRequest;
+  // --pairs: also search the scene of every two conditional rules, reported as warnings only.
+  combinations?: boolean;
 };
 
 export type VerifyResult = {
@@ -622,6 +626,10 @@ export const verifyStep = async (
       ? null
       : await checkWithLean(formalization, analysis, deps, examples);
   printResult(formalization, { analysis, lean: leanOutcomeOf(lean), articles }, deps.io);
+  if (deps.combinations === true && formalization.rules.length > 0)
+    describeCombinations(formalization, combinedClashes(formalization, analysis)).forEach((line) =>
+      deps.io.print(line),
+    );
   if (lean !== null && !("stopped" in lean)) printLeanDetails(lean, deps.io);
   if (examples !== undefined)
     exampleReport(formalization, examples, exampleLeanSkipped(lean)).forEach((line) =>
