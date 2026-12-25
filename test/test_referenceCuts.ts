@@ -247,3 +247,19 @@ describe("the break table main used", () => {
     ]);
   });
 });
+
+describe("unprovenBreaks after a paragraph number out of order", () => {
+  it("takes the numbering up again from the highest number seen", () => {
+    const text = "第1条 甲。/３ 乙。/２ 丙。/３ 前項に従う。";
+    assert.deepEqual(unprovenBreaks(articlesOf(text)), [0, 1, 2]);
+  });
+});
+
+describe("unprovenBreaks after a list item", () => {
+  it("does not prove a break before a paragraph when the item holds a reference", () => {
+    const text =
+      "第1条 甲。/第2条 乙。/第3条 次の者。/① 第1条の者は区分/２ 記載の者（第2条の者を除く。）に限り同条に従う。";
+    assert.deepEqual(unprovenBreaks(articlesOf(text)), [3]);
+    assert.ok(reaches(text, 4, 0));
+  });
+});
