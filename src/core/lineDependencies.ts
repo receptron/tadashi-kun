@@ -4,12 +4,8 @@ import { articleStructure, type Structure } from "./articleHeads.js";
 import { headKey, linesRunTogether, missedHeads, unprovenBreaks } from "./lineBreaks.js";
 import { articleMentions, withoutArticleMentions } from "./lineMentions.js";
 import { PAIRED_CLOSERS, PAIRED_OPENERS } from "./brackets.js";
-import {
-  CHECK_MARKS,
-  PREVIOUS_LINE_WORDS,
-  hasReferenceShape,
-  mayCutReference,
-} from "./referenceShape.js";
+import { cutLines } from "./cutPairs.js";
+import { CHECK_MARKS, PREVIOUS_LINE_WORDS, hasReferenceShape } from "./referenceShape.js";
 
 // The lines another line leans on, as an inclusive span of line indexes.
 export type Span = { from: number; to: number };
@@ -337,7 +333,7 @@ const uncertain = (reading: Reading, slots: Span[][][], lines: Set<number>): Spa
 const opensPlainArticle = ({ label, text }: Article): boolean =>
   !/の/u.test(label) && !/^[\s\u3000]*(?:$|の)/u.test(text);
 
-const holdsReference = (articles: readonly Article[], run: readonly number[]): boolean =>
+const mayRefer = (articles: readonly Article[], run: readonly number[]): boolean =>
   run.length > 1 &&
   hasReferenceShape(
     run
@@ -350,18 +346,6 @@ const holdsReference = (articles: readonly Article[], run: readonly number[]): b
       })
       .join(""),
   );
-
-// A word cut at a break may also be one the shape above does not list (前の\n条, 以下\nのとおり), so
-// any cut with a piece of a reference word beside it doubts the run too.
-const cutsReference = (articles: readonly Article[], run: readonly number[]): boolean =>
-  run.slice(1).some((line) => {
-    const before = articles[line - 1];
-    const after = articles[line];
-    return before !== undefined && after !== undefined && mayCutReference(before.text, after.text);
-  });
-
-const mayRefer = (articles: readonly Article[], run: readonly number[]): boolean =>
-  holdsReference(articles, run) || cutsReference(articles, run);
 
 // A 第N条 written on more than one line (第2条, 第二条) may be a mention on all but one of them, and
 // the reading cannot tell which, so each names every line.
@@ -404,13 +388,15 @@ export const lineReferences = (articles: readonly Article[]): Span[][][] => {
   // A number written twice (附則 starts the numbering again) may be a mention that moved the articles
   // after it, so it makes the structure uncertain even when every break is proved.
   const repeated = repeatedLabels(articles);
-  if (breaks.length === 0 && missed.length === 0 && repeated.length === 0) return slots;
+  const cut = cutLines(articles);
+  if (breaks.length === 0 && missed.length === 0 && repeated.length === 0 && cut.size === 0)
+    return slots;
   // A run holding such a line holds the rest of what it may say, so the whole run is doubted.
   const doubted = new Set([...missed, ...repeated, ...citing(articles, missed)]);
   const joined = linesRunTogether(articles.length, breaks).filter(
     (run) => mayRefer(articles, run) || run.some((line) => doubted.has(line)),
   );
-  return uncertain(reading, slots, new Set([...joined.flat(), ...doubted]));
+  return uncertain(reading, slots, new Set([...joined.flat(), ...doubted, ...cut]));
 };
 
 // Which lines each line refers to (前項, 前条, 第N条, ただし…), so a change on one side reaches the other.

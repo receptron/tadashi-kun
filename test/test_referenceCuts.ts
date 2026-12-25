@@ -4,7 +4,7 @@ import { splitArticles } from "../src/core/articles.js";
 import { carryOver } from "../src/core/carryOver.js";
 import { unprovenBreaks } from "../src/core/lineBreaks.js";
 import { lineDependencies } from "../src/core/lineDependencies.js";
-import { hasReferenceShape, mayCutReference } from "../src/core/referenceShape.js";
+import { hasReferenceShape } from "../src/core/referenceShape.js";
 import { savedFor } from "./savedWork.js";
 
 // Lines are written with / between them, so each case reads as one line of text.
@@ -38,48 +38,6 @@ describe("hasReferenceShape", () => {
   });
 });
 
-describe("mayCutReference", () => {
-  it("doubts a cut by the character beside it alone, so a word nobody listed is doubted too", () => {
-    [
-      ["第2条 前", "段の規定"],
-      ["規定の", "条に従う"],
-      ["当該", "職員"],
-    ].forEach(([before = "", after = ""]) =>
-      assert.equal(mayCutReference(before, after), true, `${before}/${after}`),
-    );
-  });
-
-  it("doubts a cut with a piece of a reference word beside it", () => {
-    [
-      ["第2条 前", "の条の規定"],
-      ["手当は次", "に定めるとおり"],
-      ["手当は以下", "のとおり"],
-      ["手当は以下の", "とおり"],
-      ["当該", "規定を準用する"],
-      ["当", "該規定"],
-      ["第1条の", "2に該当する"],
-      ["第1条の1", "2に該当する"],
-      ["役員はただ", "し書による"],
-      ["本規程の１行", "目による"],
-      ["前の", "条による"],
-    ].forEach(([before = "", after = ""]) =>
-      assert.equal(mayCutReference(before, after), true, `${before}/${after}`),
-    );
-  });
-
-  it("leaves a cut between ordinary words alone", () => {
-    [
-      ["はじめに", "社員は出張の前に申請する。"],
-      ["第2条 申請後、", "3日以内に届け出る。"],
-      ["社員", "に支給する。"],
-      ["研修中の者を除く。", "）に支給する。"],
-      ["", ""],
-    ].forEach(([before = "", after = ""]) =>
-      assert.equal(mayCutReference(before, after), false, `${before}/${after}`),
-    );
-  });
-});
-
 // Words that name a part, a list to come or the line before; any cut inside one must be doubted.
 const REFERENCE_WORDS = [
   "前条",
@@ -87,6 +45,9 @@ const REFERENCE_WORDS = [
   "前の条",
   "前の規定",
   "前段の規定",
+  "柱書",
+  "括弧書",
+  "後段",
   "次条",
   "次の各号",
   "次に定める",
@@ -107,13 +68,13 @@ const REFERENCE_WORDS = [
 ];
 
 describe("every cut inside a reference word", () => {
-  it("is doubted, wherever it falls", () => {
+  it("makes both pieces name the line before, wherever it falls", () => {
     REFERENCE_WORDS.forEach((word) => {
       const pieces = Array.from(word);
       pieces.slice(1).forEach((_piece, index) => {
-        const before = `社員は${pieces.slice(0, index + 1).join("")}`;
-        const after = `${pieces.slice(index + 1).join("")}により支給する。`;
-        assert.equal(mayCutReference(before, after), true, `${before}/${after}`);
+        const cut = `${pieces.slice(0, index + 1).join("")}/${pieces.slice(index + 1).join("")}`;
+        const text = `第1条 旅費を支給する。/第2条 社員は${cut}により支給しない。/第3条 保存する。`;
+        [1, 2].forEach((line) => assert.ok(reaches(text, line, 0), `${cut} ${line}`));
       });
     });
   });
@@ -143,6 +104,17 @@ describe("references cut by a break the reading cannot prove", () => {
     });
   });
 
+  it("names the target from both pieces of 規定 and 柱書 cut in two, and reads them again", () => {
+    const rule =
+      "第1条 旅費を支給する。/２ 前に定めた規/定にかかわらず、役員には支給しない。/第2条 記録する。";
+    [1, 2].forEach((line) => assert.ok(reaches(rule, line, 0), `${line}`));
+    assert.ok(redoes(rule, "旅費", "日当", ["2行目", "3行目"]));
+    const opening =
+      "第1条 対象者は正社員に限る。/① 国内勤務者。/② 海外勤務者は柱/書の要件を満たす場合に限る。/第2条 記録する。";
+    [2, 3].forEach((line) => assert.ok(reaches(opening, line, 0), `${line}`));
+    assert.ok(redoes(opening, "正社員", "契約社員", ["②（3行目）", "4行目"]));
+  });
+
   it("names every line from a run whose cut may split a word the reading does not list", () => {
     const text = "第1条 旅費を支給する。/第2条 前/段の規定を準用する。/第3条 保存する。";
     [1, 2].forEach((line) => assert.ok(reaches(text, line, 0), `${line}`));
@@ -169,5 +141,28 @@ describe("numbers that cannot start a part", () => {
     assert.deepEqual(unprovenBreaks(articlesOf("第1条 甲。/３ 乙。")), [0]);
     assert.deepEqual(unprovenBreaks(articlesOf("第1条 甲。/２ 乙。")), []);
     assert.deepEqual(unprovenBreaks(articlesOf("第1条 甲。/第2条 2項まで。")), [0]);
+  });
+});
+
+describe("carryOver after a target is read again", () => {
+  it("reads again a line checked before its target joined the lines read again", () => {
+    const text =
+      "第1条 甲。/第2条 前条による。/第3条 丙。/第4条 第1条による。/第5条 戊。/第6条 己。";
+    assert.ok(redoes(text, "第1条による。", "第1条によるもの。", ["第1条", "第2条", "第4条"]));
+  });
+
+  it("keeps a line whose span was checked clean before other lines were read again", () => {
+    const text =
+      "第1条 社員に支給する。/申請する。/社員に支給する。/第2条 申請する。/申請する。/前項に従う。/第3条 次の各号による。/届け出る。";
+    const after = textOf(text).replace(
+      "第2条 申請する。\n",
+      "第2条 申請する。\nは月額千円とする。\n",
+    );
+    const result = carryOver(savedFor(textOf(text)), splitArticles(after));
+    assert.ok(result.ok);
+    assert.deepEqual(
+      result.carried.redo.map((article) => article.label),
+      ["2行目", "第2条", "5行目", "6行目", "7行目"],
+    );
   });
 });

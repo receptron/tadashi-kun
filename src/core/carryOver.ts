@@ -431,18 +431,44 @@ const indexesIn = (span: Span): number[] =>
   Array.from({ length: span.to - span.from + 1 }, (_, offset) => span.from + offset);
 
 // A span still says the same thing when its lines sit at the same distance as before, with nothing
-// added or removed inside it or right after it.
+// added or removed inside it or right after it. Many lines check the same span (a doubtful text
+// names its whole), so both halves are remembered: the pairing does not change while lines spread,
+// and lines are only ever added to redo, so a span once found holding one always holds one.
+const shiftedSpans = new WeakMap<Pairing, Map<string, boolean>>();
+const linesKeptShifted = (pairing: Pairing, shift: number, span: Span): boolean => {
+  const known = shiftedSpans.get(pairing) ?? new Map<string, boolean>();
+  shiftedSpans.set(pairing, known);
+  const key = `${shift}:${span.from}-${span.to}`;
+  const found = known.get(key);
+  if (found !== undefined) return found;
+  const shifted = indexesIn(span).every((line) => pairing.newToOld.get(line) === line + shift);
+  known.set(key, shifted);
+  return shifted;
+};
+
+// A span maps to true once it holds a line read again, or to the size redo had when it held none.
+const rereadSpans = new WeakMap<Pairing, Map<string, true | number>>();
+const holdsReread = (pairing: Pairing, span: Span): boolean => {
+  const known = rereadSpans.get(pairing) ?? new Map<string, true | number>();
+  rereadSpans.set(pairing, known);
+  const key = `${span.from}-${span.to}`;
+  const found = known.get(key);
+  if (found === true) return true;
+  if (found === pairing.redo.size) return false;
+  const holds = indexesIn(span).some((line) => pairing.redo.has(line));
+  known.set(key, holds ? true : pairing.redo.size);
+  return holds;
+};
+
 const spanHolds = (pairing: Pairing, index: number, span: Span): boolean => {
   const at = pairing.newToOld.get(index);
   if (at === undefined) return false;
-  const sameDistance = (line: number): boolean =>
-    pairing.newToOld.get(line) === at + (line - index) && !pairing.redo.has(line);
   const after = span.to + 1;
   const endHolds =
     after < pairing.lines.current.length
       ? !pairing.newToOld.has(after) || pairing.newToOld.get(after) === at + (after - index)
       : at + (span.to - index) === pairing.lines.old.length - 1;
-  return indexesIn(span).every(sameDistance) && endHolds;
+  return linesKeptShifted(pairing, at - index, span) && !holdsReread(pairing, span) && endHolds;
 };
 
 const redoesEverything = (pairing: Pairing): boolean =>
