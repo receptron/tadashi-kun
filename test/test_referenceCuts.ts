@@ -71,12 +71,51 @@ describe("mayCutReference", () => {
     [
       ["はじめに", "社員は出張の前に申請する。"],
       ["第2条 申請後、", "3日以内に届け出る。"],
-      ["第1条社員", "に支給する。"],
+      ["社員", "に支給する。"],
       ["研修中の者を除く。", "）に支給する。"],
       ["", ""],
     ].forEach(([before = "", after = ""]) =>
       assert.equal(mayCutReference(before, after), false, `${before}/${after}`),
     );
+  });
+});
+
+// Words that name a part, a list to come or the line before; any cut inside one must be doubted.
+const REFERENCE_WORDS = [
+  "前条",
+  "前項",
+  "前の条",
+  "前の規定",
+  "前段の規定",
+  "次条",
+  "次の各号",
+  "次に定める",
+  "次に掲げる",
+  "同項",
+  "本条",
+  "当該規定",
+  "各号",
+  "第3条",
+  "第二項",
+  "3行目",
+  "以下のとおり",
+  "以下の各号",
+  "ただし",
+  "但し書",
+  "この場合",
+  "なお",
+];
+
+describe("every cut inside a reference word", () => {
+  it("is doubted, wherever it falls", () => {
+    REFERENCE_WORDS.forEach((word) => {
+      const pieces = Array.from(word);
+      pieces.slice(1).forEach((_piece, index) => {
+        const before = `社員は${pieces.slice(0, index + 1).join("")}`;
+        const after = `${pieces.slice(index + 1).join("")}により支給する。`;
+        assert.equal(mayCutReference(before, after), true, `${before}/${after}`);
+      });
+    });
   });
 });
 
@@ -97,9 +136,22 @@ describe("references cut by a break the reading cannot prove", () => {
     );
   });
 
+  it("names the target from both pieces of 前の規定 and 前段の規定, wherever the cut falls", () => {
+    ["前の/規定", "前の規/定", "前段/の規定", "前段の規/定"].forEach((word) => {
+      const text = `第1条 旅費を支給する。/２ ${word}にかかわらず、役員には支給しない。/第2条 記録する。`;
+      [1, 2].forEach((line) => assert.ok(reaches(text, line, 0), `${word} ${line}`));
+    });
+  });
+
   it("names every line from a run whose cut may split a word the reading does not list", () => {
     const text = "第1条 旅費を支給する。/第2条 前/段の規定を準用する。/第3条 保存する。";
     [1, 2].forEach((line) => assert.ok(reaches(text, line, 0), `${line}`));
+  });
+
+  it("names every line from a run that holds a number it could not read", () => {
+    assert.ok(
+      reaches("第10条 海外/勤務者は除く。/第一〇条 海外勤務者に支給する。/第11条 精算する。", 1, 2),
+    );
   });
 
   it("names every line from a run that holds a number written twice", () => {

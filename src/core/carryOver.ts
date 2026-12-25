@@ -445,13 +445,22 @@ const spanHolds = (pairing: Pairing, index: number, span: Span): boolean => {
   return indexesIn(span).every(sameDistance) && endHolds;
 };
 
+const redoesEverything = (pairing: Pairing): boolean =>
+  pairing.redo.size === pairing.lines.current.length;
+
+// Once every line is read again nothing more can be added, so the walk stops there; a line read
+// again that names the whole text adds every line at once instead of span by span.
 const spreadOverReferences = (pairing: Pairing): void => {
-  pairing.dependencies.forEach((spans, index) => {
+  const last = pairing.lines.current.length - 1;
+  pairing.dependencies.some((spans, index) => {
     const reread = pairing.redo.has(index);
     spans.forEach((span) => {
-      if (reread) indexesIn(span).forEach((line) => pairing.redo.add(line));
+      if (reread && span.from <= 0 && span.to >= last)
+        indexesIn({ from: 0, to: last }).forEach((line) => pairing.redo.add(line));
+      else if (reread) indexesIn(span).forEach((line) => pairing.redo.add(line));
       else if (!spanHolds(pairing, index, span)) pairing.redo.add(index);
     });
+    return redoesEverything(pairing);
   });
 };
 
@@ -482,12 +491,26 @@ const movedIndexes = (pairing: Pairing, span: Span): (number | undefined)[] => {
 const sameIndexes = (before: (number | undefined)[], now: number[]): boolean =>
   before.length === now.length && before.every((index, position) => index === now[position]);
 
+// Many lines name the same spans (every line of a doubtful text names the whole of it), and the
+// answer depends only on the two spans and the pairing, so it is worked out once per pair of spans.
+const movedSpans = new WeakMap<Pairing, Map<string, boolean>>();
+const sameSpan = (pairing: Pairing, span: Span, current: Span): boolean => {
+  const known = movedSpans.get(pairing) ?? new Map<string, boolean>();
+  movedSpans.set(pairing, known);
+  const key = `${span.from}-${span.to}>${current.from}-${current.to}`;
+  const found = known.get(key);
+  if (found !== undefined) return found;
+  const same = sameIndexes(movedIndexes(pairing, span), indexesIn(current));
+  known.set(key, same);
+  return same;
+};
+
 // A slot lists every place its words may point to; it holds when each place is the same lines.
 const sameReference = (pairing: Pairing, before: readonly Span[], now: readonly Span[]): boolean =>
   before.length === now.length &&
   before.every((span, place) => {
     const current = now[place];
-    return current !== undefined && sameIndexes(movedIndexes(pairing, span), indexesIn(current));
+    return current !== undefined && sameSpan(pairing, span, current);
   });
 
 // A kept line has the same words, so the same reference slots; it keeps its reading only when every
@@ -504,9 +527,10 @@ const lostTarget = (pairing: Pairing, oldIndex: number, mark: LineMark): boolean
 // A line read again or gone may no longer point where it did (前条の規定にかかわらず taken out), so
 // what it pointed at before is read again too. A save from before this was recorded has no leansOn.
 const spreadOverOldReferences = (pairing: Pairing): void => {
-  pairing.lines.old.forEach((mark, index) => {
+  pairing.lines.old.some((mark, index) => {
     if (mark.leansOn !== undefined && mark.leansOn.length > 0 && !isKept(pairing, index))
       redoOld(pairing, oldTargetsOf(pairing, mark));
+    return redoesEverything(pairing);
   });
 };
 
