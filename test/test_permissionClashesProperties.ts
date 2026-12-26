@@ -20,8 +20,8 @@ const randomPermissions = (random: () => number, formalization: Formalization): 
   }));
 };
 
-// The scene alone must be possible under the rules and the act in it must not be: checked here
-// with the ordinary analysis, not with the scene search the check itself uses.
+// The act in the scene must be possible without rules, the scene alone possible under the rules,
+// and the act in it not: checked with the ordinary analysis, not the scene search the check uses.
 const conflictsIn = (formalization: Formalization, literals: Literal[]): number =>
   analyze({
     ...formalization,
@@ -44,12 +44,10 @@ describe("permissionClashes over generated rules and permissions", () => {
       permissionClashes(formalization, analyze(formalization), permissions).clashes.forEach(
         (clash) => {
           const scene = clash.assumption.literals;
+          const acting = [...scene, clash.permission.permits];
+          assert.equal(conflictsIn({ ...formalization, rules: [] }, acting), 0, `seed ${seed}`);
           assert.equal(conflictsIn(formalization, scene), 0, `seed ${seed}`);
-          assert.equal(
-            conflictsIn(formalization, [...scene, clash.permission.permits]),
-            1,
-            `seed ${seed}`,
-          );
+          assert.equal(conflictsIn(formalization, acting), 1, `seed ${seed}`);
         },
       );
     });

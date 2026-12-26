@@ -30,6 +30,8 @@ type Search = {
   numbering: Numbering;
   scenes: SceneCache;
   clashes: PermissionClash[];
+  // The rule sets already reported for each permission, so a new hit is compared within its own.
+  reported: Map<Permission, string[][]>;
   visits: { made: number; limit: number };
 };
 
@@ -71,11 +73,10 @@ const examine = (search: Search, base: Assumption, permission: Permission, scene
   if (allowed?.kind !== "holds") return;
   const result = searchLiterals(search.scenes, search.numbering, base, acting);
   if (result?.kind !== "fails") return;
-  const known = search.clashes.some(
-    (clash) => clash.permission === permission && sameRules(clash.ruleIds, result.ruleIds),
-  );
-  if (!known)
-    search.clashes.push({ permission, assumption: { ...base, literals }, ruleIds: result.ruleIds });
+  const reported = search.reported.get(permission) ?? [];
+  if (reported.some((ruleIds) => sameRules(ruleIds, result.ruleIds))) return;
+  search.reported.set(permission, [...reported, result.ruleIds]);
+  search.clashes.push({ permission, assumption: { ...base, literals }, ruleIds: result.ruleIds });
 };
 
 // The budget is checked before a scene is built, and `some` ends the walk there, so candidates
@@ -119,6 +120,7 @@ export const permissionClashes = (
     numbering: numberingOf(formalization.rules, literals),
     scenes: sceneCache(formalization.rules, limits.scenes),
     clashes: [],
+    reported: new Map(),
     visits: { made: 0, limit: limits.visits },
   };
   const bases = quietAssumptions(analysis);
