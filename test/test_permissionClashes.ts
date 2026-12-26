@@ -4,9 +4,9 @@ import { permissionClashes } from "../src/core/permissionClashes.js";
 import { describePermissionClashes } from "../src/core/permissionReport.js";
 import type { Formalization, Literal, Permission, Rule } from "../src/core/schema.js";
 import { analyze } from "../src/core/solve.js";
-import { formalizationOf, lit, rule } from "./helpers.js";
+import { formalizationOf, lit, pigeonsWhenA, predicatesOf, rule } from "./helpers.js";
 
-const PREDICATES = ["Remote", "Training", "Report", "Day", "Apply", "Q"];
+const PREDICATES = ["Remote", "Training", "Report", "Day", "Apply", "Q", "Exempt"];
 
 const permission = (id: string, when: Literal[], permits: Literal): Permission => ({
   id,
@@ -68,18 +68,57 @@ describe("permissionClashes finds", () => {
       { permission: "permission1", scene: ["Training"], ruleIds: ["rule3"] },
     ]);
   });
+});
 
+describe("permissionClashes reports once", () => {
   it("the same rules once for each permission they deny", () => {
     const onDays = permission("permission3", [lit("Day")], lit("Remote"));
-    assert.deepEqual(
-      found(check([trainingStaysIn], [mayWorkRemotely, onDays])).map((each) => each.permission),
-      ["permission1", "permission3"],
-    );
+    assert.deepEqual(found(check([trainingStaysIn], [mayWorkRemotely, onDays])), [
+      { permission: "permission1", scene: ["Training"], ruleIds: ["rule2"] },
+      { permission: "permission3", scene: ["Day", "Training"], ruleIds: ["rule2"] },
+    ]);
   });
 
-  it("each set of rules once per permission, across assumptions", () => {
+  it("each set of rules once per permission, across assumptions, in the first scene", () => {
     const result = check([trainingStaysIn], [mayWorkRemotely], [[lit("Day")], [lit("Day", true)]]);
-    assert.equal(result.clashes.length, 1);
+    assert.deepEqual(found(result), [
+      { permission: "permission1", scene: ["Day", "Training"], ruleIds: ["rule2"] },
+    ]);
+  });
+
+  it("two different sets of rules denying one permission, each once", () => {
+    const dayStaysIn = rule("rule3", [lit("Day")], "all", [lit("Remote", true)]);
+    assert.deepEqual(found(check([trainingStaysIn, dayStaysIn], [mayWorkRemotely])), [
+      { permission: "permission1", scene: ["Training"], ruleIds: ["rule2"] },
+      { permission: "permission1", scene: ["Day"], ruleIds: ["rule3"] },
+    ]);
+  });
+
+  it("a rule with the act in its condition and the opposite in its conclusion", () => {
+    const selfDenying = rule("rule1", [lit("Training"), lit("Remote")], "all", [
+      lit("Remote", true),
+    ]);
+    assert.deepEqual(found(check([selfDenying], [mayWorkRemotely])), [
+      { permission: "permission1", scene: ["Training"], ruleIds: ["rule1"] },
+    ]);
+    const orQ = rule("rule1", [lit("Training"), lit("Remote")], "any", [
+      lit("Remote", true),
+      lit("Q"),
+    ]);
+    const neverQ = rule("rule2", [], "all", [lit("Q", true)]);
+    assert.deepEqual(found(check([orQ, neverQ], [mayWorkRemotely])), [
+      { permission: "permission1", scene: ["Training"], ruleIds: ["rule1", "rule2"] },
+    ]);
+  });
+
+  it("an obligation to do one of two things, when the other is ruled out", () => {
+    const mayStayIn = permission("permission4", [], lit("Remote", true));
+    const remoteOrQ = rule("rule1", [lit("Training")], "any", [lit("Remote"), lit("Q")]);
+    const neverQ = rule("rule2", [], "all", [lit("Q", true)]);
+    assert.deepEqual(found(check([remoteOrQ, neverQ], [mayStayIn])), [
+      { permission: "permission4", scene: ["Training"], ruleIds: ["rule1", "rule2"] },
+    ]);
+    assert.deepEqual(found(check([remoteOrQ], [mayStayIn])), []);
   });
 });
 
@@ -104,9 +143,29 @@ describe("permissionClashes leaves out", () => {
     assert.deepEqual(found(check([noDays, dayStaysIn], [onDays])), []);
   });
 
+  it("an obligation to do what is permitted", () => {
+    const trainingGoesRemote = rule("rule1", [lit("Training")], "all", [lit("Remote")]);
+    assert.deepEqual(found(check([trainingGoesRemote], [mayWorkRemotely])), []);
+  });
+
+  it("a prohibition whose exception is the permission's own condition", () => {
+    const unlessExempt = rule("rule1", [lit("Exempt", true)], "all", [lit("Remote", true)]);
+    const whenExempt = permission("permission5", [lit("Exempt")], lit("Remote"));
+    assert.deepEqual(found(check([unlessExempt], [whenExempt])), []);
+  });
+
   it("a rule that leaves another way out", () => {
     const remoteOrReport = rule("rule1", [], "any", [lit("Remote", true), lit("Report")]);
     assert.deepEqual(found(check([remoteOrReport], [mayWorkRemotely])), []);
+  });
+
+  it("only the assumptions the rules already contradict, not the others", () => {
+    const trainingAlwaysIn = rule("rule3", [lit("Training")], "all", [lit("Remote")]);
+    const dayStaysIn = rule("rule4", [lit("Day")], "all", [lit("Remote", true)]);
+    const rules = [trainingStaysIn, trainingAlwaysIn, dayStaysIn];
+    assert.deepEqual(found(check(rules, [mayWorkRemotely], [[lit("Training")], [lit("Day")]])), [
+      { permission: "permission1", scene: ["Day"], ruleIds: ["rule4"] },
+    ]);
   });
 
   it("assumptions the rules already contradict", () => {
@@ -134,9 +193,42 @@ describe("permissionClashes limits and report", () => {
     assert.equal(result.unsearched, 0);
   });
 
-  it("counts the scenes past the limit instead of searching them", () => {
+  it("counts the scenes past the limit instead of searching them, each scene once", () => {
     const result = check([trainingStaysIn], [mayWorkRemotely], [], 0);
-    assert.deepEqual([result.clashes, result.unsearched], [[], 2]);
+    assert.deepEqual([result.clashes, result.unsearched, result.tooLarge], [[], 2, 0]);
+    const twice = { ...mayWorkRemotely, id: "permission6" };
+    assert.equal(check([trainingStaysIn], [mayWorkRemotely, twice], [], 0).unsearched, 2);
+  });
+
+  it("counts a scene too large to search and goes on", () => {
+    const rules = pigeonsWhenA();
+    const formalization = formalizationOf([...predicatesOf(rules), "Free"], rules, []);
+    const whenA = permission("permission7", [lit("A")], lit("Free"));
+    const result = permissionClashes(formalization, analyze(formalization), [whenA]);
+    assert.deepEqual([result.clashes, result.unsearched, result.tooLarge], [[], 0, 1]);
+  });
+
+  it("leaves the formulas and the analysis as they were", () => {
+    const formalization = formalizationOf(PREDICATES, [trainingStaysIn], [[lit("Day")]]);
+    const analysis = analyze(formalization);
+    const before = structuredClone({ formalization, analysis });
+    permissionClashes(formalization, analysis, [mayWorkRemotely]);
+    assert.deepEqual({ formalization, analysis }, before);
+  });
+
+  it("does not say nothing was found when the look was cut short", () => {
+    const formalization = formalizationOf(PREDICATES, [trainingStaysIn], []);
+    const lines = (unsearched: number, tooLarge: number) =>
+      describePermissionClashes(formalization, { clashes: [], unsearched, tooLarge });
+    assert.deepEqual(lines(0, 0).slice(2), ["  規則とぶつかる許可は見つかりませんでした。"]);
+    assert.deepEqual(lines(2, 0).slice(2), [
+      "  調べきれなかったため、ぶつかりの有無は判断できません。",
+      "  場面が多いため、2 個の場面は調べていません。",
+    ]);
+    assert.deepEqual(lines(0, 1).slice(2), [
+      "  調べきれなかったため、ぶつかりの有無は判断できません。",
+      "  1 個の場面は、調べきれる大きさを超えたため、調べきれていません。",
+    ]);
   });
 
   it("names the permission, the scene and the rules in the warning", () => {
@@ -147,7 +239,7 @@ describe("permissionClashes limits and report", () => {
       "",
       "許可と禁止のぶつかり（--permissions。警告で、結果と終了値には数えません）:",
       "  許可 1: 第1条（permission1）「在宅勤務してもよい。」",
-      "    場面（「Training」が成り立つ対象が、少なくとも一つある。）では、許された「「Remote」が成り立つ」ことが、次の式のために成り立ちません。",
+      "    場面（「Training」が成り立つ対象が、少なくとも一つある。）では、この許可で認められたこと（「Remote」が成り立つ）が、次の規則のためにできません。",
       "    rule2（rule2）: 対象について「Training」が成り立つならば、「Remote」が成り立たない。",
     ]);
   });

@@ -34,9 +34,10 @@ const opposes = (rule: Rule, permitted: Literal): boolean =>
 
 // Where a rule could deny the act: its condition when it concludes the opposite, or its condition
 // without the act itself when the act is part of the condition (「在宅で研修を受けてはならない」).
+// The act is always taken out, so a rule like 「T ∧ L → ¬L」 narrows to T and not to T ∧ L.
 const denyingCondition = (rule: Rule, permitted: Literal): Literal[] | null => {
-  if (opposes(rule, permitted)) return rule.when;
-  if (!rule.when.some((literal) => sameLiteral(literal, permitted))) return null;
+  const actInCondition = rule.when.some((literal) => sameLiteral(literal, permitted));
+  if (!actInCondition && !opposes(rule, permitted)) return null;
   return rule.when.filter((literal) => !sameLiteral(literal, permitted));
 };
 

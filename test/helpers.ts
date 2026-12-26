@@ -86,3 +86,35 @@ export const seedFromEnv = (): number => {
   const fromEnv = Number.parseInt(process.env.TADASHI_TEST_SEED ?? "", 10);
   return Number.isInteger(fromEnv) ? fromEnv : Date.now() % 1_000_000;
 };
+
+const HOLES = 9;
+const at = (pigeon: number, hole: number) => `p${pigeon}h${hole}`;
+// Pigeons into one fewer holes, placed only when A holds: the plain analysis takes A false and
+// finishes, while the scene of two placement rules forces A and runs past the search limit.
+export const pigeonsWhenA = (): Rule[] => {
+  const pigeons = Array.from({ length: HOLES + 1 }, (__, pigeon) => pigeon);
+  const holes = Array.from({ length: HOLES }, (__, hole) => hole);
+  const placed = pigeons.map((pigeon) =>
+    rule(
+      `in${pigeon}`,
+      [lit("A")],
+      "any",
+      holes.map((hole) => lit(at(pigeon, hole))),
+    ),
+  );
+  const alone = pigeons.flatMap((pigeon) =>
+    holes.map((hole) =>
+      rule(
+        `only${pigeon}_${hole}`,
+        [lit(at(pigeon, hole))],
+        "all",
+        pigeons.filter((other) => other > pigeon).map((other) => lit(at(other, hole), true)),
+      ),
+    ),
+  );
+  return [...placed, ...alone];
+};
+
+export const predicatesOf = (rules: Rule[]): string[] => [
+  ...new Set(rules.flatMap((r) => [...r.when, ...r.then.literals]).map((l) => l.predicate)),
+];
