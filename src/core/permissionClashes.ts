@@ -33,37 +33,33 @@ type Search = {
   visits: { made: number; limit: number };
 };
 
-const sameLiteral = (left: Literal, right: Literal): boolean =>
-  left.predicate === right.predicate && left.negated === right.negated;
+const actKey = (literal: Literal): string => JSON.stringify([literal.predicate, literal.negated]);
 
-const opposes = (rule: Rule, permitted: Literal): boolean =>
-  rule.then.literals.some(
-    (literal) => literal.predicate === permitted.predicate && literal.negated !== permitted.negated,
-  );
+// The acts each rule could deny: the opposite of what it concludes, and what its condition needs
+// (「在宅で研修を受けてはならない」 denies working remotely while training). Built once from the rules,
+// so a permission finds its rules by one lookup and nothing grows with permissions times rules.
+const denyingRules = (rules: Rule[]): Map<string, Rule[]> =>
+  rules.reduce((index, rule) => {
+    const opposite = rule.then.literals.map((literal) => ({
+      ...literal,
+      negated: !literal.negated,
+    }));
+    new Set([...opposite, ...rule.when].map(actKey)).forEach((key) => {
+      const bucket = index.get(key);
+      if (bucket === undefined) index.set(key, [rule]);
+      else bucket.push(rule);
+    });
+    return index;
+  }, new Map<string, Rule[]>());
 
-// Where a rule could deny the act: its condition when it concludes the opposite, or its condition
-// without the act itself when the act is part of the condition (「在宅で研修を受けてはならない」).
-// The act is always taken out, so a rule like 「T ∧ L → ¬L」 narrows to T and not to T ∧ L.
-const denyingCondition = (rule: Rule, permitted: Literal): Literal[] | null => {
-  const actInCondition = rule.when.some((literal) => sameLiteral(literal, permitted));
-  if (!actInCondition && !opposes(rule, permitted)) return null;
-  return rule.when.filter((literal) => !sameLiteral(literal, permitted));
-};
-
-const denyingConditions = (rules: Rule[], permission: Permission): Literal[][] =>
-  rules.flatMap((rule) => {
-    const condition = denyingCondition(rule, permission.permits);
-    return condition === null ? [] : [condition];
-  });
-
-// The permission's own scene, and that scene narrowed by each rule that could deny the permitted
-// act: a broad permission can meet a narrow prohibition only where the prohibition applies.
-const scenesFor = (
-  conditions: Literal[][],
-  base: Assumption,
-  permission: Permission,
-): Literal[][] =>
-  [[], ...conditions].map((condition) => [...base.literals, ...permission.when, ...condition]);
+// The permission's own scene (no rule), or that scene narrowed by a rule that could deny the act:
+// a broad permission meets a narrow prohibition only where it applies. The act is always taken out
+// of the rule's condition, so 「T ∧ L → ¬L」 narrows to T and not to T ∧ L.
+const sceneOf = (base: Assumption, permission: Permission, rule: Rule | null): Literal[] => [
+  ...base.literals,
+  ...permission.when,
+  ...(rule === null ? [] : rule.when.filter((l) => actKey(l) !== actKey(permission.permits))),
+];
 
 // A clash needs a scene the rules allow, where taking the permitted act is not ruled out by the
 // scene itself, but is by the rules.
@@ -82,21 +78,32 @@ const examine = (search: Search, base: Assumption, permission: Permission, scene
     search.clashes.push({ permission, assumption: { ...base, literals }, ruleIds: result.ruleIds });
 };
 
-// Stops at the visit limit; `some` ends the walk there instead of building the remaining scenes.
-const visitAll = (search: Search, bases: Assumption[], plans: PermissionPlan[]): void => {
-  plans.some(({ permission, conditions }) =>
-    bases.some((base) =>
-      scenesFor(conditions, base, permission).some((scene) => {
-        if (search.visits.made >= search.visits.limit) return true;
-        search.visits.made += 1;
-        examine(search, base, permission, scene);
-        return false;
-      }),
+// The budget is checked before a scene is built, and `some` ends the walk there, so candidates
+// past the limit are only counted.
+const visit = (search: Search, base: Assumption, permission: Permission, rule: Rule | null) => {
+  if (search.visits.made >= search.visits.limit) return true;
+  search.visits.made += 1;
+  examine(search, base, permission, sceneOf(base, permission, rule));
+  return false;
+};
+
+const rulesAgainst = (index: Map<string, Rule[]>, permission: Permission): Rule[] =>
+  index.get(actKey(permission.permits)) ?? [];
+
+const visitAll = (
+  search: Search,
+  bases: Assumption[],
+  permissions: Permission[],
+  index: Map<string, Rule[]>,
+) => {
+  permissions.some((permission) =>
+    bases.some(
+      (base) =>
+        visit(search, base, permission, null) ||
+        rulesAgainst(index, permission).some((rule) => visit(search, base, permission, rule)),
     ),
   );
 };
-
-type PermissionPlan = { permission: Permission; conditions: Literal[][] };
 
 export const permissionClashes = (
   formalization: Formalization,
@@ -115,13 +122,10 @@ export const permissionClashes = (
     visits: { made: 0, limit: limits.visits },
   };
   const bases = quietAssumptions(analysis);
-  const plans = permissions.map((permission) => ({
-    permission,
-    conditions: denyingConditions(formalization.rules, permission),
-  }));
-  visitAll(search, bases, plans);
-  const candidates = plans.reduce(
-    (sum, plan) => sum + bases.length * (1 + plan.conditions.length),
+  const index = denyingRules(formalization.rules);
+  visitAll(search, bases, permissions, index);
+  const candidates = permissions.reduce(
+    (sum, permission) => sum + bases.length * (1 + rulesAgainst(index, permission).length),
     0,
   );
   return {

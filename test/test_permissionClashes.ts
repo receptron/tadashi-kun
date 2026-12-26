@@ -2,7 +2,14 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { PERMISSION_LIMITS, permissionClashes } from "../src/core/permissionClashes.js";
 import { describePermissionClashes } from "../src/core/permissionReport.js";
-import type { Formalization, Literal, Permission, Rule } from "../src/core/schema.js";
+import {
+  permissionSchema,
+  ruleSchema,
+  type Formalization,
+  type Literal,
+  type Permission,
+  type Rule,
+} from "../src/core/schema.js";
 import { analyze } from "../src/core/solve.js";
 import { MAX_SEARCH_PREDICATES } from "../src/core/search.js";
 import { formalizationOf, lit, pigeonsWhenA, predicatesOf, rule } from "./helpers.js";
@@ -277,6 +284,17 @@ describe("permissionClashes on scenes too large to search", () => {
   });
 });
 
+describe("permissionSchema", () => {
+  it("keeps a permission not to act, and takes no conclusion", () => {
+    const parsed = permissionSchema.parse({
+      ...permission("permission4", [lit("Day")], lit("Apply", true)),
+      then: { kind: "all", literals: [] },
+    });
+    assert.deepEqual(parsed, permission("permission4", [lit("Day")], lit("Apply", true)));
+    assert.equal(ruleSchema.safeParse(parsed).success, false);
+  });
+});
+
 describe("permissionClashes report", () => {
   it("does not say nothing was found when the look was cut short", () => {
     const formalization = formalizationOf(PREDICATES, [trainingStaysIn], []);
@@ -302,6 +320,7 @@ describe("permissionClashes report", () => {
     const formalization = formalizationOf(PREDICATES, [trainingStaysIn], []);
     const found = permissionClashes(formalization, analyze(formalization), [mayWorkRemotely]);
     const lines = describePermissionClashes(formalization, { ...found, unsearched: 2 });
+    assert.equal(lines[2], "  許可 1: 第1条（permission1）「在宅勤務してもよい。」");
     assert.equal(lines.at(-1), "  場面が多いため、2 個の場面は調べていません。");
   });
 
