@@ -8,7 +8,7 @@ import {
 } from "../src/core/ruleCombinations.js";
 import type { Formalization, Rule } from "../src/core/schema.js";
 import { analyze } from "../src/core/solve.js";
-import { formalizationOf, lit, rule } from "./helpers.js";
+import { formalizationOf, lit, pigeonsWhenA, predicatesOf, rule } from "./helpers.js";
 
 const clashesOf = (formalization: Formalization, limits?: CombinationLimits) =>
   combinedClashes(formalization, analyze(formalization), limits);
@@ -208,6 +208,11 @@ describe("combinedClashes limits", () => {
     assert.deepEqual([one.clashes.length, one.unexamined], [1, 2]);
     const none = clashesOf(formalization, { ...COMBINATION_LIMITS, pairs: 0 });
     assert.deepEqual([none.clashes.length, none.unexamined], [0, 3]);
+    assert.match(describeCombinations(formalization, one)[2] ?? "", /^ {2}組 1: /);
+    assert.equal(
+      describeCombinations(formalization, one).at(-1),
+      "  組が多いため、前提ごとに数えて、残りの延べ 2 組は見ていません。",
+    );
   });
 
   it("says what it left unsearched", () => {
@@ -218,39 +223,27 @@ describe("combinedClashes limits", () => {
       tooLarge: 1,
       unexamined: 4,
     }).join("\n");
-    assert.match(lines, /ほかの 2 個の場面は調べていません/);
+    assert.match(lines, /調べきれなかったため、同時に効くと矛盾する組の有無は判断できません/);
+    assert.match(lines, /場面が多いため、2 個の場面は調べていません/);
+    assert.doesNotMatch(lines, /ほかの/);
     assert.match(lines, /1 個の場面は、調べきれる大きさを超えた/);
     assert.match(lines, /残りの延べ 4 組は見ていません/);
   });
-});
 
-const HOLES = 9;
-const at = (pigeon: number, hole: number) => `p${pigeon}h${hole}`;
-// Pigeons into one fewer holes, placed only when A holds: the plain analysis takes A false and
-// finishes, while the scene of two placement rules forces A and runs past the search limit.
-const pigeonsWhenA = (): Rule[] => {
-  const pigeons = Array.from({ length: HOLES + 1 }, (__, pigeon) => pigeon);
-  const holes = Array.from({ length: HOLES }, (__, hole) => hole);
-  const placed = pigeons.map((pigeon) =>
-    rule(
-      `in${pigeon}`,
-      [lit("A")],
-      "any",
-      holes.map((hole) => lit(at(pigeon, hole))),
-    ),
-  );
-  const alone = pigeons.flatMap((pigeon) =>
-    holes.map((hole) =>
-      rule(
-        `only${pigeon}_${hole}`,
-        [lit(at(pigeon, hole))],
-        "all",
-        pigeons.filter((other) => other > pigeon).map((other) => lit(at(other, hole), true)),
-      ),
-    ),
-  );
-  return [...placed, ...alone];
-};
+  it("does not say nothing was found when any one count says the look was cut short", () => {
+    const formalization = formalizationOf(PREDICATES, threeRules, []);
+    const firstLine = (counts: { unsearched: number; tooLarge: number; unexamined: number }) =>
+      describeCombinations(formalization, { clashes: [], ...counts })[2];
+    const undecided = "  調べきれなかったため、同時に効くと矛盾する組の有無は判断できません。";
+    assert.equal(
+      firstLine({ unsearched: 0, tooLarge: 0, unexamined: 0 }),
+      "  同時に効くと矛盾する組は見つかりませんでした。",
+    );
+    assert.equal(firstLine({ unsearched: 1, tooLarge: 0, unexamined: 0 }), undecided);
+    assert.equal(firstLine({ unsearched: 0, tooLarge: 1, unexamined: 0 }), undecided);
+    assert.equal(firstLine({ unsearched: 0, tooLarge: 0, unexamined: 1 }), undecided);
+  });
+});
 
 describe("combinedClashes on a failing search", () => {
   it("lets an error that is not a search limit through", () => {
@@ -272,10 +265,7 @@ describe("combinedClashes on a failing search", () => {
 describe("combinedClashes on a search too large to finish", () => {
   it("counts the scene and goes on instead of stopping the check", () => {
     const rules = pigeonsWhenA();
-    const ids = [
-      ...new Set(rules.flatMap((r) => [...r.when, ...r.then.literals]).map((l) => l.predicate)),
-    ];
-    const formalization = formalizationOf(ids, rules, []);
+    const formalization = formalizationOf(predicatesOf(rules), rules, []);
     assert.deepEqual(analyze(formalization).conflicts, []);
     const result = clashesOf(formalization, { ...COMBINATION_LIMITS, scenes: 1 });
     assert.deepEqual([result.clashes, result.tooLarge], [[], 1]);

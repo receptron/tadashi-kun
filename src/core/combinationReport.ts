@@ -5,6 +5,12 @@ import type { Formalization } from "./schema.js";
 const HEADING =
   "条件つきの規則を二つずつ組み合わせた場面（--pairs。警告で、結果と終了値には数えません）:";
 
+const NONE_FOUND = "  同時に効くと矛盾する組は見つかりませんでした。";
+const UNDECIDED = "  調べきれなかったため、同時に効くと矛盾する組の有無は判断できません。";
+
+const isComplete = (combinations: Combinations): boolean =>
+  combinations.unsearched === 0 && combinations.tooLarge === 0 && combinations.unexamined === 0;
+
 const clashLines = (formalization: Formalization, combinations: Combinations): string[] =>
   combinations.clashes.flatMap((clash, index) => [
     `  組 ${index + 1}: ${clash.pair.join(" と ")} が同時に効く場面（${describeAssumption(formalization, clash.assumption)}）では、次の式は同時に成り立ちません。`,
@@ -16,7 +22,7 @@ const clashLines = (formalization: Formalization, combinations: Combinations): s
 const countLines = (combinations: Combinations): string[] => [
   ...(combinations.unsearched === 0
     ? []
-    : [`  場面が多いため、ほかの ${combinations.unsearched} 個の場面は調べていません。`]),
+    : [`  場面が多いため、${combinations.unsearched} 個の場面は調べていません。`]),
   ...(combinations.tooLarge === 0
     ? []
     : [
@@ -35,8 +41,8 @@ export const describeCombinations = (
 ): string[] => [
   "",
   HEADING,
-  ...(combinations.clashes.length === 0
-    ? ["  同時に効くと矛盾する組は見つかりませんでした。"]
-    : clashLines(formalization, combinations)),
+  ...(combinations.clashes.length > 0
+    ? clashLines(formalization, combinations)
+    : [isComplete(combinations) ? NONE_FOUND : UNDECIDED]),
   ...countLines(combinations),
 ];
