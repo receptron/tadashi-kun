@@ -5,7 +5,12 @@ import { createGenerator, isCommandAvailable, type GenerateJson } from "./llm.js
 import type { Io } from "./pipeline.js";
 import { askedBeforeFirstSend } from "./sendGate.js";
 
-export type Llm = { generate: GenerateJson; gate: AgentGate; exampleGate: AgentGate };
+export type Llm = {
+  generate: GenerateJson;
+  gate: AgentGate;
+  exampleGate: AgentGate;
+  readBackGate: AgentGate;
+};
 
 export type LlmOptions = {
   "no-llm"?: boolean | undefined;
@@ -27,6 +32,12 @@ export const createLlm = (values: LlmOptions): Llm | null => {
     generate: createGenerator(choice.backend, values.model ?? null),
     gate: agentGate(request, choice.backend, values.yes === true),
     exampleGate: agentGate(request, choice.backend, values.yes === true, "例と述語の一覧"),
+    readBackGate: agentGate(
+      request,
+      choice.backend,
+      values.yes === true,
+      "条文と式の読み・述語の一覧",
+    ),
   };
 };
 

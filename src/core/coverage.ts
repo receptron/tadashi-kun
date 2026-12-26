@@ -56,13 +56,21 @@ const copiedLine = (rule: Rule, lines: LineIndex): Article | undefined => {
   return found.length === 1 && found[0].label === rule.article.trim() ? found[0] : undefined;
 };
 
+// The line each rule was copied from, in the order of the rules; undefined where no one line is sure.
+export const copiedLines = (
+  articles: readonly Article[],
+  formalization: Formalization,
+): (Article | undefined)[] => {
+  const lines = indexLines(articles);
+  return formalization.rules.map((rule) => copiedLine(rule, lines));
+};
+
 // A line no rule is confirmed to have copied is listed, so an omission is never silent.
 export const unformalizedArticles = (
   articles: readonly Article[],
   formalization: Formalization,
 ): Article[] => {
-  const lines = indexLines(articles);
-  const copied = new Set(formalization.rules.map((rule) => copiedLine(rule, lines)));
+  const copied = new Set(copiedLines(articles, formalization));
   return articles.filter((article) => !copied.has(article));
 };
 
