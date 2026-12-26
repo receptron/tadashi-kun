@@ -208,6 +208,10 @@ describe("combinedClashes limits", () => {
     assert.deepEqual([one.clashes.length, one.unexamined], [1, 2]);
     const none = clashesOf(formalization, { ...COMBINATION_LIMITS, pairs: 0 });
     assert.deepEqual([none.clashes.length, none.unexamined], [0, 3]);
+    assert.equal(
+      describeCombinations(formalization, one).at(-1),
+      "  組が多いため、前提ごとに数えて、残りの延べ 2 組は見ていません。",
+    );
   });
 
   it("says what it left unsearched", () => {

@@ -8,7 +8,7 @@ const NONE_FOUND = "  規則とぶつかる許可は見つかりませんでし�
 const UNDECIDED = "  調べきれなかったため、ぶつかりの有無は判断できません。";
 
 const isComplete = (result: PermissionClashes): boolean =>
-  result.unsearched === 0 && result.tooLarge === 0;
+  result.unsearched === 0 && result.tooLarge === 0 && result.unvisited === 0;
 
 const clashLines = (formalization: Formalization, result: PermissionClashes): string[] =>
   result.clashes.flatMap((clash, index) => [
@@ -26,6 +26,9 @@ const countLines = (result: PermissionClashes): string[] => [
   ...(result.tooLarge === 0
     ? []
     : [`  ${result.tooLarge} 個の場面は、調べきれる大きさを超えたため、調べきれていません。`]),
+  ...(result.unvisited === 0
+    ? []
+    : [`  場面の候補が多いため、残りの延べ ${result.unvisited} 個の候補は見ていません。`]),
 ];
 
 export const describePermissionClashes = (

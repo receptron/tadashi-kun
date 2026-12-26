@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { permissionClashes } from "../src/core/permissionClashes.js";
+import { PERMISSION_LIMITS, permissionClashes } from "../src/core/permissionClashes.js";
 import { describePermissionClashes } from "../src/core/permissionReport.js";
 import type { Formalization, Literal, Permission, Rule } from "../src/core/schema.js";
 import { analyze } from "../src/core/solve.js";
+import { MAX_SEARCH_PREDICATES } from "../src/core/search.js";
 import { formalizationOf, lit, pigeonsWhenA, predicatesOf, rule } from "./helpers.js";
 
 const PREDICATES = ["Remote", "Training", "Report", "Day", "Apply", "Q", "Exempt"];
@@ -21,10 +22,13 @@ const check = (
   rules: Rule[],
   permissions: Permission[],
   assumptions: Literal[][] = [],
-  limit?: number,
+  limits: Partial<typeof PERMISSION_LIMITS> = {},
 ) => {
   const formalization: Formalization = formalizationOf(PREDICATES, rules, assumptions);
-  return permissionClashes(formalization, analyze(formalization), permissions, limit);
+  return permissionClashes(formalization, analyze(formalization), permissions, {
+    ...PERMISSION_LIMITS,
+    ...limits,
+  });
 };
 const found = (result: ReturnType<typeof check>) =>
   result.clashes.map((clash) => ({
@@ -111,6 +115,14 @@ describe("permissionClashes reports once", () => {
     ]);
   });
 
+  it("a rule with the opposite of a permission not to act in its condition", () => {
+    const mayStayIn = permission("permission4", [], lit("Remote", true));
+    const mustNotStayInTraining = rule("rule1", [lit("Training"), lit("Remote", true)], "any", []);
+    assert.deepEqual(found(check([mustNotStayInTraining], [mayStayIn])), [
+      { permission: "permission4", scene: ["Training"], ruleIds: ["rule1"] },
+    ]);
+  });
+
   it("an obligation to do one of two things, when the other is ruled out", () => {
     const mayStayIn = permission("permission4", [], lit("Remote", true));
     const remoteOrQ = rule("rule1", [lit("Training")], "any", [lit("Remote"), lit("Q")]);
@@ -189,23 +201,71 @@ describe("permissionClashes limits and report", () => {
     const trainingAlwaysIn = rule("rule3", [lit("Training")], "all", [lit("Remote")]);
     const assumptions = [[lit("Training")], [lit("Day")]];
     // The quiet assumption needs three searches: its scene, the act in it, and the training scene.
-    const result = check([trainingStaysIn, trainingAlwaysIn], [mayWorkRemotely], assumptions, 3);
+    const result = check([trainingStaysIn, trainingAlwaysIn], [mayWorkRemotely], assumptions, {
+      scenes: 3,
+    });
     assert.equal(result.unsearched, 0);
   });
 
   it("counts the scenes past the limit instead of searching them, each scene once", () => {
-    const result = check([trainingStaysIn], [mayWorkRemotely], [], 0);
+    const result = check([trainingStaysIn], [mayWorkRemotely], [], { scenes: 0 });
     assert.deepEqual([result.clashes, result.unsearched, result.tooLarge], [[], 2, 0]);
     const twice = { ...mayWorkRemotely, id: "permission6" };
-    assert.equal(check([trainingStaysIn], [mayWorkRemotely, twice], [], 0).unsearched, 2);
+    assert.equal(
+      check([trainingStaysIn], [mayWorkRemotely, twice], [], { scenes: 0 }).unsearched,
+      2,
+    );
   });
 
-  it("counts a scene too large to search and goes on", () => {
-    const rules = pigeonsWhenA();
-    const formalization = formalizationOf([...predicatesOf(rules), "Free"], rules, []);
+  it("counts the taking of the act past the limit, and reports nothing for it", () => {
+    const neverRemote = rule("rule1", [], "all", [lit("Remote", true)]);
+    const result = check([neverRemote], [mayWorkRemotely], [], { scenes: 1 });
+    assert.deepEqual([result.clashes, result.unsearched], [[], 1]);
+  });
+
+  it("spends nothing on a permission whose own condition rules the act out", () => {
+    const notWhenRemote = permission("permission8", [lit("Remote", true)], lit("Remote"));
+    const result = check([trainingStaysIn], [notWhenRemote], [], { scenes: 0 });
+    assert.deepEqual([result.clashes, result.unsearched], [[], 0]);
+  });
+
+  it("stops at the visit limit and counts the candidates it did not build", () => {
+    const many = Array.from({ length: 5 }, (__, index) =>
+      permission(`permission${index + 10}`, [], lit("Remote")),
+    );
+    const result = check([trainingStaysIn], many, [], { visits: 4 });
+    // Each permission has two candidates: its own scene and the training scene.
+    assert.deepEqual([result.unvisited, result.clashes.length], [6, 2]);
+    assert.equal(check([trainingStaysIn], many).unvisited, 0);
+  });
+});
+
+describe("permissionClashes on scenes too large to search", () => {
+  it("counts a scene too large to search and goes on to the next permission", () => {
+    const rules = [...pigeonsWhenA(), trainingStaysIn];
+    const ids = [...predicatesOf(rules), "Free"];
+    const formalization = formalizationOf(ids, rules, []);
     const whenA = permission("permission7", [lit("A")], lit("Free"));
-    const result = permissionClashes(formalization, analyze(formalization), [whenA]);
-    assert.deepEqual([result.clashes, result.unsearched, result.tooLarge], [[], 0, 1]);
+    const result = permissionClashes(formalization, analyze(formalization), [
+      whenA,
+      mayWorkRemotely,
+    ]);
+    assert.deepEqual(
+      [result.clashes.map((clash) => clash.permission.id), result.unsearched, result.tooLarge],
+      [["permission1"], 0, 1],
+    );
+  });
+
+  it("counts the taking of the act as too large when it goes past the search's predicates", () => {
+    const many = Array.from({ length: MAX_SEARCH_PREDICATES }, (__, index) => `W${index}`);
+    const formalization = formalizationOf([...many, "Free"], [], []);
+    const whenMany = permission(
+      "permission9",
+      many.map((id) => lit(id)),
+      lit("Free"),
+    );
+    const result = permissionClashes(formalization, analyze(formalization), [whenMany]);
+    assert.deepEqual([result.clashes, result.tooLarge], [[], 1]);
   });
 
   it("leaves the formulas and the analysis as they were", () => {
@@ -215,20 +275,34 @@ describe("permissionClashes limits and report", () => {
     permissionClashes(formalization, analysis, [mayWorkRemotely]);
     assert.deepEqual({ formalization, analysis }, before);
   });
+});
 
+describe("permissionClashes report", () => {
   it("does not say nothing was found when the look was cut short", () => {
     const formalization = formalizationOf(PREDICATES, [trainingStaysIn], []);
-    const lines = (unsearched: number, tooLarge: number) =>
-      describePermissionClashes(formalization, { clashes: [], unsearched, tooLarge });
-    assert.deepEqual(lines(0, 0).slice(2), ["  規則とぶつかる許可は見つかりませんでした。"]);
-    assert.deepEqual(lines(2, 0).slice(2), [
-      "  調べきれなかったため、ぶつかりの有無は判断できません。",
+    const lines = (unsearched: number, tooLarge: number, unvisited: number) =>
+      describePermissionClashes(formalization, { clashes: [], unsearched, tooLarge, unvisited });
+    const undecided = "  調べきれなかったため、ぶつかりの有無は判断できません。";
+    assert.deepEqual(lines(0, 0, 0).slice(2), ["  規則とぶつかる許可は見つかりませんでした。"]);
+    assert.deepEqual(lines(2, 0, 0).slice(2), [
+      undecided,
       "  場面が多いため、2 個の場面は調べていません。",
     ]);
-    assert.deepEqual(lines(0, 1).slice(2), [
-      "  調べきれなかったため、ぶつかりの有無は判断できません。",
+    assert.deepEqual(lines(0, 1, 0).slice(2), [
+      undecided,
       "  1 個の場面は、調べきれる大きさを超えたため、調べきれていません。",
     ]);
+    assert.deepEqual(lines(0, 0, 4).slice(2), [
+      undecided,
+      "  場面の候補が多いため、残りの延べ 4 個の候補は見ていません。",
+    ]);
+  });
+
+  it("still counts what it left out beside a warning", () => {
+    const formalization = formalizationOf(PREDICATES, [trainingStaysIn], []);
+    const found = permissionClashes(formalization, analyze(formalization), [mayWorkRemotely]);
+    const lines = describePermissionClashes(formalization, { ...found, unsearched: 2 });
+    assert.equal(lines.at(-1), "  場面が多いため、2 個の場面は調べていません。");
   });
 
   it("names the permission, the scene and the rules in the warning", () => {
