@@ -3,53 +3,10 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
-import { splitArticles } from "../src/core/articles.js";
-import { lineMarks } from "../src/core/lineMarks.js";
 import { READ_BACK_HEADING } from "../src/core/readBackReport.js";
-import { sourceDigest } from "../src/core/sourceChange.js";
 import { calledIn, claudeReplyLine, envWith, inTempDir, SHEBANG_SKIP } from "./cliFakes.js";
+import { answeringClaude, copied, examplesDir, NAME } from "./readBackCliFakes.js";
 import { childEnv, cli, runCli } from "./cliRun.js";
-
-const examplesDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "examples");
-const NAME = "出張規程-修正版";
-
-// The bundled state does not record which text and lines it was made from; a real run would have.
-const copied = (dir: string): string => {
-  const source = path.join(dir, `${NAME}.txt`);
-  copyFileSync(path.join(examplesDir, `${NAME}.txt`), source);
-  const state: unknown = JSON.parse(
-    readFileSync(path.join(examplesDir, `${NAME}.tadashi.json`), "utf8"),
-  );
-  assert.ok(typeof state === "object" && state !== null);
-  const text = readFileSync(source, "utf8");
-  const withDigest = {
-    ...state,
-    sourceDigest: sourceDigest(text),
-    lines: lineMarks(splitArticles(text)),
-  };
-  writeFileSync(path.join(dir, `${NAME}.tadashi.json`), JSON.stringify(withDigest));
-  return source;
-};
-
-// A claude that marks it was called and answers the first line as different, or fails.
-const answeringClaude = (dir: string, fails: boolean): string => {
-  const bin = path.join(dir, "fake-bin");
-  const reply = '{ results: [{ number: 1, verdict: "different", note: "試しの違い" }] }';
-  const script = [
-    "#!/usr/bin/env node",
-    'const fs = process.getBuiltinModule("node:fs");',
-    'if (process.argv.includes("--version")) process.exit(0);',
-    'process.stdin.on("data", () => undefined);',
-    'process.stdin.on("end", () => {',
-    `  fs.writeFileSync(${JSON.stringify(calledIn(dir))}, "");`,
-    fails ? "  process.exit(3);" : `  ${claudeReplyLine(reply)}`,
-    "});",
-  ].join("\n");
-  mkdirSync(bin);
-  writeFileSync(path.join(bin, "claude"), script, { mode: 0o755 });
-  return bin;
-};
 
 // A claude that asks nothing, answers with the bundled formulas, and reads back the first line as different.
 const formalizingClaude = (dir: string): string => {

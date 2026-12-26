@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { splitArticles } from "../src/core/articles.js";
 import { READ_BACK_HEADING } from "../src/core/readBackReport.js";
+import { SENT_UNHIDDEN_NOTICE } from "../src/core/secrets.js";
 import type { Formalization, Rule } from "../src/core/schema.js";
 import type { GenerateJson } from "../src/node/llm.js";
 import {
@@ -74,6 +75,21 @@ const run = async (
   return { io, chosen: chosen.count };
 };
 
+// A long first line, so the two lines go in two requests.
+const twoRequests = () => {
+  const long = `第1条 ${"あ".repeat(5000)}`;
+  return {
+    articles: splitArticles(`${long}\n第2条 日帰りの場合は、申請を要しない。`),
+    formalization: formalizationOf(
+      FORMALIZATION.predicates.map((predicate) => predicate.id),
+      [
+        sourced(rule("rule1", [], "all", [lit("Apply")]), "第1条", long.slice("第1条 ".length)),
+        FORMALIZATION.rules[1] ?? rule("rule2", [], "all", []),
+      ],
+    ),
+  };
+};
+
 describe("readBackStep sends", () => {
   it("after asking, with the cost and every line, and reports what came back", async () => {
     const { generate, calls } = scripted([
@@ -88,9 +104,14 @@ describe("readBackStep sends", () => {
     assert.deepEqual(io.confirmed, [READ_BACK_SEND_QUESTION]);
     assert.equal(calls.length, 1);
     assert.ok(
-      io.lines.some((line) => /^問い合わせは 1 回、送る文章は合計約 [0-9]+ 文字です。$/.test(line)),
+      io.lines.some((line) =>
+        /^問い合わせは 1 回の予定です（.*）。送る内容は、決まった指示を除いて合計約 [0-9]+ 文字です。$/.test(
+          line,
+        ),
+      ),
     );
-    assert.ok(io.lines.includes("  第2条 日帰りの場合は、申請を要しない。"));
+    assert.ok(io.lines.includes("  2. 第2条 日帰りの場合は、申請を要しない。"));
+    assert.ok(io.lines.includes("  述語 DayTrip: DayTrip"));
     const report = io.lines.slice(io.lines.indexOf(READ_BACK_HEADING));
     assert.deepEqual(report.slice(1, 3), [
       "  第2条 日帰りの場合は、申請を要しない。",
@@ -99,27 +120,52 @@ describe("readBackStep sends", () => {
   });
 
   it("keeps the answers of the requests that worked when another one fails", async () => {
-    const { generate } = scripted([
-      { results: [{ number: 1, verdict: "same", note: "" }] },
+    const { generate, calls } = scripted([
       new Error("接続できません"),
+      { results: [{ number: 1, verdict: "different", note: "二つめの違い" }] },
     ]);
-    const long = `第2条 ${"あ".repeat(5000)}`;
-    const articles = splitArticles(`第1条 出張には申請を要する。\n${long}`);
-    const formalization = formalizationOf(
-      FORMALIZATION.predicates.map((p) => p.id),
-      [
-        FORMALIZATION.rules[0] ?? rule("rule1", [], "all", []),
-        sourced(rule("rule2", [], "all", [lit("DayTrip")]), "第2条", long.slice("第2条 ".length)),
-      ],
-    );
-    const { io } = await run({ llm: llmOf(generate), articles, formalization });
+    const { io } = await run({ llm: llmOf(generate), ...twoRequests() });
+    assert.equal(calls.length, 2);
     const report = io.lines.slice(io.lines.indexOf(READ_BACK_HEADING));
+    assert.ok(report.includes("    違い: 二つめの違い"));
     assert.ok(report.includes("  読み戻しを確かめきれませんでした: 接続できません"));
     assert.ok(
       report.includes(
-        "  比べた条文 2 件のうち、意味の違いが疑われるもの 0 件、判断できなかったもの 0 件、答えが得られなかったもの 1 件。",
+        "  比べた条文 2 件のうち、意味の違いが疑われるもの 1 件、判断できなかったもの 0 件、答えが得られなかったもの 1 件。",
       ),
     );
+  });
+});
+
+describe("readBackStep shows before sending", () => {
+  it("says that a hidden part of a label is sent as written", async () => {
+    const secret = "secret-value-for-test";
+    const saved = process.env.OPENAI_WEBHOOK_SECRET;
+    process.env.OPENAI_WEBHOOK_SECRET = secret;
+    try {
+      const { generate } = scripted([{ results: [] }]);
+      const formalization = {
+        ...FORMALIZATION,
+        predicates: [
+          { id: "Apply", label: `申請する ${secret}` },
+          ...FORMALIZATION.predicates.slice(1),
+        ],
+      };
+      const { io } = await run({ llm: llmOf(generate), formalization });
+      assert.ok(io.lines.includes(SENT_UNHIDDEN_NOTICE));
+    } finally {
+      if (saved === undefined) delete process.env.OPENAI_WEBHOOK_SECRET;
+      else process.env.OPENAI_WEBHOOK_SECRET = saved;
+    }
+  });
+
+  it("shows the notice of an automatically chosen agent before asking", async () => {
+    const { generate, calls } = scripted([]);
+    const notice = { kind: "notice" as const, line: "claude を選びました" };
+    const { io } = await run({ llm: llmOf(generate, notice), confirms: [false] });
+    assert.deepEqual([calls.length, io.confirmed], [0, [READ_BACK_SEND_QUESTION]]);
+    assert.ok(io.lines.indexOf("claude を選びました") >= 0);
+    assert.ok(io.lines.indexOf("claude を選びました") < io.lines.indexOf("問い合わせ 1:"));
   });
 });
 

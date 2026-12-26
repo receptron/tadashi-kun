@@ -1,9 +1,13 @@
 import type { AgentGate } from "../core/agentGate.js";
 import { visibleText } from "../core/articleList.js";
 import type { Article } from "../core/articles.js";
-import { readBackBatches, readBackPlan, type ReadBackItem } from "../core/readBack.js";
+import { readBackPlan, type ReadBackItem } from "../core/readBack.js";
 import {
   buildReadBackPrompt,
+  readBackBatches,
+  readBackChars,
+  readBackPayload,
+  readBackPreview,
   readBackReplySchema,
   readBackVerdicts,
   type ReadBackVerdict,
@@ -35,21 +39,28 @@ const OFFLINE = "--no-llm のため、読み戻しは比べていません。";
 const DECLINED = "送らなかったので、読み戻しは比べていません。";
 const NO_MODEL = "読み戻しを比べるには言語モデルが要ります";
 
-const charsOf = (batches: ReadBackItem[][]): number =>
-  batches.flat().reduce((sum, item) => sum + Array.from(JSON.stringify(item)).length, 0);
-
-const consentLines = (batches: ReadBackItem[][]): string[] =>
-  withSentNotice([
-    "次の条文と、そこから作った式を日本語に戻した文を、対象と述語の名前・説明といっしょに言語モデルに送り、同じ意味かを比べます（答えは保存しないので、次に --read-back を付けたときも送ります）。",
-    `問い合わせは ${batches.length} 回、送る文章は合計約 ${charsOf(batches)} 文字です。`,
-    ...batches.flat().map((item) => `  ${item.line}`),
+const consentLines = (formalization: Formalization, batches: ReadBackItem[][]): string[] => {
+  const chars = batches.reduce((sum, batch) => sum + readBackChars(formalization, batch), 0);
+  return withSentNotice([
+    "次の内容を言語モデルに送り、条文と、そこから作った式を日本語に戻した文（読み）が同じ意味かを比べます（答えは保存しないので、次に --read-back を付けたときも送ります）。",
+    `問い合わせは ${batches.length} 回の予定です（答えの形が合わないときは、聞き直すことがあります）。送る内容は、決まった指示を除いて合計約 ${chars} 文字です。`,
+    ...batches.flatMap((batch, index) => [
+      `問い合わせ ${index + 1}:`,
+      ...readBackPreview(readBackPayload(formalization, batch)),
+    ]),
   ]).map(visibleText);
+};
 
 // Asked on its own: agreeing to send the articles to make formulas is not agreeing to this.
-const consented = async (llm: ReadBackLlm, batches: ReadBackItem[][], io: Io): Promise<boolean> => {
+const consented = async (
+  llm: ReadBackLlm,
+  formalization: Formalization,
+  batches: ReadBackItem[][],
+  io: Io,
+): Promise<boolean> => {
   if (llm.readBackGate.kind === "refuse") throw new Error(llm.readBackGate.message);
   if (llm.readBackGate.kind === "notice") io.print(llm.readBackGate.line);
-  consentLines(batches).forEach((line) => io.print(line));
+  consentLines(formalization, batches).forEach((line) => io.print(line));
   return io.confirm(READ_BACK_SEND_QUESTION);
 };
 
@@ -91,12 +102,12 @@ const compared = async (
   deps: ReadBackDeps,
 ): Promise<string[]> => {
   const plan = readBackPlan(formalization, articles);
-  const batches = readBackBatches(plan.items);
+  const batches = readBackBatches(formalization, plan.items);
   if (batches.length === 0)
     return describeReadBack({ items: [], verdicts: [], unmatched: plan.unmatched, failures: [] });
   const llm = deps.chooseLlm();
   if (llm === null) throw new Error(NO_MODEL);
-  if (!(await consented(llm, batches, deps.io))) return skipped(DECLINED);
+  if (!(await consented(llm, formalization, batches, deps.io))) return skipped(DECLINED);
   const results = await compareAll(formalization, batches, llm.generate);
   return describeReadBack({
     items: batches.flat(),

@@ -2,7 +2,6 @@ import { renderedLine, type Article } from "./articles.js";
 import { copiedLines } from "./coverage.js";
 import { describeRule } from "./explain.js";
 import type { Formalization } from "./schema.js";
-import { SECTION_CHARS } from "./sections.js";
 
 export type Reading = { id: string; text: string };
 
@@ -29,26 +28,3 @@ export const readBackPlan = (
   });
   return { items, unmatched };
 };
-
-const sizeOf = (item: ReadBackItem): number => Array.from(JSON.stringify(item)).length;
-
-type Packing = { batches: ReadBackItem[][]; lastSize: number };
-
-// One line's formulas always travel together; a line larger than the budget goes alone.
-export const readBackBatches = (
-  items: readonly ReadBackItem[],
-  budget_chars: number = SECTION_CHARS,
-): ReadBackItem[][] =>
-  items.reduce<Packing>(
-    (packing, item) => {
-      const size = sizeOf(item);
-      const last = packing.batches.at(-1);
-      if (last === undefined || packing.lastSize + size > budget_chars) {
-        packing.batches.push([item]);
-        return { batches: packing.batches, lastSize: size };
-      }
-      last.push(item);
-      return { batches: packing.batches, lastSize: packing.lastSize + size };
-    },
-    { batches: [], lastSize: 0 },
-  ).batches;

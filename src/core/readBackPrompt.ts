@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { Prompt } from "./prompts.js";
 import type { ReadBackItem } from "./readBack.js";
 import type { Formalization } from "./schema.js";
+import { SECTION_CHARS } from "./sections.js";
 
 const SYSTEM = [
   "あなたは、日本語の条文と、その条文から作った論理式を機械的に日本語へ読み戻した文を比べ、意味が違うところを見つける確認係です。",
@@ -36,22 +37,65 @@ const usedPredicates = (formalization: Formalization, items: readonly ReadBackIt
     .map((predicate) => ({ id: predicate.id, label: predicate.label }));
 };
 
+export type ReadBackPayload = {
+  entity: string;
+  predicates: { id: string; label: string }[];
+  items: { number: number; line: string; readings: string[] }[];
+};
+
+// Exactly what one request sends: the prompt, the preview shown before asking and the size used
+// to pack requests are all made from this, so none of them can disagree with what goes out.
 // Numbered within the request, so two lines with the same label cannot be told apart wrongly.
+export const readBackPayload = (
+  formalization: Formalization,
+  items: readonly ReadBackItem[],
+): ReadBackPayload => ({
+  entity: formalization.entity,
+  predicates: usedPredicates(formalization, items),
+  items: items.map((item, index) => ({
+    number: index + 1,
+    line: item.line,
+    readings: item.readings.map((reading) => reading.text),
+  })),
+});
+
 export const buildReadBackPrompt = (
   formalization: Formalization,
   items: readonly ReadBackItem[],
 ): Prompt => ({
   system: SYSTEM,
-  user: JSON.stringify({
-    entity: formalization.entity,
-    predicates: usedPredicates(formalization, items),
-    items: items.map((item, index) => ({
-      number: index + 1,
-      line: item.line,
-      readings: item.readings.map((reading) => reading.text),
-    })),
-  }),
+  user: JSON.stringify(readBackPayload(formalization, items)),
 });
+
+// The characters of one request's data, without the fixed instructions.
+export const readBackChars = (
+  formalization: Formalization,
+  items: readonly ReadBackItem[],
+): number => Array.from(buildReadBackPrompt(formalization, items).user).length;
+
+// One line's formulas always travel together; a line larger than the budget goes alone.
+export const readBackBatches = (
+  formalization: Formalization,
+  items: readonly ReadBackItem[],
+  budget_chars: number = SECTION_CHARS,
+): ReadBackItem[][] =>
+  items.reduce<ReadBackItem[][]>((batches, item) => {
+    const last = batches.at(-1);
+    if (last !== undefined && readBackChars(formalization, [...last, item]) <= budget_chars)
+      last.push(item);
+    else batches.push([item]);
+    return batches;
+  }, []);
+
+// Every field of the payload, as it will be sent, for the person to read before agreeing.
+export const readBackPreview = (payload: ReadBackPayload): string[] => [
+  `  対象: ${payload.entity}`,
+  ...payload.predicates.map((predicate) => `  述語 ${predicate.id}: ${predicate.label}`),
+  ...payload.items.flatMap((item) => [
+    `  ${item.number}. ${item.line}`,
+    ...item.readings.map((reading) => `     読み: ${reading}`),
+  ]),
+];
 
 export type ReadBackVerdict =
   | { kind: "same" }
