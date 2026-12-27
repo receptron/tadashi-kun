@@ -69,6 +69,8 @@ export type Deps = {
   examples?: ExampleRequest;
   // --pairs: also search the scene of every two conditional rules, reported as warnings only.
   combinations?: boolean;
+  // --read-back: after the result is saved, compare the formulas read back with the articles.
+  readBack?: (formalization: Formalization, articles: readonly Article[]) => Promise<void>;
 };
 
 export type VerifyResult = {
