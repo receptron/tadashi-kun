@@ -80,7 +80,14 @@ describe("parseClaudeStructuredOutput", () => {
   it("says why a value or an output does not fit", () => {
     const wrong = read({ structured_output: { answer: "x" } });
     assert.ok(!wrong.ok && "error" in wrong && /expected number/u.test(wrong.error));
-    assert.equal(parseClaudeStructuredOutput(schema, "読めない").ok, false);
-    assert.equal(read([1]).ok, false);
+    const hintOf = (reading: ReturnType<typeof read>) =>
+      !reading.ok && "retryHint" in reading ? reading.retryHint : null;
+    assert.equal(
+      hintOf(parseClaudeStructuredOutput(schema, "読めない")),
+      "答えを JSON として読めませんでした。",
+    );
+    assert.equal(hintOf(read([1])), "コマンドの出力が決まった形ではありませんでした。");
+    assert.equal(hintOf(read({ result: "x" })), "コマンドの出力が決まった形ではありませんでした。");
+    assert.equal(hintOf(wrong), "答えが JSON スキーマに合いませんでした。");
   });
 });

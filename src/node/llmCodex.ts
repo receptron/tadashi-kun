@@ -80,10 +80,10 @@ const askOnce = async <Schema extends z.ZodType>(
   schema: Schema,
   prompt: Prompt,
   model: string | null,
-  previousError: string | null,
+  retryHint: string | null,
 ): Promise<ParseResult<z.infer<Schema>>> => {
   await rm(path.join(folder, ANSWER_FILE), { force: true });
-  await runCodex(folder, commandPrompt(schema, prompt, previousError), model);
+  await runCodex(folder, commandPrompt(schema, prompt, retryHint), model);
   return parseWholeAnswer(schema, await readAnswer(folder));
 };
 
@@ -102,7 +102,7 @@ export const createCodexGenerator =
       const strict = zodTextFormat(schema, "answer").schema;
       await writeFile(path.join(folder, SCHEMA_FILE), JSON.stringify(strict));
       return await answerWithRetry(
-        (previousError) => askOnce(folder, schema, prompt, model, previousError),
+        (retryHint) => askOnce(folder, schema, prompt, model, retryHint),
         unreadable,
       );
     } finally {

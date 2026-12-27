@@ -1,7 +1,21 @@
 import { z } from "zod";
 import { extractJsonText } from "./backend.js";
 
-export type ParseResult<T> = { ok: true; value: T } | { ok: false; error: string };
+// error is shown to the person; retryHint is sent back to the model, so it never quotes the answer.
+export type ParseFailure = { ok: false; error: string; retryHint: string };
+
+export type ParseResult<T> = { ok: true; value: T } | ParseFailure;
+
+const NOT_JSON_HINT = "答えを JSON として読めませんでした。";
+const NO_JSON_HINT = "答えに JSON が見つかりませんでした。";
+const SCHEMA_MISMATCH_HINT = "答えが JSON スキーマに合いませんでした。";
+const OUTPUT_SHAPE_HINT = "コマンドの出力が決まった形ではありませんでした。";
+
+const failure = (error: string, retryHint: string): ParseFailure => ({
+  ok: false,
+  error,
+  retryHint,
+});
 
 const claudeEnvelopeSchema = z.object({ result: z.string() });
 
@@ -9,10 +23,10 @@ const parseJson = (text: string): ParseResult<unknown> => {
   try {
     return { ok: true, value: JSON.parse(text) };
   } catch (error) {
-    return {
-      ok: false,
-      error: `JSON として読めません: ${error instanceof Error ? error.message : String(error)}`,
-    };
+    return failure(
+      `JSON として読めません: ${error instanceof Error ? error.message : String(error)}`,
+      NOT_JSON_HINT,
+    );
   }
 };
 
@@ -25,7 +39,7 @@ const checkedValue = <Schema extends z.ZodType>(
   const parsed = schema.safeParse(value);
   return parsed.success
     ? { ok: true, value: parsed.data }
-    : { ok: false, error: z.prettifyError(parsed.error) };
+    : failure(z.prettifyError(parsed.error), SCHEMA_MISMATCH_HINT);
 };
 
 const parsedAs = <Schema extends z.ZodType>(
@@ -60,7 +74,7 @@ export const parseAnswerText = <Schema extends z.ZodType>(
   text: string,
 ): ParseResult<z.infer<Schema>> => {
   const jsonText = wholeJsonText(text) ?? extractJsonText(text);
-  return jsonText === null ? { ok: false, error: NO_JSON } : parsedAs(schema, jsonText);
+  return jsonText === null ? failure(NO_JSON, NO_JSON_HINT) : parsedAs(schema, jsonText);
 };
 
 // For answers given in a declared format: the whole text is the JSON, nothing is cut out of it.
@@ -68,7 +82,7 @@ export const parseWholeAnswer = <Schema extends z.ZodType>(
   schema: Schema,
   text: string,
 ): ParseResult<z.infer<Schema>> =>
-  text.trim().length === 0 ? { ok: false, error: NO_JSON } : parsedAs(schema, text);
+  text.trim().length === 0 ? failure(NO_JSON, NO_JSON_HINT) : parsedAs(schema, text);
 
 export const parseClaudeOutput = <Schema extends z.ZodType>(
   schema: Schema,
@@ -77,7 +91,8 @@ export const parseClaudeOutput = <Schema extends z.ZodType>(
   const outer = parseJson(stdout);
   if (!outer.ok) return outer;
   const envelope = claudeEnvelopeSchema.safeParse(outer.value);
-  if (!envelope.success) return { ok: false, error: "claude コマンドの出力に result がありません" };
+  if (!envelope.success)
+    return failure("claude コマンドの出力に result がありません", OUTPUT_SHAPE_HINT);
   return parseAnswerText(schema, envelope.data.result);
 };
 
@@ -102,7 +117,7 @@ export const parseClaudeStructuredOutput = <Schema extends z.ZodType>(
   const outer = parseJson(stdout);
   if (!outer.ok) return outer;
   const envelope = structuredEnvelopeSchema.safeParse(outer.value);
-  if (!envelope.success) return { ok: false, error: NO_STRUCTURED_OUTPUT };
+  if (!envelope.success) return failure(NO_STRUCTURED_OUTPUT, OUTPUT_SHAPE_HINT);
   const {
     is_error: isError,
     stop_reason: stopReason,
@@ -112,6 +127,6 @@ export const parseClaudeStructuredOutput = <Schema extends z.ZodType>(
   if (isError === true || stopReason === "refusal")
     return { ok: false, refused: typeof result === "string" ? result.trim() : "" };
   return answer === undefined
-    ? { ok: false, error: NO_STRUCTURED_OUTPUT }
+    ? failure(NO_STRUCTURED_OUTPUT, OUTPUT_SHAPE_HINT)
     : checkedValue(schema, answer);
 };

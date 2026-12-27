@@ -38,6 +38,7 @@ describe("parseWholeAnswer", () => {
     assert.deepEqual(parseWholeAnswer(schema, "  "), {
       ok: false,
       error: "答えに JSON が見つかりません",
+      retryHint: "答えに JSON が見つかりませんでした。",
     });
     assert.match(JSON.stringify(parseWholeAnswer(schema, "{x")), /JSON として読めません/);
     assert.match(JSON.stringify(parseWholeAnswer(schema, '{"questions":42}')), /questions/);
