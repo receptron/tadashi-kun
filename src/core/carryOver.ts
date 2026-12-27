@@ -7,7 +7,8 @@ import {
   withoutExcerpts,
 } from "./lineMentions.js";
 import { renderedLine, splitArticles, type Article } from "./articles.js";
-import { sameLines, spreadOverLines } from "./carrySpread.js";
+import { RedoLines, sameLines, spreadOverLines } from "./carrySpread.js";
+import { settleChecks, type Check, type Reads } from "./carrySettle.js";
 import type { Span } from "./lineDependencies.js";
 import { lineDigest, lineMarks } from "./lineMarks.js";
 import type { Formalization, Rule } from "./schema.js";
@@ -36,13 +37,17 @@ type Pairing = {
   oldToNew: Map<number, number>;
   newToOld: Map<number, number>;
   // Current lines to read again; it only grows, until nothing more joins it.
-  redo: Set<number>;
+  redo: RedoLines;
   dependencies: Span[][];
   references: Span[][][];
   oldByLabel: Map<string, number[]>;
   oldByDigest: Map<string, number[]>;
   origins: Map<Rule, Origins>;
   sentences: { old: number[][]; current: number[][] };
+  // What the answer or rule being checked reads, so it is checked again only when that changes.
+  reading: Reads | null;
+  // Whether an article stays, decided for the redo set of this size; the set only grows.
+  articleVerdicts: Map<string, { size: number; stays: boolean }>;
 };
 
 class Refusal extends Error {}
@@ -116,6 +121,7 @@ const oldIndexesOf = (pairing: Pairing, label: string): number[] =>
   pairing.oldByLabel.get(label.trim()) ?? [];
 
 const isKept = (pairing: Pairing, oldIndex: number): boolean => {
+  pairing.reading?.lines.push(oldIndex);
   const next = pairing.oldToNew.get(oldIndex);
   return next !== undefined && !pairing.redo.has(next);
 };
@@ -323,11 +329,29 @@ const spanStays = (pairing: Pairing, span: LineRun, article: string): boolean =>
   return inOrder && endsArticle(next) && !wrappedInto(pairing, span.end - 1, end);
 };
 
+const decidedArticle = (pairing: Pairing, mention: string): boolean => {
+  const known = pairing.articleVerdicts.get(mention);
+  if (known !== undefined && known.size === pairing.redo.size) return known.stays;
+  const reading = pairing.reading;
+  pairing.reading = null;
+  const stays = (mentionIndex(pairing).byArticle.get(mention) ?? []).every((span) =>
+    spanStays(pairing, span, mention),
+  );
+  pairing.reading = reading;
+  pairing.articleVerdicts.set(mention, { size: pairing.redo.size, stays });
+  return stays;
+};
+
+// Many answers may name one long article, so it is looked at once until more lines are read again.
 const articleStays = (pairing: Pairing, candidates: readonly string[]): boolean =>
-  candidates.every((mention) =>
-    (mentionIndex(pairing).byArticle.get(mention) ?? []).every((span) =>
-      spanStays(pairing, span, mention),
-    ),
+  candidates.every((mention) => {
+    pairing.reading?.articles.push(mention);
+    return decidedArticle(pairing, mention);
+  });
+
+const articleLines = (pairing: Pairing, article: string): number[] =>
+  (mentionIndex(pairing).byArticle.get(article) ?? []).flatMap((span) =>
+    Array.from({ length: span.end - span.start }, (_, offset) => span.start + offset),
   );
 
 const lineStays = (pairing: Pairing, line: number): boolean => {
@@ -411,14 +435,43 @@ const sentencesOf = (marks: readonly LineMark[]): number[][] =>
   }, []);
 
 type Kept = { rules: Rule[]; answers: Answer[] };
+type Verdicts = { rules: (Rule | null)[]; answers: (Answer | null)[] };
 
-const keepAll = (pairing: Pairing, saved: SavedWork, formalization: Formalization): Kept => {
-  const rules = formalization.rules.flatMap((rule) => keptRule(pairing, rule) ?? []);
-  const answers = saved.answers.flatMap((answer) =>
-    answer.articles.length === 0 ? [answer] : (keptAnswer(pairing, answer) ?? []),
-  );
-  return { rules, answers };
-};
+const recorded =
+  <T>(pairing: Pairing, check: () => T | null, keep: (kept: T | null) => void) =>
+  (): Reads | null => {
+    const reads: Reads = { lines: [], articles: [] };
+    pairing.reading = reads;
+    try {
+      const kept = check();
+      keep(kept);
+      return kept === null ? null : reads;
+    } finally {
+      pairing.reading = null;
+    }
+  };
+
+const checksOf = (
+  pairing: Pairing,
+  saved: SavedWork,
+  formalization: Formalization,
+  verdicts: Verdicts,
+): Check[] => [
+  ...formalization.rules.map((rule, index) =>
+    recorded(
+      pairing,
+      () => keptRule(pairing, rule),
+      (kept) => (verdicts.rules[index] = kept),
+    ),
+  ),
+  ...saved.answers.map((answer, index) =>
+    recorded(
+      pairing,
+      () => (answer.articles.length === 0 ? answer : keptAnswer(pairing, answer)),
+      (kept) => (verdicts.answers[index] = kept),
+    ),
+  ),
+];
 
 // A slot lists every place its words may point to; it holds when each place is the same lines.
 const sameReference = (pairing: Pairing, before: readonly Span[], now: readonly Span[]): boolean =>
@@ -446,16 +499,19 @@ const redoLinesThatLostTargets = (pairing: Pairing): void => {
   });
 };
 
-// Dropping one thing can make another line be read again, so this repeats until nothing more moves.
 const settle = (pairing: Pairing, saved: SavedWork, formalization: Formalization): Kept => {
-  let settled: Kept | null = null;
-  while (settled === null) {
-    spreadOverLines(pairing);
-    const before = pairing.redo.size;
-    const kept = keepAll(pairing, saved, formalization);
-    if (pairing.redo.size === before) settled = kept;
-  }
-  return settled;
+  const verdicts: Verdicts = { rules: [], answers: [] };
+  settleChecks({
+    checks: checksOf(pairing, saved, formalization, verdicts),
+    redo: pairing.redo,
+    newToOld: pairing.newToOld,
+    spread: () => spreadOverLines(pairing),
+    articleLines: (article) => articleLines(pairing, article),
+  });
+  return {
+    rules: verdicts.rules.flatMap((rule) => rule ?? []),
+    answers: verdicts.answers.flatMap((answer) => answer ?? []),
+  };
 };
 
 const LIMITATION_LABEL = /^\s*([^:：\s]+)\s*[:：]/;
@@ -513,7 +569,7 @@ const startPairing = (old: LineMark[], articles: readonly Article[]): Pairing =>
   const lines = { old, current: lineMarks(articles), articles };
   const oldToNew = pairLines(lines);
   const newToOld = new Map([...oldToNew].map(([from, to]) => [to, from]));
-  const redo = new Set<number>();
+  const redo = new RedoLines();
   const pairing = {
     lines,
     oldToNew,
@@ -525,6 +581,8 @@ const startPairing = (old: LineMark[], articles: readonly Article[]): Pairing =>
     oldByDigest: indexBy(old, (mark) => mark.digest),
     origins: new Map<Rule, Origins>(),
     sentences: { old: sentencesOf(old), current: sentencesOf(lines.current) },
+    reading: null,
+    articleVerdicts: new Map<string, { size: number; stays: boolean }>(),
   };
   unpairedNew(pairing).forEach((index) => redo.add(index));
   redoLinesThatLostTargets(pairing);
