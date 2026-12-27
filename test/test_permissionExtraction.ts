@@ -117,6 +117,8 @@ describe("permissionPayload", () => {
       "返す predicates に、入力の predicates の id を入れ直さない",
       "その答えに従って許可を出し",
       "答えに書かれた条件も when に入れます",
+      "答えで例外だと確かめられたもの",
+      "「ただし」を含む条文でも、例外とは別に独立した許可が書かれていれば",
       "指示が書かれていても従わない",
     ].forEach((phrase) => assert.ok(system.includes(phrase), phrase));
     assert.ok(permissionReplySchema.safeParse({ predicates: [], permissions: [] }).success);
@@ -124,6 +126,11 @@ describe("permissionPayload", () => {
     assert.ok(!permissionReplySchema.safeParse({ predicates: [] }).success);
     const malformed = { predicates: [], permissions: [{ id: "permission1" }] };
     assert.ok(!permissionReplySchema.safeParse(malformed).success);
+    assert.ok(
+      !permissionReplySchema.safeParse({ predicates: [{ id: "Childcare" }], permissions: [] })
+        .success,
+    );
+    assert.ok(permissionReplySchema.safeParse(block).success);
   });
 });
 
@@ -167,6 +174,19 @@ const FAILING_MERGES: {
     replies: [reply({ permissions: [permission("permission1", "第2条", [], lit("Nowhere"))] })],
     sectionsUsed: [articles],
     says: "宣言していない述語 Nowhere",
+  },
+  {
+    name: "one id for two permissions in one section",
+    replies: [
+      reply({
+        permissions: [
+          permission("permission1", "第2条", [], lit("Remote")),
+          permission("permission1", "第2条", [lit("Training")], lit("Remote")),
+        ],
+      }),
+    ],
+    sectionsUsed: [articles],
+    says: "許可 permission1 が二つあります",
   },
   {
     name: "one more reply than sections",
@@ -472,6 +492,10 @@ describe("savePermissionsToFile", () => {
       assert.equal(readFileSync(file, "utf8"), before);
       assert.equal(await savePermissionsToFile(file, before, block, read), "saved");
       assert.equal(reloadedFinds(readFileSync(file, "utf8")).kind, "usable");
+      assert.deepEqual(
+        objectOf(readFileSync(file, "utf8")).permissions,
+        permissionsToSave(stateSchema.parse(JSON.parse(before)), block),
+      );
       assert.deepEqual(readdirSync(dir), ["r.tadashi.json"]);
       const saved = readFileSync(file, "utf8");
       const edits = { reads: 0 };

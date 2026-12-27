@@ -525,6 +525,25 @@ describe("replaceFileBySwap when the file changes meanwhile", () => {
     },
   );
 
+  it("does not swap a file whose owner changed while the new one was written", async () => {
+    const file = savedBefore();
+    const looks = { atFile: 0 };
+    const ops: FileOps = {
+      ...nodeFileOps,
+      lstat: async (target) => {
+        const info = await nodeFileOps.lstat(target);
+        if (target !== file) return info;
+        looks.atFile += 1;
+        return looks.atFile === 1
+          ? info
+          : { ...info, isFile: () => info.isFile(), uid: info.uid + 1 };
+      },
+    };
+    assert.equal(await replaceFileBySwap(file, "after", wanted, ops), false);
+    assert.equal(readFileSync(file, "utf8"), "before");
+    assert.deepEqual(readdirSync(swapDir.dir), ["r.tadashi.json"]);
+  });
+
   it("does not bring back a file removed while the new one was written", async () => {
     const file = savedBefore();
     const ops: FileOps = {
