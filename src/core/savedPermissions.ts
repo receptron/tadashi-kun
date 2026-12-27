@@ -107,6 +107,20 @@ export const permissionProblems = (
   ];
 };
 
+// Far deeper than any saved permissions can be; a deeper value is replaced before it is kept,
+// because the answer file is written whole and an absurdly deep value would make that fail.
+const MAX_SAVED_DEPTH = 32;
+
+const deeperThan = (value: unknown, limit: number): boolean => {
+  if (typeof value !== "object" || value === null) return false;
+  if (limit === 0) return true;
+  const children: unknown[] = Array.isArray(value) ? value : Object.values(value);
+  return children.some((child) => deeperThan(child, limit - 1));
+};
+
+export const keptPermissions = (raw: unknown): unknown =>
+  deeperThan(raw, MAX_SAVED_DEPTH) ? null : raw;
+
 export const UNREADABLE_PERMISSIONS = "保存した許可の形が読めません";
 
 // Saved permissions are used only with exactly what they were read from, so nothing has to clear

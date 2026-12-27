@@ -230,3 +230,71 @@ describe("the saved permissions in the state file", () => {
     });
   });
 });
+
+const DEEP = 20000;
+const nested = (depth: number): unknown =>
+  Array.from({ length: depth }).reduce<unknown>((inner) => [inner], 0);
+
+describe("the saved permissions kept in the answer file", () => {
+  it("are replaced when absurdly deep, so the file can still be written", () => {
+    const old = { ...emptyState("規程.txt"), formalization };
+    const parsed = stateSchema.parse({ ...old, permissions: nested(DEEP) });
+    assert.equal(parsed.permissions, null);
+    assert.doesNotThrow(() => JSON.stringify(parsed, null, 2));
+    assert.deepEqual(savedPermissions(parsed.permissions, { ...basis }).kind, "invalid");
+    const later = { version: 2, permissions: [[["形の決まっていない先の版"]]] };
+    assert.deepEqual(stateSchema.parse({ ...old, permissions: later }).permissions, later);
+  });
+});
+
+// Written from a parsed answer file by this version; a change to how the key is made must fail here.
+const PINNED_KEY = "permissions-basis-v1:a59776ca94b51";
+const twoOfEach = stateSchema.parse({
+  ...emptyState("規程.txt"),
+  sourceDigest: "source-v1:pinned",
+  answers: [answer, { ...answer, questionId: "q2", articles: ["第2条"], answer: "はい" }],
+  formalization: {
+    ...basis.formalization,
+    rules: [...formalization.rules, rule("rule2", [lit("Remote")], "all", [lit("Training", true)])],
+  },
+});
+const pinnedWork = {
+  sourceDigest: twoOfEach.sourceDigest,
+  answers: twoOfEach.answers,
+  formalization: twoOfEach.formalization ?? formalization,
+};
+const mayStayOut = permission("permission2", [lit("Remote")], lit("Training", true));
+
+describe("a key made by this version", () => {
+  it("keeps working after the file is written and read back", () => {
+    const block = saved({ basisDigest: PINNED_KEY, permissions: [mayWorkRemotely, mayStayOut] });
+    const reloaded = stateSchema.parse(
+      JSON.parse(JSON.stringify({ ...twoOfEach, permissions: block })),
+    );
+    assert.deepEqual(savedPermissions(reloaded.permissions, pinnedWork), {
+      kind: "usable",
+      predicates: pinnedWork.formalization.predicates,
+      permissions: [mayWorkRemotely, mayStayOut],
+    });
+  });
+
+  it("goes stale when only the second answer or only the second rule changes", () => {
+    const block = saved({ basisDigest: PINNED_KEY });
+    const [firstAnswer, secondAnswer] = pinnedWork.answers;
+    const [firstRule, secondRule] = pinnedWork.formalization.rules;
+    assert.ok(firstAnswer && secondAnswer && firstRule && secondRule);
+    const changed: CurrentWork[] = [
+      { ...pinnedWork, answers: [firstAnswer, { ...secondAnswer, answer: "いいえ" }] },
+      {
+        ...pinnedWork,
+        formalization: {
+          ...pinnedWork.formalization,
+          rules: [firstRule, { ...secondRule, when: [] }],
+        },
+      },
+    ];
+    changed.forEach((work) => {
+      assert.deepEqual(savedPermissions(block, work), { kind: "stale" });
+    });
+  });
+});
