@@ -47,7 +47,11 @@ describe("check --read-back with a local agent chosen automatically", () => {
 
 // Two copies of the same work, one checked without --read-back and one with it: only lines are
 // added at the end, and the status and the save are the same.
-const twins = (dir: string, prepare: (copy: string) => string[]) => {
+const twins = (
+  dir: string,
+  prepare: (copy: string) => string[],
+  lean: (copy: string) => string[] = () => ["--no-lean"],
+) => {
   const [plainDir, readBackDir] = ["plain", "read-back"].map((name) => path.join(dir, name));
   const runIn = (copy: string, ...extra: string[]) => {
     mkdirSync(copy);
@@ -55,7 +59,18 @@ const twins = (dir: string, prepare: (copy: string) => string[]) => {
     const env = envWith(answeringClaude(copy, false));
     const result = spawnSync(
       process.execPath,
-      ["--import", "tsx", cli, "check", ...args, "--no-lean", "--yes", "--llm", "claude", ...extra],
+      [
+        "--import",
+        "tsx",
+        cli,
+        "check",
+        ...args,
+        ...lean(copy),
+        "--yes",
+        "--llm",
+        "claude",
+        ...extra,
+      ],
       { encoding: "utf8", env },
     );
     const saved = readFileSync(path.join(copy, `${path.parse(args[0] ?? "").name}.tadashi.json`));
@@ -63,12 +78,25 @@ const twins = (dir: string, prepare: (copy: string) => string[]) => {
   };
   const plain = runIn(plainDir);
   const readBack = runIn(readBackDir, "--read-back");
-  assert.ok(plain.stdout.includes("結果:"), plain.stdout);
+  assert.ok(plain.stdout.includes("結果:") || plain.stdout.includes(KEEPS_SAVE), plain.stdout);
   assert.equal(readBack.status, plain.status);
   assert.ok(readBack.stdout.startsWith(plain.stdout));
   assert.ok(readBack.stdout.slice(plain.stdout.length).includes(READ_BACK_HEADING));
   assert.ok(readBack.saved.equals(plain.saved));
   return readBack.status;
+};
+
+const KEEPS_SAVE = "確かめ終わらなかったので、答えのファイルは書き換えていません";
+
+// A Lean that runs and reports a failed check.
+const failingLean = (copy: string): string[] => {
+  const lean = path.join(copy, "fake-lean");
+  writeFileSync(
+    lean,
+    '#!/usr/bin/env node\nprocess.stderr.write("error: 試しの失敗\\n");\nprocess.exit(1);\n',
+    { mode: 0o755 },
+  );
+  return ["--lean", lean];
 };
 
 const withoutArticle2 = (copy: string): string[] => {
@@ -102,6 +130,23 @@ describe("check --read-back keeps every result", () => {
   it("after the text changed since the save", SHEBANG_SKIP, () => {
     inTempDir((dir) => {
       assert.equal(twins(dir, withoutArticle2), 0);
+    });
+  });
+});
+
+describe("check --read-back keeps a failed Lean check", () => {
+  it("on saved work", SHEBANG_SKIP, () => {
+    inTempDir((dir) => {
+      assert.equal(
+        twins(dir, (copy) => [copied(copy)], failingLean),
+        2,
+      );
+    });
+  });
+
+  it("after the text changed, keeping the old save", SHEBANG_SKIP, () => {
+    inTempDir((dir) => {
+      assert.equal(twins(dir, withoutArticle2, failingLean), 2);
     });
   });
 });

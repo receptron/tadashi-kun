@@ -3,7 +3,9 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
+import { SEND_ARTICLES_QUESTION } from "../src/core/articleList.js";
 import { READ_BACK_HEADING } from "../src/core/readBackReport.js";
+import { READ_BACK_SEND_QUESTION } from "../src/node/readBackStep.js";
 import { calledIn, claudeReplyLine, envWith, inTempDir, SHEBANG_SKIP } from "./cliFakes.js";
 import { answeringClaude, copied, examplesDir, NAME } from "./readBackCliFakes.js";
 import { childEnv, cli, runCli } from "./cliRun.js";
@@ -19,11 +21,13 @@ const formalizingClaude = (dir: string): string => {
     '{ results: [{ number: 1, verdict: "different", note: "新しく作った式の違い" }] }';
   const script = [
     "#!/usr/bin/env node",
+    'const fs = process.getBuiltinModule("node:fs");',
     'if (process.argv.includes("--version")) process.exit(0);',
     "const chunks = [];",
     'process.stdin.on("data", (chunk) => chunks.push(chunk));',
     'process.stdin.on("end", () => {',
     '  const prompt = Buffer.concat(chunks).toString("utf8");',
+    `  if (prompt.includes('"readings"')) fs.writeFileSync(${JSON.stringify(calledIn(dir))}, "");`,
     `  const answer = prompt.includes('"readings"') ? ${readBack} : prompt.includes('"questions"') ? { questions: [] } : ${JSON.stringify(state.formalization)};`,
     `  ${claudeReplyLine("answer")}`,
     "});",
@@ -132,4 +136,61 @@ describe("check --read-back on each way to a result", () => {
       assert.match(result.stdout, /読み戻しを確かめきれませんでした: /);
     });
   });
+});
+
+describe("check --read-back asks on its own", () => {
+  it("even after the articles were sent in the same run", SHEBANG_SKIP, () => {
+    inTempDir((dir) => {
+      const runIn = (name: string, input: string, ...extra: string[]) => {
+        const copy = path.join(dir, name);
+        mkdirSync(copy);
+        const source = path.join(copy, `${NAME}.txt`);
+        copyFileSync(path.join(examplesDir, `${NAME}.txt`), source);
+        const result = spawnSync(
+          process.execPath,
+          ["--import", "tsx", cli, "check", source, "--no-lean", "--llm", "claude", ...extra],
+          { encoding: "utf8", env: envWith(formalizingClaude(copy)), input },
+        );
+        const saved = readFileSync(path.join(copy, `${NAME}.tadashi.json`));
+        return { result, saved, readBackSent: existsSync(calledIn(copy)) };
+      };
+      const plain = runIn("plain", "y\ny\n");
+      const declined = runIn("declined", "y\ny\nn\n", "--read-back");
+      assert.equal(plain.result.status, 0, plain.result.stderr);
+      assert.equal(declined.result.status, plain.result.status);
+      const asked = `${declined.result.stdout}${declined.result.stderr}`;
+      assert.ok(asked.includes(SEND_ARTICLES_QUESTION));
+      assert.ok(asked.includes(READ_BACK_SEND_QUESTION));
+      assert.equal(declined.readBackSent, false);
+      assert.ok(declined.saved.equals(plain.saved));
+    });
+  });
+
+  it(
+    "and sends nothing for a save that does not say which text it was made from",
+    SHEBANG_SKIP,
+    () => {
+      inTempDir((dir) => {
+        const source = path.join(dir, `${NAME}.txt`);
+        copyFileSync(path.join(examplesDir, `${NAME}.txt`), source);
+        copyFileSync(
+          path.join(examplesDir, `${NAME}.tadashi.json`),
+          path.join(dir, `${NAME}.tadashi.json`),
+        );
+        const result = check(
+          source,
+          envWith(answeringClaude(dir, false)),
+          "--llm",
+          "claude",
+          "--read-back",
+        );
+        assert.equal(result.status, 0, result.stderr);
+        assert.match(
+          result.stdout,
+          /式を作ったときの文章と同じだと確かめられないため、読み戻しは比べていません。/,
+        );
+        assert.equal(existsSync(calledIn(dir)), false);
+      });
+    },
+  );
 });

@@ -128,7 +128,8 @@ describe("readBackStep sends", () => {
     const { io } = await run({ llm: llmOf(generate), ...twoRequests() });
     assert.equal(calls.length, 2);
     const report = io.lines.slice(io.lines.indexOf(READ_BACK_HEADING));
-    assert.ok(report.includes("    違い: 二つめの違い"));
+    const difference = report.indexOf("    違い: 二つめの違い");
+    assert.equal(report[difference - 1], "  第2条 日帰りの場合は、申請を要しない。");
     assert.ok(report.includes("  読み戻しを確かめきれませんでした: 接続できません"));
     assert.ok(
       report.includes(
