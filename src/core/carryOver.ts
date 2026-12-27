@@ -7,8 +7,9 @@ import {
   withoutExcerpts,
 } from "./lineMentions.js";
 import { renderedLine, splitArticles, type Article } from "./articles.js";
-import { RedoLines, sameLines, spreadOverLines } from "./carrySpread.js";
-import { settleChecks, type Check, type Reads } from "./carrySettle.js";
+import { oldMovedTogether, RedoLines, sameLines, spreadOverLines } from "./carrySpread.js";
+import { noCounts, settleChecks, type CarryCounts, type Check, type Reads } from "./carrySettle.js";
+import { lineCounter, type LineCounter } from "./lineCounter.js";
 import type { Span } from "./lineDependencies.js";
 import { lineDigest, lineMarks } from "./lineMarks.js";
 import type { Formalization, Rule } from "./schema.js";
@@ -46,8 +47,11 @@ type Pairing = {
   sentences: { old: number[][]; current: number[][] };
   // What the answer or rule being checked reads, so it is checked again only when that changes.
   reading: Reads | null;
-  // Whether an article stays, decided for the redo set of this size; the set only grows.
-  articleVerdicts: Map<string, { size: number; stays: boolean }>;
+  // Whether each article run's fixed part holds, by its first old line.
+  fixedSpans: Map<number, boolean>;
+  // The current lines read again, counted by range; `taken` of the redo set are marked in it.
+  redoCount: { counter: LineCounter; taken: number };
+  counts: CarryCounts;
 };
 
 class Refusal extends Error {}
@@ -315,43 +319,47 @@ const wrappedInto = (pairing: Pairing, last: number, next: number): boolean =>
   (OPEN_CLAUSE.test(pairing.lines.articles[next - 1]?.text ?? "") ||
     GOES_ON.test(pairing.lines.articles[next]?.text ?? ""));
 
-// The heading keeps its number, every line is kept in the same order, and nothing joins the article.
-const spanStays = (pairing: Pairing, span: LineRun, article: string): boolean => {
-  if (!keptInPlace(pairing, span.start, (label) => articleOfLabel(label) === article)) return false;
-  const start = pairing.oldToNew.get(span.start) ?? -1;
-  const length = span.end - span.start;
-  const inOrder = Array.from({ length }, (_, offset) => span.start + offset).every(
-    (index, offset) => isKept(pairing, index) && pairing.oldToNew.get(index) === start + offset,
-  );
-  const end = start + length;
+// What does not depend on the lines read again: the heading keeps its number, the lines keep their
+// order, and nothing joins the article.
+const spanFixed = (pairing: Pairing, span: LineRun, article: string): boolean => {
+  const start = pairing.oldToNew.get(span.start);
+  const label = start === undefined ? undefined : pairing.lines.current[start]?.label;
+  if (start === undefined || label === undefined || articleOfLabel(label) !== article) return false;
+  if (!oldMovedTogether(pairing, span.start, span.end - 1, start - span.start)) return false;
+  const end = start + (span.end - span.start);
   const next = pairing.lines.current[end];
-  if (next === undefined) return inOrder;
-  return inOrder && endsArticle(next) && !wrappedInto(pairing, span.end - 1, end);
+  return next === undefined || (endsArticle(next) && !wrappedInto(pairing, span.end - 1, end));
 };
 
-const decidedArticle = (pairing: Pairing, mention: string): boolean => {
-  const known = pairing.articleVerdicts.get(mention);
-  if (known !== undefined && known.size === pairing.redo.size) return known.stays;
-  const reading = pairing.reading;
-  pairing.reading = null;
-  const stays = (mentionIndex(pairing).byArticle.get(mention) ?? []).every((span) =>
-    spanStays(pairing, span, mention),
-  );
-  pairing.reading = reading;
-  pairing.articleVerdicts.set(mention, { size: pairing.redo.size, stays });
-  return stays;
+const knownSpanFixed = (pairing: Pairing, span: LineRun, article: string): boolean => {
+  const known = pairing.fixedSpans.get(span.start);
+  if (known !== undefined) return known;
+  pairing.counts.spanScans += 1;
+  const fixed = spanFixed(pairing, span, article);
+  pairing.fixedSpans.set(span.start, fixed);
+  return fixed;
 };
 
-// Many answers may name one long article, so it is looked at once until more lines are read again.
+const redoIn = (pairing: Pairing, from: number, to: number): boolean => {
+  const { counter, taken } = pairing.redoCount;
+  pairing.redo.since(taken).forEach(counter.mark);
+  pairing.redoCount.taken = pairing.redo.size;
+  return counter.anyIn(from, to);
+};
+
+// Every line of the article is kept where its fixed part put it, so only the range is asked about.
+const spanStays = (pairing: Pairing, span: LineRun, article: string): boolean => {
+  pairing.reading?.spans.push({ from: span.start, to: span.end - 1 });
+  if (!knownSpanFixed(pairing, span, article)) return false;
+  const start = pairing.oldToNew.get(span.start) ?? -1;
+  return !redoIn(pairing, start, start + (span.end - span.start) - 1);
+};
+
 const articleStays = (pairing: Pairing, candidates: readonly string[]): boolean =>
-  candidates.every((mention) => {
-    pairing.reading?.articles.push(mention);
-    return decidedArticle(pairing, mention);
-  });
-
-const articleLines = (pairing: Pairing, article: string): number[] =>
-  (mentionIndex(pairing).byArticle.get(article) ?? []).flatMap((span) =>
-    Array.from({ length: span.end - span.start }, (_, offset) => span.start + offset),
+  candidates.every((mention) =>
+    (mentionIndex(pairing).byArticle.get(mention) ?? []).every((span) =>
+      spanStays(pairing, span, mention),
+    ),
   );
 
 const lineStays = (pairing: Pairing, line: number): boolean => {
@@ -440,7 +448,7 @@ type Verdicts = { rules: (Rule | null)[]; answers: (Answer | null)[] };
 const recorded =
   <T>(pairing: Pairing, check: () => T | null, keep: (kept: T | null) => void) =>
   (): Reads | null => {
-    const reads: Reads = { lines: [], articles: [] };
+    const reads: Reads = { lines: [], spans: [] };
     pairing.reading = reads;
     try {
       const kept = check();
@@ -451,20 +459,21 @@ const recorded =
     }
   };
 
+// Holes in the saved lists are skipped, as before, and each item keeps its own index.
 const checksOf = (
   pairing: Pairing,
   saved: SavedWork,
   formalization: Formalization,
   verdicts: Verdicts,
 ): Check[] => [
-  ...formalization.rules.map((rule, index) =>
+  ...formalization.rules.flatMap((rule, index) =>
     recorded(
       pairing,
       () => keptRule(pairing, rule),
       (kept) => (verdicts.rules[index] = kept),
     ),
   ),
-  ...saved.answers.map((answer, index) =>
+  ...saved.answers.flatMap((answer, index) =>
     recorded(
       pairing,
       () => (answer.articles.length === 0 ? answer : keptAnswer(pairing, answer)),
@@ -505,8 +514,9 @@ const settle = (pairing: Pairing, saved: SavedWork, formalization: Formalization
     checks: checksOf(pairing, saved, formalization, verdicts),
     redo: pairing.redo,
     newToOld: pairing.newToOld,
-    spread: () => spreadOverLines(pairing),
-    articleLines: (article) => articleLines(pairing, article),
+    oldCount: pairing.lines.old.length,
+    spread: () => spreadOverLines(pairing, pairing.counts),
+    counts: pairing.counts,
   });
   return {
     rules: verdicts.rules.flatMap((rule) => rule ?? []),
@@ -565,7 +575,11 @@ const keptFormalization = (
   };
 };
 
-const startPairing = (old: LineMark[], articles: readonly Article[]): Pairing => {
+const startPairing = (
+  old: LineMark[],
+  articles: readonly Article[],
+  counts: CarryCounts,
+): Pairing => {
   const lines = { old, current: lineMarks(articles), articles };
   const oldToNew = pairLines(lines);
   const newToOld = new Map([...oldToNew].map(([from, to]) => [to, from]));
@@ -582,7 +596,9 @@ const startPairing = (old: LineMark[], articles: readonly Article[]): Pairing =>
     origins: new Map<Rule, Origins>(),
     sentences: { old: sentencesOf(old), current: sentencesOf(lines.current) },
     reading: null,
-    articleVerdicts: new Map<string, { size: number; stays: boolean }>(),
+    fixedSpans: new Map<number, boolean>(),
+    redoCount: { counter: lineCounter(lines.current.length), taken: 0 },
+    counts,
   };
   unpairedNew(pairing).forEach((index) => redo.add(index));
   redoLinesThatLostTargets(pairing);
@@ -613,11 +629,15 @@ const carriedFrom = (pairing: Pairing, saved: SavedWork, formalization: Formaliz
 
 // What of the saved work still holds for the current lines, and which lines must be read again;
 // anything it cannot place for certain makes the whole document be read again instead.
-export const carryOver = (saved: SavedWork, articles: readonly Article[]): CarryOver => {
+export const carryOver = (
+  saved: SavedWork,
+  articles: readonly Article[],
+  counts: CarryCounts = noCounts(),
+): CarryOver => {
   if (saved.lines === undefined) return { ok: false, reason: "前の版の保存ファイルのため" };
   if (saved.formalization === null) return { ok: false, reason: "論理式がまだないため" };
   try {
-    const pairing = startPairing(saved.lines, articles);
+    const pairing = startPairing(saved.lines, articles, counts);
     refuseWholeRedo(pairing);
     return { ok: true, carried: carriedFrom(pairing, saved, saved.formalization) };
   } catch (error) {

@@ -171,6 +171,10 @@ export const sameLines = (lines: Spreadable, before: Span, now: Span): boolean =
   return movedTogether(shiftsFor(lines).old, before.from, before.from + length - 1, shift);
 };
 
+// Old lines from..to sit, one for one, `shift` lines further on now (an empty run always does).
+export const oldMovedTogether = (lines: Spreadable, from: number, to: number, shift: number) =>
+  movedTogether(shiftsFor(lines).old, from, to, shift);
+
 // What holds before anything is read again: labels that now gather lines of different labels, old
 // sentences that lost a line, spans whose lines moved, and what lines gone from the text pointed at.
 const seed = (lines: Spreadable, spreading: Spreading, add: Add): void => {
@@ -221,9 +225,10 @@ const spreadFrom = (lines: Spreadable, spreading: Spreading, line: number, add: 
 
 // Every line that must be read again once these are: the smallest set closed under the rules
 // above, which does not depend on the order lines are taken in, so each line is taken once.
-export const spreadOverLines = (lines: Spreadable): void => {
+export const spreadOverLines = (lines: Spreadable, counts?: { spreadTaken: number }): void => {
   const spreading = spreadingOf(lines);
   const queue = lines.redo.since(spreading.taken);
+  if (counts !== undefined) counts.spreadTaken += queue.length;
   const add: Add = (line) => {
     if (lines.redo.has(line)) return;
     lines.redo.add(line);
