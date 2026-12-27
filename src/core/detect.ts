@@ -105,25 +105,28 @@ const TEXT_PATTERNS: TextPattern[] = [
     kind: "permission",
     // Only a sentence that ends in it allows something: 「できる者」「できる書類」「できる限り」 do not.
     pattern:
-      /(?:(?<!なく)てもよい(?:です)?|ことができ(?:る|ます)|でき(?:る|ます))(?:(?:もの|こと)と(?:する|します))?(?=(?:[ \t\u3000]*[（(][^（）()]*[）)])?(?:。|$))/g,
+      /(?:(?<!なく)てもよい(?:です)?|ことができ(?:る|ます)|でき(?:る|ます)|差し?支え(?:ない|ありません))(?:(?:もの|こと)と(?:する|します))?(?=(?:[ \t\u3000]*[（(][^（）()]*[）)])?(?:。|$))/g,
     question: (match) => `「${match}」は、いつでもそうしてよいのですか？`,
     options: ["いつでもしてよい（条件はない）", ADD_PERMISSION_CONDITION],
     reason: "いつしてよいかがはっきりしない（できることを書いただけのこともある）",
   },
   {
     kind: "exception",
+    // ただし書 names a proviso written elsewhere (前項ただし書の場合), so it sets nothing aside here.
     // Every 限り limits a rule except the few that mean "as far as possible" or "there is a limit" (限りがある・限りのある).
     // 〜ができる限り・確認できる限り name a condition; できる限り・可能な限り alone mean "as far as possible".
     pattern:
-      /除き|除く|(?:この|その)限り(?:で(?:は)?ない|にあらず)?|限り(?=において|で、)|(?:(?<=ができる|確認できる)|(?<!できる|出来る|可能な|能う))限り(?=は(?!っきり|やく|やめ))|(?<=ができる|確認できる)限り(?=、)|(?<!できる|出来る|可能な|能う)限り(?!なく|が|のある)|ただし|但し/,
+      /除き|除く|(?:この|その)限り(?:で(?:は)?ない|にあらず)?|限り(?=において|で、)|(?:(?<=ができる|確認できる)|(?<!できる|出来る|可能な|能う))限り(?=は(?!っきり|やく|やめ))|(?<=ができる|確認できる)限り(?=、)|(?<!できる|出来る|可能な|能う)限り(?!なく|が|のある)|ただし(?!書)|但し(?!書)/,
     question: (match) => `「${match}」で外す範囲は、この条文だけですか？ほかの条文にも及びますか？`,
     options: ["この条文だけ", "ほかの条文にも及ぶ"],
     reason: "例外がどの条文まで及ぶかが書かれていない",
   },
   {
     kind: "discretion",
-    // Someone's act (停止することがある), not a past (受けたことがある) or a mishap (切れることがある).
-    pattern: /(?:する|させる|行う)ことがある/,
+    // Someone's act (命ずる・振り替える・支給しない…ことがある), not a past (受けたことがある) or a
+    // mishap with its own subject (接続が切れることがある). Shown from the verb, not from its object.
+    pattern:
+      /(?<![\p{sc=Han}々])(?<!が)(?:[\p{sc=Han}々]+[りっ])?[\p{sc=Han}々]+[ぁ-ゖ]{0,3}?(?:る|う|す|く|ぐ|ぶ|む|つ|ない)ことが(?:ある|あります)|(?:する|させる|行う)ことが(?:ある|あります)/u,
     question: (match) => `「${match}」は、どんなときにそうしますか？`,
     options: [ADD_CONDITION, "決めた条件はない（その時の判断に任せる）"],
     reason: "するかどうかを決める条件が書かれていない",
