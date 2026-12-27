@@ -238,9 +238,13 @@ const nested = (depth: number): unknown =>
 describe("the saved permissions kept in the answer file", () => {
   it("are replaced when absurdly deep, so the file can still be written", () => {
     const old = { ...emptyState("規程.txt"), formalization };
+    const deepInside = { version: 2, shallow: [1], extra: { more: nested(DEEP) } };
+    [nested(DEEP), deepInside].forEach((deep) => {
+      const parsed = stateSchema.parse({ ...old, permissions: deep });
+      assert.equal(parsed.permissions, null);
+      assert.doesNotThrow(() => JSON.stringify(parsed, null, 2));
+    });
     const parsed = stateSchema.parse({ ...old, permissions: nested(DEEP) });
-    assert.equal(parsed.permissions, null);
-    assert.doesNotThrow(() => JSON.stringify(parsed, null, 2));
     assert.deepEqual(savedPermissions(parsed.permissions, { ...basis }).kind, "invalid");
     const later = { version: 2, permissions: [[["形の決まっていない先の版"]]] };
     assert.deepEqual(stateSchema.parse({ ...old, permissions: later }).permissions, later);
