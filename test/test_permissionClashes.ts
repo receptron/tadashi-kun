@@ -310,7 +310,10 @@ describe("permissionClashes report", () => {
     const lines = (unsearched: number, tooLarge: number, unvisited: number) =>
       describePermissionClashes(formalization, { clashes: [], unsearched, tooLarge, unvisited });
     const undecided = "  調べきれなかったため、ぶつかりの有無は判断できません。";
-    assert.deepEqual(lines(0, 0, 0).slice(2), ["  規則とぶつかる許可は見つかりませんでした。"]);
+    assert.deepEqual(lines(0, 0, 0).slice(2), [
+      "  調べた場面では、規則とぶつかる許可は見つかりませんでした。",
+      "  許可の条件と、許可された行いを直接妨げる規則の条件から場面を作って調べました。規則をたどった先の条件を加えて初めて許可が打ち消される場合は、見つからないことがあります。",
+    ]);
     assert.deepEqual(lines(2, 0, 0).slice(2), [
       undecided,
       "  場面が多いため、2 個の場面は調べていません。",

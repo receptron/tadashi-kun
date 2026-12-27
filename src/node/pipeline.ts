@@ -1,4 +1,5 @@
 import { describeCombinations } from "../core/combinationReport.js";
+import type { PermissionsRun } from "./permissionsStep.js";
 import { combinedClashes } from "../core/ruleCombinations.js";
 import { anchoredToAsked } from "../core/freshAnswers.js";
 import { splitArticles, type Article } from "../core/articles.js";
@@ -71,6 +72,8 @@ export type Deps = {
   combinations?: boolean;
   // --read-back: after the result is saved, compare the formulas read back with the articles.
   readBack?: (formalization: Formalization, articles: readonly Article[]) => Promise<void>;
+  // --permissions: after that, read the permissions (or reuse them) and look for clashes.
+  permissions?: (run: PermissionsRun) => Promise<void>;
 };
 
 export type VerifyResult = {

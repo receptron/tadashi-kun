@@ -70,6 +70,7 @@ import {
   withReadings,
 } from "./exampleWiring.js";
 import { readBackFor, readBackOptionProblem } from "./readBackWiring.js";
+import { permissionsFor, permissionsOptionProblem } from "./permissionsWiring.js";
 import { DOCTOR_USAGE, USAGE } from "./usage.js";
 import { createLlm, gatedLlm, type Llm } from "./llmChoice.js";
 
@@ -87,6 +88,7 @@ const OPTIONS = {
   examples: { type: "string" },
   pairs: { type: "boolean", default: false },
   "read-back": { type: "boolean", default: false },
+  permissions: { type: "boolean", default: false },
   yes: { type: "boolean", default: false },
   help: { type: "boolean", short: "h", default: false },
 } satisfies ParseArgsOptionsConfig;
@@ -302,7 +304,11 @@ const stopped = (command: Command, message: string, io: Io): number => {
 const llmFor = (plan: StepPlan, values: Options): Llm | null =>
   plan.ask || plan.formalize ? createLlm(values) : null;
 
-type RunOptions = Options & { exampleSources: ExampleSource[] | null; guardedFiles: string[] };
+type RunOptions = Options & {
+  exampleSources: ExampleSource[] | null;
+  guardedFiles: string[];
+  command: Command;
+};
 
 const buildDeps = async (
   plan: StepPlan,
@@ -313,6 +319,7 @@ const buildDeps = async (
 ): Promise<Deps> => ({
   ...examplesFor(values, io),
   ...readBackFor(values, io),
+  ...permissionsFor(values, io, paths.state, written),
   combinations: values.pairs === true,
   io,
   save: (state) => saveState(paths, withSourceFile(paths, state), written),
@@ -351,6 +358,8 @@ const runRecheck = async (run: RecheckRun, deps: Deps, written: Written): Promis
     throw new Error(STATE_CHANGED_MEANWHILE);
   else await saveState(run.paths, withReadings(kept, result, code) ?? kept, written);
   if (kept.formalization !== null) await deps.readBack?.(kept.formalization, articles);
+  const finished = code !== LEAN_FAILED;
+  await deps.permissions?.({ articles, analysis: result.analysis, finished });
   return code;
 };
 
@@ -378,13 +387,18 @@ const runSteps = async (
     ? withSourceFile(paths, await formalizeStep(text, asked, deps, source.layout))
     : asked;
   if (plan.formalize) await saveState(paths, formalized, written);
-  if (!plan.verify) return 0;
   const articles = articlesReadFrom(formalized.sourceDigest, source.text, source.layout);
+  if (!plan.verify) {
+    await deps.permissions?.({ articles, analysis: null, finished: true });
+    return 0;
+  }
   const result = await verifyStep(formalized, deps, articles);
   const code = exitCodeFor(result);
   const remembered = withReadings(formalized, result, code);
   if (remembered !== null) await saveUnchanged(paths, remembered, written);
   if (formalized.formalization !== null) await deps.readBack?.(formalized.formalization, articles);
+  const finished = code !== LEAN_FAILED;
+  await deps.permissions?.({ articles, analysis: result.analysis, finished });
   return code;
 };
 
@@ -496,7 +510,7 @@ const runCommand = async (
   ];
   await refuseLeanOutClash(values["lean-out"], guardedFiles);
   const exampleSources = await examplesToCheck(values.examples);
-  const runValues: RunOptions = { ...values, exampleSources, guardedFiles };
+  const runValues: RunOptions = { ...values, exampleSources, guardedFiles, command };
   refuseUnreadableCheck(command, source);
   reportUnreadable(source, io);
   reportSourceChange(status, command, state, io);
@@ -613,7 +627,8 @@ const main = async (): Promise<number> => {
   const misuse = values.help
     ? null
     : (examplesOptionProblem(command, values.examples) ??
-      readBackOptionProblem(command, values["read-back"]));
+      readBackOptionProblem(command, values["read-back"]) ??
+      permissionsOptionProblem(command, values.permissions));
   if (misuse !== null) {
     writeError(`${misuse}\n`);
     return 2;

@@ -1,0 +1,157 @@
+import assert from "node:assert/strict";
+import { readFileSync, writeFileSync } from "node:fs";
+import { describe, it } from "node:test";
+import { PERMISSION_NOTICES } from "../src/core/permissionReport.js";
+import { stateSchema } from "../src/core/state.js";
+import { PERMISSIONS_SEND_QUESTION } from "../src/node/permissionsExtract.js";
+import { inTempDir, SHEBANG_SKIP } from "./cliFakes.js";
+import {
+  bundledText,
+  CLEAN,
+  clearSent,
+  permissionsSent,
+  runIn,
+  savedFor,
+  sentIn,
+  stateIn,
+} from "./permissionsCliFakes.js";
+
+const CHECK = ["--llm", "claude", "--yes", "--no-lean", "--permissions"];
+const CLASH = "permission1";
+
+const savedPermissions = (state: string): unknown =>
+  stateSchema.parse(JSON.parse(readFileSync(state, "utf8"))).permissions;
+
+describe("check --permissions reads once and then reuses", SHEBANG_SKIP, () => {
+  it("sends nothing the second time, and verify reports from the save", () => {
+    inTempDir((dir) => {
+      const state = stateIn(dir, CLEAN);
+      const source = savedFor(dir, CLEAN, bundledText(CLEAN));
+      assert.equal(runIn(dir, ["check", source, ...CHECK], { state }).status, 0);
+      assert.equal(permissionsSent(dir), 1);
+      assert.notEqual(savedPermissions(state), undefined);
+      [
+        ["check", source, ...CHECK],
+        ["verify", source, "--no-lean", "--permissions"],
+      ].forEach((args) => {
+        clearSent(dir);
+        const again = runIn(dir, args, { state });
+        assert.equal(again.status, 0, again.stderr);
+        assert.equal(permissionsSent(dir), 0);
+        assert.ok(again.stdout.includes(CLASH), again.stdout);
+      });
+    });
+  });
+});
+
+describe("check --permissions after the text changed", SHEBANG_SKIP, () => {
+  const changed = (text: string): string =>
+    text
+      .split("\n")
+      .filter((line) => !line.startsWith("第2条"))
+      .join("\n");
+
+  it("reads the whole current text again and saves the new permissions", () => {
+    inTempDir((dir) => {
+      const state = stateIn(dir, CLEAN);
+      const source = savedFor(dir, CLEAN, bundledText(CLEAN));
+      runIn(dir, ["check", source, ...CHECK], { state });
+      const before = savedPermissions(state);
+      writeFileSync(source, changed(bundledText(CLEAN)));
+      clearSent(dir);
+      const result = runIn(dir, ["check", source, ...CHECK], { state });
+      assert.notEqual(result.status, 2, result.stdout + result.stderr);
+      assert.equal(permissionsSent(dir), 1, result.stdout);
+      const sent = sentIn(dir).find((request) => request.kind === "permissions");
+      assert.ok(sent !== undefined);
+      assert.ok(sent.prompt.includes("第5条 日帰りの出張の旅費は支給する。"));
+      assert.ok(!sent.prompt.includes("第2条 承認は"));
+      assert.notDeepEqual(savedPermissions(state), before);
+    });
+  });
+
+  it("with --no-llm, says the saved ones are out of date and sends nothing", () => {
+    inTempDir((dir) => {
+      const state = stateIn(dir, CLEAN);
+      const source = savedFor(dir, CLEAN, bundledText(CLEAN));
+      runIn(dir, ["check", source, ...CHECK], { state });
+      writeFileSync(source, changed(bundledText(CLEAN)));
+      clearSent(dir);
+      const args = ["check", source, "--no-llm", "--yes", "--no-lean", "--permissions"];
+      const result = runIn(dir, args, { state });
+      assert.equal(permissionsSent(dir), 0);
+      assert.ok(result.stdout.includes(PERMISSION_NOTICES.stale), result.stdout + result.stderr);
+      assert.ok(result.stdout.includes(PERMISSION_NOTICES.offline));
+    });
+  });
+});
+
+const LONG_LINE = `第6条 ${"出張の報告書は、帰ってから一週間以内に出す。".repeat(200)}`;
+
+describe("check --permissions cut short", SHEBANG_SKIP, () => {
+  it("saves nothing when the second of two requests fails, and verify then sends nothing", () => {
+    inTempDir((dir) => {
+      const state = stateIn(dir, CLEAN);
+      const source = savedFor(dir, CLEAN, `${bundledText(CLEAN).trimEnd()}\n${LONG_LINE}\n`);
+      const before = readFileSync(state, "utf8");
+      const cut = runIn(dir, ["check", source, ...CHECK], { state, mode: "fail-second" });
+      assert.equal(cut.status, 0, cut.stdout + cut.stderr);
+      assert.equal(permissionsSent(dir), 2);
+      assert.ok(cut.stdout.includes(PERMISSION_NOTICES.failed));
+      assert.equal(savedPermissions(state), undefined);
+      assert.equal(
+        JSON.stringify(JSON.parse(readFileSync(state, "utf8"))),
+        JSON.stringify(JSON.parse(before)),
+      );
+      clearSent(dir);
+      const verify = runIn(dir, ["verify", source, "--no-lean", "--permissions"], { state });
+      assert.equal(permissionsSent(dir), 0);
+      assert.ok(verify.stdout.includes(PERMISSION_NOTICES.absent));
+    });
+  });
+});
+
+describe("check --permissions asks before sending", SHEBANG_SKIP, () => {
+  it("sends and saves nothing when the user says no, keeping the exit code", () => {
+    inTempDir((dir) => {
+      const state = stateIn(dir, CLEAN);
+      const source = savedFor(dir, CLEAN, bundledText(CLEAN));
+      const args = ["check", source, "--llm", "claude", "--no-lean", "--permissions"];
+      const result = runIn(dir, args, { state, input: "n\n" });
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      assert.ok(result.stdout.includes(PERMISSIONS_SEND_QUESTION));
+      assert.equal(permissionsSent(dir), 0);
+      assert.equal(savedPermissions(state), undefined);
+      assert.ok(result.stdout.includes(PERMISSION_NOTICES.declined));
+    });
+  });
+
+  it("with --yes, does not hand them to an agent it chose by itself", () => {
+    inTempDir((dir) => {
+      const state = stateIn(dir, CLEAN);
+      const source = savedFor(dir, CLEAN, bundledText(CLEAN));
+      const result = runIn(dir, ["check", source, "--yes", "--no-lean", "--permissions"], {
+        state,
+      });
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      assert.equal(permissionsSent(dir), 0);
+      assert.match(
+        result.stdout,
+        /--yes のため、手元で動く .*に条文・質問と答え・述語の一覧を渡す前に止めました/u,
+      );
+    });
+  });
+});
+
+describe("check --permissions when the answer file changes meanwhile", SHEBANG_SKIP, () => {
+  it("leaves the other save in place and says the permissions were not saved", () => {
+    inTempDir((dir) => {
+      const state = stateIn(dir, CLEAN);
+      const source = savedFor(dir, CLEAN, bundledText(CLEAN));
+      const result = runIn(dir, ["check", source, ...CHECK], { state, mode: "touch-state" });
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      assert.ok(result.stdout.includes(PERMISSION_NOTICES.changed), result.stdout);
+      assert.ok(readFileSync(state, "utf8").endsWith(" "));
+    });
+  });
+});

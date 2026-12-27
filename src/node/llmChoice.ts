@@ -10,6 +10,7 @@ export type Llm = {
   gate: AgentGate;
   exampleGate: AgentGate;
   readBackGate: AgentGate;
+  permissionsGate: AgentGate;
 };
 
 export type LlmOptions = {
@@ -37,6 +38,12 @@ export const createLlm = (values: LlmOptions): Llm | null => {
       choice.backend,
       values.yes === true,
       "条文と式の読み・述語の一覧",
+    ),
+    permissionsGate: agentGate(
+      request,
+      choice.backend,
+      values.yes === true,
+      "条文・質問と答え・述語の一覧",
     ),
   };
 };
