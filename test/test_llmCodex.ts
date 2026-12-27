@@ -182,8 +182,11 @@ describe("createCodexGenerator, when the answer does not fit", SHEBANG_SKIP, () 
       const calls = callsIn(dir);
       assert.equal(calls.length, 2);
       assert.match(calls[1]?.input ?? "", /前回の答えは次の理由で受け付けられませんでした/);
-      assert.match(calls[1]?.input ?? "", /expected number, received string\n\s+→ at answer/);
-      assert.doesNotMatch(calls[0]?.input ?? "", /expected number/);
+      assert.match(
+        calls[1]?.input ?? "",
+        /直して返してください: 答えが JSON スキーマに合いませんでした。/,
+      );
+      calls.forEach((call) => assert.doesNotMatch(call.input, /received string/));
     });
   });
 
