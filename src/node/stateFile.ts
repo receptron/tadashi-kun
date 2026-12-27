@@ -108,6 +108,10 @@ const writeAll = async (opened: OpenedFile, text: string): Promise<void> => {
   }
 };
 
+// Asked last, just before the rename, so a check made then is as late as it can be.
+type Ready = () => Promise<boolean>;
+const alwaysReady: Ready = async () => true;
+
 const sameOwner = (a: FileInfo, b: FileInfo): boolean => a.uid === b.uid && a.gid === b.gid;
 
 // The new file gets this process's owner and the folder's group, which may not be the old file's;
@@ -118,11 +122,13 @@ const finishSwap = async (
   destination: string,
   existing: FileInfo | null,
   ops: FileOps,
+  ready: Ready,
 ): Promise<boolean> => {
   if (existing !== null) {
     if (!sameOwner(await ops.lstat(partial), existing)) return false;
     await ops.chmod(partial, existing.mode & PERMISSION_BITS);
   }
+  if (!(await ready())) return false;
   try {
     await ops.rename(partial, destination);
     return true;
@@ -137,12 +143,13 @@ const swapIn = async (
   text: string,
   existing: FileInfo | null,
   ops: FileOps,
+  ready: Ready = alwaysReady,
 ): Promise<boolean> => {
   const beside = await openBeside(file, existing === null ? DEFAULT_MODE : PRIVATE_MODE, ops);
   if (beside === null) return false;
   try {
     await writeAll(beside.opened, text);
-    const swapped = await finishSwap(beside.partial, file, existing, ops);
+    const swapped = await finishSwap(beside.partial, file, existing, ops, ready);
     if (!swapped) await ops.rm(beside.partial, { force: true });
     return swapped;
   } catch (error) {
@@ -161,4 +168,37 @@ export const replaceFile = async (
   const existing = await swappable(file, ops);
   if (existing !== false && (await swapIn(file, text, existing, ops))) return;
   await ops.writeInPlace(file, text);
+};
+
+// The same owner and permission bits as when the swap began, so a chmod or chown made while the
+// new text was written is not undone by the rename.
+const stillSwappable = async (file: string, existing: FileInfo, ops: FileOps): Promise<boolean> => {
+  const now = await swappable(file, ops);
+  return (
+    now !== false &&
+    now !== null &&
+    sameOwner(now, existing) &&
+    (now.mode & PERMISSION_BITS) === (existing.mode & PERMISSION_BITS)
+  );
+};
+
+// For an addition to a save that is already there: only ever swapped in whole, never written in
+// place, so a failure leaves the previous save exactly as it was. false when it was not swapped.
+// stillWanted is asked again just before the rename; a change between that and the rename itself
+// can still be overwritten, as nothing here can lock the file.
+export const replaceFileBySwap = async (
+  file: string,
+  text: string,
+  stillWanted: () => Promise<boolean>,
+  ops: FileOps = nodeFileOps,
+): Promise<boolean> => {
+  const existing = await swappable(file, ops);
+  if (existing === false || existing === null) return false;
+  return swapIn(
+    file,
+    text,
+    existing,
+    ops,
+    async () => (await stillSwappable(file, existing, ops)) && (await stillWanted()),
+  );
 };

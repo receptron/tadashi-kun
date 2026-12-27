@@ -135,6 +135,20 @@ describe("check --examples", SHEBANG_SKIP, () => {
       assert.equal(calls(dir), 1);
     }));
 
+  it("keeps the saved permissions when it saves the readings", () =>
+    inTempDir((dir) => {
+      const setup = setUp(dir, CLEAN, [DAY_TRIP_PAID]);
+      const seeded = { version: 1, basisDigest: "seeded", predicates: [], permissions: [] };
+      const saved: unknown = JSON.parse(readFileSync(setup.state, "utf8"));
+      assert.ok(typeof saved === "object" && saved !== null);
+      writeFileSync(setup.state, JSON.stringify({ ...saved, permissions: seeded }));
+      const result = check(setup, envWith(readingClaude(dir)), ["--llm", "claude"]);
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      const after = stateSchema.parse(JSON.parse(readFileSync(setup.state, "utf8")));
+      assert.equal(after.exampleCache?.entries.length, 1);
+      assert.deepEqual(after.permissions, seeded);
+    }));
+
   it("ends with 3 for an example the rules do not give, and keeps its reading", () =>
     inTempDir((dir) => {
       const setup = setUp(dir, CLEAN, [OVERNIGHT_PAID]);
