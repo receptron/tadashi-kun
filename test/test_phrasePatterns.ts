@@ -72,6 +72,7 @@ describe("a proviso named elsewhere, and a permission that ends a sentence", () 
         ["写しで提出しても差支えない。", ["差支えない"]],
         ["写しで提出しても差し支えありません。", ["差し支えありません"]],
         ["写しで提出しても何ら差し支えありません。", ["差し支えありません"]],
+        ["業務の遂行に差し支えありません。", ["差し支えありません"]],
         ["写しで提出しても差し支えない（第２条）。", ["差し支えない"]],
         ["写しで提出しても差し支えないものとする。", ["差し支えないものとする"]],
         ["写しで提出しても差し支えない", ["差し支えない"]],
@@ -249,6 +250,8 @@ describe("what is left to someone's judgement, read by its words", () => {
         ["会社は契約を打ち切ることがあるわけではない。", []],
         ["当社は研修を行うことがありますか？", []],
         ["当社は研修を行うことがあるか。", []],
+        ["当社は通知することがあります？", []],
+        ["当社は通知することがあります?", []],
         ["停止することがあれば連絡する。", []],
         ["本を読んだことがある。", []],
         ["会費は高くなることがある。", []],
@@ -297,6 +300,25 @@ describe("what is left to someone's judgement, where several share words", () =>
 });
 
 describe("what is left to someone's judgement, and the order of the questions", () => {
+  it("quotes the sentence when the same words are written in another sentence, asked or not", () => {
+    [
+      "会社が行うことがある。点検を行うことがある。",
+      "研修を行うことがありますか。点検を行うことがあります。",
+      "当社は停止することがある。点検をすることがある。",
+    ].forEach((text) => {
+      const asked = candidatesOf(text, "discretion").filter((candidate) =>
+        candidate.question.includes("点検"),
+      );
+      assert.equal(asked.length, 1, text);
+    });
+  });
+
+  it("quotes other excerpts as written, not with cited provisos blanked out", () => {
+    assert.deepEqual(excerptsOf("全員が前項ただし書に該当しない。", "negation_scope"), [
+      "全員が前項ただし書に該当しない",
+    ]);
+  });
+
   it("quotes the sentence for a complement with と, so a range stays visible", () => {
     const [range] = candidatesOf(
       "当社は試用期間を３か月から６か月とすることがある。",

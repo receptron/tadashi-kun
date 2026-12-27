@@ -196,36 +196,50 @@ const discretionPlaces = (sentences: TokenizedSentence[]): DiscretionPlace[] => 
   return places.filter((_, index) => keys.indexOf(keys[index] ?? "") === index);
 };
 
-const placeQuestion = (place: DiscretionPlace, places: DiscretionPlace[]): string => {
-  const shared = places.filter(({ phrase }) => phrase === place.phrase).length > 1;
-  if (!shared && place.written < 2 && !place.complement) return DISCRETION.question(place.phrase);
+// Quoted with its sentence when the same words are written anywhere else in the article, asked or not.
+const placeQuestion = (place: DiscretionPlace, sentences: string[]): string => {
+  const elsewhere = sentences.some(
+    (sentence) => sentence !== place.sentence && sentence.includes(place.phrase),
+  );
+  if (!elsewhere && place.written < 2 && !place.complement)
+    return DISCRETION.question(place.phrase);
   const count = place.written > 1 ? `（${place.nth}か所目）` : "";
   return `「${place.sentence}」の${DISCRETION.question(place.phrase)}${count}`;
 };
 
-// The same words in two sentences (点検を行う・研修を行う) may be two acts: each quotes its sentence.
 const discretionCandidates = (article: Article, sentences: TokenizedSentence[]): Candidate[] => {
   const places = discretionPlaces(sentences);
   return places.map((place) => ({
     articles: [article.label],
     kind: DISCRETION.kind,
     excerpt: place.phrase,
-    question: placeQuestion(place, places),
+    question: placeQuestion(
+      place,
+      sentences.map(({ sentence }) => sentence),
+    ),
     options: [...DISCRETION.options],
     reason: DISCRETION.reason,
   }));
 };
 
-const textCandidates = (article: Article, text: string, patterns: TextPattern[]): Candidate[] =>
+// Only the exception search reads the text with cited provisos blanked out; every other excerpt
+// is quoted from the text as written.
+const textCandidates = (
+  article: Article,
+  provisoText: string,
+  patterns: TextPattern[],
+): Candidate[] =>
   patterns.flatMap((entry) =>
-    distinctMatches(entry.pattern, text).map((match) => ({
-      articles: [article.label],
-      kind: entry.kind,
-      excerpt: match,
-      question: entry.question(match),
-      options: entry.options,
-      reason: entry.reason,
-    })),
+    distinctMatches(entry.pattern, entry.kind === "exception" ? provisoText : article.text).map(
+      (match) => ({
+        articles: [article.label],
+        kind: entry.kind,
+        excerpt: match,
+        question: entry.question(match),
+        options: entry.options,
+        reason: entry.reason,
+      }),
+    ),
   );
 
 // 等 is a word of its own in 売上等 or 交通費等, but part of the word in 平等 or 一等.
