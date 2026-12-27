@@ -126,10 +126,10 @@ export const createClaudeGenerator = (model: string | null): GenerateJson => {
   const mode: ClaudeMode = { structured: !IS_WINDOWS };
   return async (schema, prompt) =>
     answerWithRetry(
-      async (previousError) =>
+      async (retryHint) =>
         readClaudeReply(
           schema,
-          await askClaude(commandPrompt(schema, prompt, previousError), model, schema, mode),
+          await askClaude(commandPrompt(schema, prompt, retryHint), model, schema, mode),
         ),
       (error) =>
         new Error(

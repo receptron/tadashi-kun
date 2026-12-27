@@ -101,14 +101,17 @@ describe("parseClaudeOutput", () => {
     });
   });
 
-  it("explains each way the output can be wrong", () => {
-    assert.equal(parseClaudeOutput(schema, "not json").ok, false);
-    assert.equal(parseClaudeOutput(schema, JSON.stringify({ other: 1 })).ok, false);
-    assert.equal(parseClaudeOutput(schema, JSON.stringify({ result: "none" })).ok, false);
-    assert.equal(parseClaudeOutput(schema, JSON.stringify({ result: "{broken" + "}" })).ok, false);
-    assert.equal(
-      parseClaudeOutput(schema, JSON.stringify({ result: '{"answer": "x"}' })).ok,
-      false,
-    );
+  it("explains each way the output can be wrong, with a fixed reason for asking again", () => {
+    const cases: [string, string][] = [
+      ["not json", "答えを JSON として読めませんでした。"],
+      [JSON.stringify({ other: 1 }), "コマンドの出力が決まった形ではありませんでした。"],
+      [JSON.stringify({ result: "none" }), "答えに JSON が見つかりませんでした。"],
+      [JSON.stringify({ result: "{broken" + "}" }), "答えを JSON として読めませんでした。"],
+      [JSON.stringify({ result: '{"answer": "x"}' }), "答えが JSON スキーマに合いませんでした。"],
+    ];
+    cases.forEach(([output, hint]) => {
+      const read = parseClaudeOutput(schema, output);
+      assert.equal(read.ok ? null : read.retryHint, hint, output);
+    });
   });
 });
