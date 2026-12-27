@@ -101,6 +101,10 @@ describe("createClaudeGenerator with the answer's format", SHEBANG_SKIP, () => {
       async (generate, dir) => {
         await assert.rejects(generate(schema, PROMPT), /structured_output がありません/u);
         assert.equal(callsIn(dir).length, 2);
+        assert.match(
+          callsIn(dir)[1]?.input ?? "",
+          /直して返してください: コマンドの出力が決まった形ではありませんでした。$/u,
+        );
       },
     ));
 

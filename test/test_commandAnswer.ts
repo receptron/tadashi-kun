@@ -103,7 +103,8 @@ describe("answerWithRetry never sends the refused answer back", () => {
       assert.equal(prompts.length, 2);
       assert.ok(prompts[1]?.endsWith(`直して返してください: ${hint}`), prompts[1]);
       prompts.forEach((sent) => assert.ok(!sent.includes(MARK), sent));
-      assert.match(String(failed), /^諦めました: /u);
+      const parsed = parseAnswerText(schema, answer);
+      assert.equal(failed, giveUp(parsed.ok ? "" : parsed.error).message);
     });
   });
 
