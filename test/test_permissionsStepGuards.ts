@@ -29,20 +29,35 @@ const sameLabels = {
 };
 
 describe("permissionsStep when no reading could be used", () => {
-  it("chooses no model, asks nothing, sends nothing and saves nothing", async () => {
-    const result = await run("check", stateOf({ formalization: sameLabels }));
-    assert.deepEqual([result.selections, result.asked, result.sent, result.saves], [0, [], [], []]);
-    const report = reportOf(result.lines);
-    assert.deepEqual(report.slice(0, 4), [
-      "",
-      PERMISSIONS_HEADING,
-      `  ${notice("absent")}`,
-      `  ${notice("unusableBasis")}`,
-    ]);
-    assert.ok(
-      report.slice(4).some((line) => line.includes("在宅勤務する")),
-      report.join("\n"),
-    );
+  const cases = [
+    { name: "check", go: () => run("check", stateOf({ formalization: sameLabels })), offline: [] },
+    {
+      name: "verify",
+      go: () => run("verify", stateOf({ formalization: sameLabels })),
+      offline: [],
+    },
+    {
+      name: "--no-llm check",
+      go: () => run("check", stateOf({ formalization: sameLabels }), { offline: true }),
+      offline: [`  ${notice("offline")}`],
+    },
+  ];
+  cases.forEach(({ name, go, offline }) => {
+    it(`chooses no model, asks, sends and saves nothing, and gives no retry hint on ${name}`, async () => {
+      const result = await go();
+      assert.deepEqual(
+        [result.selections, result.asked, result.sent, result.saves],
+        [0, [], [], []],
+      );
+      const report = reportOf(result.lines);
+      const head = ["", PERMISSIONS_HEADING, `  ${notice("absent")}`, ...offline];
+      assert.deepEqual(report.slice(0, head.length + 1), [...head, `  ${notice("unusableBasis")}`]);
+      assert.ok(!report.join("\n").includes("check --permissions"), report.join("\n"));
+      assert.ok(
+        report.slice(head.length + 1).some((line) => line.includes("在宅勤務する")),
+        report.join("\n"),
+      );
+    });
   });
 });
 

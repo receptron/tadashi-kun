@@ -178,14 +178,22 @@ const extractedLines = async (
   return savedReport(run, saved, formalization, extracted.block, deps);
 };
 
-// An old save without a fingerprint of its text, or with an older kind of one, can be read only
-// after formalize redoes it, so
-// that is what is said, whatever else stops the reading this time.
-const noDigestNotices = (notice: PermissionNotice, deps: PermissionsDeps): PermissionNotice[] => [
-  notice,
-  ...(deps.offline && deps.command !== "verify" ? ["offline" as const] : []),
-  "noDigest",
-];
+// When the reading needs the formulas or their save redone first, that is what is said instead of
+// a retry that would stop at the same place, whatever else stops the reading this time.
+const redoFirst = (
+  previous: Previous,
+  reason: PermissionNotice,
+  deps: PermissionsDeps,
+  details: string[] = [],
+): string[] =>
+  permissionNoticeLines(
+    [
+      previous.notice,
+      ...(deps.offline && deps.command !== "verify" ? ["offline" as const] : []),
+      reason,
+    ],
+    [...previous.details, ...details],
+  );
 
 const missingLines = async (
   run: PermissionsRun,
@@ -197,17 +205,13 @@ const missingLines = async (
   const previous = { notice: notUsable(found), details: detailsOf(found) };
   const skipped = (notices: PermissionNotice[]): string[] =>
     permissionNoticeLines([previous.notice, ...notices], previous.details);
-  if (!isRecognizedDigest(saved.state.sourceDigest))
-    return permissionNoticeLines(noDigestNotices(previous.notice, deps), previous.details);
+  if (!isRecognizedDigest(saved.state.sourceDigest)) return redoFirst(previous, "noDigest", deps);
+  const blocked = noReplyFits(formalization);
+  if (blocked.length > 0)
+    return redoFirst(previous, "unusableBasis", deps, blocked.map(visibleText));
   if (deps.command === "verify") return skipped(["hint"]);
   if (deps.offline) return skipped(["offline", "hint"]);
   if (run.articles.length === 0) return skipped(["unmatched"]);
-  const blocked = noReplyFits(formalization);
-  if (blocked.length > 0)
-    return permissionNoticeLines(
-      [previous.notice, "unusableBasis"],
-      [...previous.details, ...blocked.map(visibleText)],
-    );
   return extractedLines(run, saved, formalization, previous, deps);
 };
 
