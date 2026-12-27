@@ -1,7 +1,11 @@
 import { visibleText } from "../core/articleList.js";
 import type { Article } from "../core/articles.js";
 import { permissionClashes } from "../core/permissionClashes.js";
-import { permissionsToSave, type PermissionBlock } from "../core/permissionExtraction.js";
+import {
+  mergePermissionReplies,
+  permissionsToSave,
+  type PermissionBlock,
+} from "../core/permissionExtraction.js";
 import {
   describePermissionClashes,
   extractedCountLine,
@@ -142,6 +146,13 @@ const savedReport = async (
   return [...usableLines(formalization, found, run.analysis, count), ...unsavedLines(result)];
 };
 
+// The check every reading must pass, made with no reply at all: when even that fails, nothing the
+// model returns could be saved, so nothing is asked or sent.
+const noReplyFits = (formalization: Formalization): string[] => {
+  const merged = mergePermissionReplies(formalization, [], []);
+  return merged.ok ? [] : merged.problems;
+};
+
 type Previous = { notice: PermissionNotice; details: string[] };
 
 const extractedLines = async (
@@ -191,6 +202,12 @@ const missingLines = async (
   if (deps.command === "verify") return skipped(["hint"]);
   if (deps.offline) return skipped(["offline", "hint"]);
   if (run.articles.length === 0) return skipped(["unmatched"]);
+  const blocked = noReplyFits(formalization);
+  if (blocked.length > 0)
+    return permissionNoticeLines(
+      [previous.notice, "unusableBasis"],
+      [...previous.details, ...blocked.map(visibleText)],
+    );
   return extractedLines(run, saved, formalization, previous, deps);
 };
 
@@ -228,8 +245,9 @@ const onceFailedSilent = (io: Io): Io => {
   return { ...io, print };
 };
 
-// A warning only: whatever happens here, printing included, is never thrown, so the ordinary
-// result, its save and its exit value stay as they were.
+// A warning only: whatever happens here is never thrown, so the ordinary result, its save and its
+// exit value stay as they were. For printing that covers a printer that throws when called; an
+// output stream that fails later, outside the call, is the process's to handle as for any output.
 export const permissionsStep = async (
   run: PermissionsRun,
   deps: PermissionsDeps,

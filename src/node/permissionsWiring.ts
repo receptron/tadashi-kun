@@ -32,11 +32,17 @@ export type PermissionsRunOptions = LlmOptions & {
 // What this run last wrote to the answer file, or what it found there when it wrote nothing.
 export type WrittenState = { text: string | null; before: string | null };
 
-const readText = async (file: string): Promise<string | null> => {
+const isMissing = (error: unknown): boolean =>
+  error instanceof Error && "code" in error && error.code === "ENOENT";
+
+// A file that is gone is simply not the one this run wrote; any other failure to read it is
+// thrown, so it is never mistaken for someone having rewritten it.
+export const readIfPresent = async (file: string): Promise<string | null> => {
   try {
     return await readFile(file, "utf8");
-  } catch {
-    return null;
+  } catch (error) {
+    if (isMissing(error)) return null;
+    throw new Error(`答えのファイルを読めませんでした（${file}）`, { cause: error });
   }
 };
 
@@ -64,7 +70,7 @@ export const permissionsFor = (
         chooseLlm: () => values.chosenLlm ?? createLlm(values),
         savedText: () => written.text ?? written.before,
         save: (expected, block) =>
-          savePermissionsToFile(stateFile, expected, block, () => readText(stateFile)),
+          savePermissionsToFile(stateFile, expected, block, () => readIfPresent(stateFile)),
       }),
   };
 };

@@ -157,19 +157,20 @@ describe("check --permissions asks before sending", SHEBANG_SKIP, () => {
     });
   });
 
-  it("with --yes, does not hand them to an agent it chose by itself", () => {
-    inTempDir((dir) => {
-      const state = stateIn(dir, CLEAN);
-      const source = savedFor(dir, CLEAN, bundledText(CLEAN));
-      const result = runIn(dir, ["check", source, "--yes", "--no-lean", "--permissions"], {
-        state,
+  [[], ["--llm", "auto"]].forEach((choice) => {
+    it(`with --yes, does not hand them to an agent it chose by itself (${choice.join(" ") || "no --llm"})`, () => {
+      inTempDir((dir) => {
+        const state = stateIn(dir, CLEAN);
+        const source = savedFor(dir, CLEAN, bundledText(CLEAN));
+        const args = ["check", source, ...choice, "--yes", "--no-lean", "--permissions"];
+        const result = runIn(dir, args, { state });
+        assert.equal(result.status, 0, result.stdout + result.stderr);
+        assert.equal(permissionsSent(dir), 0);
+        assert.match(
+          result.stdout,
+          /--yes のため、手元で動く .*に条文・質問と答え・述語の一覧を渡す前に止めました/u,
+        );
       });
-      assert.equal(result.status, 0, result.stdout + result.stderr);
-      assert.equal(permissionsSent(dir), 0);
-      assert.match(
-        result.stdout,
-        /--yes のため、手元で動く .*に条文・質問と答え・述語の一覧を渡す前に止めました/u,
-      );
     });
   });
 });

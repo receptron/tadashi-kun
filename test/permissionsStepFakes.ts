@@ -57,7 +57,14 @@ export type Fake = {
 };
 
 // Everything shown, asked and sent, in the order it happened.
-export type Recorded = { lines: string[]; asked: string[]; sent: string[]; events: string[] };
+export type Recorded = {
+  lines: string[];
+  asked: string[];
+  sent: string[];
+  events: string[];
+  // How many times a model was chosen.
+  selections: number;
+};
 
 const fakeGenerate = (replies: (PermissionReply | Error)[], recorded: Recorded): GenerateJson => {
   const queue = [...replies];
@@ -96,7 +103,7 @@ export const run = async (
   overrides: Partial<PermissionsRun> & { offline?: boolean } = {},
   fake: Fake = {},
 ) => {
-  const recorded: Recorded = { lines: [], asked: [], sent: [], events: [] };
+  const recorded: Recorded = { lines: [], asked: [], sent: [], events: [], selections: 0 };
   const saves: { expected: string; block: PermissionBlock }[] = [];
   const generate = fakeGenerate(
     fake.replies ?? [{ predicates: [], permissions: [mayWorkRemotely] }],
@@ -112,8 +119,12 @@ export const run = async (
     io: io(recorded, fake),
     command,
     offline: overrides.offline ?? false,
-    chooseLlm: () =>
-      fake.noModel === true ? null : { generate, permissionsGate: fake.gate ?? { kind: "none" } },
+    chooseLlm: () => {
+      recorded.selections += 1;
+      return fake.noModel === true
+        ? null
+        : { generate, permissionsGate: fake.gate ?? { kind: "none" } };
+    },
     savedText: () => (state === null ? null : textOf(state)),
     save: async (expected, block) => {
       saves.push({ expected, block });
