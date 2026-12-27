@@ -158,6 +158,44 @@ describe("readBackStep shows before sending", () => {
       else process.env.OPENAI_WEBHOOK_SECRET = saved;
     }
   });
+});
+
+describe("readBackStep asks only after showing", () => {
+  it("everything sent and its real size", async () => {
+    const { generate, calls } = scripted([{ results: [] }, { results: [] }]);
+    const io = fakeIo({ confirms: [], inputs: [] });
+    const shownWhenAsked: string[] = [];
+    const watched = {
+      ...io,
+      confirm: async (message: string) => {
+        shownWhenAsked.push(...io.lines);
+        return io.confirm(message);
+      },
+    };
+    const { articles, formalization } = twoRequests();
+    const twoLines = {
+      ...formalization,
+      predicates: [{ id: "Apply", label: "申請\nする" }, ...formalization.predicates.slice(1)],
+    };
+    await readBackStep(twoLines, articles, {
+      io: watched,
+      offline: false,
+      chooseLlm: () => llmOf(generate),
+    });
+    assert.equal(calls.length, 2);
+    const sent = calls.reduce((sum, call) => sum + Array.from(call.user).length, 0);
+    assert.ok(
+      shownWhenAsked.some((line) => line.endsWith(`決まった指示を除いて合計約 ${sent} 文字です。`)),
+    );
+    ["問い合わせ 1:", "問い合わせ 2:", "  1. 第2条 日帰りの場合は、申請を要しない。"].forEach(
+      (line) => assert.ok(shownWhenAsked.includes(line), line),
+    );
+    assert.ok(calls.some((call) => call.user.includes(String.raw`申請\nする`)));
+    assert.equal(
+      shownWhenAsked.some((line) => line.includes("\n")),
+      false,
+    );
+  });
 
   it("shows the notice of an automatically chosen agent before asking", async () => {
     const { generate, calls } = scripted([]);

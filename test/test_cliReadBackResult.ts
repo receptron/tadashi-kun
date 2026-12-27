@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { READ_BACK_HEADING } from "../src/core/readBackReport.js";
@@ -45,34 +45,63 @@ describe("check --read-back with a local agent chosen automatically", () => {
   });
 });
 
-// The same saved work checked with and without --read-back: only lines are added at the end.
-const compared = (dir: string, source: string, ...options: string[]) => {
-  const env = envWith(answeringClaude(dir, false));
-  const saved = source.replace(/\.txt$/u, ".tadashi.json");
-  // The first run may save what it read (an example's reading); the second is the plain result.
-  run(env, "", source, "--yes", "--llm", "claude", ...options);
-  const plain = run(env, "", source, "--yes", "--llm", "claude", ...options);
-  const before = readFileSync(saved, "utf8");
-  const result = run(env, "", source, "--yes", "--llm", "claude", "--read-back", ...options);
-  assert.equal(result.status, plain.status, result.stderr);
-  assert.ok(result.stdout.startsWith(plain.stdout));
-  assert.ok(result.stdout.slice(plain.stdout.length).includes(READ_BACK_HEADING));
-  assert.equal(readFileSync(saved, "utf8"), before);
-  return result.status;
+// Two copies of the same work, one checked without --read-back and one with it: only lines are
+// added at the end, and the status and the save are the same.
+const twins = (dir: string, prepare: (copy: string) => string[]) => {
+  const [plainDir, readBackDir] = ["plain", "read-back"].map((name) => path.join(dir, name));
+  const runIn = (copy: string, ...extra: string[]) => {
+    mkdirSync(copy);
+    const args = prepare(copy);
+    const env = envWith(answeringClaude(copy, false));
+    const result = spawnSync(
+      process.execPath,
+      ["--import", "tsx", cli, "check", ...args, "--no-lean", "--yes", "--llm", "claude", ...extra],
+      { encoding: "utf8", env },
+    );
+    const saved = readFileSync(path.join(copy, `${path.parse(args[0] ?? "").name}.tadashi.json`));
+    return { status: result.status, stdout: result.stdout.replaceAll(copy, "<copy>"), saved };
+  };
+  const plain = runIn(plainDir);
+  const readBack = runIn(readBackDir, "--read-back");
+  assert.ok(plain.stdout.includes("結果:"), plain.stdout);
+  assert.equal(readBack.status, plain.status);
+  assert.ok(readBack.stdout.startsWith(plain.stdout));
+  assert.ok(readBack.stdout.slice(plain.stdout.length).includes(READ_BACK_HEADING));
+  assert.ok(readBack.saved.equals(plain.saved));
+  return readBack.status;
+};
+
+const withoutArticle2 = (copy: string): string[] => {
+  const source = copied(copy);
+  const lines = readFileSync(source, "utf8").split("\n");
+  writeFileSync(source, lines.filter((line) => !line.startsWith("第2条")).join("\n"));
+  return [source];
 };
 
 describe("check --read-back keeps every result", () => {
   it("with a conflict", SHEBANG_SKIP, () => {
     inTempDir((dir) => {
-      assert.equal(compared(dir, copied(dir, "出張規程")), 1);
+      assert.equal(
+        twins(dir, (copy) => [copied(copy, "出張規程")]),
+        1,
+      );
     });
   });
 
-  it("with an example the rules do not follow", SHEBANG_SKIP, () => {
+  it("with an example the rules do not follow, read for the first time", SHEBANG_SKIP, () => {
     inTempDir((dir) => {
-      const examples = path.join(dir, "例.txt");
-      writeFileSync(examples, "日帰りの出張 → 旅費は出ない\n");
-      assert.equal(compared(dir, copied(dir), "--examples", examples), 3);
+      const status = twins(dir, (copy) => {
+        const examples = path.join(copy, "例.txt");
+        writeFileSync(examples, "日帰りの出張 → 旅費は出ない\n");
+        return [copied(copy), "--examples", examples];
+      });
+      assert.equal(status, 3);
+    });
+  });
+
+  it("after the text changed since the save", SHEBANG_SKIP, () => {
+    inTempDir((dir) => {
+      assert.equal(twins(dir, withoutArticle2), 0);
     });
   });
 });
