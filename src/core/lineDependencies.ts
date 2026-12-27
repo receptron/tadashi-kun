@@ -195,8 +195,8 @@ const previousHeads = (reading: Reading, line: number, written: string[]): Span[
   );
 };
 
-// The heads of a section are written together, so counting back stops at the first head of
-// another section instead of walking to the top of the text.
+// The heads of a section are written together (the lines come as one dense list), so counting back
+// stops at the first head of another section instead of walking to the top of the text.
 const headsBeforeInSection = (reading: Reading, own: number, limit: number): number => {
   const section = reading.heads[own]?.section;
   let count = 0;
