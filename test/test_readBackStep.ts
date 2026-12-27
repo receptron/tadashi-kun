@@ -10,6 +10,7 @@ import {
   readBackStep,
   type ReadBackLlm,
 } from "../src/node/readBackStep.js";
+import { visibleText } from "../src/core/articleList.js";
 import { formalizationOf, lit, rule } from "./helpers.js";
 import { fakeIo } from "./pipelineFakes.js";
 
@@ -151,8 +152,13 @@ describe("readBackStep shows before sending", () => {
           ...FORMALIZATION.predicates.slice(1),
         ],
       };
-      const { io } = await run({ llm: llmOf(generate), formalization });
-      assert.ok(io.lines.includes(SENT_UNHIDDEN_NOTICE));
+      const { watched, shownWhenAsked } = watchedIo();
+      await readBackStep(formalization, ARTICLES, {
+        io: watched,
+        offline: false,
+        chooseLlm: () => llmOf(generate),
+      });
+      assert.ok(shownWhenAsked.includes(SENT_UNHIDDEN_NOTICE));
     } finally {
       if (saved === undefined) delete process.env.OPENAI_WEBHOOK_SECRET;
       else process.env.OPENAI_WEBHOOK_SECRET = saved;
@@ -160,41 +166,90 @@ describe("readBackStep shows before sending", () => {
   });
 });
 
+// Records what was on the screen when the question was asked.
+const watchedIo = () => {
+  const io = fakeIo({ confirms: [], inputs: [] });
+  const shownWhenAsked: string[] = [];
+  const watched = {
+    ...io,
+    confirm: async (message: string) => {
+      shownWhenAsked.push(...io.lines);
+      return io.confirm(message);
+    },
+  };
+  return { io, watched, shownWhenAsked };
+};
+
+// Two requests; the long first line has two rules, so two readings, and a label has a line break.
+const readBackWatched = async () => {
+  const { generate, calls } = scripted([
+    { results: [{ number: 1, verdict: "different", note: "一つめの違い" }] },
+    { results: [] },
+  ]);
+  const { io, watched, shownWhenAsked } = watchedIo();
+  const { articles, formalization } = twoRequests();
+  const first = formalization.rules[0] ?? rule("rule1", [], "all", []);
+  const second = { ...first, id: "rule3", when: [lit("DayTrip", true)] };
+  const watchedFormalization = {
+    ...formalization,
+    predicates: [{ id: "Apply", label: "申請\nする" }, ...formalization.predicates.slice(1)],
+    rules: [first, ...formalization.rules.slice(1), second],
+  };
+  await readBackStep(watchedFormalization, articles, {
+    io: watched,
+    offline: false,
+    chooseLlm: () => llmOf(generate),
+  });
+  return { calls, shownWhenAsked, lines: io.lines };
+};
+
+const sentReadings = (user: string): string[] => {
+  const payload: unknown = JSON.parse(user);
+  assert.ok(typeof payload === "object" && payload !== null && "items" in payload);
+  assert.ok(Array.isArray(payload.items));
+  return payload.items.flatMap((item: unknown) =>
+    typeof item === "object" && item !== null && "readings" in item && Array.isArray(item.readings)
+      ? item.readings.filter((reading: unknown) => typeof reading === "string")
+      : [],
+  );
+};
+
 describe("readBackStep asks only after showing", () => {
   it("everything sent and its real size", async () => {
-    const { generate, calls } = scripted([{ results: [] }, { results: [] }]);
-    const io = fakeIo({ confirms: [], inputs: [] });
-    const shownWhenAsked: string[] = [];
-    const watched = {
-      ...io,
-      confirm: async (message: string) => {
-        shownWhenAsked.push(...io.lines);
-        return io.confirm(message);
-      },
-    };
-    const { articles, formalization } = twoRequests();
-    const twoLines = {
-      ...formalization,
-      predicates: [{ id: "Apply", label: "申請\nする" }, ...formalization.predicates.slice(1)],
-    };
-    await readBackStep(twoLines, articles, {
-      io: watched,
-      offline: false,
-      chooseLlm: () => llmOf(generate),
-    });
+    const { calls, shownWhenAsked, lines } = await readBackWatched();
     assert.equal(calls.length, 2);
     const sent = calls.reduce((sum, call) => sum + Array.from(call.user).length, 0);
+    [
+      "  対象: 対象",
+      visibleText("  述語 Apply: 申請\nする"),
+      "問い合わせ 1:",
+      "問い合わせ 2:",
+      "  1. 第2条 日帰りの場合は、申請を要しない。",
+    ].forEach((line) => assert.ok(shownWhenAsked.includes(line), line));
     assert.ok(
-      shownWhenAsked.some((line) => line.endsWith(`決まった指示を除いて合計約 ${sent} 文字です。`)),
-    );
-    ["問い合わせ 1:", "問い合わせ 2:", "  1. 第2条 日帰りの場合は、申請を要しない。"].forEach(
-      (line) => assert.ok(shownWhenAsked.includes(line), line),
+      shownWhenAsked.some(
+        (line) =>
+          line.startsWith("問い合わせは 2 回の予定です") &&
+          line.endsWith(`決まった指示を除いて合計約 ${sent} 文字です。`),
+      ),
     );
     assert.ok(calls.some((call) => call.user.includes(String.raw`申請\nする`)));
     assert.equal(
       shownWhenAsked.some((line) => line.includes("\n")),
       false,
     );
+    const readings = sentReadings(calls[0]?.user ?? "{}");
+    assert.equal(readings.length, 2);
+    assert.notEqual(readings[0], readings[1]);
+    readings.forEach((reading) => {
+      assert.ok(shownWhenAsked.includes(`     読み: ${visibleText(reading)}`), reading);
+      assert.ok(
+        lines.some(
+          (line) => line.endsWith(`: ${visibleText(reading)}`) && line.startsWith("    rule"),
+        ),
+        reading,
+      );
+    });
   });
 
   it("shows the notice of an automatically chosen agent before asking", async () => {
