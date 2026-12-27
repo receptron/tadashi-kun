@@ -358,8 +358,7 @@ const runRecheck = async (run: RecheckRun, deps: Deps, written: Written): Promis
     throw new Error(STATE_CHANGED_MEANWHILE);
   else await saveState(run.paths, withReadings(kept, result, code) ?? kept, written);
   if (kept.formalization !== null) await deps.readBack?.(kept.formalization, articles);
-  const finished = code !== LEAN_FAILED;
-  await deps.permissions?.({ articles, analysis: result.analysis, finished });
+  await deps.permissions?.({ articles, analysis: result.analysis, exitCode: code });
   return code;
 };
 
@@ -387,18 +386,22 @@ const runSteps = async (
     ? withSourceFile(paths, await formalizeStep(text, asked, deps, source.layout))
     : asked;
   if (plan.formalize) await saveState(paths, formalized, written);
-  const articles = articlesReadFrom(formalized.sourceDigest, source.text, source.layout);
   if (!plan.verify) {
-    await deps.permissions?.({ articles, analysis: null, finished: true });
+    // Read only when asked: an optional call evaluates no argument when there is nothing to call.
+    await deps.permissions?.({
+      articles: articlesReadFrom(formalized.sourceDigest, source.text, source.layout),
+      analysis: null,
+      exitCode: 0,
+    });
     return 0;
   }
+  const articles = articlesReadFrom(formalized.sourceDigest, source.text, source.layout);
   const result = await verifyStep(formalized, deps, articles);
   const code = exitCodeFor(result);
   const remembered = withReadings(formalized, result, code);
   if (remembered !== null) await saveUnchanged(paths, remembered, written);
   if (formalized.formalization !== null) await deps.readBack?.(formalized.formalization, articles);
-  const finished = code !== LEAN_FAILED;
-  await deps.permissions?.({ articles, analysis: result.analysis, finished });
+  await deps.permissions?.({ articles, analysis: result.analysis, exitCode: code });
   return code;
 };
 

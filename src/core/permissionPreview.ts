@@ -6,7 +6,8 @@ const payloadLines = (payload: PermissionPayload): string[] => [
   ...payload.articles.map((article) => `    ${article.number}. ${article.line}`),
   ...(payload.answers.length === 0 ? [] : ["  質問と答え:"]),
   ...payload.answers.map(
-    (answer) => `    ${answer.question} → ${answer.answer}（${answer.articles.join("・")}）`,
+    (answer) =>
+      `    ${answer.question} → ${answer.answer}${answer.articles.length === 0 ? "" : `（${answer.articles.join("・")}）`}`,
   ),
   "  述語:",
   ...payload.predicates.map((predicate) => `    ${predicate.id}: ${predicate.label}`),

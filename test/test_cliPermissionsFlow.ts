@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { describe, it } from "node:test";
 import { PERMISSION_NOTICES } from "../src/core/permissionReport.js";
 import { stateSchema } from "../src/core/state.js";
@@ -165,6 +166,40 @@ describe("check --permissions when the answer file changes meanwhile", SHEBANG_S
       assert.equal(result.status, 0, result.stdout + result.stderr);
       assert.ok(result.stdout.includes(PERMISSION_NOTICES.changed), result.stdout);
       assert.ok(readFileSync(state, "utf8").endsWith(" "));
+    });
+  });
+});
+
+describe("check --permissions declined after the ordinary send", SHEBANG_SKIP, () => {
+  it("keeps the formulas it saved and sends no permissions", () => {
+    inTempDir((dir) => {
+      const state = stateIn(dir, CLEAN);
+      const source = path.join(dir, `${CLEAN}.txt`);
+      writeFileSync(source, bundledText(CLEAN));
+      const args = ["check", source, "--llm", "claude", "--no-lean", "--permissions"];
+      const result = runIn(dir, args, { state, input: "y\ny\nn\n" });
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      assert.ok(sentIn(dir).some((sent) => sent.kind === "formalize"));
+      assert.equal(permissionsSent(dir), 0);
+      const saved = stateSchema.parse(JSON.parse(readFileSync(state, "utf8")));
+      assert.notEqual(saved.formalization, null);
+      assert.equal(saved.permissions, undefined);
+      assert.ok(result.stdout.includes(PERMISSION_NOTICES.declined));
+    });
+  });
+});
+
+describe("verify --permissions after the text was edited", SHEBANG_SKIP, () => {
+  it("still uses the permissions read with the saved formulas, sending nothing", () => {
+    inTempDir((dir) => {
+      const state = stateIn(dir, CLEAN);
+      const source = savedFor(dir, CLEAN, bundledText(CLEAN));
+      runIn(dir, ["check", source, ...CHECK], { state });
+      writeFileSync(source, `${bundledText(CLEAN).trimEnd()}\n第6条 報告してもよい。\n`);
+      clearSent(dir);
+      const result = runIn(dir, ["verify", source, "--no-lean", "--permissions"], { state });
+      assert.equal(permissionsSent(dir), 0);
+      assert.ok(result.stdout.includes(CLASH), result.stdout + result.stderr);
     });
   });
 });

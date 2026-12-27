@@ -61,7 +61,7 @@ export const PERMISSION_NOTICES = {
   offline: "--no-llm のため、許可を新しく読み取っていません。",
   unmatched: "式を作ったときと同じ文章だと確かめられないため、許可を読み取っていません。",
   noDigest:
-    "この答えのファイルは、元の文章の指紋を持たない形で保存されているため、許可を読み取れません。先に元の文章から式を作り直してください。",
+    "この答えのファイルは、元の文章の指紋を持たない形で保存されているため、許可を読み取れません。元の文章を指定して formalize で式を作り直してから、check --permissions を実行してください。",
   declined: "許可を読み取るための問い合わせは送りませんでした。",
   failed: "許可を最後まで読み取れなかったため、許可と禁止のぶつかりは確かめきれていません。",
   unfinished: "ふだんの検査が終わらなかったため、許可と禁止のぶつかりは調べていません。",
@@ -71,6 +71,10 @@ export const PERMISSION_NOTICES = {
     "調べている間に答えのファイルが書き換えられたため、読み取った許可は保存していません。ふだんの保存はそのままです。",
   refused:
     "答えのファイルを入れ替えられなかったため、読み取った許可は保存していません。ふだんの保存はそのままです。",
+  unready:
+    "答えのファイルが許可を書き足せる形ではないため、読み取った許可は保存していません。ふだんの保存はそのままです。",
+  saveFailed:
+    "答えのファイルに書き込めなかったため、読み取った許可は保存していません。ふだんの保存はそのままです。",
   hint: "許可を読み取るには、元の文章を指定して check --permissions を実行してください。",
 } as const;
 
@@ -86,7 +90,11 @@ export const permissionNoticeLines = (
   ...details.map((detail) => `    ${detail}`),
 ];
 
-export const extractedCountLine = (count: number, reused: boolean): string =>
-  reused
-    ? `  保存した許可（${count} 個）を、そのまま使えます。`
-    : `  許可を ${count} 個読み取り、答えのファイルに保存しました。`;
+const COUNT_LINES = {
+  reused: (count: number) => `  保存した許可（${count} 個）を、そのまま使えます。`,
+  saved: (count: number) => `  許可を ${count} 個読み取り、答えのファイルに保存しました。`,
+  read: (count: number) => `  許可を ${count} 個読み取りました。`,
+};
+
+export const extractedCountLine = (count: number, kind: keyof typeof COUNT_LINES): string =>
+  COUNT_LINES[kind](count);

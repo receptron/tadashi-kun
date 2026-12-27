@@ -28,6 +28,8 @@ const READINGS = {
   },
 };
 
+const READ_BACK_REPLY = '{ results: [{ number: 1, verdict: "different", note: "試しの違い" }] }';
+
 export type FakeMode = "ok" | "fail-permissions" | "fail-second" | "touch-state";
 
 const bundledFormalization = (): unknown => {
@@ -63,11 +65,11 @@ export const permissionClaude = (dir: string, stateFile: string): string => {
     'process.stdin.on("data", (chunk) => chunks.push(chunk));',
     'process.stdin.on("end", () => {',
     '  const prompt = Buffer.concat(chunks).toString("utf8");',
-    '  const kind = prompt.includes("許可だけを読み取り") ? "permissions" : prompt.includes(\'"questions"\') ? "questions" : /### e\\d+\\n/u.test(prompt) ? "examples" : "formalize";',
+    '  const kind = prompt.includes("許可だけを読み取り") ? "permissions" : prompt.includes(\'"readings"\') ? "readBack" : prompt.includes(\'"questions"\') ? "questions" : /### e\\d+\\n/u.test(prompt) ? "examples" : "formalize";',
     `  fs.appendFileSync(${log}, JSON.stringify({ kind, prompt }) + "\\n");`,
     ...permissionLines(log, JSON.stringify(stateFile)),
     "  const examples = [...prompt.matchAll(/### (e\\d+)\\n場面: (.*)/gu)].map(([, id, scene]) => ({ id, premise: readings[scene.trim()].premise, expected: readings[scene.trim()].expected.map((literal, index) => ({ index, literal })), unsupported: [] }));",
-    `  const answer = kind === "questions" ? { questions: [] } : kind === "examples" ? { examples } : ${JSON.stringify(bundledFormalization())};`,
+    `  const answer = kind === "readBack" ? ${READ_BACK_REPLY} : kind === "questions" ? { questions: [] } : kind === "examples" ? { examples } : ${JSON.stringify(bundledFormalization())};`,
     `  ${claudeReplyLine("answer")}`,
     "});",
   ].join("\n");

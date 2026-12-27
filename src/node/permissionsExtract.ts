@@ -6,6 +6,7 @@ import {
   mergePermissionReplies,
   permissionPayload,
   permissionReplySchema,
+  replyProblems,
   type PermissionBlock,
   type PermissionPayload,
   type PermissionReply,
@@ -68,17 +69,23 @@ const consented = async (
   return io.confirm(PERMISSIONS_SEND_QUESTION);
 };
 
-// One after another, stopping at the first failure: a part must never pass for the whole.
-const askAll = async (
-  payloads: PermissionPayload[],
+type Asked = { ok: true; replies: PermissionReply[] } | { ok: false; problems: string[] };
+
+// One after another, stopping at the first reply that is already unusable on its own: the
+// whole is saved or nothing is, so the rest would be sent for nothing.
+const askFrom = async (
+  formalization: Formalization,
+  plan: Plan,
   generate: GenerateJson,
-): Promise<PermissionReply[]> => {
-  const replies: PermissionReply[] = [];
-  await payloads.reduce(async (previous, payload) => {
-    await previous;
-    replies.push(await generate(permissionReplySchema, buildPermissionPrompt(payload)));
-  }, Promise.resolve());
-  return replies;
+  replies: PermissionReply[],
+): Promise<Asked> => {
+  const index = replies.length;
+  const payload = plan.payloads[index];
+  if (payload === undefined) return { ok: true, replies };
+  const reply = await generate(permissionReplySchema, buildPermissionPrompt(payload));
+  const problems = replyProblems(formalization, plan.sections[index] ?? [], reply, index);
+  if (problems.length > 0) return { ok: false, problems };
+  return askFrom(formalization, plan, generate, [...replies, reply]);
 };
 
 export const extractPermissions = async (
@@ -92,8 +99,9 @@ export const extractPermissions = async (
   const plan = planned(formalization, read.articles, read.answers);
   if (!(await consented(llm, plan.payloads, io))) return { kind: "declined" };
   try {
-    const replies = await askAll(plan.payloads, llm.generate);
-    const merged = mergePermissionReplies(formalization, plan.sections, replies);
+    const asked = await askFrom(formalization, plan, llm.generate, []);
+    if (!asked.ok) return { kind: "failed", problems: asked.problems };
+    const merged = mergePermissionReplies(formalization, plan.sections, asked.replies);
     return merged.ok
       ? { kind: "done", block: merged.block }
       : { kind: "failed", problems: merged.problems };

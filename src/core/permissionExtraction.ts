@@ -135,6 +135,18 @@ const undeclaredInSection = (
   );
 };
 
+// What one section's reply gets wrong on its own, known as soon as it arrives, so the remaining
+// sections need not be sent for an extraction that can no longer be saved.
+export const replyProblems = (
+  formalization: Formalization,
+  section: readonly Article[],
+  reply: PermissionReply,
+  index: number,
+): string[] => [
+  ...outsideSection(reply, section, index),
+  ...undeclaredInSection(formalization, reply, index),
+];
+
 const repliesInOrder = (
   sections: readonly Article[][],
   replies: readonly PermissionReply[],

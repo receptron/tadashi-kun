@@ -2,120 +2,18 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { AgentGate } from "../src/core/agentGate.js";
 import { splitArticles, type Article } from "../src/core/articles.js";
-import {
-  permissionsToSave,
-  type PermissionBlock,
-  type PermissionReply,
-} from "../src/core/permissionExtraction.js";
-import { PERMISSION_NOTICES, PERMISSIONS_HEADING } from "../src/core/permissionReport.js";
-import type { Formalization, Permission } from "../src/core/schema.js";
-import { analyze } from "../src/core/solve.js";
+import { PERMISSIONS_HEADING } from "../src/core/permissionReport.js";
 import { sourceDigest } from "../src/core/sourceChange.js";
-import { emptyState, stateSchema, type State } from "../src/core/state.js";
-import type { GenerateJson } from "../src/node/llm.js";
-import type { Io } from "../src/node/pipeline.js";
-import type { PermissionsSaved } from "../src/node/permissionsSave.js";
 import {
-  permissionsStep,
-  type PermissionsCommand,
-  type PermissionsRun,
-} from "../src/node/permissionsStep.js";
-import { formalizationOf, lit, rule } from "./helpers.js";
-
-const formalization: Formalization = formalizationOf(
-  ["Remote", "Training"],
-  [rule("rule1", [lit("Training")], "all", [lit("Remote", true)])],
-);
-const TEXT = "第1条 研修中は在宅勤務をしてはならない。\n第2条 在宅勤務をしてもよい。";
-const mayWorkRemotely: Permission = {
-  id: "permission1",
-  article: "第2条",
-  source: "在宅勤務をしてもよい。",
-  when: [],
-  permits: lit("Remote"),
-};
-
-const stateOf = (overrides: Partial<State> = {}): State =>
-  stateSchema.parse({
-    ...emptyState("規程.txt"),
-    formalization,
-    sourceDigest: sourceDigest(TEXT),
-    ...overrides,
-  });
-const textOf = (state: State): string => `${JSON.stringify(state, null, 2)}\n`;
-const withBlock = (state: State, block: PermissionBlock): State => ({
-  ...state,
-  permissions: permissionsToSave(state, block) ?? undefined,
-});
-
-type Fake = {
-  replies?: (PermissionReply | Error)[];
-  gate?: AgentGate;
-  agrees?: boolean;
-  noModel?: boolean;
-  saved?: PermissionsSaved;
-};
-
-const fakeGenerate = (replies: (PermissionReply | Error)[], sent: string[]): GenerateJson => {
-  const queue = [...replies];
-  return async (schema, prompt) => {
-    sent.push(prompt.user);
-    const next = queue.shift() ?? new Error("答えがありません");
-    if (next instanceof Error) throw next;
-    return schema.parse(next);
-  };
-};
-
-const io = (lines: string[], asked: string[], agrees: boolean): Io => ({
-  print: (line) => lines.push(line),
-  confirm: async (question) => {
-    asked.push(question);
-    return agrees;
-  },
-  choose: async () => {
-    throw new Error("選ばせない");
-  },
-  input: async () => {
-    throw new Error("入力させない");
-  },
-});
-
-const run = async (
-  command: PermissionsCommand,
-  state: State | null,
-  overrides: Partial<PermissionsRun> & { offline?: boolean } = {},
-  fake: Fake = {},
-) => {
-  const lines: string[] = [];
-  const asked: string[] = [];
-  const sent: string[] = [];
-  const saves: { expected: string; block: PermissionBlock }[] = [];
-  const generate = fakeGenerate(
-    fake.replies ?? [{ predicates: [], permissions: [mayWorkRemotely] }],
-    sent,
-  );
-  const runState: PermissionsRun = {
-    articles: splitArticles(TEXT),
-    analysis: command === "formalize" ? null : analyze(formalization),
-    finished: true,
-    ...overrides,
-  };
-  await permissionsStep(runState, {
-    io: io(lines, asked, fake.agrees ?? true),
-    command,
-    offline: overrides.offline ?? false,
-    chooseLlm: () =>
-      fake.noModel === true ? null : { generate, permissionsGate: fake.gate ?? { kind: "none" } },
-    savedText: () => (state === null ? null : textOf(state)),
-    save: async (expected, block) => {
-      saves.push({ expected, block });
-      return fake.saved ?? "saved";
-    },
-  });
-  return { lines, asked, sent, saves, output: lines.join("\n") };
-};
-
-const notice = (key: keyof typeof PERMISSION_NOTICES): string => PERMISSION_NOTICES[key];
+  mayWorkRemotely,
+  notice,
+  run,
+  stateOf,
+  TEXT,
+  textOf,
+  withBlock,
+} from "./permissionsStepFakes.js";
+import { lit } from "./helpers.js";
 
 describe("permissionsStep with saved permissions it can use", () => {
   it("searches them without sending anything", async () => {
@@ -158,7 +56,7 @@ describe("permissionsStep never sends", () => {
   });
 
   it("when the ordinary check did not finish", async () => {
-    const result = await run("check", stateOf(), { finished: false });
+    const result = await run("check", stateOf(), { exitCode: 2 });
     assert.equal(result.sent.length, 0);
     assert.deepEqual(result.lines.slice(1), [PERMISSIONS_HEADING, `  ${notice("unfinished")}`]);
   });

@@ -5,6 +5,7 @@ import { permissionsToSave, type PermissionBlock } from "../core/permissionExtra
 import {
   describePermissionClashes,
   extractedCountLine,
+  PERMISSION_NOTICES,
   PERMISSIONS_HEADING,
   permissionNoticeLines,
   type PermissionNotice,
@@ -20,12 +21,12 @@ import { extractPermissions, type PermissionsLlm } from "./permissionsExtract.js
 
 export type PermissionsCommand = "check" | "formalize" | "verify";
 
-// What the run ended with: the articles it matched and the analysis when it verified (formalize
-// does not). finished is false when the ordinary check could not finish.
+// What the run ended with: the articles it matched, the analysis when it verified (formalize does
+// not) and the exit value it will return.
 export type PermissionsRun = {
   articles: readonly Article[];
   analysis: Analysis | null;
-  finished: boolean;
+  exitCode: number;
 };
 
 export type PermissionsDeps = {
@@ -38,18 +39,23 @@ export type PermissionsDeps = {
   save: (expected: string, block: PermissionBlock) => Promise<PermissionsSaved>;
 };
 
+// exitCodeFor's value when Lean did not pass or the examples could not all be checked.
+const UNFINISHED_EXIT_CODE = 2;
+
 const NO_MODEL = "許可を読み取るには言語モデルが要ります";
 
 type Usable = Extract<PermissionsFound, { kind: "usable" }>;
 
-const usableLines = (
+type CountKind = "reused" | "saved" | "read";
+
+const reportLines = (
   formalization: Formalization,
   found: Usable,
   analysis: Analysis | null,
-  reused: boolean,
+  count: CountKind,
 ): string[] => {
   if (analysis === null)
-    return ["", PERMISSIONS_HEADING, extractedCountLine(found.permissions.length, reused)];
+    return ["", PERMISSIONS_HEADING, extractedCountLine(found.permissions.length, count)];
   if (found.permissions.length === 0) return permissionNoticeLines(["empty"]);
   if (analysis.assumptions.length > 0 && quietAssumptions(analysis).length === 0)
     return permissionNoticeLines(["allConflicting"]);
@@ -59,6 +65,11 @@ const usableLines = (
     permissionClashes(formalization, analysis, found.permissions),
   );
 };
+
+// The model wrote the sources and the labels, so a line break in them is shown as a code rather
+// than starting what would look like another line of the report.
+const usableLines = (...args: Parameters<typeof reportLines>): string[] =>
+  reportLines(...args).map(visibleText);
 
 const foundIn = (state: State, formalization: Formalization): PermissionsFound =>
   savedPermissions(state.permissions, {
@@ -71,6 +82,9 @@ const notUsable = (found: Exclude<PermissionsFound, Usable>): PermissionNotice =
 
 const detailsOf = (found: PermissionsFound): string[] =>
   found.kind === "invalid" ? found.problems.map(visibleText) : [];
+
+const errorText = (error: unknown): string =>
+  visibleText(error instanceof Error ? error.message : String(error));
 
 const parsedJson = (text: string): unknown => {
   try {
@@ -87,34 +101,78 @@ const reloaded = (text: string | null): State | null => {
   return parsed?.success === true ? parsed.data : null;
 };
 
-const savedLines = (outcome: PermissionsSaved): string[] =>
-  outcome === "changed" || outcome === "refused" ? permissionNoticeLines([outcome]) : [];
-
 type Saved = { text: string; state: State };
+
+type SaveResult = { outcome: PermissionsSaved } | { outcome: "thrown"; reason: string };
+
+// A failed write must not take the permissions just read with it: they are still reported.
+const saveCaught = async (
+  deps: PermissionsDeps,
+  saved: Saved,
+  block: PermissionBlock,
+): Promise<SaveResult> => {
+  try {
+    return { outcome: await deps.save(saved.text, block) };
+  } catch (error) {
+    return { outcome: "thrown", reason: errorText(error) };
+  }
+};
+
+const unsavedLines = (result: SaveResult): string[] => {
+  if (result.outcome === "saved") return [];
+  if (result.outcome === "thrown")
+    return [`  ${PERMISSION_NOTICES.saveFailed}`, `    ${result.reason}`];
+  return [`  ${PERMISSION_NOTICES[result.outcome]}`];
+};
+
+const savedReport = async (
+  run: PermissionsRun,
+  saved: Saved,
+  formalization: Formalization,
+  block: PermissionBlock,
+  deps: PermissionsDeps,
+): Promise<string[]> => {
+  const stamped = permissionsToSave(saved.state, block);
+  const found =
+    stamped === null ? null : foundIn({ ...saved.state, permissions: stamped }, formalization);
+  if (found?.kind !== "usable") return permissionNoticeLines(["failed"]);
+  const result = await saveCaught(deps, saved, block);
+  const count = result.outcome === "saved" ? "saved" : "read";
+  return [...usableLines(formalization, found, run.analysis, count), ...unsavedLines(result)];
+};
+
+type Previous = { notice: PermissionNotice; details: string[] };
 
 const extractedLines = async (
   run: PermissionsRun,
   saved: Saved,
   formalization: Formalization,
-  previous: PermissionNotice,
+  previous: Previous,
   deps: PermissionsDeps,
 ): Promise<string[]> => {
   const llm = deps.chooseLlm();
   if (llm === null) throw new Error(NO_MODEL);
   const read = { articles: run.articles, answers: saved.state.answers };
   const extracted = await extractPermissions(formalization, read, llm, deps.io);
-  if (extracted.kind === "declined") return permissionNoticeLines([previous, "declined"]);
+  if (extracted.kind === "declined")
+    return permissionNoticeLines([previous.notice, "declined"], previous.details);
   if (extracted.kind === "refused")
-    return permissionNoticeLines([previous], [visibleText(extracted.message)]);
+    return permissionNoticeLines(
+      [previous.notice],
+      [...previous.details, visibleText(extracted.message)],
+    );
   if (extracted.kind === "failed")
     return permissionNoticeLines(["failed"], extracted.problems.map(visibleText));
-  const stamped = permissionsToSave(saved.state, extracted.block);
-  const found =
-    stamped === null ? null : foundIn({ ...saved.state, permissions: stamped }, formalization);
-  if (found?.kind !== "usable") return permissionNoticeLines(["failed"]);
-  const outcome = await deps.save(saved.text, extracted.block);
-  return [...usableLines(formalization, found, run.analysis, false), ...savedLines(outcome)];
+  return savedReport(run, saved, formalization, extracted.block, deps);
 };
+
+// An old save without a fingerprint of its text can be read only after formalize redoes it, so
+// that is what is said, whatever else stops the reading this time.
+const noDigestNotices = (notice: PermissionNotice, deps: PermissionsDeps): PermissionNotice[] => [
+  notice,
+  ...(deps.offline && deps.command !== "verify" ? ["offline" as const] : []),
+  "noDigest",
+];
 
 const missingLines = async (
   run: PermissionsRun,
@@ -123,39 +181,47 @@ const missingLines = async (
   found: Exclude<PermissionsFound, Usable>,
   deps: PermissionsDeps,
 ): Promise<string[]> => {
-  const previous = notUsable(found);
-  const details = detailsOf(found);
-  if (deps.command === "verify") return permissionNoticeLines([previous, "hint"], details);
-  if (deps.offline) return permissionNoticeLines([previous, "offline", "hint"], details);
-  if (saved.state.sourceDigest === undefined) return permissionNoticeLines([previous, "noDigest"]);
-  if (run.articles.length === 0) return permissionNoticeLines([previous, "unmatched"], details);
+  const previous = { notice: notUsable(found), details: detailsOf(found) };
+  const skipped = (notices: PermissionNotice[]): string[] =>
+    permissionNoticeLines([previous.notice, ...notices], previous.details);
+  if (saved.state.sourceDigest === undefined)
+    return permissionNoticeLines(noDigestNotices(previous.notice, deps), previous.details);
+  if (deps.command === "verify") return skipped(["hint"]);
+  if (deps.offline) return skipped(["offline", "hint"]);
+  if (run.articles.length === 0) return skipped(["unmatched"]);
   return extractedLines(run, saved, formalization, previous, deps);
 };
 
 const linesFor = async (run: PermissionsRun, deps: PermissionsDeps): Promise<string[]> => {
-  if (!run.finished) return permissionNoticeLines(["unfinished"]);
+  if (run.exitCode === UNFINISHED_EXIT_CODE) return permissionNoticeLines(["unfinished"]);
   const text = deps.savedText();
   const state = reloaded(text);
   const formalization = state?.formalization ?? null;
   if (text === null || state === null || formalization === null) return [];
   const found = foundIn(state, formalization);
-  if (found.kind === "usable") return usableLines(formalization, found, run.analysis, true);
+  if (found.kind === "usable") return usableLines(formalization, found, run.analysis, "reused");
   return missingLines(run, { text, state }, formalization, found, deps);
 };
 
-// A warning only: whatever happens here is printed, never thrown, so the ordinary result, its
-// save and its exit value stay as they were.
+const linesCaught = async (run: PermissionsRun, deps: PermissionsDeps): Promise<string[]> => {
+  try {
+    return await linesFor(run, deps);
+  } catch (error) {
+    return permissionNoticeLines(["failed"], [errorText(error)]);
+  }
+};
+
+// A warning only: whatever happens here, printing included, is never thrown, so the ordinary
+// result, its save and its exit value stay as they were. A printer that failed once is not tried
+// again for the failure.
 export const permissionsStep = async (
   run: PermissionsRun,
   deps: PermissionsDeps,
 ): Promise<void> => {
-  const lines = await (async (): Promise<string[]> => {
-    try {
-      return await linesFor(run, deps);
-    } catch (error) {
-      const reason = visibleText(error instanceof Error ? error.message : String(error));
-      return permissionNoticeLines(["failed"], [reason]);
-    }
-  })();
-  lines.forEach((line) => deps.io.print(line));
+  const lines = await linesCaught(run, deps);
+  try {
+    lines.forEach((line) => deps.io.print(line));
+  } catch {
+    return;
+  }
 };
