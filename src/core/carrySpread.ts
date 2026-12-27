@@ -10,13 +10,46 @@ import {
 } from "./spanSpread.js";
 import type { LineMark } from "./state.js";
 
+// Lines to read again; it only grows. It keeps the order lines joined so the newest are found
+// without copying the whole set each time.
+export class RedoLines {
+  private readonly members = new Set<number>();
+  private readonly order: number[] = [];
+
+  constructor(lines: Iterable<number> = []) {
+    [...lines].forEach((line) => this.add(line));
+  }
+
+  get size(): number {
+    return this.order.length;
+  }
+
+  has(line: number): boolean {
+    return this.members.has(line);
+  }
+
+  add(line: number): void {
+    if (this.members.has(line)) return;
+    this.members.add(line);
+    this.order.push(line);
+  }
+
+  // The lines that joined after the first `count`, in the order they joined.
+  since(count: number): number[] {
+    return this.order.slice(count);
+  }
+
+  [Symbol.iterator](): Iterator<number> {
+    return this.order[Symbol.iterator]();
+  }
+}
+
 // What spreading needs of the lines paired between the saved version and this one.
 export type Spreadable = {
   lines: { old: readonly LineMark[]; current: readonly LineMark[] };
   oldToNew: ReadonlyMap<number, number>;
   newToOld: ReadonlyMap<number, number>;
-  // Current lines to read again; it only grows.
-  redo: Set<number>;
+  redo: RedoLines;
   dependencies: readonly (readonly Span[])[];
   sentences: { old: readonly number[][]; current: readonly number[][] };
 };
@@ -25,6 +58,8 @@ type Add = (line: number) => void;
 
 type Spreading = {
   seeded: boolean;
+  // How many redo lines earlier calls took; each was spread before that call returned.
+  taken: number;
   spread: Set<number>;
   sentOnce: Set<string>;
   byLabel: Map<string, number[]>;
@@ -51,6 +86,7 @@ const spreadingOf = (lines: Spreadable): Spreading => {
   if (known !== undefined) return known;
   const built: Spreading = {
     seeded: false,
+    taken: 0,
     spread: new Set(),
     sentOnce: new Set(),
     byLabel: groupByLabel(lines.lines.current),
@@ -135,6 +171,10 @@ export const sameLines = (lines: Spreadable, before: Span, now: Span): boolean =
   return movedTogether(shiftsFor(lines).old, before.from, before.from + length - 1, shift);
 };
 
+// Old lines from..to sit, one for one, `shift` lines further on now (an empty run always does).
+export const oldMovedTogether = (lines: Spreadable, from: number, to: number, shift: number) =>
+  movedTogether(shiftsFor(lines).old, from, to, shift);
+
 // What holds before anything is read again: labels that now gather lines of different labels, old
 // sentences that lost a line, spans whose lines moved, and what lines gone from the text pointed at.
 const seed = (lines: Spreadable, spreading: Spreading, add: Add): void => {
@@ -185,9 +225,10 @@ const spreadFrom = (lines: Spreadable, spreading: Spreading, line: number, add: 
 
 // Every line that must be read again once these are: the smallest set closed under the rules
 // above, which does not depend on the order lines are taken in, so each line is taken once.
-export const spreadOverLines = (lines: Spreadable): void => {
+export const spreadOverLines = (lines: Spreadable, counts?: { spreadTaken: number }): void => {
   const spreading = spreadingOf(lines);
-  const queue = [...lines.redo].filter((line) => !spreading.spread.has(line));
+  const queue = lines.redo.since(spreading.taken);
+  if (counts !== undefined) counts.spreadTaken += queue.length;
   const add: Add = (line) => {
     if (lines.redo.has(line)) return;
     lines.redo.add(line);
@@ -205,4 +246,5 @@ export const spreadOverLines = (lines: Spreadable): void => {
     }
     line = queue.pop();
   }
+  spreading.taken = lines.redo.size;
 };

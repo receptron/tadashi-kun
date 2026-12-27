@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { splitArticles } from "../src/core/articles.js";
 import { carryOver, type SavedWork } from "../src/core/carryOver.js";
-import { sameLines, spreadOverLines, type Spreadable } from "../src/core/carrySpread.js";
+import { RedoLines, sameLines, spreadOverLines, type Spreadable } from "../src/core/carrySpread.js";
 import type { Span } from "../src/core/lineDependencies.js";
 import { lineMarks } from "../src/core/lineMarks.js";
 import type { LineMark } from "../src/core/state.js";
@@ -141,7 +141,7 @@ const randomLines = (random: () => number): Spreadable => {
     lines: { old: randomMarks(random, oldSize, oldSize), current },
     oldToNew,
     newToOld,
-    redo: new Set(unpaired.filter(() => random() < 0.6)),
+    redo: new RedoLines(unpaired.filter(() => random() < 0.6)),
     dependencies: current.map((mark) => (mark.leansOn ?? []).flat()),
     sentences: { old: randomSentences(random, oldSize), current: randomSentences(random, size) },
   };
@@ -196,7 +196,7 @@ const pointingPastGone = (oldCount: number, pairs: [number, number][]): Spreadab
     lines: { old, current },
     oldToNew: new Map(pairs),
     newToOld: new Map(pairs.map(([before, now]) => [now, before])),
-    redo: new Set(),
+    redo: new RedoLines(),
     dependencies: current.map((each) => (each.leansOn ?? []).flat()),
     sentences: {
       old: old.map((_, index) => [index]),
@@ -296,7 +296,7 @@ describe("spreading through one long sentence", () => {
       lines: { old: marks, current: marks },
       oldToNew: new Map(lines.map((line) => [line, line])),
       newToOld: new Map(lines.map((line) => [line, line])),
-      redo: new Set([0]),
+      redo: new RedoLines([0]),
       dependencies: lines.map(() => []),
       sentences: { old: [lines], current: [lines] },
     };

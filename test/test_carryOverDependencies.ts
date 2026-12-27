@@ -599,6 +599,25 @@ describe("carryOver on long chains", () => {
     assert.equal(result.ok ? result.carried.redo.length : -1, CHAIN_LINES);
   });
 
+  it("finishes when many answers name one long article in their words", () => {
+    const lines = Array.from({ length: CHAIN_LINES }, (_, index) => `規定${index}。`);
+    const before = ["第1条 目的を書く。", ...lines, "第2条 別に定める。", "第3条 最後。"].join(
+      "\n",
+    );
+    const answers = lines.map((_, index) => ({
+      questionId: `q${index + 1}`,
+      articles: ["第2条"],
+      question: "第1条の場合は？",
+      answer: "第1条のとおり",
+    }));
+    const after = before.replace("最後。", "終わり。");
+    const { result, elapsed_ms } = timed(() =>
+      carryOver({ ...savedFor(before), answers }, splitArticles(after)),
+    );
+    assert.ok(elapsed_ms < CHAIN_BUDGET_MS, `${elapsed_ms} ms`);
+    assert.equal(result.ok ? result.carried.answers.length : -1, CHAIN_LINES);
+  });
+
   it("finishes, reading the whole chain again behind the changed end", () => {
     const lines = Array.from({ length: CHAIN_LINES }, (_, index) => `次項に従う${index}。`);
     const before = ["第1条 目的を書く。", ...lines].join("\n");
