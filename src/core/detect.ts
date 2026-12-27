@@ -1,5 +1,6 @@
 import type { Article } from "./articles.js";
 import { discretionPhrases } from "./discretion.js";
+import { withoutCitedProvisos } from "./proviso.js";
 import { splitSentences } from "./articles.js";
 import { PARTY } from "./documentKind.js";
 import {
@@ -106,19 +107,17 @@ const TEXT_PATTERNS: TextPattern[] = [
     kind: "permission",
     // Only a sentence that ends in it allows something: 「できる者」「できる書類」「できる限り」 do not.
     pattern:
-      /(?:(?<!なく)てもよい(?:です)?|ことができ(?:る|ます)|でき(?:る|ます)|差し?支え(?:ない|ありません))(?:(?:もの|こと)と(?:する|します))?(?=(?:[ \t\u3000]*[（(][^（）()]*[）)])?(?:。|$))/g,
+      /(?:(?<!なく)てもよい(?:です)?|ことができ(?:る|ます)|でき(?:る|ます)|(?<!何ら|何も)差し?支え(?:ない|ありません))(?:(?:もの|こと)と(?:する|します))?(?=(?:[ \t\u3000]*[（(][^（）()]*[）)])?(?:。|$))/g,
     question: (match) => `「${match}」は、いつでもそうしてよいのですか？`,
     options: ["いつでもしてよい（条件はない）", ADD_PERMISSION_CONDITION],
     reason: "いつしてよいかがはっきりしない（できることを書いただけのこともある）",
   },
   {
     kind: "exception",
-    // ただし書 names a proviso written elsewhere (前項ただし書の場合), so it sets nothing aside here;
-    // ただし書面・但し書類・ただし書留 are the conjunction before a noun.
     // Every 限り limits a rule except the few that mean "as far as possible" or "there is a limit" (限りがある・限りのある).
     // 〜ができる限り・確認できる限り name a condition; できる限り・可能な限り alone mean "as far as possible".
     pattern:
-      /除き|除く|(?:この|その)限り(?:で(?:は)?ない|にあらず)?|限り(?=において|で、)|(?:(?<=ができる|確認できる)|(?<!できる|出来る|可能な|能う))限り(?=は(?!っきり|やく|やめ))|(?<=ができる|確認できる)限り(?=、)|(?<!できる|出来る|可能な|能う)限り(?!なく|が|のある)|ただし(?!書(?:き|[のにをはがでと]|[前後]段|$))|但し(?!書(?:き|[のにをはがでと]|[前後]段|$))/,
+      /除き|除く|(?:この|その)限り(?:で(?:は)?ない|にあらず)?|限り(?=において|で、)|(?:(?<=ができる|確認できる)|(?<!できる|出来る|可能な|能う))限り(?=は(?!っきり|やく|やめ))|(?<=ができる|確認できる)限り(?=、)|(?<!できる|出来る|可能な|能う)限り(?!なく|が|のある)|ただし|但し/,
     question: (match) => `「${match}」で外す範囲は、この条文だけですか？ほかの条文にも及びますか？`,
     options: ["この条文だけ", "ほかの条文にも及ぶ"],
     reason: "例外がどの条文まで及ぶかが書かれていない",
@@ -171,36 +170,45 @@ const DISCRETION = {
   reason: "するかどうかを決める条件が書かれていない",
 } as const;
 
-type DiscretionPlace = { sentence: string; phrase: string };
+type DiscretionPlace = { sentence: string; phrase: string; nth: number };
 
+// A sentence written twice is one place; the same words twice in one sentence are two.
 const discretionPlaces = (sentences: TokenizedSentence[]): DiscretionPlace[] => {
   const places = sentences.flatMap(({ sentence, tokens }) =>
-    discretionPhrases(tokens).map((phrase) => ({ sentence, phrase })),
+    discretionPhrases(tokens).map((phrase, index, phrases) => ({
+      sentence,
+      phrase,
+      nth: phrases.slice(0, index).filter((earlier) => earlier === phrase).length + 1,
+    })),
   );
-  const keys = places.map(({ sentence, phrase }) => JSON.stringify([sentence, phrase]));
+  const keys = places.map(({ sentence, phrase, nth }) => JSON.stringify([sentence, phrase, nth]));
   return places.filter((_, index) => keys.indexOf(keys[index] ?? "") === index);
+};
+
+const placeQuestion = (place: DiscretionPlace, places: DiscretionPlace[]): string => {
+  const same = places.filter(({ phrase }) => phrase === place.phrase);
+  if (same.length < 2) return DISCRETION.question(place.phrase);
+  const inSentence = same.filter(({ sentence }) => sentence === place.sentence).length;
+  const count = inSentence > 1 ? `（${place.nth}か所目）` : "";
+  return `「${place.sentence}」の${DISCRETION.question(place.phrase)}${count}`;
 };
 
 // The same words in two sentences (点検を行う・研修を行う) may be two acts: each quotes its sentence.
 const discretionCandidates = (article: Article, sentences: TokenizedSentence[]): Candidate[] => {
   const places = discretionPlaces(sentences);
-  const shared = (phrase: string): boolean =>
-    places.filter((place) => place.phrase === phrase).length > 1;
-  return places.map(({ sentence, phrase }) => ({
+  return places.map((place) => ({
     articles: [article.label],
     kind: DISCRETION.kind,
-    excerpt: phrase,
-    question: shared(phrase)
-      ? `「${sentence}」の${DISCRETION.question(phrase)}`
-      : DISCRETION.question(phrase),
+    excerpt: place.phrase,
+    question: placeQuestion(place, places),
     options: [...DISCRETION.options],
     reason: DISCRETION.reason,
   }));
 };
 
-const textCandidates = (article: Article, patterns: TextPattern[]): Candidate[] =>
+const textCandidates = (article: Article, text: string, patterns: TextPattern[]): Candidate[] =>
   patterns.flatMap((entry) =>
-    distinctMatches(entry.pattern, article.text).map((match) => ({
+    distinctMatches(entry.pattern, text).map((match) => ({
       articles: [article.label],
       kind: entry.kind,
       excerpt: match,
@@ -535,7 +543,7 @@ const sentencesCandidates = (
 
 const articleCandidates = (
   article: Article,
-  read: { tokenize: Tokenize; sentences: TokenizedSentence[] },
+  read: { tokenize: Tokenize; sentences: TokenizedSentence[]; provisoText: string },
   actors: Actors,
   definitionContext: DefinitionContext,
 ): Candidate[] => {
@@ -544,10 +552,11 @@ const articleCandidates = (
     ...sentencesCandidates(article, sentences, tokenize, actors),
     ...openListCandidates(article, sentences),
     ...definedTermCandidates(article, definitionContext),
-    ...textCandidates(article, TEXT_PATTERNS.filter(isBeforeDiscretion)),
+    ...textCandidates(article, read.provisoText, TEXT_PATTERNS.filter(isBeforeDiscretion)),
     ...discretionCandidates(article, sentences),
     ...textCandidates(
       article,
+      read.provisoText,
       TEXT_PATTERNS.filter((entry) => !isBeforeDiscretion(entry)),
     ),
   ]);
@@ -582,12 +591,19 @@ export const detectCandidatesByArticle = (
   return articles.map((article, index) => {
     const note = notes[index];
     const sentences = read[index];
-    return articleCandidates(article, { tokenize, sentences }, actors, contexts[index]).map(
-      (candidate) => ({
-        ...candidate,
-        question: `${note}${candidate.question}`,
-      }),
+    const provisoText = withoutCitedProvisos(
+      article.text,
+      sentences.flatMap((sentence) => sentence.tokens),
     );
+    return articleCandidates(
+      article,
+      { tokenize, sentences, provisoText },
+      actors,
+      contexts[index],
+    ).map((candidate) => ({
+      ...candidate,
+      question: `${note}${candidate.question}`,
+    }));
   });
 };
 

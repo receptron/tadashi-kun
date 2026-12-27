@@ -14,6 +14,8 @@ const isNounPart = (token: Token | undefined): boolean =>
     (token.pos === "名詞" &&
       token.posDetail1 !== "数" &&
       (token.posDetail1 !== "接尾" || token.posDetail2 === "サ変接続")));
+const isComplementPart = (token: Token | undefined): boolean =>
+  token !== undefined && (token.pos === "接頭詞" || token.pos === "名詞");
 const isCaseが = (token: Token | undefined): boolean =>
   token?.pos === "助詞" && token.posDetail1 === "格助詞" && token.surface === "が";
 const isConnectingて = (token: Token | undefined): boolean =>
@@ -30,12 +32,15 @@ const endingAt = (tokens: Token[], index: number): number | null => {
 
 const isVerbPart = (token: Token | undefined): boolean => isVerb(token) || isAuxiliary(token);
 
-// 解除させていただく・破損してしまう: a verb after て belongs to the one before it.
+// 解除させていただく・破損してしまう: a dependent verb after て belongs to the one before it;
+// 翌月になって行う is two acts, and only the last is asked about.
 const verbStart = (tokens: Token[], end: number): number => {
   const start = { at: end };
   while (
     isVerbPart(tokens[start.at - 1]) ||
-    (isConnectingて(tokens[start.at - 1]) && isVerbPart(tokens[start.at - 2]))
+    (isConnectingて(tokens[start.at - 1]) &&
+      isVerbPart(tokens[start.at - 2]) &&
+      tokens[start.at]?.posDetail1 === "非自立")
   )
     start.at -= 1;
   return start.at;
@@ -48,7 +53,9 @@ const withNoun = (tokens: Token[], start: number): number => {
   const particle = tokens[start - 1];
   const from = { at: particle?.surface === "と" && particle.pos === "助詞" ? start - 1 : start };
   const nounEnd = from.at;
-  while (isNounPart(tokens[from.at - 1])) from.at -= 1;
+  // 対象外とする・０円とする: after と, the whole complement, amount and suffix included.
+  const isPart = from.at < start ? isComplementPart : isNounPart;
+  while (isPart(tokens[from.at - 1])) from.at -= 1;
   return from.at === nounEnd ? start : from.at;
 };
 

@@ -39,6 +39,18 @@ describe("a proviso named elsewhere, and a permission that ends a sentence", () 
         ["但し書式は自由とする。", ["但し"]],
         ["前項ただし書に定める場合", []],
         ["同項但し書後段の場合", []],
+        ["同項但し書前段の場合", []],
+        ["前項ただし書。", []],
+        ["前項但し書。", []],
+        ["本条ただし書及び次条を適用する。", []],
+        ["前項ただし書きの場合", []],
+        ["前項但し書きの場合", []],
+        ["前項但し書を準用する。", []],
+        ["襟をただして聞く。", []],
+        ["ただし書き込みは禁止する。", ["ただし"]],
+        ["但し書き直しは認める。", ["但し"]],
+        ["ただし書き方は自由とする。", ["ただし"]],
+        ["ただし書籍は対象外とする。", ["ただし"]],
         ["前項ただし書の規定による。", []],
         ["前項但し書の規定による。", []],
         ["同項ただし書きの場合も同じとする。", []],
@@ -55,6 +67,8 @@ describe("a proviso named elsewhere, and a permission that ends a sentence", () 
         ["写しで提出しても差支えありません。", ["差支えありません"]],
         ["写しで提出しても差支えない。", ["差支えない"]],
         ["写しで提出しても差し支えありません。", ["差し支えありません"]],
+        ["業務の遂行には何ら差し支えありません。", []],
+        ["業務には何も差し支えない。", []],
         ["差し支えない場合は省略する。", []],
       ],
       "permission",
@@ -206,6 +220,13 @@ describe("what is left to someone's judgement, read by its words", () => {
         ["一部を有料化することがある。", ["有料化することがある"]],
         ["会員を再登録することがある。", ["再登録することがある"]],
         ["契約を解除させていただくことがあります。", ["解除させていただくことがあります"]],
+        ["本を読んでいただくことがある。", ["読んでいただくことがある"]],
+        ["通知は翌月になって行うことがある。", ["行うことがある"]],
+        ["当社は事情が変わって取り消すことがある。", ["取り消すことがある"]],
+        ["当社は対象外とすることがある。", ["対象外とすることがある"]],
+        ["当社は料金を０円とすることがある。", ["０円とすることがある"]],
+        ["料金を２割引とすることがある。", ["２割引とすることがある"]],
+        ["毎月２回通知することがある。", ["通知することがある"]],
       ],
       "discretion",
     );
@@ -228,6 +249,29 @@ describe("what is left to someone's judgement, read by its words", () => {
       ],
       "discretion",
     );
+  });
+});
+
+describe("what is left to someone's judgement, where several share words", () => {
+  it("counts the same words twice in one sentence as two places", () => {
+    const questions = candidatesOf(
+      "当社は点検を行うことがあるが、研修を行うことがある。",
+      "discretion",
+    ).map((candidate) => candidate.question);
+    assert.deepEqual(questions, [
+      "「当社は点検を行うことがあるが、研修を行うことがある。」の「行うことがある」は、どんなときにそうしますか？（1か所目）",
+      "「当社は点検を行うことがあるが、研修を行うことがある。」の「行うことがある」は、どんなときにそうしますか？（2か所目）",
+    ]);
+  });
+
+  it("asks about exceptions before decisions in one article", () => {
+    const kinds = detectCandidates(
+      splitArticles("第1条 当社は停止することがある。ただし、日帰りは除く。"),
+      state.tokenize,
+    )
+      .filter((candidate) => ["exception", "discretion"].includes(candidate.kind))
+      .map((candidate) => candidate.kind);
+    assert.deepEqual(kinds, ["exception", "discretion"]);
   });
 
   it("quotes the sentence when two acts share the same words", () => {
