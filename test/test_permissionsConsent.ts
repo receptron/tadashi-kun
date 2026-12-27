@@ -93,6 +93,11 @@ describe("permissionsStep sends each section what it shows", () => {
       "    質問 q4 → 答え q4（第9条）",
     ].forEach((line) => assert.ok(preview.includes(line), line));
     assert.equal(preview.filter((line) => line === "    質問 q3 → 答え q3").length, 2);
+    const total = result.sent.reduce((sum, user) => sum + user.length, 0);
+    assert.ok(
+      preview.some((line) => line.includes(`合計約 ${total} 文字`)),
+      preview.join("\n"),
+    );
   });
 });
 

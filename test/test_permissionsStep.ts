@@ -168,3 +168,21 @@ describe("permissionsStep keeps all or nothing", () => {
     assert.ok(result.output.includes(notice("failed")));
   });
 });
+
+const REBUILD =
+  "元の文章を指定して formalize で式を作り直してから、check --permissions を実行してください。";
+
+describe("permissionsStep tells how to read permissions from an old save", () => {
+  [
+    { name: "without a fingerprint", state: stateOf({ sourceDigest: undefined }) },
+    {
+      name: "with an older kind of one",
+      state: stateOf({ sourceDigest: "articles-cyrb53:1a2b3c" }),
+    },
+  ].forEach(({ name, state }) => {
+    it(`remake the formulas first, then check --permissions, ${name}`, async () => {
+      const result = await run("verify", state);
+      assert.ok(result.lines.at(-1)?.endsWith(REBUILD), result.output);
+    });
+  });
+});

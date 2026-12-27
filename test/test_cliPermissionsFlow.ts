@@ -140,6 +140,30 @@ describe("check --permissions cut short", SHEBANG_SKIP, () => {
       assert.ok(verify.stdout.includes(PERMISSION_NOTICES.absent));
     });
   });
+
+  it("leaves an out-of-date save as it was, and verify still calls it out of date", () => {
+    inTempDir((dir) => {
+      const state = stateIn(dir, CLEAN);
+      const source = savedFor(dir, CLEAN, bundledText(CLEAN));
+      assert.equal(runIn(dir, ["check", source, ...CHECK], { state }).status, 0);
+      const block = savedPermissions(state);
+      assert.notEqual(block, undefined);
+      savedFor(dir, CLEAN, `${bundledText(CLEAN).trimEnd()}\n${LONG_LINE}\n`);
+      const fresh: unknown = JSON.parse(readFileSync(state, "utf8"));
+      assert.ok(typeof fresh === "object" && fresh !== null);
+      writeFileSync(state, JSON.stringify({ ...fresh, permissions: block }));
+      const before = JSON.stringify(block);
+      clearSent(dir);
+      const cut = runIn(dir, ["check", source, ...CHECK], { state, mode: "fail-second" });
+      assert.equal(permissionsSent(dir), 2, cut.stdout + cut.stderr);
+      assert.ok(cut.stdout.includes(PERMISSION_NOTICES.failed), cut.stdout);
+      assert.equal(JSON.stringify(savedPermissions(state)), before);
+      clearSent(dir);
+      const verify = runIn(dir, ["verify", source, "--no-lean", "--permissions"], { state });
+      assert.equal(permissionsSent(dir), 0);
+      assert.ok(verify.stdout.includes(PERMISSION_NOTICES.stale), verify.stdout + verify.stderr);
+    });
+  });
 });
 
 describe("check --permissions asks before sending", SHEBANG_SKIP, () => {
@@ -171,6 +195,52 @@ describe("check --permissions asks before sending", SHEBANG_SKIP, () => {
           /--yes のため、手元で動く .*に条文・質問と答え・述語の一覧を渡す前に止めました/u,
         );
       });
+    });
+  });
+});
+
+describe("check --permissions with an agent chosen by itself, asking first", SHEBANG_SKIP, () => {
+  it("names the agent and what it would get before the preview and the question", () => {
+    inTempDir((dir) => {
+      const state = stateIn(dir, CLEAN);
+      const source = savedFor(dir, CLEAN, bundledText(CLEAN));
+      const args = ["check", source, "--no-lean", "--permissions"];
+      const result = runIn(dir, args, { state, input: "n\n" });
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      assert.deepEqual(sentIn(dir), []);
+      const out = result.stdout;
+      const named = out.search(
+        /言語モデルには、手元で動く claude（Claude Code）を使います（自動で選びました）。条文・質問と答え・述語の一覧はそのまま/u,
+      );
+      const preview = out.indexOf("次の内容を言語モデルに送り");
+      const asked = out.indexOf(PERMISSIONS_SEND_QUESTION);
+      assert.ok(named >= 0 && named < preview && preview < asked, out);
+      assert.ok(out.includes(PERMISSION_NOTICES.declined), out);
+    });
+  });
+});
+
+const breakSaved = (state: string): void => {
+  const saved: unknown = JSON.parse(readFileSync(state, "utf8"));
+  assert.ok(typeof saved === "object" && saved !== null);
+  writeFileSync(state, JSON.stringify({ ...saved, permissions: { version: "壊れた" } }));
+};
+
+describe("check --permissions over a broken save", SHEBANG_SKIP, () => {
+  it("replaces it with one that verify then uses without sending", () => {
+    inTempDir((dir) => {
+      const state = stateIn(dir, CLEAN);
+      const source = savedFor(dir, CLEAN, bundledText(CLEAN));
+      breakSaved(state);
+      const result = runIn(dir, ["check", source, ...CHECK], { state });
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      assert.equal(permissionsSent(dir), 1);
+      assert.notEqual(savedPermissions(state), undefined);
+      clearSent(dir);
+      const verify = runIn(dir, ["verify", source, "--no-lean", "--permissions"], { state });
+      assert.equal(permissionsSent(dir), 0);
+      assert.ok(verify.stdout.includes(CLASH), verify.stdout + verify.stderr);
+      assert.ok(!verify.stdout.includes(PERMISSION_NOTICES.invalid), verify.stdout);
     });
   });
 });
