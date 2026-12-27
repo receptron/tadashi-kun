@@ -84,6 +84,19 @@ describe("check --permissions after the text changed", SHEBANG_SKIP, () => {
       assert.ok(result.stdout.includes(PERMISSION_NOTICES.offline));
     });
   });
+
+  it("when Lean does not pass, sends nothing and says the clashes were not looked for", () => {
+    inTempDir((dir) => {
+      const state = stateIn(dir, CLEAN);
+      const source = savedFor(dir, CLEAN, bundledText(CLEAN));
+      writeFileSync(source, changed(bundledText(CLEAN)));
+      const args = ["check", source, "--llm", "claude", "--yes", "--permissions"];
+      const result = runIn(dir, [...args, "--lean", process.execPath], { state });
+      assert.equal(result.status, 2, result.stdout + result.stderr);
+      assert.equal(permissionsSent(dir), 0);
+      assert.ok(result.stdout.includes(PERMISSION_NOTICES.unfinished), result.stdout);
+    });
+  });
 });
 
 const LONG_LINE = `第6条 ${"出張の報告書は、帰ってから一週間以内に出す。".repeat(200)}`;
