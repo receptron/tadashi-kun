@@ -8,6 +8,7 @@ const VALUE_EXAMPLES: Record<string, string> = {
   "--model": "--model <モデル名>",
   "--lean": "--lean ~/.elan/bin/lean",
   "--lean-out": "--lean-out proof.lean",
+  "--readings": "--readings 3",
 };
 
 const missingValue = (option: string): string => {
