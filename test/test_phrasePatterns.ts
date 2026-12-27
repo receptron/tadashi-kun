@@ -47,6 +47,10 @@ describe("a proviso named elsewhere, and a permission that ends a sentence", () 
         ["前項但し書きの場合", []],
         ["前項但し書を準用する。", []],
         ["襟をただして聞く。", []],
+        ["ただしばらく待つ。", []],
+        ["ただしばらく待つ。前項ただし書に従う。但し、別に定める。", ["但し"]],
+        ["ただし、休日を除く。前項ただし書に従う。", ["ただし"]],
+        ["前項ただし書に従う。日曜を除き、ただし祝日は働く。", ["除き"]],
         ["ただし書き込みは禁止する。", ["ただし"]],
         ["但し書き直しは認める。", ["但し"]],
         ["ただし書き方は自由とする。", ["ただし"]],
@@ -67,8 +71,10 @@ describe("a proviso named elsewhere, and a permission that ends a sentence", () 
         ["写しで提出しても差支えありません。", ["差支えありません"]],
         ["写しで提出しても差支えない。", ["差支えない"]],
         ["写しで提出しても差し支えありません。", ["差し支えありません"]],
-        ["業務の遂行には何ら差し支えありません。", []],
-        ["業務には何も差し支えない。", []],
+        ["写しで提出しても何ら差し支えありません。", ["差し支えありません"]],
+        ["写しで提出しても差し支えない（第２条）。", ["差し支えない"]],
+        ["写しで提出しても差し支えないものとする。", ["差し支えないものとする"]],
+        ["写しで提出しても差し支えない", ["差し支えない"]],
         ["差し支えない場合は省略する。", []],
       ],
       "permission",
@@ -226,6 +232,7 @@ describe("what is left to someone's judgement, read by its words", () => {
         ["当社は対象外とすることがある。", ["対象外とすることがある"]],
         ["当社は料金を０円とすることがある。", ["０円とすることがある"]],
         ["料金を２割引とすることがある。", ["２割引とすることがある"]],
+        ["区分を第１号とすることがある。", ["第１号とすることがある"]],
         ["毎月２回通知することがある。", ["通知することがある"]],
       ],
       "discretion",
@@ -238,6 +245,10 @@ describe("what is left to someone's judgement, read by its words", () => {
         ["当社は停止することがありません。", []],
         ["当社は停止することがありました。", []],
         ["当社は停止することがあった。", []],
+        ["停止することがあり、通知する。", []],
+        ["会社は契約を打ち切ることがあるわけではない。", []],
+        ["当社は研修を行うことがありますか？", []],
+        ["当社は研修を行うことがあるか。", []],
         ["停止することがあれば連絡する。", []],
         ["本を読んだことがある。", []],
         ["会費は高くなることがある。", []],
@@ -262,6 +273,49 @@ describe("what is left to someone's judgement, where several share words", () =>
       "「当社は点検を行うことがあるが、研修を行うことがある。」の「行うことがある」は、どんなときにそうしますか？（1か所目）",
       "「当社は点検を行うことがあるが、研修を行うことがある。」の「行うことがある」は、どんなときにそうしますか？（2か所目）",
     ]);
+  });
+
+  it("counts the same words as written, even where one of them is not asked", () => {
+    const questions = candidatesOf(
+      "会社が行うことがあるが、点検を行うことがあるほか、研修を行うことがある。",
+      "discretion",
+    ).map((candidate) => candidate.question.slice(-7));
+    assert.deepEqual(questions, ["？（2か所目）", "？（3か所目）"]);
+    const alone = candidatesOf("会社が行うことがあるが、点検を行うことがある。", "discretion");
+    assert.deepEqual(
+      alone.map((candidate) => candidate.question),
+      [
+        "「会社が行うことがあるが、点検を行うことがある。」の「行うことがある」は、どんなときにそうしますか？（2か所目）",
+      ],
+    );
+    const afterOther = candidatesOf(
+      "当社は停止することがあるが、点検を行うことがあるほか、研修を行うことがある。",
+      "discretion",
+    ).map((candidate) => candidate.question.slice(-7));
+    assert.deepEqual(afterOther, ["そうしますか？", "？（1か所目）", "？（2か所目）"]);
+  });
+});
+
+describe("what is left to someone's judgement, and the order of the questions", () => {
+  it("quotes the sentence for a complement with と, so a range stays visible", () => {
+    const [range] = candidatesOf(
+      "当社は試用期間を３か月から６か月とすることがある。",
+      "discretion",
+    );
+    assert.equal(
+      range?.question,
+      "「当社は試用期間を３か月から６か月とすることがある。」の「６か月とすることがある」は、どんなときにそうしますか？",
+    );
+  });
+
+  it("asks about permissions, then exceptions, then decisions in one article", () => {
+    const kinds = detectCandidates(
+      splitArticles("第1条 当社は停止することがある。ただし、日帰りは除く。写しでも差し支えない。"),
+      state.tokenize,
+    )
+      .filter((candidate) => ["permission", "exception", "discretion"].includes(candidate.kind))
+      .map((candidate) => candidate.kind);
+    assert.deepEqual(kinds, ["permission", "exception", "discretion"]);
   });
 
   it("asks about exceptions before decisions in one article", () => {

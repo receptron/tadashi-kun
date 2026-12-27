@@ -59,23 +59,35 @@ const withNoun = (tokens: Token[], start: number): number => {
   return from.at === nounEnd ? start : from.at;
 };
 
-const phraseAt = (tokens: Token[], index: number): string | null => {
+// 〜ことがあるわけではない・〜ことがありますか deny or ask; they decide nothing.
+const isDenied = (next: Token | undefined): boolean =>
+  next !== undefined && ["か", "？", "?", "わけ"].includes(next.surface);
+
+// The act, what comes before it in the sentence (to count the same words written earlier), and
+// whether it is a complement with と, whose amount or range only the whole sentence shows.
+export type DiscretionPhrase = { phrase: string; before: string; complement: boolean };
+
+const surfaces = (tokens: Token[]): string => tokens.map((token) => token.surface).join("");
+
+const phraseAt = (tokens: Token[], index: number): DiscretionPhrase | null => {
   const end = endingAt(tokens, index);
   const start = verbStart(tokens, index);
   const verbs = tokens.slice(start, index);
   if (end === null || !verbs.some(isVerb) || verbs.some(isPast) || verbs.some(isState)) return null;
+  if (isDenied(tokens[end])) return null;
   const from = withNoun(tokens, start);
   // A guess from the words alone: a subject marked by が usually means something happens to it
   // (障害が発生する・時間がかかる) rather than someone deciding, though 上長が行う is skipped too.
   if (isCaseが(tokens[from - 1])) return null;
-  return tokens
-    .slice(from, end)
-    .map((token) => token.surface)
-    .join("");
+  return {
+    phrase: surfaces(tokens.slice(from, end)),
+    before: surfaces(tokens.slice(0, from)),
+    complement: tokens[start - 1]?.surface === "と" && from < start,
+  };
 };
 
 // Each act left to someone's judgement (解雇することがある・支給しないことがあります), from its verb.
-export const discretionPhrases = (tokens: Token[]): string[] =>
+export const discretionPhrases = (tokens: Token[]): DiscretionPhrase[] =>
   tokens.flatMap((token, index) => {
     if (token.surface !== "こと") return [];
     const phrase = phraseAt(tokens, index);

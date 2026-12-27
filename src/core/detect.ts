@@ -107,7 +107,7 @@ const TEXT_PATTERNS: TextPattern[] = [
     kind: "permission",
     // Only a sentence that ends in it allows something: 「できる者」「できる書類」「できる限り」 do not.
     pattern:
-      /(?:(?<!なく)てもよい(?:です)?|ことができ(?:る|ます)|でき(?:る|ます)|(?<!何ら|何も)差し?支え(?:ない|ありません))(?:(?:もの|こと)と(?:する|します))?(?=(?:[ \t\u3000]*[（(][^（）()]*[）)])?(?:。|$))/g,
+      /(?:(?<!なく)てもよい(?:です)?|ことができ(?:る|ます)|でき(?:る|ます)|差し?支え(?:ない|ありません))(?:(?:もの|こと)と(?:する|します))?(?=(?:[ \t\u3000]*[（(][^（）()]*[）)])?(?:。|$))/g,
     question: (match) => `「${match}」は、いつでもそうしてよいのですか？`,
     options: ["いつでもしてよい（条件はない）", ADD_PERMISSION_CONDITION],
     reason: "いつしてよいかがはっきりしない（できることを書いただけのこともある）",
@@ -170,15 +170,26 @@ const DISCRETION = {
   reason: "するかどうかを決める条件が書かれていない",
 } as const;
 
-type DiscretionPlace = { sentence: string; phrase: string; nth: number };
+type DiscretionPlace = {
+  sentence: string;
+  phrase: string;
+  nth: number;
+  written: number;
+  complement: boolean;
+};
 
-// A sentence written twice is one place; the same words twice in one sentence are two.
+const timesWritten = (text: string, words: string): number => text.split(words).length - 1;
+
+// A sentence written twice is one place. The same words twice in one sentence are counted as
+// written, so 「2か所目」 points at the second one in the sentence even when the first is not asked.
 const discretionPlaces = (sentences: TokenizedSentence[]): DiscretionPlace[] => {
   const places = sentences.flatMap(({ sentence, tokens }) =>
-    discretionPhrases(tokens).map((phrase, index, phrases) => ({
+    discretionPhrases(tokens).map(({ phrase, before, complement }) => ({
       sentence,
       phrase,
-      nth: phrases.slice(0, index).filter((earlier) => earlier === phrase).length + 1,
+      nth: timesWritten(before, phrase) + 1,
+      written: timesWritten(sentence, phrase),
+      complement,
     })),
   );
   const keys = places.map(({ sentence, phrase, nth }) => JSON.stringify([sentence, phrase, nth]));
@@ -186,10 +197,9 @@ const discretionPlaces = (sentences: TokenizedSentence[]): DiscretionPlace[] => 
 };
 
 const placeQuestion = (place: DiscretionPlace, places: DiscretionPlace[]): string => {
-  const same = places.filter(({ phrase }) => phrase === place.phrase);
-  if (same.length < 2) return DISCRETION.question(place.phrase);
-  const inSentence = same.filter(({ sentence }) => sentence === place.sentence).length;
-  const count = inSentence > 1 ? `（${place.nth}か所目）` : "";
+  const shared = places.filter(({ phrase }) => phrase === place.phrase).length > 1;
+  if (!shared && place.written < 2 && !place.complement) return DISCRETION.question(place.phrase);
+  const count = place.written > 1 ? `（${place.nth}か所目）` : "";
   return `「${place.sentence}」の${DISCRETION.question(place.phrase)}${count}`;
 };
 
