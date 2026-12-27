@@ -65,8 +65,8 @@ export const nodeFileOps: FileOps = {
   uniqueName: () => `.${randomUUID().replaceAll("-", "").slice(0, UNIQUE_CHARS)}`,
 };
 
-// Only a plain writable file with one name, or no file yet, may be swapped; a link, a read-only
-// file or a second name is written in place as before, so every name still sees the same file.
+// Only a plain writable file with one name, or no file yet, may be swapped; replaceFile writes a
+// link, a read-only file or a second name in place, so every name still sees the same file.
 const existingInfo = async (file: string, ops: FileOps): Promise<FileInfo | null> => {
   try {
     return await ops.lstat(file);
@@ -83,7 +83,7 @@ const swappable = async (file: string, ops: FileOps): Promise<FileInfo | null | 
 };
 
 // Created exclusively under a fresh name, so no file that was already there is ever touched.
-// null when the folder refuses a new file; the caller then writes in place, as before.
+// null when the folder refuses a new file; replaceFile then writes in place, as before.
 const openBeside = async (
   file: string,
   mode: number,
@@ -115,8 +115,8 @@ const alwaysReady: Ready = async () => true;
 const sameOwner = (a: FileInfo, b: FileInfo): boolean => a.uid === b.uid && a.gid === b.gid;
 
 // The new file gets this process's owner and the folder's group, which may not be the old file's;
-// then the same permission bits would let different people read it, so it is written in place.
-// A file that may be written but not replaced (deletion denied) is written in place too.
+// then the same permission bits would let different people read it, so replaceFile writes it in
+// place, as it does a file that may be written but not replaced (deletion denied).
 const finishSwap = async (
   partial: string,
   destination: string,
