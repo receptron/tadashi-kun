@@ -33,6 +33,12 @@ describe("a proviso named elsewhere, and a permission that ends a sentence", () 
       [
         ["ただし書面による申請は不要とする。", ["ただし"]],
         ["但し書類に不備がある場合は返却する。", ["但し"]],
+        ["ただし書類は返却しない。", ["ただし"]],
+        ["但し書面で申請する。", ["但し"]],
+        ["ただし書留で送付する。", ["ただし"]],
+        ["但し書式は自由とする。", ["但し"]],
+        ["前項ただし書に定める場合", []],
+        ["同項但し書後段の場合", []],
         ["前項ただし書の規定による。", []],
         ["前項但し書の規定による。", []],
         ["同項ただし書きの場合も同じとする。", []],
@@ -47,6 +53,8 @@ describe("a proviso named elsewhere, and a permission that ends a sentence", () 
       [
         ["写しで提出しても差し支えない。", ["差し支えない"]],
         ["写しで提出しても差支えありません。", ["差支えありません"]],
+        ["写しで提出しても差支えない。", ["差支えない"]],
+        ["写しで提出しても差し支えありません。", ["差し支えありません"]],
         ["差し支えない場合は省略する。", []],
       ],
       "permission",
@@ -191,6 +199,49 @@ describe("what allows something (permission)", () => {
   });
 });
 
+describe("what is left to someone's judgement, read by its words", () => {
+  it("takes the whole act: a suffix, a prefix, and a verb after て", () => {
+    expectExcerpts(
+      [
+        ["一部を有料化することがある。", ["有料化することがある"]],
+        ["会員を再登録することがある。", ["再登録することがある"]],
+        ["契約を解除させていただくことがあります。", ["解除させていただくことがあります"]],
+      ],
+      "discretion",
+    );
+  });
+
+  it("does not ask about other endings, states, or what happens to a subject", () => {
+    expectExcerpts(
+      [
+        ["当社は停止することがありません。", []],
+        ["当社は停止することがありました。", []],
+        ["当社は停止することがあった。", []],
+        ["停止することがあれば連絡する。", []],
+        ["本を読んだことがある。", []],
+        ["会費は高くなることがある。", []],
+        ["利用出来ないことがある。", []],
+        ["利用を停止していることがある。", []],
+        ["書類はそこにあることがある。", []],
+        ["通信が長期化することがあります。", []],
+        ["データが破損してしまうことがあります。", []],
+      ],
+      "discretion",
+    );
+  });
+
+  it("quotes the sentence when two acts share the same words", () => {
+    const questions = candidatesOf(
+      "当社は点検を行うことがある。研修を行うことがある。研修を行うことがある。",
+      "discretion",
+    ).map((candidate) => candidate.question);
+    assert.deepEqual(questions, [
+      "「当社は点検を行うことがある。」の「行うことがある」は、どんなときにそうしますか？",
+      "「研修を行うことがある。」の「行うことがある」は、どんなときにそうしますか？",
+    ]);
+  });
+});
+
 describe("what is left to someone's judgement, one question for each act", () => {
   it("asks about every act in an article, in one sentence or several", () => {
     expectExcerpts(
@@ -204,6 +255,10 @@ describe("what is left to someone's judgement, one question for each act", () =>
           ["遅らせることがあります", "停止することがある"],
         ],
         ["料金を下げることがある。料金を下げることがある。", ["下げることがある"]],
+        [
+          "当社は料金を下げることがあるが上げることがある。",
+          ["下げることがある", "上げることがある"],
+        ],
       ],
       "discretion",
     );

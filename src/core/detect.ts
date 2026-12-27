@@ -114,11 +114,11 @@ const TEXT_PATTERNS: TextPattern[] = [
   {
     kind: "exception",
     // ただし書 names a proviso written elsewhere (前項ただし書の場合), so it sets nothing aside here;
-    // ただし書面・但し書類 are the conjunction before a noun.
+    // ただし書面・但し書類・ただし書留 are the conjunction before a noun.
     // Every 限り limits a rule except the few that mean "as far as possible" or "there is a limit" (限りがある・限りのある).
     // 〜ができる限り・確認できる限り name a condition; できる限り・可能な限り alone mean "as far as possible".
     pattern:
-      /除き|除く|(?:この|その)限り(?:で(?:は)?ない|にあらず)?|限り(?=において|で、)|(?:(?<=ができる|確認できる)|(?<!できる|出来る|可能な|能う))限り(?=は(?!っきり|やく|やめ))|(?<=ができる|確認できる)限り(?=、)|(?<!できる|出来る|可能な|能う)限り(?!なく|が|のある)|ただし(?!書(?![面類]))|但し(?!書(?![面類]))/,
+      /除き|除く|(?:この|その)限り(?:で(?:は)?ない|にあらず)?|限り(?=において|で、)|(?:(?<=ができる|確認できる)|(?<!できる|出来る|可能な|能う))限り(?=は(?!っきり|やく|やめ))|(?<=ができる|確認できる)限り(?=、)|(?<!できる|出来る|可能な|能う)限り(?!なく|が|のある)|ただし(?!書(?:き|[のにをはがでと]|[前後]段|$))|但し(?!書(?:き|[のにをはがでと]|[前後]段|$))/,
     question: (match) => `「${match}」で外す範囲は、この条文だけですか？ほかの条文にも及びますか？`,
     options: ["この条文だけ", "ほかの条文にも及ぶ"],
     reason: "例外がどの条文まで及ぶかが書かれていない",
@@ -171,15 +171,32 @@ const DISCRETION = {
   reason: "するかどうかを決める条件が書かれていない",
 } as const;
 
-const discretionCandidates = (article: Article, sentences: TokenizedSentence[]): Candidate[] =>
-  [...new Set(sentences.flatMap(({ tokens }) => discretionPhrases(tokens)))].map((phrase) => ({
+type DiscretionPlace = { sentence: string; phrase: string };
+
+const discretionPlaces = (sentences: TokenizedSentence[]): DiscretionPlace[] => {
+  const places = sentences.flatMap(({ sentence, tokens }) =>
+    discretionPhrases(tokens).map((phrase) => ({ sentence, phrase })),
+  );
+  const keys = places.map(({ sentence, phrase }) => JSON.stringify([sentence, phrase]));
+  return places.filter((_, index) => keys.indexOf(keys[index] ?? "") === index);
+};
+
+// The same words in two sentences (点検を行う・研修を行う) may be two acts: each quotes its sentence.
+const discretionCandidates = (article: Article, sentences: TokenizedSentence[]): Candidate[] => {
+  const places = discretionPlaces(sentences);
+  const shared = (phrase: string): boolean =>
+    places.filter((place) => place.phrase === phrase).length > 1;
+  return places.map(({ sentence, phrase }) => ({
     articles: [article.label],
     kind: DISCRETION.kind,
     excerpt: phrase,
-    question: DISCRETION.question(phrase),
+    question: shared(phrase)
+      ? `「${sentence}」の${DISCRETION.question(phrase)}`
+      : DISCRETION.question(phrase),
     options: [...DISCRETION.options],
     reason: DISCRETION.reason,
   }));
+};
 
 const textCandidates = (article: Article, patterns: TextPattern[]): Candidate[] =>
   patterns.flatMap((entry) =>

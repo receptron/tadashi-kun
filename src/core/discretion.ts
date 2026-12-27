@@ -7,25 +7,37 @@ const isPast = (token: Token): boolean =>
 // Becoming or being able is a state, not an act (利用できなくなる・使えないままである).
 const STATE_VERBS = new Set(["なる", "できる", "出来る", "ある", "いる"]);
 const isState = (token: Token): boolean => isVerb(token) && STATE_VERBS.has(token.basicForm);
-const isNoun = (token: Token | undefined): boolean =>
+// 有料化・再登録 belong to the act; a count (１回) does not.
+const isNounPart = (token: Token | undefined): boolean =>
   token !== undefined &&
-  token.pos === "名詞" &&
-  token.posDetail1 !== "数" &&
-  token.posDetail1 !== "接尾";
-const isSubjectMarker = (token: Token | undefined): boolean =>
-  token !== undefined && token.pos === "助詞" && token.surface === "が";
+  (token.pos === "接頭詞" ||
+    (token.pos === "名詞" &&
+      token.posDetail1 !== "数" &&
+      (token.posDetail1 !== "接尾" || token.posDetail2 === "サ変接続")));
+const isCaseが = (token: Token | undefined): boolean =>
+  token?.pos === "助詞" && token.posDetail1 === "格助詞" && token.surface === "が";
+const isConnectingて = (token: Token | undefined): boolean =>
+  token?.pos === "助詞" && token.posDetail1 === "接続助詞" && ["て", "で"].includes(token.surface);
 
-// こと・が・ある (or あり・ます) right after the verb: where it starts and where it ends.
+// Only ことがある and ことがあります: not ありません・ありました・あれば, which mean something else.
 const endingAt = (tokens: Token[], index: number): number | null => {
   const [koto, ga, aru, masu] = tokens.slice(index, index + 4);
-  if (koto?.surface !== "こと" || !isSubjectMarker(ga) || aru?.basicForm !== "ある") return null;
-  if (!isVerb(aru)) return null;
-  return isAuxiliary(masu) && masu?.basicForm === "ます" ? index + 4 : index + 3;
+  if (koto?.surface !== "こと" || !isCaseが(ga) || !isVerb(aru)) return null;
+  if (aru?.surface === "ある") return index + 3;
+  const polite = aru?.surface === "あり" && isAuxiliary(masu) && masu?.surface === "ます";
+  return polite ? index + 4 : null;
 };
 
+const isVerbPart = (token: Token | undefined): boolean => isVerb(token) || isAuxiliary(token);
+
+// 解除させていただく・破損してしまう: a verb after て belongs to the one before it.
 const verbStart = (tokens: Token[], end: number): number => {
   const start = { at: end };
-  while ([isVerb, isAuxiliary].some((is) => is(tokens[start.at - 1]))) start.at -= 1;
+  while (
+    isVerbPart(tokens[start.at - 1]) ||
+    (isConnectingて(tokens[start.at - 1]) && isVerbPart(tokens[start.at - 2]))
+  )
+    start.at -= 1;
   return start.at;
 };
 
@@ -36,7 +48,7 @@ const withNoun = (tokens: Token[], start: number): number => {
   const particle = tokens[start - 1];
   const from = { at: particle?.surface === "と" && particle.pos === "助詞" ? start - 1 : start };
   const nounEnd = from.at;
-  while (isNoun(tokens[from.at - 1])) from.at -= 1;
+  while (isNounPart(tokens[from.at - 1])) from.at -= 1;
   return from.at === nounEnd ? start : from.at;
 };
 
@@ -46,8 +58,9 @@ const phraseAt = (tokens: Token[], index: number): string | null => {
   const verbs = tokens.slice(start, index);
   if (end === null || !verbs.some(isVerb) || verbs.some(isPast) || verbs.some(isState)) return null;
   const from = withNoun(tokens, start);
-  // A subject marked by が is what happens to it (障害が発生する・時間がかかる), not someone's act.
-  if (isSubjectMarker(tokens[from - 1])) return null;
+  // A guess from the words alone: a subject marked by が usually means something happens to it
+  // (障害が発生する・時間がかかる) rather than someone deciding, though 上長が行う is skipped too.
+  if (isCaseが(tokens[from - 1])) return null;
   return tokens
     .slice(from, end)
     .map((token) => token.surface)
