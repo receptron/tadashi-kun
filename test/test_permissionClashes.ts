@@ -245,6 +245,15 @@ describe("permissionClashes limits and report", () => {
     assert.deepEqual([result.unvisited, result.clashes.length], [6, 2]);
     assert.equal(check([trainingStaysIn], many).unvisited, 0);
   });
+
+  it("counts a rule that both has the act in its condition and denies it as one candidate", () => {
+    const selfDenying = rule("rule1", [lit("Training"), lit("Remote")], "all", [
+      lit("Remote", true),
+    ]);
+    // Its own scene and the rule's scene: two candidates, so a limit of two leaves none.
+    const result = check([selfDenying], [mayWorkRemotely], [], { visits: 2 });
+    assert.deepEqual([result.unvisited, result.clashes.length], [0, 1]);
+  });
 });
 
 describe("permissionClashes on scenes too large to search", () => {
