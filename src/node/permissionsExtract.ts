@@ -6,7 +6,6 @@ import {
   mergePermissionReplies,
   permissionPayload,
   permissionReplySchema,
-  replyProblems,
   type PermissionBlock,
   type PermissionPayload,
   type PermissionReply,
@@ -71,8 +70,9 @@ const consented = async (
 
 type Asked = { ok: true; replies: PermissionReply[] } | { ok: false; problems: string[] };
 
-// One after another, stopping at the first reply that is already unusable on its own: the
-// whole is saved or nothing is, so the rest would be sent for nothing.
+// One after another. What has come back so far goes through the same check as the whole, and
+// adding a section can only add problems, so a failure there cannot be undone by the rest:
+// the whole is saved or nothing is, and the rest would be sent for nothing.
 const askFrom = async (
   formalization: Formalization,
   plan: Plan,
@@ -83,9 +83,11 @@ const askFrom = async (
   const payload = plan.payloads[index];
   if (payload === undefined) return { ok: true, replies };
   const reply = await generate(permissionReplySchema, buildPermissionPrompt(payload));
-  const problems = replyProblems(formalization, plan.sections[index] ?? [], reply, index);
-  if (problems.length > 0) return { ok: false, problems };
-  return askFrom(formalization, plan, generate, [...replies, reply]);
+  const received = [...replies, reply];
+  const sections = plan.sections.slice(0, received.length);
+  const merged = mergePermissionReplies(formalization, sections, received);
+  if (!merged.ok) return { ok: false, problems: merged.problems };
+  return askFrom(formalization, plan, generate, received);
 };
 
 export const extractPermissions = async (

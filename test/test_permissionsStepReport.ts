@@ -261,3 +261,61 @@ describe("permissionsStep stops at the first unusable reply", () => {
     assert.ok(result.output.includes("宣言していない述語 Childcare"), result.output);
   });
 });
+
+describe("permissionsStep on a save with an older kind of fingerprint", () => {
+  const legacy = stateOf({ sourceDigest: "articles-cyrb53:1a2b3c" });
+
+  it("tells verify to rebuild it", async () => {
+    const result = await run("verify", legacy);
+    assert.deepEqual(reportOf(result.lines), [
+      ...head,
+      `  ${notice("absent")}`,
+      `  ${notice("noDigest")}`,
+    ]);
+  });
+
+  it("keeps the --no-llm reason", async () => {
+    const result = await run("check", legacy, { offline: true });
+    assert.deepEqual(reportOf(result.lines), [
+      ...head,
+      `  ${notice("absent")}`,
+      `  ${notice("offline")}`,
+      `  ${notice("noDigest")}`,
+    ]);
+  });
+
+  it("sends nothing on check either", async () => {
+    const result = await run("check", legacy);
+    assert.deepEqual([result.asked, result.sent], [[], []]);
+    assert.deepEqual(reportOf(result.lines), [
+      ...head,
+      `  ${notice("absent")}`,
+      `  ${notice("noDigest")}`,
+    ]);
+  });
+});
+
+describe("permissionsStep reuses a usable save without asking", () => {
+  it("with --no-llm", async () => {
+    const state = withBlock(stateOf(), { predicates: [], permissions: [mayWorkRemotely] });
+    const result = await run("check", state, { offline: true });
+    assert.deepEqual([result.asked, result.sent, result.saves], [[], [], []]);
+    assert.ok(reportOf(result.lines).some((line) => line.includes("permission1")));
+    assert.ok(!result.output.includes(notice("offline")));
+  });
+
+  it("on verify, even when it holds no permission", async () => {
+    const state = withBlock(stateOf(), { predicates: [], permissions: [] });
+    const result = await run("verify", state);
+    assert.deepEqual([result.asked, result.sent, result.saves], [[], [], []]);
+    assert.deepEqual(result.lines, [...head, `  ${notice("empty")}`]);
+  });
+});
+
+describe("permissionsStep after the preview could not be shown", () => {
+  it("neither asks, sends nor prints again", async () => {
+    const result = await run("check", stateOf(), {}, { printFailsAt: 2 });
+    assert.equal(result.events.filter((event) => event.startsWith("print:")).length, 2);
+    assert.deepEqual([result.asked, result.sent], [[], []]);
+  });
+});

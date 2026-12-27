@@ -71,13 +71,16 @@ export const sameSource = (savedDigest: string | undefined, currentDigest: strin
   return savedLayout === undefined || currentLayout === undefined || savedLayout === currentLayout;
 };
 
+// A fingerprint made the way this version makes them; an older kind cannot be compared at all.
+export const isRecognizedDigest = (digest: string | undefined): digest is string =>
+  digest?.startsWith(DIGEST_PREFIX) === true;
+
 export const compareSource = (
   savedDigest: string | undefined,
   currentText: string | null,
   currentLayout: string | null = null,
 ): SourceStatus => {
-  if (savedDigest === undefined || currentText === null) return "unknown";
-  if (!savedDigest.startsWith(DIGEST_PREFIX)) return "unknown";
+  if (!isRecognizedDigest(savedDigest) || currentText === null) return "unknown";
   return sameSource(savedDigest, sourceDigest(currentText, currentLayout))
     ? "unchanged"
     : "changed";

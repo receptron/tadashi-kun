@@ -14,6 +14,7 @@ import { savedPermissions, type PermissionsFound } from "../core/savedPermission
 import { quietAssumptions } from "../core/scenes.js";
 import type { Formalization } from "../core/schema.js";
 import type { Analysis } from "../core/solve.js";
+import { isRecognizedDigest } from "../core/sourceChange.js";
 import { stateSchema, type State } from "../core/state.js";
 import type { Io } from "./pipeline.js";
 import type { PermissionsSaved } from "./permissionsSave.js";
@@ -166,7 +167,8 @@ const extractedLines = async (
   return savedReport(run, saved, formalization, extracted.block, deps);
 };
 
-// An old save without a fingerprint of its text can be read only after formalize redoes it, so
+// An old save without a fingerprint of its text, or with an older kind of one, can be read only
+// after formalize redoes it, so
 // that is what is said, whatever else stops the reading this time.
 const noDigestNotices = (notice: PermissionNotice, deps: PermissionsDeps): PermissionNotice[] => [
   notice,
@@ -184,7 +186,7 @@ const missingLines = async (
   const previous = { notice: notUsable(found), details: detailsOf(found) };
   const skipped = (notices: PermissionNotice[]): string[] =>
     permissionNoticeLines([previous.notice, ...notices], previous.details);
-  if (saved.state.sourceDigest === undefined)
+  if (!isRecognizedDigest(saved.state.sourceDigest))
     return permissionNoticeLines(noDigestNotices(previous.notice, deps), previous.details);
   if (deps.command === "verify") return skipped(["hint"]);
   if (deps.offline) return skipped(["offline", "hint"]);
@@ -211,16 +213,31 @@ const linesCaught = async (run: PermissionsRun, deps: PermissionsDeps): Promise<
   }
 };
 
+// A printer that failed once is not called again, for the preview or for the report.
+const onceFailedSilent = (io: Io): Io => {
+  const output = { failed: false };
+  const print = (line: string): void => {
+    if (output.failed) return;
+    try {
+      io.print(line);
+    } catch (error) {
+      output.failed = true;
+      throw error;
+    }
+  };
+  return { ...io, print };
+};
+
 // A warning only: whatever happens here, printing included, is never thrown, so the ordinary
-// result, its save and its exit value stay as they were. A printer that failed once is not tried
-// again for the failure.
+// result, its save and its exit value stay as they were.
 export const permissionsStep = async (
   run: PermissionsRun,
   deps: PermissionsDeps,
 ): Promise<void> => {
-  const lines = await linesCaught(run, deps);
+  const io = onceFailedSilent(deps.io);
+  const lines = await linesCaught(run, { ...deps, io });
   try {
-    lines.forEach((line) => deps.io.print(line));
+    lines.forEach((line) => io.print(line));
   } catch {
     return;
   }

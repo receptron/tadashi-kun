@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { PERMISSION_NOTICES } from "../src/core/permissionReport.js";
+import { PERMISSION_NOTICES, PERMISSIONS_HEADING } from "../src/core/permissionReport.js";
+import { READ_BACK_HEADING } from "../src/core/readBackReport.js";
 import { stateSchema } from "../src/core/state.js";
 import { PERMISSIONS_SEND_QUESTION } from "../src/node/permissionsExtract.js";
 import { inTempDir, SHEBANG_SKIP } from "./cliFakes.js";
@@ -45,13 +46,13 @@ describe("check --permissions reads once and then reuses", SHEBANG_SKIP, () => {
   });
 });
 
-describe("check --permissions after the text changed", SHEBANG_SKIP, () => {
-  const changed = (text: string): string =>
-    text
-      .split("\n")
-      .filter((line) => !line.startsWith("第2条"))
-      .join("\n");
+const changed = (text: string): string =>
+  text
+    .split("\n")
+    .filter((line) => !line.startsWith("第2条"))
+    .join("\n");
 
+describe("check --permissions after the text changed", SHEBANG_SKIP, () => {
   it("reads the whole current text again and saves the new permissions", () => {
     inTempDir((dir) => {
       const state = stateIn(dir, CLEAN);
@@ -85,15 +86,31 @@ describe("check --permissions after the text changed", SHEBANG_SKIP, () => {
       assert.ok(result.stdout.includes(PERMISSION_NOTICES.offline));
     });
   });
+});
+
+describe("check --permissions after the text changed, with other steps", SHEBANG_SKIP, () => {
+  it("reports the read-back first, then the permissions", () => {
+    inTempDir((dir) => {
+      const state = stateIn(dir, CLEAN);
+      const source = savedFor(dir, CLEAN, bundledText(CLEAN));
+      writeFileSync(source, changed(bundledText(CLEAN)));
+      const result = runIn(dir, ["check", source, ...CHECK, "--read-back"], { state });
+      const readBack = result.stdout.indexOf(READ_BACK_HEADING);
+      assert.ok(readBack >= 0, result.stdout + result.stderr);
+      assert.ok(readBack < result.stdout.indexOf(PERMISSIONS_HEADING), result.stdout);
+    });
+  });
 
   it("when Lean does not pass, sends nothing and says the clashes were not looked for", () => {
     inTempDir((dir) => {
       const state = stateIn(dir, CLEAN);
       const source = savedFor(dir, CLEAN, bundledText(CLEAN));
       writeFileSync(source, changed(bundledText(CLEAN)));
+      const before = readFileSync(state, "utf8");
       const args = ["check", source, "--llm", "claude", "--yes", "--permissions"];
       const result = runIn(dir, [...args, "--lean", process.execPath], { state });
       assert.equal(result.status, 2, result.stdout + result.stderr);
+      assert.equal(readFileSync(state, "utf8"), before);
       assert.equal(permissionsSent(dir), 0);
       assert.ok(result.stdout.includes(PERMISSION_NOTICES.unfinished), result.stdout);
     });
