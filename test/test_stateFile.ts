@@ -504,6 +504,27 @@ describe("replaceFileBySwap when the file changes meanwhile", () => {
     assert.deepEqual(readdirSync(swapDir.dir), ["r.tadashi.json"]);
   });
 
+  it(
+    "does not undo a change of permissions made while the new one was written",
+    { skip: ON_WINDOWS },
+    async () => {
+      const file = savedBefore();
+      chmodSync(file, SHARED_WITH_ALL);
+      const ops: FileOps = {
+        ...nodeFileOps,
+        createExclusive: async (target, mode) => {
+          const opened = await nodeFileOps.createExclusive(target, mode);
+          chmodSync(file, OWNER_ONLY);
+          return opened;
+        },
+      };
+      assert.equal(await replaceFileBySwap(file, "after", wanted, ops), false);
+      assert.equal(statSync(file).mode & PERMISSION_BITS, OWNER_ONLY);
+      assert.equal(readFileSync(file, "utf8"), "before");
+      assert.deepEqual(readdirSync(swapDir.dir), ["r.tadashi.json"]);
+    },
+  );
+
   it("does not bring back a file removed while the new one was written", async () => {
     const file = savedBefore();
     const ops: FileOps = {

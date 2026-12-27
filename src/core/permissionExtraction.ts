@@ -202,9 +202,10 @@ const parsedJson = (text: string): unknown => {
   }
 };
 
-// The saved file with only its permissions replaced: every other key, known or not, keeps the
-// value JSON.parse gives it (a number past what JavaScript holds exactly is rounded, as an
-// ordinary save would do). null when the save has no finished formulas or no fingerprint of its source.
+// The saved file with only its permissions replaced. Every other key, known or not, is kept as
+// JSON.parse then JSON.stringify give it back: a number JavaScript cannot hold exactly is rounded,
+// one too large becomes null, -0 becomes 0, and the spacing is redone. null when the save has no
+// finished formulas or no fingerprint of its source.
 export const textWithPermissions = (savedText: string, block: PermissionBlock): string | null => {
   const raw = parsedJson(savedText);
   const parsed = stateSchema.safeParse(raw);

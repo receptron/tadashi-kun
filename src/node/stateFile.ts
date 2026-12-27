@@ -170,9 +170,16 @@ export const replaceFile = async (
   await ops.writeInPlace(file, text);
 };
 
-const stillSwappable = async (file: string, ops: FileOps): Promise<boolean> => {
+// The same owner and permission bits as when the swap began, so a chmod or chown made while the
+// new text was written is not undone by the rename.
+const stillSwappable = async (file: string, existing: FileInfo, ops: FileOps): Promise<boolean> => {
   const now = await swappable(file, ops);
-  return now !== false && now !== null;
+  return (
+    now !== false &&
+    now !== null &&
+    sameOwner(now, existing) &&
+    (now.mode & PERMISSION_BITS) === (existing.mode & PERMISSION_BITS)
+  );
 };
 
 // For an addition to a save that is already there: only ever swapped in whole, never written in
@@ -192,6 +199,6 @@ export const replaceFileBySwap = async (
     text,
     existing,
     ops,
-    async () => (await stillSwappable(file, ops)) && (await stillWanted()),
+    async () => (await stillSwappable(file, existing, ops)) && (await stillWanted()),
   );
 };

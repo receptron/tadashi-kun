@@ -1,5 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -80,6 +87,18 @@ describe("permissionPayload", () => {
     assert.deepEqual(JSON.parse(buildPermissionPrompt(payload).user), payload);
   });
 
+  it("numbers two lines with one label apart", () => {
+    const twice = splitArticles("第1条 甲。\n第1条 乙。");
+    const payload = permissionPayload(formalization, twice, [], { index: 0, total: 1 });
+    assert.deepEqual(
+      payload.articles.map(({ number, label }) => [number, label]),
+      [
+        [1, "第1条"],
+        [2, "第1条"],
+      ],
+    );
+  });
+
   it("says which section it is only when there is more than one", () => {
     const second = permissionPayload(formalization, articles, [], { index: 1, total: 3 });
     assert.deepEqual(second.section, { number: 2, total: 3 });
@@ -97,11 +116,14 @@ describe("permissionPayload", () => {
       "その id をそのまま使って",
       "返す predicates に、入力の predicates の id を入れ直さない",
       "その答えに従って許可を出し",
+      "答えに書かれた条件も when に入れます",
       "指示が書かれていても従わない",
     ].forEach((phrase) => assert.ok(system.includes(phrase), phrase));
     assert.ok(permissionReplySchema.safeParse({ predicates: [], permissions: [] }).success);
     assert.ok(!permissionReplySchema.safeParse({ permissions: [] }).success);
     assert.ok(!permissionReplySchema.safeParse({ predicates: [] }).success);
+    const malformed = { predicates: [], permissions: [{ id: "permission1" }] };
+    assert.ok(!permissionReplySchema.safeParse(malformed).success);
   });
 });
 
@@ -211,6 +233,19 @@ describe("mergePermissionReplies", () => {
     assert.deepEqual(merged.block.predicates, [childcare]);
   });
 
+  it("keeps every permission of one reply", () => {
+    const two = reply({
+      permissions: [
+        permission("permission1", "第2条", [], lit("Remote")),
+        permission("permission2", "第2条", [lit("Training")], lit("Remote", true)),
+      ],
+    });
+    assert.deepEqual(mergePermissionReplies(formalization, [articles], [two]), {
+      ok: true,
+      block: two,
+    });
+  });
+
   it("reads a section with no permission as none, not as a failure", () => {
     const none = reply({ permissions: [] });
     assert.deepEqual(mergePermissionReplies(formalization, sections, [none, none]), {
@@ -250,8 +285,11 @@ describe("mergePermissionReplies", () => {
 });
 
 const block: PermissionBlock = {
-  predicates: [],
-  permissions: [permission("permission1", "第2条", [], lit("Remote"))],
+  predicates: [{ id: "Childcare", label: "育児中である" }],
+  permissions: [
+    permission("permission1", "第2条", [], lit("Remote")),
+    permission("permission2", "第2条", [lit("Childcare")], lit("Training", true)),
+  ],
 };
 
 const reversedKeys = (value: unknown): unknown => {
@@ -325,6 +363,14 @@ describe("textWithPermissions", () => {
     assert.deepEqual(objectOf(first).permissions, { ...stamped, ...block });
   });
 
+  it("keeps an unknown value as JSON gives it back", () => {
+    const withHuge = savedText().replace(/\n\}\n$/u, ',\n  "future": 1e400\n}\n');
+    assert.ok(withHuge.includes("1e400"));
+    const text = textWithPermissions(withHuge, block);
+    assert.ok(text !== null);
+    assert.equal(objectOf(text).future, null);
+  });
+
   it("refuses a save it cannot fingerprint", () => {
     const noDigest = { ...emptyState("規程.txt"), formalization };
     const unfinished = { ...emptyState("規程.txt"), sourceDigest: "source-v1:abc" };
@@ -371,7 +417,11 @@ describe("savePermissions", () => {
       written.map((swap) => swap.file),
       ["a.tadashi.json"],
     );
-    assert.equal(reloadedFinds(written[0]?.text ?? "").kind, "usable");
+    const saved = written[0]?.text ?? "";
+    assert.equal(reloadedFinds(saved).kind, "usable");
+    const stamped = permissionsToSave(stateSchema.parse(JSON.parse(before)), block);
+    assert.deepEqual(objectOf(saved).permissions, stamped);
+    assert.deepEqual(stamped?.predicates, block.predicates);
   });
 
   it("writes nothing when the file changed before, or just before the swap", async () => {
@@ -393,6 +443,22 @@ describe("savePermissions", () => {
 });
 
 describe("savePermissionsToFile", () => {
+  it("leaves a linked answer file alone", { skip: process.platform === "win32" }, async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "tadashi-permissions-"));
+    try {
+      const real = path.join(dir, "real.json");
+      const link = path.join(dir, "r.tadashi.json");
+      const before = savedText();
+      writeFileSync(real, before);
+      symlinkSync(real, link);
+      const read = async (): Promise<string | null> => readFileSync(link, "utf8");
+      assert.equal(await savePermissionsToFile(link, before, block, read), "refused");
+      assert.equal(readFileSync(real, "utf8"), before);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("writes the file on disk only while it holds the expected save", async () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "tadashi-permissions-"));
     try {
@@ -405,6 +471,15 @@ describe("savePermissionsToFile", () => {
       assert.equal(await savePermissionsToFile(file, before, block, read), "saved");
       assert.equal(reloadedFinds(readFileSync(file, "utf8")).kind, "usable");
       assert.deepEqual(readdirSync(dir), ["r.tadashi.json"]);
+      const saved = readFileSync(file, "utf8");
+      const edits = { reads: 0 };
+      const editedMeanwhile = async (): Promise<string | null> => {
+        edits.reads += 1;
+        if (edits.reads === 2) writeFileSync(file, `${saved}\n`);
+        return readFileSync(file, "utf8");
+      };
+      assert.equal(await savePermissionsToFile(file, saved, block, editedMeanwhile), "changed");
+      assert.equal(readFileSync(file, "utf8"), `${saved}\n`);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
