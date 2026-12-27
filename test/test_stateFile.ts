@@ -503,6 +503,25 @@ describe("replaceFileBySwap when the file changes meanwhile", () => {
     assert.equal(readFileSync(file, "utf8"), "edited meanwhile");
     assert.deepEqual(readdirSync(swapDir.dir), ["r.tadashi.json"]);
   });
+});
+
+describe("replaceFileBySwap when the owner or the text changes meanwhile", () => {
+  freshSwapDir();
+
+  it("asks whether it is still wanted only after the new text is written and closed", async () => {
+    const file = savedBefore();
+    const ops: FileOps = {
+      ...nodeFileOps,
+      chmod: async (target, mode) => {
+        await nodeFileOps.chmod(target, mode);
+        writeFileSync(file, "edited after the new text was written");
+      },
+    };
+    const stillBefore = async (): Promise<boolean> => readFileSync(file, "utf8") === "before";
+    assert.equal(await replaceFileBySwap(file, "after", stillBefore, ops), false);
+    assert.equal(readFileSync(file, "utf8"), "edited after the new text was written");
+    assert.deepEqual(readdirSync(swapDir.dir), ["r.tadashi.json"]);
+  });
 
   it(
     "does not undo a change of permissions made while the new one was written",
@@ -524,6 +543,10 @@ describe("replaceFileBySwap when the file changes meanwhile", () => {
       assert.deepEqual(readdirSync(swapDir.dir), ["r.tadashi.json"]);
     },
   );
+});
+
+describe("replaceFileBySwap when the owner changes or the file goes meanwhile", () => {
+  freshSwapDir();
 
   it("does not swap a file whose owner changed while the new one was written", async () => {
     const file = savedBefore();
