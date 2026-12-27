@@ -16,6 +16,8 @@ export type CarryCounts = {
   spanScans: number;
   // Lines taken from the redo set to spread from.
   spreadTaken: number;
+  // Lines of the redo set marked in the counter that answers range questions.
+  counterMarks: number;
 };
 
 export const noCounts = (): CarryCounts => ({
@@ -23,6 +25,7 @@ export const noCounts = (): CarryCounts => ({
   readerVisits: 0,
   spanScans: 0,
   spreadTaken: 0,
+  counterMarks: 0,
 });
 
 // Checks one saved answer or rule against the lines read again so far: what it read if it stays,

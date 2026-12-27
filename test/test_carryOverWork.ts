@@ -117,6 +117,18 @@ describe("carryOver work", () => {
     assert.ok(counts.spreadTaken <= redo, `${counts.spreadTaken} taken`);
   });
 
+  it("marks each line read again once however many answers ask about an untouched article", () => {
+    const tail = Array.from({ length: LINES }, (_, index) => `末尾${index}。`);
+    const before = ["第1条 目的。", ...heads, `第${LINES + 2}条 最後。`, ...tail].join("\n");
+    const after = before.replaceAll("末尾", "改め");
+    const answers = heads.map((_, index) => asked(`q${index}`, [`第${index + 2}条`], "第1条は？"));
+    const counts = noCounts();
+    const result = carried(savedFor(before, answers), after, counts);
+    const redo = result.ok ? result.carried.redo.length : -1;
+    assert.equal(result.ok ? result.carried.answers.length : -1, LINES);
+    assert.ok(counts.counterMarks <= redo, `${counts.counterMarks} marks, ${redo} redo`);
+  });
+
   it("works out a long article's fixed part once however many answers name it", () => {
     const before = ["第1条 目的。", ...body, ...heads, `第${LINES + 2}条 最後。`].join("\n");
     const answers = heads.map((_, index) => asked(`q${index}`, [`第${index + 2}条`], "第1条は？"));

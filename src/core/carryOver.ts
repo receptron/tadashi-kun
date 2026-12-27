@@ -342,7 +342,9 @@ const knownSpanFixed = (pairing: Pairing, span: LineRun, article: string): boole
 
 const redoIn = (pairing: Pairing, from: number, to: number): boolean => {
   const { counter, taken } = pairing.redoCount;
-  pairing.redo.since(taken).forEach(counter.mark);
+  const fresh = pairing.redo.since(taken);
+  fresh.forEach(counter.mark);
+  pairing.counts.counterMarks += fresh.length;
   pairing.redoCount.taken = pairing.redo.size;
   return counter.anyIn(from, to);
 };
