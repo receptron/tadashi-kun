@@ -30,6 +30,17 @@ describe("lineReferences", () => {
     assert.deepEqual(referencesOf("第1条 甲。\n附則\n第2条 前条による。")[2], [[]]);
   });
 
+  it("counts 前各条 and 前N条 back only to the start of their own section", () => {
+    assert.deepEqual(referencesOf("第1条 甲。\n附則\n第2条 乙。\n第3条 前各条による。")[3], [
+      [line(2)],
+    ]);
+    assert.deepEqual(referencesOf("第1条 甲。\n附則\n第2条 乙。\n第3条 前2条による。")[3], [
+      [line(2)],
+    ]);
+    const text = "第1条 甲。\n第2条 乙。\n第3条 丙。\n第4条 前2条による。";
+    assert.deepEqual(referencesOf(text)[3], [[line(2), line(1)]]);
+  });
+
   it("keeps two overlapping spans a 次条 names, in the order they were found", () => {
     const text = "第1条 次条による。\n第1条の2 甲。\n第2条 乙。";
     assert.deepEqual(referencesOf(text)[0], [[{ from: 1, to: 2 }, line(2)]]);
@@ -60,5 +71,23 @@ describe("lineReferences", () => {
       lineReferences(articles).map((slots) => slots.flat()),
     );
     assert.deepEqual(lineDependencies(articles)[2], [{ from: 0, to: 1 }]);
+  });
+});
+
+describe("lineReferences on many sections", () => {
+  // Counting back through every earlier section made each 前各条 cost the length of the text.
+  const SECTIONS = 12000;
+  const LIMIT_MS = 4000;
+
+  it("reads a 前各条 in each of many 附則 without slowing down", () => {
+    const text = Array.from(
+      { length: SECTIONS },
+      (_, index) => `附則\n第${index + 1}条 前各条の例による。`,
+    ).join("\n");
+    const started_ms = performance.now();
+    const references = referencesOf(text);
+    const elapsed_ms = performance.now() - started_ms;
+    assert.deepEqual(references.at(-1), [[]]);
+    assert.ok(elapsed_ms < LIMIT_MS, `${elapsed_ms} ms`);
   });
 });
