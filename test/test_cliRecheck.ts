@@ -155,6 +155,45 @@ const conflictingReading = {
   ],
 };
 
+// Not read by these runs; only whether every write keeps it is checked.
+const SEEDED_PERMISSIONS = { version: 1, basisDigest: "seeded", predicates: [], permissions: [] };
+
+const withSeededPermissions = (state: string): void => {
+  const saved: unknown = JSON.parse(readFileSync(state, "utf8"));
+  assert.ok(typeof saved === "object" && saved !== null);
+  writeFileSync(state, JSON.stringify({ ...saved, permissions: SEEDED_PERMISSIONS }));
+};
+
+const keptPermissions = (state: string): unknown =>
+  stateSchema.parse(JSON.parse(readFileSync(state, "utf8"))).permissions;
+
+describe("check on a changed text keeps the saved permissions", SHEBANG_SKIP, () => {
+  it("when the changed lines are read again", () => {
+    inTempDir((dir) => {
+      const { source, state } = prepare(dir);
+      withSeededPermissions(state);
+      const result = run(dir, "check", source, "--llm", "claude", "--no-lean", "--yes");
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(
+        stateSchema.parse(JSON.parse(readFileSync(state, "utf8"))).sourceDigest,
+        sourceDigest(AFTER),
+      );
+      assert.deepEqual(keptPermissions(state), SEEDED_PERMISSIONS);
+    });
+  });
+
+  it("when only a line was removed", () => {
+    inTempDir((dir) => {
+      const { source, state } = prepare(dir);
+      withSeededPermissions(state);
+      writeFileSync(source, "第2条 日帰りの出張には日当を支払わない。\n");
+      const result = run(dir, "check", source, "--no-llm", "--no-lean", "--yes");
+      assert.equal(result.status, 0, result.stderr);
+      assert.deepEqual(keptPermissions(state), SEEDED_PERMISSIONS);
+    });
+  });
+});
+
 describe("check on a changed text, with a secret in a changed line", SHEBANG_SKIP, () => {
   it("says, before asking, that the hidden part is still sent as written", () => {
     inTempDir((dir) => {

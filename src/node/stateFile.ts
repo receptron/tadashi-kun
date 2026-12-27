@@ -162,3 +162,14 @@ export const replaceFile = async (
   if (existing !== false && (await swapIn(file, text, existing, ops))) return;
   await ops.writeInPlace(file, text);
 };
+
+// For an addition to a save that is already there: only ever swapped in whole, never written in
+// place, so a failure leaves the previous save exactly as it was. false when it could not be swapped.
+export const replaceFileBySwap = async (
+  file: string,
+  text: string,
+  ops: FileOps = nodeFileOps,
+): Promise<boolean> => {
+  const existing = await swappable(file, ops);
+  return existing !== false && existing !== null && (await swapIn(file, text, existing, ops));
+};

@@ -17,7 +17,12 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, it } from "node:test";
-import { nodeFileOps, replaceFile, type FileOps } from "../src/node/stateFile.js";
+import {
+  nodeFileOps,
+  replaceFile,
+  replaceFileBySwap,
+  type FileOps,
+} from "../src/node/stateFile.js";
 
 const PERMISSION_BITS = 0o777;
 const OWNER_ONLY = 0o600;
@@ -396,6 +401,61 @@ describe("replaceFile in a folder whose name has a colon", () => {
       await replaceFile(file, "first");
       await replaceFile(file, "second");
       assert.equal(readFileSync(file, "utf8"), "second");
+    },
+  );
+});
+
+describe("replaceFileBySwap", () => {
+  const state = { dir: "" };
+  beforeEach(() => {
+    state.dir = mkdtempSync(path.join(os.tmpdir(), "tadashi-swap-"));
+  });
+  afterEach(() => rmSync(state.dir, { recursive: true, force: true }));
+
+  it("replaces a plain file whole", async () => {
+    const file = path.join(state.dir, "r.tadashi.json");
+    writeFileSync(file, "before");
+    assert.equal(await replaceFileBySwap(file, "after"), true);
+    assert.equal(readFileSync(file, "utf8"), "after");
+    assert.deepEqual(readdirSync(state.dir), ["r.tadashi.json"]);
+  });
+
+  it("leaves a file it may not swap exactly as it was, and never writes in place", async () => {
+    const file = path.join(state.dir, "r.tadashi.json");
+    writeFileSync(file, "before");
+    const inPlace: string[] = [];
+    const refusing: FileOps = {
+      ...nodeFileOps,
+      writeInPlace: async (target) => {
+        inPlace.push(target);
+      },
+      rename: async () => {
+        throw Object.assign(new Error("refused"), { code: "EPERM" });
+      },
+    };
+    assert.equal(await replaceFileBySwap(file, "after", refusing), false);
+    assert.equal(readFileSync(file, "utf8"), "before");
+    assert.deepEqual(inPlace, []);
+    assert.deepEqual(readdirSync(state.dir), ["r.tadashi.json"]);
+  });
+
+  it("does not create a file that is not there", async () => {
+    const file = path.join(state.dir, "missing.tadashi.json");
+    assert.equal(await replaceFileBySwap(file, "after"), false);
+    assert.deepEqual(readdirSync(state.dir), []);
+  });
+
+  it(
+    "does not swap a link, and leaves it pointing where it did",
+    { skip: ON_WINDOWS },
+    async () => {
+      const real = path.join(state.dir, "real.json");
+      const link = path.join(state.dir, "link.json");
+      writeFileSync(real, "before");
+      symlinkSync(real, link);
+      assert.equal(await replaceFileBySwap(link, "after"), false);
+      assert.equal(readFileSync(real, "utf8"), "before");
+      assert.ok(lstatSync(link).isSymbolicLink());
     },
   );
 });
