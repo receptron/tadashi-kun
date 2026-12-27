@@ -23,6 +23,7 @@ const SYSTEM = [
   "規則（義務や禁止）の例外を書いただけのもの（「ただし、〜の場合はこの限りでない」「〜を除き」、答えで例外だと確かめられたもの）は、許可として出さないでください。それは規則の条件として扱われています。ただし、「ただし」を含む条文でも、例外とは別に独立した許可が書かれていれば、その許可は出します。書かれていない優先順位を推し量らないでください。",
   "性質は、predicates にあるものと意味が同じなら、その id をそのまま使ってください（否定で書くときも同じ id に negated: true）。どれにも当たらない新しい性質だけを、返す predicates に入れます。返す predicates に、入力の predicates の id を入れ直さないでください。",
   "permissions のそれぞれに、id（permission1 など、英字で始まる英数字と _）、article（もとの条文の label をそのまま）、source（もとの条文の文章を写したもの）、when、permits を書きます。この区切りの articles にある条文の許可だけを出してください。",
+  "answers で書いた人が、してよい・しなくてよいと答えた条文は、その答えに従って許可を出し、答えに書かれた条件も when に入れます。",
   "許可が一つもなければ、permissions を空にします。predicates と permissions は、空でも必ず返してください。",
 ].join("\n");
 
@@ -40,8 +41,8 @@ export type PermissionPayload = {
   answers: { question: string; answer: string; articles: string[] }[];
 };
 
-// Exactly what one request sends: the prompt and the preview shown before asking are both made
-// from this, so they cannot disagree with what goes out.
+// Exactly what one request sends, so the prompt and the preview shown before asking can both be
+// made from it and cannot disagree with what goes out.
 export const permissionPayload = (
   formalization: Formalization,
   articles: readonly Article[],
@@ -112,21 +113,59 @@ const declaredOnce = (replies: readonly PermissionReply[]): MergedPermissions =>
     : { ok: true, block: { predicates: [...byId.values()], permissions: [] } };
 };
 
+const literalsOf = (permission: Permission) => [...permission.when, permission.permits];
+
+// A section may use only the ordinary properties and the ones it declared itself; a property
+// another section happened to declare would give it a meaning it was never sent.
+const undeclaredInSection = (
+  formalization: Formalization,
+  reply: PermissionReply,
+  index: number,
+): string[] => {
+  const known = new Set(
+    [...formalization.predicates, ...reply.predicates].map((predicate) => predicate.id),
+  );
+  return reply.permissions.flatMap((permission) =>
+    literalsOf(permission)
+      .filter((literal) => !known.has(literal.predicate))
+      .map(
+        (literal) =>
+          `区切り ${index + 1} の許可 ${permission.id} は、その区切りで宣言していない述語 ${literal.predicate} を使っています`,
+      ),
+  );
+};
+
+const repliesInOrder = (
+  sections: readonly Article[][],
+  replies: readonly PermissionReply[],
+): PermissionReply[] | null => {
+  const ordered = sections.map((_section, index) => replies[index]);
+  const present = ordered.filter((reply): reply is PermissionReply => reply !== undefined);
+  return replies.length === sections.length && present.length === sections.length ? present : null;
+};
+
+const sectionProblems = (
+  formalization: Formalization,
+  sections: readonly Article[][],
+  replies: readonly PermissionReply[],
+): string[] => [
+  ...replies.flatMap((reply, index) => outsideSection(reply, sections[index] ?? [], index)),
+  ...replies.flatMap((reply, index) => undeclaredInSection(formalization, reply, index)),
+];
+
 // Every section's reply together, checked as the one block that would be saved. Any problem
 // discards the whole extraction: a part of it must never pass for the whole.
 export const mergePermissionReplies = (
   formalization: Formalization,
   sections: readonly Article[][],
-  replies: readonly PermissionReply[],
+  given: readonly PermissionReply[],
 ): MergedPermissions => {
-  if (replies.length !== sections.length)
-    return { ok: false, problems: ["区切りの数だけ答えがそろっていません"] };
-  const outside = replies.flatMap((reply, index) =>
-    outsideSection(reply, sections[index] ?? [], index),
-  );
+  const replies = repliesInOrder(sections, given);
+  if (replies === null) return { ok: false, problems: ["区切りの数だけ答えがそろっていません"] };
   const declared = declaredOnce(replies);
-  if (!declared.ok || outside.length > 0)
-    return { ok: false, problems: [...outside, ...(declared.ok ? [] : declared.problems)] };
+  const local = sectionProblems(formalization, sections, replies);
+  if (!declared.ok || local.length > 0)
+    return { ok: false, problems: [...local, ...(declared.ok ? [] : declared.problems)] };
   const block: PermissionBlock = {
     predicates: declared.block.predicates,
     permissions: replies.flatMap((reply, index) =>
@@ -163,8 +202,9 @@ const parsedJson = (text: string): unknown => {
   }
 };
 
-// The saved file with only its permissions replaced: every other key, known or not, is kept as it
-// was written. null when the save has no finished formulas or no fingerprint of its source.
+// The saved file with only its permissions replaced: every other key, known or not, keeps the
+// value JSON.parse gives it (a number past what JavaScript holds exactly is rounded, as an
+// ordinary save would do). null when the save has no finished formulas or no fingerprint of its source.
 export const textWithPermissions = (savedText: string, block: PermissionBlock): string | null => {
   const raw = parsedJson(savedText);
   const parsed = stateSchema.safeParse(raw);

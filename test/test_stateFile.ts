@@ -405,57 +405,116 @@ describe("replaceFile in a folder whose name has a colon", () => {
   );
 });
 
-describe("replaceFileBySwap", () => {
-  const state = { dir: "" };
-  beforeEach(() => {
-    state.dir = mkdtempSync(path.join(os.tmpdir(), "tadashi-swap-"));
-  });
-  afterEach(() => rmSync(state.dir, { recursive: true, force: true }));
+const wanted = async (): Promise<boolean> => true;
 
-  it("replaces a plain file whole", async () => {
-    const file = path.join(state.dir, "r.tadashi.json");
-    writeFileSync(file, "before");
-    assert.equal(await replaceFileBySwap(file, "after"), true);
+const swapDir = { dir: "" };
+
+const freshSwapDir = (): void => {
+  beforeEach(() => {
+    swapDir.dir = mkdtempSync(path.join(os.tmpdir(), "tadashi-swap-"));
+  });
+  afterEach(() => rmSync(swapDir.dir, { recursive: true, force: true }));
+};
+
+const savedBefore = (): string => {
+  const file = path.join(swapDir.dir, "r.tadashi.json");
+  writeFileSync(file, "before");
+  return file;
+};
+
+const spying = (overrides: Partial<FileOps> = {}) => {
+  const inPlace: string[] = [];
+  const ops: FileOps = {
+    ...nodeFileOps,
+    writeInPlace: async (target) => {
+      inPlace.push(target);
+    },
+    ...overrides,
+  };
+  return { ops, inPlace };
+};
+
+describe("replaceFileBySwap", () => {
+  freshSwapDir();
+
+  it("replaces a plain file whole, without writing in place", async () => {
+    const file = savedBefore();
+    const { ops, inPlace } = spying();
+    assert.equal(await replaceFileBySwap(file, "after", wanted, ops), true);
     assert.equal(readFileSync(file, "utf8"), "after");
-    assert.deepEqual(readdirSync(state.dir), ["r.tadashi.json"]);
+    assert.deepEqual(inPlace, []);
+    assert.deepEqual(readdirSync(swapDir.dir), ["r.tadashi.json"]);
   });
 
   it("leaves a file it may not swap exactly as it was, and never writes in place", async () => {
-    const file = path.join(state.dir, "r.tadashi.json");
-    writeFileSync(file, "before");
-    const inPlace: string[] = [];
-    const refusing: FileOps = {
-      ...nodeFileOps,
-      writeInPlace: async (target) => {
-        inPlace.push(target);
-      },
-      rename: async () => {
-        throw Object.assign(new Error("refused"), { code: "EPERM" });
-      },
-    };
-    assert.equal(await replaceFileBySwap(file, "after", refusing), false);
+    const file = savedBefore();
+    const refusals: Partial<FileOps>[] = [
+      { rename: async () => Promise.reject(failure("EPERM")) },
+      { writable: async () => false },
+    ];
+    await Promise.all(
+      refusals.map(async (overrides) => {
+        const { ops, inPlace } = spying(overrides);
+        assert.equal(await replaceFileBySwap(file, "after", wanted, ops), false);
+        assert.deepEqual(inPlace, []);
+      }),
+    );
     assert.equal(readFileSync(file, "utf8"), "before");
-    assert.deepEqual(inPlace, []);
-    assert.deepEqual(readdirSync(state.dir), ["r.tadashi.json"]);
+    assert.deepEqual(readdirSync(swapDir.dir), ["r.tadashi.json"]);
   });
 
   it("does not create a file that is not there", async () => {
-    const file = path.join(state.dir, "missing.tadashi.json");
-    assert.equal(await replaceFileBySwap(file, "after"), false);
-    assert.deepEqual(readdirSync(state.dir), []);
+    const file = path.join(swapDir.dir, "missing.tadashi.json");
+    assert.equal(await replaceFileBySwap(file, "after", wanted), false);
+    assert.deepEqual(readdirSync(swapDir.dir), []);
   });
 
-  it(
-    "does not swap a link, and leaves it pointing where it did",
-    { skip: ON_WINDOWS },
-    async () => {
-      const real = path.join(state.dir, "real.json");
-      const link = path.join(state.dir, "link.json");
-      writeFileSync(real, "before");
-      symlinkSync(real, link);
-      assert.equal(await replaceFileBySwap(link, "after"), false);
-      assert.equal(readFileSync(real, "utf8"), "before");
-      assert.ok(lstatSync(link).isSymbolicLink());
-    },
-  );
+  it("does not swap a link or a second name", { skip: ON_WINDOWS }, async () => {
+    const real = path.join(swapDir.dir, "real.json");
+    const link = path.join(swapDir.dir, "link.json");
+    const second = path.join(swapDir.dir, "second.json");
+    writeFileSync(real, "before");
+    symlinkSync(real, link);
+    linkSync(real, second);
+    assert.equal(await replaceFileBySwap(link, "after", wanted), false);
+    assert.equal(await replaceFileBySwap(second, "after", wanted), false);
+    assert.equal(readFileSync(real, "utf8"), "before");
+    assert.ok(lstatSync(link).isSymbolicLink());
+  });
+});
+
+describe("replaceFileBySwap when the file changes meanwhile", () => {
+  freshSwapDir();
+
+  it("asks once more just before the swap, and leaves the file alone when no longer wanted", async () => {
+    const file = savedBefore();
+    const asked: string[] = [];
+    const changedMeanwhile = async (): Promise<boolean> => {
+      asked.push(readdirSync(swapDir.dir).sort().join(","));
+      writeFileSync(file, "edited meanwhile");
+      return false;
+    };
+    assert.equal(await replaceFileBySwap(file, "after", changedMeanwhile), false);
+    assert.equal(asked.length, 1);
+    assert.ok(
+      (asked[0] ?? "").split(",").length === 2,
+      "asked once the new text was written beside",
+    );
+    assert.equal(readFileSync(file, "utf8"), "edited meanwhile");
+    assert.deepEqual(readdirSync(swapDir.dir), ["r.tadashi.json"]);
+  });
+
+  it("does not bring back a file removed while the new one was written", async () => {
+    const file = savedBefore();
+    const ops: FileOps = {
+      ...nodeFileOps,
+      createExclusive: async (target, mode) => {
+        const opened = await nodeFileOps.createExclusive(target, mode);
+        rmSync(file);
+        return opened;
+      },
+    };
+    assert.equal(await replaceFileBySwap(file, "after", wanted, ops), false);
+    assert.deepEqual(readdirSync(swapDir.dir), []);
+  });
 });

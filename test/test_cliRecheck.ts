@@ -186,9 +186,12 @@ describe("check on a changed text keeps the saved permissions", SHEBANG_SKIP, ()
     inTempDir((dir) => {
       const { source, state } = prepare(dir);
       withSeededPermissions(state);
-      writeFileSync(source, "第2条 日帰りの出張には日当を支払わない。\n");
+      const shorter = "第2条 日帰りの出張には日当を支払わない。\n";
+      writeFileSync(source, shorter);
       const result = run(dir, "check", source, "--no-llm", "--no-lean", "--yes");
       assert.equal(result.status, 0, result.stderr);
+      const saved = stateSchema.parse(JSON.parse(readFileSync(state, "utf8")));
+      assert.equal(saved.sourceDigest, sourceDigest(shorter));
       assert.deepEqual(keptPermissions(state), SEEDED_PERMISSIONS);
     });
   });

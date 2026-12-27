@@ -5,16 +5,12 @@ export type PermissionsSaved = "saved" | "changed" | "unready" | "refused";
 
 export type PermissionsSaveDeps = {
   readText: () => Promise<string | null>;
-  swap: (file: string, text: string) => Promise<boolean>;
+  swap: (file: string, text: string, stillWanted: () => Promise<boolean>) => Promise<boolean>;
 };
 
-const nodeDeps = (readText: () => Promise<string | null>): PermissionsSaveDeps => ({
-  readText,
-  swap: (file, text) => replaceFileBySwap(file, text),
-});
-
-// Added to the save this run just wrote, and only if nobody has written the file since; the
-// ordinary save is never put at risk for the sake of the permissions.
+// Added to the save this run just wrote, and only while the file still holds exactly that save:
+// checked before writing and again just before the swap. The ordinary save is never put at risk
+// for the sake of the permissions.
 export const savePermissions = async (
   file: string,
   expected: string,
@@ -23,8 +19,10 @@ export const savePermissions = async (
 ): Promise<PermissionsSaved> => {
   const text = textWithPermissions(expected, block);
   if (text === null) return "unready";
-  if ((await deps.readText()) !== expected) return "changed";
-  return (await deps.swap(file, text)) ? "saved" : "refused";
+  const unchanged = async (): Promise<boolean> => (await deps.readText()) === expected;
+  if (!(await unchanged())) return "changed";
+  if (await deps.swap(file, text, unchanged)) return "saved";
+  return (await unchanged()) ? "refused" : "changed";
 };
 
 export const savePermissionsToFile = (
@@ -32,4 +30,8 @@ export const savePermissionsToFile = (
   expected: string,
   block: PermissionBlock,
   readText: () => Promise<string | null>,
-): Promise<PermissionsSaved> => savePermissions(file, expected, block, nodeDeps(readText));
+): Promise<PermissionsSaved> =>
+  savePermissions(file, expected, block, {
+    readText,
+    swap: (target, text, stillWanted) => replaceFileBySwap(target, text, stillWanted),
+  });

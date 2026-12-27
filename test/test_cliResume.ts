@@ -57,6 +57,34 @@ describe("questions stopped partway", () => {
   });
 });
 
+describe("questions stopped partway, with saved permissions", () => {
+  it("keeps the permissions through every save of the questions, to the end", () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "tadashi-kun-test-"));
+    try {
+      const source = path.join(dir, "r.txt");
+      const state = path.join(dir, "r.tadashi.json");
+      copyFileSync(examplePath("出張規程.txt"), source);
+      assert.equal(runCliWithInput("1\n", "ask", source, "--no-llm").status, 2);
+      const seeded = { version: 1, basisDigest: "seeded", predicates: [], permissions: [] };
+      const partial: unknown = JSON.parse(readFileSync(state, "utf8"));
+      assert.ok(typeof partial === "object" && partial !== null);
+      writeFileSync(state, JSON.stringify({ ...partial, permissions: seeded }));
+      const stoppedAgain = runCliWithInput("y\n1\n", "ask", source, "--no-llm");
+      assert.equal(stoppedAgain.status, 2, stoppedAgain.stdout);
+      const midway = stateSchema.parse(JSON.parse(readFileSync(state, "utf8")));
+      assert.equal(midway.answers.length, 2);
+      assert.deepEqual(midway.permissions, seeded);
+      const resumed = runCliWithInput(replies("y"), "ask", source, "--no-llm");
+      assert.equal(resumed.status, 0, resumed.stderr);
+      const saved = stateSchema.parse(JSON.parse(readFileSync(state, "utf8")));
+      assert.equal(saved.progress, undefined);
+      assert.deepEqual(saved.permissions, seeded);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("questions stopped partway, continued with --yes", () => {
   it("keeps the answer already given and answers only the rest with the first choice", () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "tadashi-kun-test-"));
