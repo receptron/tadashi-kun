@@ -86,6 +86,47 @@ describe("permissionPayload", () => {
 
 const sections = [articles.slice(0, 1), articles.slice(1)];
 
+const FAILING_MERGES: {
+  name: string;
+  replies: PermissionReply[];
+  sectionsUsed: typeof sections;
+  says: string;
+}[] = [
+  {
+    name: "a missing reply",
+    replies: [reply()],
+    sectionsUsed: sections,
+    says: "そろっていません",
+  },
+  {
+    name: "an article of another section",
+    replies: [reply(), reply({ permissions: [] })],
+    sectionsUsed: sections,
+    says: "この区切りにない条文（第2条）",
+  },
+  {
+    name: "two labels for one new property",
+    replies: [
+      reply({ predicates: [{ id: "Childcare", label: "育児中である" }], permissions: [] }),
+      reply({ predicates: [{ id: "Childcare", label: "介護中である" }], permissions: [] }),
+    ],
+    sectionsUsed: sections,
+    says: "区切りによって違います",
+  },
+  {
+    name: "an ordinary property declared again",
+    replies: [reply({ predicates: [{ id: "Remote", label: "在宅" }] })],
+    sectionsUsed: [articles],
+    says: "ふだんの式にもあります",
+  },
+  {
+    name: "an unknown property",
+    replies: [reply({ permissions: [permission("permission1", "第2条", [], lit("Nowhere"))] })],
+    sectionsUsed: [articles],
+    says: "どこにもありません",
+  },
+];
+
 describe("mergePermissionReplies", () => {
   it("keeps one section's ids as they are", () => {
     const merged = mergePermissionReplies(formalization, [articles], [reply()]);
@@ -115,47 +156,7 @@ describe("mergePermissionReplies", () => {
   });
 
   it("fails the whole extraction on any problem in any section", () => {
-    const cases: {
-      name: string;
-      replies: PermissionReply[];
-      sectionsUsed: typeof sections;
-      says: string;
-    }[] = [
-      {
-        name: "a missing reply",
-        replies: [reply()],
-        sectionsUsed: sections,
-        says: "そろっていません",
-      },
-      {
-        name: "an article of another section",
-        replies: [reply(), reply({ permissions: [] })],
-        sectionsUsed: sections,
-        says: "この区切りにない条文（第2条）",
-      },
-      {
-        name: "two labels for one new property",
-        replies: [
-          reply({ predicates: [{ id: "Childcare", label: "育児中である" }], permissions: [] }),
-          reply({ predicates: [{ id: "Childcare", label: "介護中である" }], permissions: [] }),
-        ],
-        sectionsUsed: sections,
-        says: "区切りによって違います",
-      },
-      {
-        name: "an ordinary property declared again",
-        replies: [reply({ predicates: [{ id: "Remote", label: "在宅" }] })],
-        sectionsUsed: [articles],
-        says: "ふだんの式にもあります",
-      },
-      {
-        name: "an unknown property",
-        replies: [reply({ permissions: [permission("permission1", "第2条", [], lit("Nowhere"))] })],
-        sectionsUsed: [articles],
-        says: "どこにもありません",
-      },
-    ];
-    cases.forEach(({ name, replies, sectionsUsed, says }) => {
+    FAILING_MERGES.forEach(({ name, replies, sectionsUsed, says }) => {
       const merged = mergePermissionReplies(formalization, sectionsUsed, replies);
       assert.ok(!merged.ok, name);
       assert.ok(
@@ -193,6 +194,12 @@ const savedText = (extra: Record<string, unknown> = {}): string => {
   return `${JSON.stringify(reordered, null, 2)}\n`;
 };
 
+const objectOf = (text: string): Record<string, unknown> => {
+  const parsed: unknown = JSON.parse(text);
+  assert.ok(typeof parsed === "object" && parsed !== null && !Array.isArray(parsed));
+  return Object.fromEntries(Object.entries(parsed));
+};
+
 const reloadedFinds = (text: string) => {
   const state = stateSchema.parse(JSON.parse(text));
   assert.ok(state.formalization !== null);
@@ -215,12 +222,12 @@ describe("textWithPermissions", () => {
     const before = savedText({ futureKey: { kept: true } });
     const text = textWithPermissions(before, block);
     assert.ok(text !== null);
-    const { permissions, ...rest } = JSON.parse(text);
-    assert.deepEqual(rest, JSON.parse(before));
+    const { permissions, ...rest } = objectOf(text);
+    assert.deepEqual(rest, objectOf(before));
     assert.ok(permissions !== undefined);
     const again = textWithPermissions(text, { predicates: [], permissions: [] });
     assert.ok(again !== null);
-    assert.deepEqual(Object.keys(JSON.parse(again)), Object.keys(JSON.parse(text)));
+    assert.deepEqual(Object.keys(objectOf(again)), Object.keys(objectOf(text)));
   });
 
   it("refuses a save it cannot fingerprint", () => {
