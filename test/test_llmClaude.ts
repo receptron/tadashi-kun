@@ -83,8 +83,12 @@ describe("createClaudeGenerator with the answer's format", SHEBANG_SKIP, () => {
       async (generate, dir) => {
         assert.deepEqual(await generate(schema, PROMPT), { answer: 7, note: "ok" });
         const [first, second] = callsIn(dir);
-        assert.doesNotMatch(first?.input ?? "", /expected number/);
-        assert.match(second?.input ?? "", /expected number, received string\n\s+→ at answer/);
+        assert.doesNotMatch(first?.input ?? "", /受け付けられませんでした/);
+        assert.match(
+          second?.input ?? "",
+          /直して返してください: 答えが JSON スキーマに合いませんでした。$/,
+        );
+        assert.doesNotMatch(second?.input ?? "", /received string/);
       },
     ));
 
