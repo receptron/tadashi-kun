@@ -1,4 +1,6 @@
 import type { Article } from "./articles.js";
+import { discretionPhrases } from "./discretion.js";
+import { withoutCitedProvisos } from "./proviso.js";
 import { splitSentences } from "./articles.js";
 import { PARTY } from "./documentKind.js";
 import {
@@ -105,7 +107,7 @@ const TEXT_PATTERNS: TextPattern[] = [
     kind: "permission",
     // Only a sentence that ends in it allows something: 「できる者」「できる書類」「できる限り」 do not.
     pattern:
-      /(?:(?<!なく)てもよい(?:です)?|ことができ(?:る|ます)|でき(?:る|ます))(?:(?:もの|こと)と(?:する|します))?(?=(?:[ \t\u3000]*[（(][^（）()]*[）)])?(?:。|$))/g,
+      /(?:(?<!なく)てもよい(?:です)?|ことができ(?:る|ます)|でき(?:る|ます)|差し?支え(?:ない|ありません))(?:(?:もの|こと)と(?:する|します))?(?=(?:[ \t\u3000]*[（(][^（）()]*[）)])?(?:。|$))/g,
     question: (match) => `「${match}」は、いつでもそうしてよいのですか？`,
     options: ["いつでもしてよい（条件はない）", ADD_PERMISSION_CONDITION],
     reason: "いつしてよいかがはっきりしない（できることを書いただけのこともある）",
@@ -119,14 +121,6 @@ const TEXT_PATTERNS: TextPattern[] = [
     question: (match) => `「${match}」で外す範囲は、この条文だけですか？ほかの条文にも及びますか？`,
     options: ["この条文だけ", "ほかの条文にも及ぶ"],
     reason: "例外がどの条文まで及ぶかが書かれていない",
-  },
-  {
-    kind: "discretion",
-    // Someone's act (停止することがある), not a past (受けたことがある) or a mishap (切れることがある).
-    pattern: /(?:する|させる|行う)ことがある/,
-    question: (match) => `「${match}」は、どんなときにそうしますか？`,
-    options: [ADD_CONDITION, "決めた条件はない（その時の判断に任せる）"],
-    reason: "するかどうかを決める条件が書かれていない",
   },
   {
     kind: "hedge",
@@ -159,22 +153,93 @@ const TEXT_PATTERNS: TextPattern[] = [
   },
 ];
 
+// Asked in this order, which numbers the questions: permissions and exceptions, then decisions.
+const isBeforeDiscretion = (entry: TextPattern): boolean =>
+  entry.kind === "permission" || entry.kind === "exception";
+
 // Each distinct wording gets its own question: 「速やかに」 and 「直ちに」 may need different answers.
 const distinctMatches = (pattern: RegExp, text: string): string[] =>
   pattern.global
     ? [...new Set(Array.from(text.matchAll(pattern), (match) => match[0]))]
     : [pattern.exec(text)?.[0] ?? ""].filter((match) => match !== "");
 
-const textCandidates = (article: Article): Candidate[] =>
-  TEXT_PATTERNS.flatMap((entry) =>
-    distinctMatches(entry.pattern, article.text).map((match) => ({
-      articles: [article.label],
-      kind: entry.kind,
-      excerpt: match,
-      question: entry.question(match),
-      options: entry.options,
-      reason: entry.reason,
+const DISCRETION = {
+  kind: "discretion",
+  question: (match: string) => `「${match}」は、どんなときにそうしますか？`,
+  options: [ADD_CONDITION, "決めた条件はない（その時の判断に任せる）"],
+  reason: "するかどうかを決める条件が書かれていない",
+} as const;
+
+type DiscretionPlace = {
+  sentence: string;
+  phrase: string;
+  nth: number;
+  written: number;
+  complement: boolean;
+};
+
+const timesWritten = (text: string, words: string): number => text.split(words).length - 1;
+
+// A sentence written twice is one place. The same words twice in one sentence are counted as
+// written, so 「2か所目」 points at the second one in the sentence even when the first is not asked.
+const discretionPlaces = (sentences: TokenizedSentence[]): DiscretionPlace[] => {
+  const places = sentences.flatMap(({ sentence, tokens }) =>
+    discretionPhrases(tokens).map(({ phrase, before, complement }) => ({
+      sentence,
+      phrase,
+      nth: timesWritten(before, phrase) + 1,
+      written: timesWritten(sentence, phrase),
+      complement,
     })),
+  );
+  const keys = places.map(({ sentence, phrase, nth }) => JSON.stringify([sentence, phrase, nth]));
+  return places.filter((_, index) => keys.indexOf(keys[index] ?? "") === index);
+};
+
+// Quoted with its sentence when the same words are written anywhere else in the article, asked or not.
+const placeQuestion = (place: DiscretionPlace, sentences: string[]): string => {
+  const elsewhere = sentences.some(
+    (sentence) => sentence !== place.sentence && sentence.includes(place.phrase),
+  );
+  if (!elsewhere && place.written < 2 && !place.complement)
+    return DISCRETION.question(place.phrase);
+  const count = place.written > 1 ? `（${place.nth}か所目）` : "";
+  return `「${place.sentence}」の${DISCRETION.question(place.phrase)}${count}`;
+};
+
+const discretionCandidates = (article: Article, sentences: TokenizedSentence[]): Candidate[] => {
+  const places = discretionPlaces(sentences);
+  return places.map((place) => ({
+    articles: [article.label],
+    kind: DISCRETION.kind,
+    excerpt: place.phrase,
+    question: placeQuestion(
+      place,
+      sentences.map(({ sentence }) => sentence),
+    ),
+    options: [...DISCRETION.options],
+    reason: DISCRETION.reason,
+  }));
+};
+
+// Only the exception search reads the text with cited provisos blanked out; every other excerpt
+// is quoted from the text as written.
+const textCandidates = (
+  article: Article,
+  provisoText: string,
+  patterns: TextPattern[],
+): Candidate[] =>
+  patterns.flatMap((entry) =>
+    distinctMatches(entry.pattern, entry.kind === "exception" ? provisoText : article.text).map(
+      (match) => ({
+        articles: [article.label],
+        kind: entry.kind,
+        excerpt: match,
+        question: entry.question(match),
+        options: entry.options,
+        reason: entry.reason,
+      }),
+    ),
   );
 
 // 等 is a word of its own in 売上等 or 交通費等, but part of the word in 平等 or 一等.
@@ -502,7 +567,7 @@ const sentencesCandidates = (
 
 const articleCandidates = (
   article: Article,
-  read: { tokenize: Tokenize; sentences: TokenizedSentence[] },
+  read: { tokenize: Tokenize; sentences: TokenizedSentence[]; provisoText: string },
   actors: Actors,
   definitionContext: DefinitionContext,
 ): Candidate[] => {
@@ -511,7 +576,13 @@ const articleCandidates = (
     ...sentencesCandidates(article, sentences, tokenize, actors),
     ...openListCandidates(article, sentences),
     ...definedTermCandidates(article, definitionContext),
-    ...textCandidates(article),
+    ...textCandidates(article, read.provisoText, TEXT_PATTERNS.filter(isBeforeDiscretion)),
+    ...discretionCandidates(article, sentences),
+    ...textCandidates(
+      article,
+      read.provisoText,
+      TEXT_PATTERNS.filter((entry) => !isBeforeDiscretion(entry)),
+    ),
   ]);
 };
 
@@ -544,12 +615,19 @@ export const detectCandidatesByArticle = (
   return articles.map((article, index) => {
     const note = notes[index];
     const sentences = read[index];
-    return articleCandidates(article, { tokenize, sentences }, actors, contexts[index]).map(
-      (candidate) => ({
-        ...candidate,
-        question: `${note}${candidate.question}`,
-      }),
+    const provisoText = withoutCitedProvisos(
+      article.text,
+      sentences.flatMap((sentence) => sentence.tokens),
     );
+    return articleCandidates(
+      article,
+      { tokenize, sentences, provisoText },
+      actors,
+      contexts[index],
+    ).map((candidate) => ({
+      ...candidate,
+      question: `${note}${candidate.question}`,
+    }));
   });
 };
 
