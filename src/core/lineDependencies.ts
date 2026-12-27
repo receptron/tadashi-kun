@@ -187,12 +187,21 @@ const previousHeads = (reading: Reading, line: number, written: string[]): Span[
     const to = (reading.heads[own]?.line ?? line) - 1;
     return from <= to ? [{ from, to }] : [];
   }
-  const count = wanted === "all" ? own : Math.min(own, wanted);
+  const count = headsBeforeInSection(reading, own, wanted === "all" ? own : wanted);
   return neighbours(
     reading,
     line,
     Array.from({ length: count }, (_, offset) => -(offset + 1)),
   );
+};
+
+// The heads of a section are written together (the lines come as one dense list), so counting back
+// stops at the first head of another section instead of walking to the top of the text.
+const headsBeforeInSection = (reading: Reading, own: number, limit: number): number => {
+  const section = reading.heads[own]?.section;
+  let count = 0;
+  while (count < limit && reading.heads[own - count - 1]?.section === section) count += 1;
+  return count;
 };
 
 // 同条・同項 point at what the sentence named before them; with nothing named, at anything.
