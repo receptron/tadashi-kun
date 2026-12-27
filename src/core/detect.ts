@@ -1,4 +1,5 @@
 import type { Article } from "./articles.js";
+import { discretionPhrases } from "./discretion.js";
 import { splitSentences } from "./articles.js";
 import { PARTY } from "./documentKind.js";
 import {
@@ -112,24 +113,15 @@ const TEXT_PATTERNS: TextPattern[] = [
   },
   {
     kind: "exception",
-    // ただし書 names a proviso written elsewhere (前項ただし書の場合), so it sets nothing aside here.
+    // ただし書 names a proviso written elsewhere (前項ただし書の場合), so it sets nothing aside here;
+    // ただし書面・但し書類 are the conjunction before a noun.
     // Every 限り limits a rule except the few that mean "as far as possible" or "there is a limit" (限りがある・限りのある).
     // 〜ができる限り・確認できる限り name a condition; できる限り・可能な限り alone mean "as far as possible".
     pattern:
-      /除き|除く|(?:この|その)限り(?:で(?:は)?ない|にあらず)?|限り(?=において|で、)|(?:(?<=ができる|確認できる)|(?<!できる|出来る|可能な|能う))限り(?=は(?!っきり|やく|やめ))|(?<=ができる|確認できる)限り(?=、)|(?<!できる|出来る|可能な|能う)限り(?!なく|が|のある)|ただし(?!書)|但し(?!書)/,
+      /除き|除く|(?:この|その)限り(?:で(?:は)?ない|にあらず)?|限り(?=において|で、)|(?:(?<=ができる|確認できる)|(?<!できる|出来る|可能な|能う))限り(?=は(?!っきり|やく|やめ))|(?<=ができる|確認できる)限り(?=、)|(?<!できる|出来る|可能な|能う)限り(?!なく|が|のある)|ただし(?!書(?![面類]))|但し(?!書(?![面類]))/,
     question: (match) => `「${match}」で外す範囲は、この条文だけですか？ほかの条文にも及びますか？`,
     options: ["この条文だけ", "ほかの条文にも及ぶ"],
     reason: "例外がどの条文まで及ぶかが書かれていない",
-  },
-  {
-    kind: "discretion",
-    // Someone's act (命ずる・振り替える・支給しない…ことがある), not a past (受けたことがある) or a
-    // mishap with its own subject (接続が切れることがある). Shown from the verb, not from its object.
-    pattern:
-      /(?<![\p{sc=Han}々])(?<!が)(?:[\p{sc=Han}々]+[りっ])?[\p{sc=Han}々]+[ぁ-ゖ]{0,3}?(?:る|う|す|く|ぐ|ぶ|む|つ|ない)ことが(?:ある|あります)|(?:する|させる|行う)ことが(?:ある|あります)/u,
-    question: (match) => `「${match}」は、どんなときにそうしますか？`,
-    options: [ADD_CONDITION, "決めた条件はない（その時の判断に任せる）"],
-    reason: "するかどうかを決める条件が書かれていない",
   },
   {
     kind: "hedge",
@@ -162,14 +154,35 @@ const TEXT_PATTERNS: TextPattern[] = [
   },
 ];
 
+// Asked in this order, which numbers the questions: permissions and exceptions, then decisions.
+const isBeforeDiscretion = (entry: TextPattern): boolean =>
+  entry.kind === "permission" || entry.kind === "exception";
+
 // Each distinct wording gets its own question: 「速やかに」 and 「直ちに」 may need different answers.
 const distinctMatches = (pattern: RegExp, text: string): string[] =>
   pattern.global
     ? [...new Set(Array.from(text.matchAll(pattern), (match) => match[0]))]
     : [pattern.exec(text)?.[0] ?? ""].filter((match) => match !== "");
 
-const textCandidates = (article: Article): Candidate[] =>
-  TEXT_PATTERNS.flatMap((entry) =>
+const DISCRETION = {
+  kind: "discretion",
+  question: (match: string) => `「${match}」は、どんなときにそうしますか？`,
+  options: [ADD_CONDITION, "決めた条件はない（その時の判断に任せる）"],
+  reason: "するかどうかを決める条件が書かれていない",
+} as const;
+
+const discretionCandidates = (article: Article, sentences: TokenizedSentence[]): Candidate[] =>
+  [...new Set(sentences.flatMap(({ tokens }) => discretionPhrases(tokens)))].map((phrase) => ({
+    articles: [article.label],
+    kind: DISCRETION.kind,
+    excerpt: phrase,
+    question: DISCRETION.question(phrase),
+    options: [...DISCRETION.options],
+    reason: DISCRETION.reason,
+  }));
+
+const textCandidates = (article: Article, patterns: TextPattern[]): Candidate[] =>
+  patterns.flatMap((entry) =>
     distinctMatches(entry.pattern, article.text).map((match) => ({
       articles: [article.label],
       kind: entry.kind,
@@ -514,7 +527,12 @@ const articleCandidates = (
     ...sentencesCandidates(article, sentences, tokenize, actors),
     ...openListCandidates(article, sentences),
     ...definedTermCandidates(article, definitionContext),
-    ...textCandidates(article),
+    ...textCandidates(article, TEXT_PATTERNS.filter(isBeforeDiscretion)),
+    ...discretionCandidates(article, sentences),
+    ...textCandidates(
+      article,
+      TEXT_PATTERNS.filter((entry) => !isBeforeDiscretion(entry)),
+    ),
   ]);
 };
 

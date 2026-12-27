@@ -27,6 +27,33 @@ const expectExcerpts = (cases: [string, string[]][], kind: string): void => {
   });
 };
 
+describe("a proviso named elsewhere, and a permission that ends a sentence", () => {
+  it("asks about ただし before a noun, but not about a cited ただし書", () => {
+    expectExcerpts(
+      [
+        ["ただし書面による申請は不要とする。", ["ただし"]],
+        ["但し書類に不備がある場合は返却する。", ["但し"]],
+        ["前項ただし書の規定による。", []],
+        ["前項但し書の規定による。", []],
+        ["同項ただし書きの場合も同じとする。", []],
+        ["前項但書の場合も同じとする。", []],
+      ],
+      "exception",
+    );
+  });
+
+  it("asks about 差し支えない only where it ends the sentence", () => {
+    expectExcerpts(
+      [
+        ["写しで提出しても差し支えない。", ["差し支えない"]],
+        ["写しで提出しても差支えありません。", ["差支えありません"]],
+        ["差し支えない場合は省略する。", []],
+      ],
+      "permission",
+    );
+  });
+});
+
 describe("what sets something aside (exception)", () => {
   it("asks about the written exceptions", () => {
     expectExcerpts(
@@ -164,6 +191,35 @@ describe("what allows something (permission)", () => {
   });
 });
 
+describe("what is left to someone's judgement, one question for each act", () => {
+  it("asks about every act in an article, in one sentence or several", () => {
+    expectExcerpts(
+      [
+        [
+          "当社は料金を下げることがあるが、利用を停止することがある。",
+          ["下げることがある", "停止することがある"],
+        ],
+        [
+          "処理を遅らせることがあります。当社は利用を停止することがある。",
+          ["遅らせることがあります", "停止することがある"],
+        ],
+        ["料金を下げることがある。料金を下げることがある。", ["下げることがある"]],
+      ],
+      "discretion",
+    );
+  });
+
+  it("does not ask when the act has its own subject marked by が, even a person's", () => {
+    expectExcerpts(
+      [
+        ["上長が行うことがある。", []],
+        ["会社が取り消すことがある。", []],
+      ],
+      "discretion",
+    );
+  });
+});
+
 describe("what is left to someone's judgement (discretion)", () => {
   it("asks when someone does what they may do", () => {
     expectExcerpts(
@@ -177,6 +233,15 @@ describe("what is left to someone's judgement (discretion)", () => {
         ["退職金の一部を支給しないことがある。", ["支給しないことがある"]],
         ["当社は利用を停止することがあります。", ["停止することがあります"]],
         ["それをすることがある。", ["することがある"]],
+        ["契約をすることがある。", ["することがある"]],
+        ["会社は登録を取り消すことがある。", ["取り消すことがある"]],
+        ["申請を受け付けないことがある。", ["受け付けないことがある"]],
+        ["契約を打ち切ることがある。", ["打ち切ることがある"]],
+        ["毎月１回行うことがある。", ["行うことがある"]],
+        ["減給又は出勤停止とすることがある。", ["出勤停止とすることがある"]],
+        ["時季を指定して取得させることがあります。", ["取得させることがあります"]],
+        ["データをバックアップすることがあります。", ["バックアップすることがあります"]],
+        ["申請をことわることがある。", ["ことわることがある"]],
       ],
       "discretion",
     );
@@ -197,6 +262,9 @@ describe("what is left to someone's judgement (discretion)", () => {
         ["遅延が生じることがあります。", []],
         ["システムが利用できなくなることがあります。", []],
         ["研修を受けたことがあります。", []],
+        ["障害が発生することがあります。", []],
+        ["手続に時間がかかることがあります。", []],
+        ["サービスを利用できないことがあります。", []],
         ["", []],
       ],
       "discretion",
