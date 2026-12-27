@@ -5,13 +5,8 @@ import type { Prompt } from "../src/core/prompts.js";
 import { formalizationSchema } from "../src/core/schema.js";
 import { sourceDigest } from "../src/core/sourceChange.js";
 import { emptyState, type QuestionList } from "../src/core/state.js";
-import {
-  askStep,
-  exitCodeFor,
-  formalizeStep,
-  MAX_REVISIONS,
-  verifyStep,
-} from "../src/node/pipeline.js";
+import { askStep, exitCodeFor, formalizeStep, verifyStep } from "../src/node/pipeline.js";
+import { MAX_REVISIONS } from "../src/node/formalizeRound.js";
 import {
   examplePath,
   formalizationOf,
