@@ -9,7 +9,7 @@ import {
   lineMentions,
   withoutArticleMentions,
 } from "./lineMentions.js";
-import { PAIRED_CLOSERS, PAIRED_OPENERS } from "./brackets.js";
+import { PAIRED_OPENERS, withoutBrackets } from "./brackets.js";
 import { cutLines } from "./cutPairs.js";
 import {
   type Reading,
@@ -78,24 +78,30 @@ const LEFTOVER = new RegExp(
 // A range (第1条から第3条まで, 前条から第5条まで, 第1条（甲）から, 第1条各号から) names lines between
 // its ends that no word names, so such a line names every line. Either end gives it away: a reference
 // right before the connector, or one right after it (第1条後段（例外）から第3条, の規定から第3条).
-const CONNECTOR = "(?:から|乃至|ないし|[～〜―‐-])";
+export const CONNECTOR = "(?:から|乃至|ないし|[～〜―‐-])";
 const TITLE_SOURCE = "(?:（[^（）]*）|\\([^()]*\\)|【[^【】]*】)";
-const REFERENCE = `(?:\u0000|前${SPACE}(?:(?:各|${NUMBER})${SPACE})?[条項号]|次${SPACE}[条項号]|[本同]${SPACE}[条項号]|第${SPACE}${NUMBER}${SPACE}[項号])`;
+export const REFERENCE = `(?:\u0000|前${SPACE}(?:(?:各|${NUMBER})${SPACE})?[条項号]|次${SPACE}[条項号]|[本同]${SPACE}[条項号]|第${SPACE}${NUMBER}${SPACE}[項号])`;
 // A connector with a reference somewhere before it and one somewhere after it in the sentence
 // (第1条（甲（例外））から本規程第3条, 第1条括弧書から本規程第3条): what lies between the reference and
-// the connector is not read, so 前条の日から第5条 counts too.
-const BETWEEN_REFERENCES = new RegExp(`${REFERENCE}[^。]*?${CONNECTOR}[^。]*?${REFERENCE}`, "u");
-const BRACKETS = `${inClass(PAIRED_OPENERS)}${inClass(PAIRED_CLOSERS)}`;
-const INNERMOST = new RegExp(
-  `[${inClass(PAIRED_OPENERS)}][^${BRACKETS}]*[${inClass(PAIRED_CLOSERS)}]`,
-  "gu",
-);
-// Brackets may hold a 。 of their own (第1条（甲を除く。）から第3条), so the line is also read with
-// what they hold set aside.
-const withoutBrackets = (text: string): string => {
-  const peeled = text.replace(INNERMOST, "");
-  return peeled === text ? text : withoutBrackets(peeled);
+// the connector is not read, so 前条の日から第5条 counts too. No reference or connector starts inside
+// another, so the first of each, in turn, leaves the most room for the rest: one pass per sentence.
+const REFERENCE_AT = new RegExp(REFERENCE, "gu");
+const CONNECTOR_AT = new RegExp(CONNECTOR, "gu");
+const endOfFirst = (
+  pattern: RegExp,
+  text: string,
+  from: number | undefined,
+): number | undefined => {
+  if (from === undefined) return undefined;
+  pattern.lastIndex = from;
+  const found = pattern.exec(text);
+  return found === null ? undefined : found.index + found[0].length;
 };
+export const hasRangeBetweenReferences = (text: string): boolean =>
+  text.split("。").some((sentence) => {
+    const connector = endOfFirst(CONNECTOR_AT, sentence, endOfFirst(REFERENCE_AT, sentence, 0));
+    return endOfFirst(REFERENCE_AT, sentence, connector) !== undefined;
+  });
 const RANGE_END = new RegExp(`${CONNECTOR}${SPACE}${REFERENCE}`, "u");
 const RANGE = new RegExp(
   [
@@ -215,12 +221,14 @@ const sameSpans = (reading: Reading, line: number, text: string, place: PlaceOf)
   return named && startsHere ? before(reading, line, place) : whole(reading);
 };
 
-const slot = (said: boolean, spans: () => Span[]): Span[][] => (said ? [spans()] : []);
+// A slot is worked out only when its spans are wanted: an uncertain reading needs only whether it is there.
+type Slot = () => Span[];
+const slot = (said: boolean, spans: Slot): Slot[] => (said ? [spans] : []);
 
 // Where a section holds a doubtful head, which article a line sits in is not known: words inside
 // the article read the widest article it may sit in, and words naming other articles read every
 // article it may start after or before, or any line when no plain head comes before it.
-const relativeSlots = (reading: Reading, line: number, text: string): Span[][] => {
+const relativeSlots = (reading: Reading, line: number, text: string): Slot[] => {
   const articles = [...text.matchAll(PREVIOUS_ARTICLES)].map((found) => found[1] ?? "");
   // A line before the first head belongs to no article, so its 次条 or 前項 may mean anything.
   const owned = reading.headOf[line] !== null && reading.headOf[line] !== undefined;
@@ -273,15 +281,19 @@ const relativeSlots = (reading: Reading, line: number, text: string): Span[][] =
 
 // A 第N条 names that article in every section (an 附則 may name the body's); 「第2条の3」 may be
 // article 2-3 or article 2 followed by words, so it names both.
-const mentionSlots = (reading: Reading, text: string): Span[][] =>
-  articleMentions(text).map((labels) =>
-    headsLabelled(reading.heads, labels).map((index) => spanOfHead(reading, index)),
+const mentionSlots = (reading: Reading, text: string): Slot[] =>
+  articleMentions(text).map(
+    (labels) => () =>
+      headsLabelled(reading.heads, labels).map((index) => spanOfHead(reading, index)),
   );
 
 const isRange = (marked: string): boolean =>
   RANGE.test(marked) ||
   RANGE_END.test(marked) ||
-  [marked, withoutBrackets(marked)].some((each) => BETWEEN_REFERENCES.test(each));
+  // Brackets may hold a 。 of their own (第1条（甲を除く。）から第3条), so the line is also read with
+  // what they hold set aside.
+  hasRangeBetweenReferences(marked) ||
+  hasRangeBetweenReferences(withoutBrackets(marked));
 
 const isLeftover = (text: string): boolean => {
   const read = withoutArticleMentions(text)
@@ -297,13 +309,13 @@ const namesUnreadPlace = (written: string): boolean =>
 
 // A doubtful head's number may be a mention whose branch the reader split off (第1条の2 3日以内 →
 // 第1条の23日), so it names every article with that number.
-const asMention = (reading: Reading, line: number): Span[][] => {
+const asMention = (reading: Reading, line: number): Slot[] => {
   const head = reading.heads[reading.headOf[line] ?? -1];
   if (head === undefined || head.line !== line || head.plain) return [];
-  return [spansOfNumber(reading, head.number)];
+  return [() => spansOfNumber(reading, head.number)];
 };
 
-const slotsOfText = (reading: Reading, line: number, text: string, written: string): Span[][] => [
+const slotsOfText = (reading: Reading, line: number, text: string, written: string): Slot[] => [
   ...relativeSlots(reading, line, text),
   ...mentionSlots(reading, text),
   ...slot(isLeftover(text) || namesUnreadPlace(written), () => whole(reading)),
@@ -312,7 +324,8 @@ const slotsOfText = (reading: Reading, line: number, text: string, written: stri
 
 // Words may be written with spaces inside them (次 に掲げる, か ら), so the line is read again with
 // its spaces taken out; that reading alone could join numbers (第1条の2 3日), so both are kept.
-const readSlots = (reading: Reading, articles: readonly Article[]): Span[][][] =>
+type LineSlots = { first: Slot[]; again: Slot[] };
+const readSlots = (reading: Reading, articles: readonly Article[]): LineSlots[] =>
   articles.map((article, line) => {
     const { text } = article;
     // A plain head's number opens its article, so it is no end of a range (第4条 申請日から30日…).
@@ -326,9 +339,17 @@ const readSlots = (reading: Reading, articles: readonly Article[]): Span[][][] =
         ? []
         : slotsOfText(reading, line, joined, written.replace(/[\s\u3000]+/gu, ""));
     const first = [...slotsOfText(reading, line, text, written), ...asMention(reading, line)];
-    const seen = new Set(first.map((each) => JSON.stringify(each)));
-    return [...first, ...again.filter((each) => !seen.has(JSON.stringify(each)))];
+    return { first, again };
   });
+
+const spansOf = ({ first, again }: LineSlots): Span[][] => {
+  const named = first.map((each) => each());
+  const seen = new Set(named.map((each) => JSON.stringify(each)));
+  return [
+    ...named,
+    ...again.map((each) => each()).filter((each) => !seen.has(JSON.stringify(each))),
+  ];
+};
 
 // Where a line break is not proved to fall between sentences, or a head was missed, which article
 // any line sits in is not proved: every line that refers to anything, and the lines on either side
@@ -339,8 +360,10 @@ const citing = (articles: readonly Article[], missed: readonly number[]): number
     ? []
     : articles.flatMap(({ label }, line) => (/^第/u.test(label) ? [line] : []));
 
-const uncertain = (reading: Reading, slots: Span[][][], lines: Set<number>): Span[][][] =>
-  slots.map((each, line) => (each.length > 0 || lines.has(line) ? [whole(reading)] : []));
+const uncertain = (reading: Reading, slots: LineSlots[], lines: Set<number>): Span[][][] =>
+  slots.map(({ first, again }, line) =>
+    first.length > 0 || again.length > 0 || lines.has(line) ? [whole(reading)] : [],
+  );
 
 // A reference may be cut anywhere across lines a break may fall inside (次\n条, 第\n3条,
 // 役員\nただ\nし), and a cut one need not name a line the reading knows, so the run is not read for
@@ -441,7 +464,7 @@ export const lineReferences = (articles: readonly Article[]): Span[][][] => {
   const repeated = repeatedLabels(articles, breaks);
   const cut = cutLines(articles);
   if (breaks.length === 0 && missed.length === 0 && repeated.length === 0 && cut.size === 0)
-    return slots;
+    return slots.map(spansOf);
   // A run holding such a line holds the rest of what it may say, so the whole run is doubted.
   const doubted = new Set([...missed, ...repeated, ...citing(articles, missed)]);
   const joined = linesRunTogether(articles.length, breaks).filter(

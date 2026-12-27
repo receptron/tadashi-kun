@@ -8,6 +8,14 @@ const referencesOf = (text: string): Span[][][] => lineReferences(splitArticles(
 const line = (index: number): Span => ({ from: index, to: index });
 
 describe("lineReferences", () => {
+  // The saved slots are compared by position, so the words as written come first and a repeat
+  // found only once the spaces are joined is dropped.
+  it("keeps the references as written first, then only the new ones found without spaces", () => {
+    assert.deepEqual(lineReferences(splitArticles("第1条 本条と次 に掲げる者。")), [
+      [[{ from: 0, to: 0 }], []],
+    ]);
+  });
+
   it("gives one slot per kind of reference, in order, then one per 第N条 mentioned", () => {
     const text = "第1条 支給する。\n第2条 次条及び前条並びに第3条に従う。\n第3条 精算する。";
     assert.deepEqual(referencesOf(text)[1], [[line(0)], [line(2)], [line(2)]]);
