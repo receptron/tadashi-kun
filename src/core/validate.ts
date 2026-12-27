@@ -44,7 +44,7 @@ const RESERVED_NAMES = new Set([
 ]);
 
 // One pass, so joining many sections' rules stays quick; names come in the order they repeat.
-const findDuplicates = (ids: string[]): string[] => {
+export const findDuplicates = (ids: string[]): string[] => {
   const seen = new Set<string>();
   const repeated = new Set<string>();
   ids.forEach((id) => {
