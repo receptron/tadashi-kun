@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { vocabularyDigest } from "./exampleCache.js";
 import {
   permissionSchema,
   predicateSchema,
@@ -8,24 +7,43 @@ import {
   type Permission,
   type Predicate,
 } from "./schema.js";
+import { shortDigest } from "./sourceChange.js";
+
+const BASIS_PREFIX = "permissions-basis-v1:";
 
 export const savedPermissionsSchema = z
   .object({
     version: z.literal(1),
-    sourceDigest: z
+    basisDigest: z
       .string()
-      .describe("許可を読み取ったときの条文の指紋。答えのファイルの sourceDigest と違えば使わない"),
-    vocabularyDigest: z
-      .string()
-      .describe("許可を読み取ったときの対象と述語の一覧の指紋。一覧が変わったら使わない"),
+      .describe(
+        "許可を読み取ったときの、条文の指紋・質問への答え・論理式をまとめた指紋。一つでも変わったら使わない",
+      ),
     predicates: z
       .array(predicateSchema)
       .describe("許可にだけ出てくる述語。ふだんの式（Lean・例の確かめ）には入れない"),
     permissions: z.array(permissionSchema).describe("読み取った許可。空なら許可は無かった"),
   })
-  .describe("--permissions で読み取った許可（「してもよい」「しなくてもよい」）。警告にだけ使う");
+  .describe("読み取った許可（「してもよい」「しなくてもよい」）。警告にだけ使う");
 
 export type SavedPermissions = z.infer<typeof savedPermissionsSchema>;
+
+// Everything a permission is read from: the text, what the author answered (an answer can make a
+// permission an exception) and the formulas it has to fit.
+export type PermissionBasis = {
+  sourceDigest: string | undefined;
+  answers: readonly { questionId: string; question: string; answer: string }[];
+  formalization: Formalization;
+};
+
+export const permissionBasisDigest = (basis: PermissionBasis): string =>
+  `${BASIS_PREFIX}${shortDigest(
+    JSON.stringify([
+      basis.sourceDigest ?? null,
+      basis.answers.map((answer) => [answer.questionId, answer.question, answer.answer]),
+      basis.formalization,
+    ]),
+  )}`;
 
 export type PermissionsFound =
   | { kind: "absent" }
@@ -58,8 +76,16 @@ const contradictoryConditions = (permissions: Permission[]): string[] =>
     )
     .map((permission) => permission.id);
 
-// Problems in the saved permissions themselves; the ordinary formalization is checked elsewhere
-// and is never failed by these.
+// The search tells properties apart by name, so a permission-only predicate saying the same as
+// another under a second name would hide every clash on it.
+const sameLabels = (ordinary: Predicate[], own: Predicate[]): string[] =>
+  own.flatMap((predicate, index) =>
+    [...ordinary, ...own.slice(0, index)]
+      .filter((other) => other.id !== predicate.id && other.label.trim() === predicate.label.trim())
+      .map((other) => `述語 ${predicate.id} は、述語 ${other.id} と同じ説明です`),
+  );
+
+// Problems in the saved permissions themselves; they never fail the ordinary formalization.
 export const permissionProblems = (
   formalization: Formalization,
   saved: SavedPermissions,
@@ -72,6 +98,7 @@ export const permissionProblems = (
       .filter((id) => ordinary.includes(id))
       .map((id) => `述語 ${id} は、ふだんの式にもあります`),
     ...duplicates(own).map((id) => `述語 ${id} が二つあります`),
+    ...sameLabels(formalization.predicates, saved.predicates),
     ...duplicates(saved.permissions.map((permission) => permission.id)).map(
       (id) => `許可 ${id} が二つあります`,
     ),
@@ -82,23 +109,21 @@ export const permissionProblems = (
   ];
 };
 
-// Saved permissions are used only with the formulas and text they were read against; anything
-// else is reported as stale rather than carried over, so a stale permission can never be used.
-export const savedPermissions = (
-  saved: SavedPermissions | undefined,
-  formalization: Formalization,
-  stateDigest: string | undefined,
-): PermissionsFound => {
+export const UNREADABLE_PERMISSIONS = "保存した許可の形が読めません";
+
+// Saved permissions are used only with exactly what they were read from, so nothing has to clear
+// them when the text, the answers or the formulas change. They are parsed here rather than with
+// the answer file, so a broken one never stops an ordinary run.
+export const savedPermissions = (saved: unknown, basis: PermissionBasis): PermissionsFound => {
   if (saved === undefined) return { kind: "absent" };
-  const fresh =
-    saved.sourceDigest === stateDigest &&
-    saved.vocabularyDigest === vocabularyDigest(formalization);
-  if (!fresh) return { kind: "stale" };
-  const problems = permissionProblems(formalization, saved);
+  const parsed = savedPermissionsSchema.safeParse(saved);
+  if (!parsed.success) return { kind: "invalid", problems: [UNREADABLE_PERMISSIONS] };
+  if (parsed.data.basisDigest !== permissionBasisDigest(basis)) return { kind: "stale" };
+  const problems = permissionProblems(basis.formalization, parsed.data);
   if (problems.length > 0) return { kind: "invalid", problems };
   return {
     kind: "usable",
-    predicates: [...formalization.predicates, ...saved.predicates],
-    permissions: saved.permissions,
+    predicates: [...basis.formalization.predicates, ...parsed.data.predicates],
+    permissions: parsed.data.permissions,
   };
 };

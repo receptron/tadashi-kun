@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { exampleCacheSchema } from "./exampleCache.js";
-import { savedPermissionsSchema } from "./savedPermissions.js";
 import { formalizationSchema } from "./schema.js";
 
 export const STATE_VERSION = 1;
@@ -90,7 +89,11 @@ export const stateSchema = z.object({
     .describe(
       "check --examples で、利用者の例を今の述語の式に直したもの。言語モデルなしで確かめ直すために使う",
     ),
-  permissions: savedPermissionsSchema.optional(),
+  // Read with savedPermissions, so a broken one is reported there and never stops loading the rest.
+  permissions: z
+    .unknown()
+    .optional()
+    .describe("読み取った許可（形は savedPermissionsSchema）。ふだんの検査には使わない"),
 });
 
 export type Question = z.infer<typeof questionSchema>;
