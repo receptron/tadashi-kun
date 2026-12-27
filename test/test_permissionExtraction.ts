@@ -265,14 +265,16 @@ describe("mergePermissionReplies", () => {
       block: { predicates: [], permissions: [{ ...mayStayOut, id: "s2_permission1" }] },
     });
   });
+});
 
-  it("fails on a reply missing from the middle", () => {
+describe("mergePermissionReplies refuses", () => {
+  it("a reply missing from the middle", () => {
     const sparse: PermissionReply[] = [];
     sparse[1] = reply({ permissions: [] });
     assert.ok(!mergePermissionReplies(formalization, sections, sparse).ok);
   });
 
-  it("fails the whole extraction on any problem in any section", () => {
+  it("the whole extraction on any problem in any section", () => {
     FAILING_MERGES.forEach(({ name, replies, sectionsUsed, says }) => {
       const merged = mergePermissionReplies(formalization, sectionsUsed, replies);
       assert.ok(!merged.ok, name);
