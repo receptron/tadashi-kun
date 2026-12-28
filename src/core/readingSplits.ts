@@ -1,6 +1,13 @@
 import type { Article } from "./articles.js";
 import { copiedLines } from "./coverage.js";
-import type { Formalization, Literal, Rule } from "./schema.js";
+import { comparisonOf, comparisonProblems, quantitiesOf, quantityKey } from "./quantities.js";
+import {
+  canonicalComparison,
+  quantityValues,
+  type Bound,
+  type QuantityComparison,
+} from "./quantityIntervals.js";
+import type { Formalization, Literal, Predicate, Rule } from "./schema.js";
 
 export const MIN_READINGS = 2;
 export const MAX_READINGS = 4;
@@ -12,31 +19,70 @@ export const MAX_TABLE_VARIABLES = 12;
 // nothing, is another property, which reports more splits rather than hiding one.
 export const comparedLabel = (label: string): string => label.trim();
 
+// A compared property is its quantity, told apart by name and unit, and the bound it puts on it;
+// the same comparison written another way ("> 5", ">= 6") is the same property.
+type ComparedAtom = { quantity: string; bound: Bound };
+
+type Atom = { key: string; flipped: boolean; compared: ComparedAtom | null };
+
 // A property is its description when that is written once in its reading, so the same atom is
 // chosen whatever order the readings come in; otherwise it is told apart by its name.
-type Atoms = (predicateId: string) => string;
+type Atoms = (predicateId: string) => Atom;
 
-const atomsFor = (reading: Formalization): Atoms => {
-  const labels = new Map(
-    reading.predicates.map((predicate) => [predicate.id, comparedLabel(predicate.label)]),
-  );
-  const all = [...labels.values()];
-  return (predicateId) => {
-    const label = labels.get(predicateId);
-    if (label === undefined) return JSON.stringify(["undeclared", predicateId]);
-    return all.indexOf(label) === all.lastIndexOf(label)
-      ? JSON.stringify(["described", label])
-      : JSON.stringify(["written twice", label, predicateId]);
+const quantityOf = (reading: Formalization, quantityId: string): string => {
+  const quantity = quantitiesOf(reading).find((candidate) => candidate.id === quantityId);
+  // One element, so no declared name and unit (always two) can read the same.
+  return quantity === undefined ? JSON.stringify([quantityId]) : quantityKey(quantity);
+};
+
+const comparedAtom = (reading: Formalization, comparison: QuantityComparison): Atom => {
+  const { bound, negated } = canonicalComparison(comparison.operator, comparison.value);
+  const quantity = quantityOf(reading, comparison.quantity);
+  return {
+    key: JSON.stringify(["compared", quantity, bound.kind, bound.value]),
+    flipped: negated,
+    compared: { quantity, bound },
   };
 };
 
-type AtomLiteral = { atom: string; negated: boolean };
+const validComparison = (predicate: Predicate): QuantityComparison | null => {
+  const comparison = comparisonOf(predicate);
+  return comparison === null || comparisonProblems([comparison]).length > 0 ? null : comparison;
+};
+
+const plainAtom = (key: string): Atom => ({ key, flipped: false, compared: null });
+
+const atomsFor = (reading: Formalization): Atoms => {
+  const comparisons = new Map(
+    reading.predicates.flatMap((predicate) => {
+      const comparison = validComparison(predicate);
+      return comparison === null ? [] : [[predicate.id, comparison] as const];
+    }),
+  );
+  const labels = new Map(
+    reading.predicates
+      .filter((predicate) => !comparisons.has(predicate.id))
+      .map((predicate) => [predicate.id, comparedLabel(predicate.label)]),
+  );
+  const all = [...labels.values()];
+  return (predicateId) => {
+    const comparison = comparisons.get(predicateId);
+    if (comparison !== undefined) return comparedAtom(reading, comparison);
+    const label = labels.get(predicateId);
+    if (label === undefined) return plainAtom(JSON.stringify(["undeclared", predicateId]));
+    return all.indexOf(label) === all.lastIndexOf(label)
+      ? plainAtom(JSON.stringify(["described", label]))
+      : plainAtom(JSON.stringify(["written twice", label, predicateId]));
+  };
+};
+
+type AtomLiteral = { atom: string; negated: boolean; compared: ComparedAtom | null };
 type AtomRule = { when: AtomLiteral[]; kind: "all" | "any"; then: AtomLiteral[] };
 
-const atomLiteral = (atoms: Atoms, literal: Literal): AtomLiteral => ({
-  atom: atoms(literal.predicate),
-  negated: literal.negated,
-});
+const atomLiteral = (atoms: Atoms, literal: Literal): AtomLiteral => {
+  const atom = atoms(literal.predicate);
+  return { atom: atom.key, negated: literal.negated !== atom.flipped, compared: atom.compared };
+};
 
 const atomRule = (atoms: Atoms, rule: Rule): AtomRule => ({
   when: rule.when.map((literal) => atomLiteral(atoms, literal)),
@@ -71,14 +117,48 @@ const assignmentAt = (variables: readonly string[], row: number): Assignment =>
     variables.map((variable, bit) => [variable, Math.floor(row / BINARY ** bit) % BINARY === 1]),
   );
 
+// Each compared atom as a comparison of its own, so the interval rule can be asked about a row.
+const boundComparisons = (rules: readonly AtomRule[]): QuantityComparison[] => {
+  const literals = rules.flatMap((rule) => [...rule.when, ...rule.then]);
+  return [
+    ...new Map(
+      literals.flatMap(({ atom, compared }) =>
+        compared === null
+          ? []
+          : [
+              [
+                atom,
+                {
+                  predicate: atom,
+                  quantity: compared.quantity,
+                  operator: compared.bound.kind === "atMost" ? "<=" : "=",
+                  value: compared.bound.value,
+                } satisfies QuantityComparison,
+              ] as const,
+            ],
+      ),
+    ).values(),
+  ];
+};
+
+// A row no integers can give ("x > 5" and "x <= 5" both true) says nothing about either reading.
+const possible =
+  (comparisons: readonly QuantityComparison[]) =>
+  (assignment: Assignment): boolean =>
+    comparisons.length === 0 ||
+    quantityValues(comparisons, Object.fromEntries(assignment)) !== null;
+
 const sameTable = (
   variables: readonly string[],
+  comparisons: readonly QuantityComparison[],
   left: readonly AtomRule[],
   right: readonly AtomRule[],
 ): boolean =>
   Array.from({ length: BINARY ** variables.length }, (__unused, row) =>
     assignmentAt(variables, row),
-  ).every((assignment) => allHold(assignment, left) === allHold(assignment, right));
+  )
+    .filter(possible(comparisons))
+    .every((assignment) => allHold(assignment, left) === allHold(assignment, right));
 
 const literalKey = (literal: AtomLiteral): string =>
   JSON.stringify([literal.atom, literal.negated]);
@@ -103,9 +183,12 @@ type Mode = { written: boolean; same: Compare };
 // Decided once per article, so every reading of it is compared the same way.
 const modeFor = (rulesByReading: readonly (readonly AtomRule[])[]): Mode => {
   const variables = [...new Set(rulesByReading.flatMap(atomsOf))];
-  return variables.length > MAX_TABLE_VARIABLES
-    ? { written: true, same: writtenAlike }
-    : { written: false, same: (left, right) => sameTable(variables, left, right) };
+  if (variables.length > MAX_TABLE_VARIABLES) return { written: true, same: writtenAlike };
+  const comparisons = boundComparisons(rulesByReading.flat());
+  return {
+    written: false,
+    same: (left, right) => sameTable(variables, comparisons, left, right),
+  };
 };
 
 type Side = { rules: readonly AtomRule[]; entity: string };

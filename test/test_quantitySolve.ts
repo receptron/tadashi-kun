@@ -233,19 +233,17 @@ const ENUMERABLE_PLUS_ONE = 21;
 const FEW_EQUALITIES = 6;
 
 describe("solving with comparisons, size limits", () => {
-  it("counts the background clauses into the clause budget before building any", () => {
+  it("stops at the predicate limit before the background clauses are counted", () => {
     const equalities = Array.from({ length: EQUALITIES_PAST_THE_BUDGET }, (__, index) =>
       compared(`E${index}`, "=", index),
     );
-    assert.ok(quantityClauseSize(equalities) > MAX_CLAUSE_LITERALS);
     const assumption: Assumption = {
       id: "all",
       description: "",
       literals: equalities.map((equality) => lit(equality.predicate, true)),
     };
     assert.ok(fitsClauseForm([], assumption));
-    assert.ok(!fitsClauseForm([], assumption, quantityClauseSize(equalities)));
-    assert.throws(() => findWitness([], assumption, equalities), SearchLimit);
+    assert.throws(() => findWitness([], assumption, equalities), /扱える上限/);
   });
 
   it("gives up rather than build clauses when only the background pushes them past the budget", () => {
@@ -264,7 +262,11 @@ describe("solving with comparisons, size limits", () => {
     const rules = Array.from({ length: copies }, () => wideRule);
     assert.ok(fitsClauseForm(rules, assumption));
     assert.ok(!fitsClauseForm(rules, assumption, quantityClauseSize(equalities)));
-    assert.throws(() => findWitness(rules, assumption, equalities), SearchLimit);
+    assert.throws(
+      () => findWitness(rules, assumption, equalities),
+      (error) =>
+        error instanceof SearchLimit && /検査できる大きさを超えています/.test(error.message),
+    );
   });
 
   it("leaves out the background of comparisons the search never uses", () => {

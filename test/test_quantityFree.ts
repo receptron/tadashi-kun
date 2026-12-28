@@ -48,10 +48,10 @@ describe("formalizations without comparisons are untouched by quantities", () =>
     });
   });
 
-  it("produce Lean with neither integers nor omega", () => {
+  it("produce Lean with no integers, omega, grind or recursion option", () => {
     eachGenerated((formalization, where) => {
       const { source } = generateLean(formalization, analyze(formalization));
-      assert.doesNotMatch(source, /_root_\.Int|omega/, where);
+      assert.doesNotMatch(source, /_root_\.Int|omega|grind|maxRecDepth/, where);
     });
   });
 
