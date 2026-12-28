@@ -249,7 +249,7 @@ const candidateOf = (constraints: Constraints): number => {
   return stepPast(UNBOUNDED_START, excluded, 1);
 };
 
-// Unassigned or inherited predicates constrain nothing; expects validated QuantityComparison.
+// Validated comparisons all of one quantity; unassigned or inherited predicates constrain nothing.
 export const quantityValue = (
   comparisons: readonly QuantityComparison[],
   assignment: Assignment,

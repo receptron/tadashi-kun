@@ -293,6 +293,11 @@ describe("quantity intervals, aliases and gaps", () => {
     assert.ok(!satisfies(quantityClauses(closed), { ...open, Not3: true }));
   });
 
+  test("both bounds start from the lower one", () => {
+    const narrow = [compare("From1", ">=", 1), compare("To3", "<=", 3), compare("Not1", "!=", 1)];
+    assert.equal(quantityValue(narrow, { From1: true, To3: true, Not1: true }), 2);
+  });
+
   test("an upper bound alone counts down past excluded values", () => {
     const below = [compare("Under", "<", 10), compare("Not9", "!=", 9)];
     assert.equal(quantityValue(below, { Under: true, Not9: true }), 8);
