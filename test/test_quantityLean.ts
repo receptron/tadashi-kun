@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { rememberTranslations } from "../src/core/exampleCache.js";
+import { cachedFormula, rememberTranslations } from "../src/core/exampleCache.js";
 import { generateExampleLean } from "../src/core/exampleLean.js";
 import { checkExample } from "../src/core/examples.js";
 import { generateLean, MAX_LEAN_CASE_SPLITS, type LeanTheorem } from "../src/core/lean.js";
@@ -110,6 +110,26 @@ describe("examples with comparisons", () => {
     const document = generateExampleLean(withUnrelated, [{ line: 1, formula: impossible, result }]);
     assert.equal(result.kind, "impossible");
     assert.doesNotMatch(document.source, /«unrelated»/);
+  });
+
+  it("forgets a saved translation once a threshold or a unit changes under the same label", () => {
+    const source = { line: 1, premise: "5 を超え、5 以下", expected: ["B"] };
+    const cache = rememberTranslations(undefined, withUnrelated, [{ source, formula: impossible }]);
+    const moved = {
+      ...withUnrelated,
+      predicates: withUnrelated.predicates.map((predicate) =>
+        predicate.comparison === undefined
+          ? predicate
+          : { ...predicate, comparison: { ...predicate.comparison, value: 6 } },
+      ),
+    };
+    const otherUnit = {
+      ...withUnrelated,
+      quantities: (withUnrelated.quantities ?? []).map((q) => ({ ...q, unit: "万円" })),
+    };
+    assert.deepEqual(cachedFormula(cache, withUnrelated, source), impossible);
+    assert.equal(cachedFormula(cache, moved, source), null);
+    assert.equal(cachedFormula(cache, otherUnit, source), null);
   });
 
   it("judges a saved translation with comparisons when the check runs", async () => {

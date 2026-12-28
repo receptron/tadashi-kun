@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { formulaProblem } from "./exampleFormulaCheck.js";
 import type { ExampleFormula, ExampleSource } from "./examples.js";
-import { literalSchema, type Formalization, type Literal } from "./schema.js";
+import { quantitiesOf } from "./quantities.js";
+import { literalSchema, type Formalization, type Literal, type Predicate } from "./schema.js";
 import { shortDigest } from "./sourceChange.js";
 
 const VOCABULARY_PREFIX = "examples-vocabulary-v1:";
@@ -27,13 +28,28 @@ type CacheEntry = ExampleCache["entries"][number];
 const byId = (left: { id: string }, right: { id: string }): number =>
   left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
 
+// A comparison and its quantity's name and unit are part of what a predicate says, so a new
+// threshold under the same label drops the translations too; a plain predicate keeps its old key.
+const predicateKey = (formalization: Formalization, predicate: Predicate): unknown[] => {
+  const { comparison } = predicate;
+  if (comparison === undefined) return [predicate.id, predicate.label];
+  const quantity = quantitiesOf(formalization).find((q) => q.id === comparison.quantity);
+  return [
+    predicate.id,
+    predicate.label,
+    [comparison.quantity, comparison.operator, comparison.value, quantity?.label, quantity?.unit],
+  ];
+};
+
 // Any change to the entity or the predicates (a rename, a new label, one more or one fewer) drops
 // every saved translation: a new predicate may fit a phrase better than the one chosen before.
 export const vocabularyDigest = (formalization: Formalization): string =>
   `${VOCABULARY_PREFIX}${shortDigest(
     JSON.stringify([
       formalization.entity,
-      [...formalization.predicates].sort(byId).map((predicate) => [predicate.id, predicate.label]),
+      [...formalization.predicates]
+        .sort(byId)
+        .map((predicate) => predicateKey(formalization, predicate)),
     ]),
   )}`;
 
