@@ -192,6 +192,29 @@ describe("readings: comparing", () => {
 });
 
 describe("readings: another reading chosen", () => {
+  it("reads again when one split takes the first reading and another does not", async () => {
+    const io = fakeIo();
+    const bothOther: Formalization = {
+      ...OTHER,
+      rules: OTHER.rules.map((rule) =>
+        rule.id === "rule1"
+          ? { ...rule, then: { kind: "all", literals: [lit("Apply", true)] } }
+          : rule,
+      ),
+    };
+    const firstThenOther = {
+      ...io,
+      choose: async (question: string, options: string[]) => {
+        io.asked.push(question);
+        return (io.asked.length === 1 ? options[0] : options[1]) ?? "";
+      },
+    };
+    const made = taskWith([bothOther]);
+    await createReadings({ io: firstThenOther, count: 2, yes: false }).compare(made.task);
+    assert.equal(io.asked.length, 2);
+    assert.equal(made.redone.length, 1);
+  });
+
   it("reads again when the second of two options that read alike is chosen", async () => {
     const io = fakeIo();
     const alike: Formalization = {
@@ -209,7 +232,9 @@ describe("readings: another reading chosen", () => {
     const saved = made.redone[0]?.at(-1)?.answer ?? "";
     assert.doesNotMatch(saved, /つ目の読み方/);
   });
+});
 
+describe("readings: another reading chosen, read again", () => {
   it("reads the section again with the answer when another reading is chosen", async () => {
     const made = taskWith([OTHER]);
     const result = await createReadings({ io: fakeIo(), count: 2, yes: false }).compare(made.task);

@@ -141,10 +141,19 @@ describe("splitWarningLines", () => {
 
 describe("readingsConsentLines", () => {
   it("counts the extra requests and characters for every remaining section", () => {
-    const lines = readingsConsentLines({ count: 3, sections: 2, chars: 100 }).join("\n");
+    const lines = readingsConsentLines({ count: 3, sections: 2, chars: 100, yes: false }).join(
+      "\n",
+    );
     assert.match(lines, /あと 2 回/);
     assert.match(lines, /増える問い合わせは 4 回の予定/);
     assert.match(lines, /合計約 200 文字/);
+    assert.match(lines, /読み方が分かれた条文は質問にします/);
+  });
+
+  it("says a split becomes a warning, not a question, under --yes", () => {
+    const lines = readingsConsentLines({ count: 2, sections: 1, chars: 10, yes: true }).join("\n");
+    assert.doesNotMatch(lines, /質問にします/);
+    assert.match(lines, /警告として出します/);
   });
 });
 

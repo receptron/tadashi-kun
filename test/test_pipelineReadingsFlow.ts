@@ -169,6 +169,19 @@ describe("--readings: what the other readings are sent", () => {
   });
 });
 
+describe("--readings: a reading made again that fails", () => {
+  it("stops, and saves no checkpoint for that section", async () => {
+    const io = fakeIo();
+    const { saved, save } = recorder();
+    const readings = createReadings({ io, count: 2, yes: false });
+    const generate = fakeGenerate({ formalizations: [readingOf(1, false), readingOf(1, true)] });
+    await assert.rejects(
+      formalizeStep(SAME_NUMBERS, emptyState("x"), deps({ io, save, generate, readings })),
+    );
+    assert.deepEqual(saved, []);
+  });
+});
+
 describe("--readings: consent over several sections", () => {
   it("asks once, and a no stays a no for every later section", async () => {
     const prompts: Prompt[] = [];

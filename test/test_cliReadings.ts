@@ -10,7 +10,12 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { READINGS_UNUSED_LINE, SPLITS_WARNING_HEADING } from "../src/core/readingQuestions.js";
+import {
+  READINGS_SEND_QUESTION,
+  READINGS_UNUSED_LINE,
+  SPLITS_WARNING_HEADING,
+} from "../src/core/readingQuestions.js";
+import { stateSchema } from "../src/core/state.js";
 import { claudeReplyLine, envWith, inTempDir, markingClaude, SHEBANG_SKIP } from "./cliFakes.js";
 import { childEnv, cli, runCli } from "./cliRun.js";
 import { copied, examplesDir, NAME } from "./readBackCliFakes.js";
@@ -21,6 +26,14 @@ const check = (source: string, env: NodeJS.ProcessEnv, ...options: string[]) =>
     ["--import", "tsx", cli, "check", source, "--no-lean", "--yes", ...options],
     { encoding: "utf8", env },
   );
+
+const EXAMPLE: unknown = JSON.parse(
+  readFileSync(path.join(examplesDir, `${NAME}.tadashi.json`), "utf8"),
+);
+
+// Whether the first rule's first conclusion is negated: the one the wavering claude flips.
+const polarityOf = (state: unknown): boolean | undefined =>
+  stateSchema.parse(state).formalization?.rules[0]?.then.literals[0]?.negated;
 
 // A claude that asks nothing and, on every second formula request, reads the first rule the other way.
 const wavering = (dir: string): string => {
@@ -87,11 +100,14 @@ describe("--readings on the command line", () => {
       const env = envWith(wavering(dir));
       const result = check(source, env, "--llm", "claude", "--readings", "2");
       assert.ok(result.stdout.includes(SPLITS_WARNING_HEADING), result.stdout + result.stderr);
+      assert.ok(!result.stdout.includes(READINGS_SEND_QUESTION), result.stdout);
+      assert.match(result.stdout, /警告として出します/);
       const saved: unknown = JSON.parse(
         readFileSync(path.join(dir, `${NAME}.tadashi.json`), "utf8"),
       );
       assert.ok(typeof saved === "object" && saved !== null && "answers" in saved);
       assert.deepEqual(saved.answers, []);
+      assert.deepEqual(polarityOf(saved), polarityOf(EXAMPLE));
       assert.equal(readFileSync(path.join(dir, "count"), "utf8"), "2");
     });
   });

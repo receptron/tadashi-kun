@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Article } from "../src/core/articles.js";
-import { isSplitAnswer, splitQuestionText } from "../src/core/readingQuestions.js";
+import { splitQuestionText } from "../src/core/readingQuestions.js";
 import type { ArticleSplit } from "../src/core/readingSplits.js";
-import { routeSplitAnswers, splitWhere } from "../src/core/splitPlaces.js";
+import { isSplitAnswer, sectionAnswers, splitWhere } from "../src/core/splitPlaces.js";
 import type { Answer } from "../src/core/state.js";
 
 const line = (label: string, text: string): Article => ({ label, text });
@@ -24,12 +24,7 @@ const answer = (question: string, articles: string[] = ["第1条"]): Answer => (
   question,
   answer: "a",
 });
-const route = (answers: Answer[]) =>
-  routeSplitAnswers(
-    SECTIONS,
-    SECTIONS.map(() => answers),
-    isSplitAnswer,
-  ).map((list) => list.length);
+const route = (answers: Answer[]) => sectionAnswers(SECTIONS, answers).map((list) => list.length);
 
 describe("splitWhere", () => {
   it("counts a repeated number over the whole document and quotes the line", () => {
@@ -63,24 +58,25 @@ describe("splitWhere", () => {
   });
 });
 
-describe("routeSplitAnswers", () => {
+describe("sectionAnswers", () => {
   it("sends a comparison's answer about one line only to that line's section", () => {
     const where = { note: "（2つ目の第1条）", quoted: null, grouped: false };
     assert.deepEqual(route([answer(splitQuestionText("第1条", where))]), [0, 1, 0]);
   });
 
   it("leaves other answers, and a comparison without a note, where they were routed", () => {
-    assert.deepEqual(route([answer("（2つ目の第1条）について")]), [1, 1, 1]);
-    assert.deepEqual(route([answer(splitQuestionText("第1条"))]), [1, 1, 1]);
+    assert.deepEqual(route([answer("（2つ目の第1条）について")]), [1, 1, 0]);
+    assert.deepEqual(route([answer(splitQuestionText("第1条"))]), [1, 1, 0]);
   });
 
   it("leaves an answer whose note names a line no longer there where it was routed", () => {
     const where = { note: "（5つ目の第1条）", quoted: null, grouped: false };
-    assert.deepEqual(route([answer(splitQuestionText("第1条", where))]), [1, 1, 1]);
+    assert.deepEqual(route([answer(splitQuestionText("第1条", where))]), [1, 1, 0]);
   });
 
   it("routes nothing when there is nothing", () => {
-    assert.deepEqual(routeSplitAnswers([], [], isSplitAnswer), []);
+    assert.deepEqual(sectionAnswers([], []), []);
+    assert.equal(isSplitAnswer({ questionId: "", articles: [], question: "", answer: "" }), false);
     assert.deepEqual(route([]), [0, 0, 0]);
   });
 });
