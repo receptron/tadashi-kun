@@ -19,6 +19,7 @@ import {
   sentAnswers,
   unplacedAnswers,
   unplacedLine,
+  type SectionAt,
 } from "../core/splitPlaces.js";
 import type { Answer } from "../core/state.js";
 import { withSentNotice } from "./articleShow.js";
@@ -39,7 +40,7 @@ export type Extracted =
 const errorText = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
-type Plan = { sections: Article[][]; payloads: PermissionPayload[] };
+type Plan = { sections: Article[][]; placed: SectionAt[]; payloads: PermissionPayload[] };
 
 // One request per section the formulas were made in, with the answers that section was given.
 const planned = (
@@ -52,6 +53,7 @@ const planned = (
   const routed = sectionAnswers(placed, answers);
   return {
     sections,
+    placed,
     payloads: placed.map((section, index) =>
       permissionPayload(
         formalization,
@@ -111,7 +113,7 @@ export const extractPermissions = async (
   if (llm.permissionsGate.kind === "refuse")
     return { kind: "refused", message: llm.permissionsGate.message };
   const plan = planned(formalization, read.articles, read.answers);
-  const unplaced = unplacedAnswers(plan.sections, read.answers);
+  const unplaced = unplacedAnswers(plan.placed, read.answers);
   if (unplaced.length > 0) io.print(unplacedLine(unplaced));
   if (!(await consented(llm, plan.payloads, io))) return { kind: "declined" };
   try {

@@ -11,21 +11,28 @@ type Occurrences = ReadonlyMap<string, readonly number[]>;
 // One section of the document: its lines, and where its first line sits in the whole document.
 export type SectionAt = { articles: Article[]; occurrences: Occurrences; offset: number };
 
-const occurrencesOf = (document: readonly Article[]): Occurrences =>
-  document.reduce((found, article, index) => {
-    found.set(article.label, [...(found.get(article.label) ?? []), index]);
-    return found;
-  }, new Map<string, number[]>());
+const occurrencesOf = (document: readonly Article[]): Occurrences => {
+  const found = new Map<string, number[]>();
+  document.forEach((article, index) => {
+    const seen = found.get(article.label);
+    if (seen === undefined) found.set(article.label, [index]);
+    else seen.push(index);
+  });
+  return found;
+};
+
+const offsetsOf = (sections: readonly Article[][]): number[] => {
+  const offsets: number[] = [];
+  sections.reduce((start, section) => {
+    offsets.push(start);
+    return start + section.length;
+  }, 0);
+  return offsets;
+};
 
 export const sectionsAt = (sections: Article[][]): SectionAt[] => {
   const occurrences = occurrencesOf(sections.flat());
-  const offsets = sections.reduce<number[]>(
-    (starts, section, index) => [
-      ...starts,
-      (starts[index - 1] ?? 0) + (sections[index - 1]?.length ?? 0),
-    ],
-    [],
-  );
+  const offsets = offsetsOf(sections);
   return sections.map((articles, index) => ({
     articles,
     occurrences,
@@ -89,11 +96,11 @@ const unplaced = (occurrences: Occurrences, answer: Answer): boolean => {
   return noted.length > 0 && noted.every(({ at }) => at === undefined);
 };
 
-export const unplacedAnswers = (sections: Article[][], answers: Answer[]): Answer[] => {
-  const compared = answers.filter(isSplitAnswer);
-  if (compared.length === 0) return [];
-  const occurrences = occurrencesOf(sections.flat());
-  return compared.filter((answer) => unplaced(occurrences, answer));
+// Every section shares one occurrence index, so the first one's covers the whole document.
+export const unplacedAnswers = (sections: readonly SectionAt[], answers: Answer[]): Answer[] => {
+  const occurrences = sections[0]?.occurrences;
+  if (occurrences === undefined) return [];
+  return answers.filter((answer) => isSplitAnswer(answer) && unplaced(occurrences, answer));
 };
 
 export const unplacedLine = (answers: readonly Answer[]): string =>

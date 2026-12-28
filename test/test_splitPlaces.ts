@@ -100,7 +100,7 @@ describe("sectionAnswers", () => {
     const where = { note: "（5つ目の第1条）" };
     const stale = answer(splitQuestionText("第1条", where.note));
     assert.deepEqual(route([stale]), [0, 0, 0]);
-    assert.deepEqual(unplacedAnswers(SECTIONS, [stale, answer("第1条とは？")]), [stale]);
+    assert.deepEqual(unplacedAnswers(PLACED, [stale, answer("第1条とは？")]), [stale]);
     assert.match(unplacedLine([stale]), /第1条についての答えは、指している行が今の文章にない/);
   });
 
@@ -110,7 +110,7 @@ describe("sectionAnswers", () => {
     );
     assert.equal(isSplitAnswer(ordinary), false);
     assert.deepEqual(sectionAnswers(PLACED, [ordinary]), answersForSections(SECTIONS, [ordinary]));
-    assert.deepEqual(unplacedAnswers(SECTIONS, [ordinary]), []);
+    assert.deepEqual(unplacedAnswers(PLACED, [ordinary]), []);
   });
 
   it("counts as a comparison only with its one number in the question and the notes", () => {

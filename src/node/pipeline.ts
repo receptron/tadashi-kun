@@ -268,8 +268,7 @@ type Run = { at: readonly SectionAt[]; route: (answers: Answer[]) => Answer[][] 
 
 // Without --readings the answers never change, so they are routed once; with it, a comparison
 // can add one in any section, so they are routed again for each.
-const runFor = (sections: SectionTask[], answers: Answer[], deps: Deps): Run => {
-  const at = sectionsAt(sections.map((task) => task.articles));
+const runFor = (at: readonly SectionAt[], answers: Answer[], deps: Deps): Run => {
   if (deps.readings === undefined) {
     const routed = sectionAnswers(at, answers);
     return { at, route: () => routed };
@@ -351,6 +350,7 @@ const formalizeSections = async (
   state: State,
   digest: string,
   sections: SectionTask[],
+  at: readonly SectionAt[],
   generate: GenerateJson,
   deps: Deps,
 ): Promise<Reading> => {
@@ -359,7 +359,7 @@ const formalizeSections = async (
   const started = { ...continued, sourceDigest: digest };
   const done = started.formalizing?.sectionsDone ?? 0;
   if (done > 0) deps.readings?.notice(resumedSectionsLine(done));
-  const run = runFor(sections, state.answers, deps);
+  const run = runFor(at, state.answers, deps);
   const last = await sections
     .slice(done)
     .reduce<Promise<State>>(
@@ -371,6 +371,27 @@ const formalizeSections = async (
   return { formalization: last.formalizing.formalization, answers: last.answers };
 };
 
+const wholeReading = (
+  articles: Article[],
+  state: State,
+  generate: GenerateJson,
+  deps: Deps,
+): Promise<Reading> => {
+  const whole = wholeSection(articles);
+  return settledReading(
+    {
+      attemptWith: (given) => wholeAttempt(articles, given, deps.io, whole),
+      articles,
+      known: null,
+      answers: { section: state.answers, all: state.answers },
+      section: whole,
+      later: { count: 0, requests: () => [] },
+    },
+    generate,
+    deps,
+  );
+};
+
 const readingOf = (
   text: string,
   digest: string,
@@ -380,10 +401,8 @@ const readingOf = (
 ): Promise<Reading> => {
   const articles = splitArticles(text);
   const sections = sectionTasks(articles, [], guessDocumentKind(articles));
-  const unplaced = unplacedAnswers(
-    sections.map((task) => task.articles),
-    state.answers,
-  );
+  const at = sectionsAt(sections.map((task) => task.articles));
+  const unplaced = unplacedAnswers(at, state.answers);
   if (unplaced.length > 0) deps.io.print(unplacedLine(unplaced));
   const partial = state.formalizing;
   if (
@@ -392,21 +411,9 @@ const readingOf = (
     partial.sectionCount !== sections.length
   )
     throw new Error(OTHER_CUT_MESSAGE);
-  const whole = wholeSection(articles);
   return sections.length === 1
-    ? settledReading(
-        {
-          attemptWith: (given) => wholeAttempt(articles, given, deps.io, whole),
-          articles,
-          known: null,
-          answers: { section: state.answers, all: state.answers },
-          section: whole,
-          later: { count: 0, requests: () => [] },
-        },
-        generate,
-        deps,
-      )
-    : formalizeSections(state, digest, sections, generate, deps);
+    ? wholeReading(articles, state, generate, deps)
+    : formalizeSections(state, digest, sections, at, generate, deps);
 };
 
 export const formalizeStep = async (
