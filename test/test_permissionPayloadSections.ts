@@ -4,6 +4,9 @@ import { splitArticles } from "../src/core/articles.js";
 import { buildPermissionPrompt, permissionPayload } from "../src/core/permissionExtraction.js";
 import { permissionConsentLines } from "../src/core/permissionPreview.js";
 import type { Formalization } from "../src/core/schema.js";
+import { splitSections } from "../src/core/sections.js";
+import { analyze } from "../src/core/solve.js";
+import { run, stateOf } from "./permissionsStepFakes.js";
 
 const formalization: Formalization = {
   entity: "出張",
@@ -104,5 +107,56 @@ describe("two sections mixing compared and plain properties", () => {
       starts.map((start, index) => shown.slice(start, ends[index])),
       [SHOWN_PREDICATES, SHOWN_PREDICATES],
     );
+  });
+});
+
+const longText = (body: string): string => body.repeat(300);
+const longArticles = splitArticles(
+  [
+    `第1条 ${longText("研修中は在宅勤務をしてはならない。")}`,
+    `第2条 ${longText("在宅勤務をしてもよい。")}`,
+  ].join("\n"),
+);
+const EMPTY = { predicates: [], permissions: [] };
+
+// The predicate lines of each request as printed before asking, each up to the first line that
+// is not one of them.
+const printedPredicates = (lines: readonly string[]): string[][] =>
+  lines.flatMap((line, index) => {
+    if (line !== "  述語:") return [];
+    const rest = lines.slice(index + 1);
+    const end = rest.findIndex((each) => !each.startsWith("    "));
+    return [["  述語:", ...rest.slice(0, end === -1 ? rest.length : end)]];
+  });
+
+const sentPredicates = (sent: string): string[] => {
+  const parsed: unknown = JSON.parse(sent);
+  const predicates =
+    typeof parsed === "object" && parsed !== null && "predicates" in parsed
+      ? parsed.predicates
+      : null;
+  assert.ok(Array.isArray(predicates));
+  return [
+    "  述語:",
+    ...predicates.map((predicate: unknown) => {
+      assert.ok(typeof predicate === "object" && predicate !== null);
+      assert.ok("id" in predicate && "label" in predicate);
+      return `    ${String(predicate.id)}: ${String(predicate.label)}`;
+    }),
+  ];
+};
+
+describe("two sections read through the permissions step", () => {
+  it("print and send the same properties, formulas included, for both sections", async () => {
+    assert.equal(splitSections(longArticles).length, 2);
+    const result = await run(
+      "check",
+      stateOf({ formalization }),
+      { articles: longArticles, analysis: analyze(formalization) },
+      { replies: [EMPTY, EMPTY] },
+    );
+    assert.equal(result.sent.length, 2);
+    assert.deepEqual(printedPredicates(result.lines), [SHOWN_PREDICATES, SHOWN_PREDICATES]);
+    assert.deepEqual(result.sent.map(sentPredicates), [SHOWN_PREDICATES, SHOWN_PREDICATES]);
   });
 });

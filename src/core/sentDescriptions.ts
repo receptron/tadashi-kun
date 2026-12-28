@@ -44,37 +44,54 @@ export const sentDescriptionCollisions = (
         ],
   );
 
-// What names a compared quantity: its name and every sent formula over it.
+// What names a quantity once something is compared: every declared quantity's name and every sent
+// formula. With nothing compared there is no interval a plain property could be confused with.
 const quantityMarks = (formalization: Formalization): string[] => {
   const comparisons = comparisonsOf(formalization);
-  const compared = new Set(comparisons.map((comparison) => comparison.quantity));
+  if (comparisons.length === 0) return [];
   return [
-    ...quantitiesOf(formalization)
-      .filter((quantity) => compared.has(quantity.id))
-      .map((quantity) => quantity.label.trim()),
+    ...quantitiesOf(formalization).map((quantity) => quantity.label.trim()),
     ...comparisons.map((comparison) => comparisonFormula(formalization, comparison).trim()),
   ].filter((mark) => mark.length > 0);
 };
 
-// A new true-or-false property in a condition cannot stand for a comparison: the search would treat
-// it as unrelated to the quantity. One that names a compared quantity is refused, safe ones included,
-// because which of them restate a comparison cannot be told from the words.
+type Use = { permission: Permission; predicate: string };
+
+// Each property once, with the first permission that uses it as the one named.
+const firstUses = (permissions: readonly Permission[]): Use[] => [
+  ...permissions
+    .flatMap((permission) =>
+      permission.when.map((literal) => ({ permission, predicate: literal.predicate })),
+    )
+    .reduce(
+      (uses, use) => (uses.has(use.predicate) ? uses : uses.set(use.predicate, use)),
+      new Map<string, Use>(),
+    )
+    .values(),
+];
+
+// A true-or-false property in a condition cannot stand for a comparison: the search would treat it
+// as unrelated to the quantity. One that names a quantity is refused, sent or new, safe ones
+// included, because which of them restate a comparison cannot be told from the words.
 export const quantityConditions = (
   formalization: Formalization,
   declared: readonly Predicate[],
   permissions: readonly Permission[],
 ): string[] => {
   const marks = quantityMarks(formalization);
-  const labels = new Map(declared.map((predicate) => [predicate.id, predicate.label.trim()]));
-  return permissions.flatMap((permission) =>
-    permission.when.flatMap((literal) => {
-      const label = labels.get(literal.predicate);
-      const mark = label === undefined ? undefined : marks.find((each) => label.includes(each));
-      return mark === undefined
-        ? []
-        : [
-            `許可 ${permission.id} の条件の述語 ${literal.predicate}（「${label}」）は、量「${mark}」に触れています。量の比較は、送った比較の述語かその否定で書いてください`,
-          ];
-    }),
+  if (marks.length === 0) return [];
+  const plain = new Map(
+    [...formalization.predicates, ...declared]
+      .filter((predicate) => predicate.comparison === undefined)
+      .map((predicate) => [predicate.id, predicate.label.trim()]),
   );
+  return firstUses(permissions).flatMap(({ permission, predicate }) => {
+    const label = plain.get(predicate);
+    const mark = label === undefined ? undefined : marks.find((each) => label.includes(each));
+    return mark === undefined
+      ? []
+      : [
+          `許可 ${permission.id} の条件の述語 ${predicate}（「${label}」）は、量「${mark}」に触れています。量の比較は、送った比較の述語かその否定で書いてください`,
+        ];
+  });
 };

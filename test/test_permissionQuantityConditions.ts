@@ -5,7 +5,7 @@ import { mergePermissionReplies, type PermissionReply } from "../src/core/permis
 import { savedPermissions } from "../src/core/savedPermissions.js";
 import type { Formalization, Literal } from "../src/core/schema.js";
 import { analyze } from "../src/core/solve.js";
-import { lit, rule } from "./helpers.js";
+import { formalizationOf, lit, rule } from "./helpers.js";
 import { mayWorkRemotely, run, stateOf, withBlock } from "./permissionsStepFakes.js";
 import { comparedFormalization, compared } from "./quantityHelpers.js";
 
@@ -24,26 +24,45 @@ const declaring = (label: string, when: Literal[] = [lit("New", true)]): Permiss
   permissions: [{ ...mayWorkRemotely, when }],
 });
 
-const checkWith = (reply: PermissionReply) =>
+const withPlain = (base: Formalization, ...plain: { id: string; label: string }[]) => ({
+  ...base,
+  predicates: [...base.predicates, ...plain],
+});
+
+const checkWith = (reply: PermissionReply, formalization: Formalization) =>
   run(
     "check",
-    stateOf({ formalization: withRule }),
-    { analysis: analyze(withRule) },
+    stateOf({ formalization }),
+    { analysis: analyze(formalization) },
     {
       replies: [reply],
     },
   );
 
-const refused = async (reply: PermissionReply): Promise<void> => {
-  const result = await checkWith(reply);
+const refused = async (reply: PermissionReply, formalization = withRule): Promise<void> => {
+  const result = await checkWith(reply, formalization);
   assert.deepEqual(result.saves, []);
   assert.ok(result.output.includes(TOUCHES), result.output);
 };
 
-const accepted = async (reply: PermissionReply): Promise<void> => {
-  const result = await checkWith(reply);
+const accepted = async (reply: PermissionReply, formalization = withRule): Promise<void> => {
+  const result = await checkWith(reply, formalization);
   assert.equal(result.saves.length, 1, result.output);
   assert.ok(!result.output.includes(TOUCHES), result.output);
+};
+
+const using = (when: Literal[]): PermissionReply => ({
+  predicates: [],
+  permissions: [{ ...mayWorkRemotely, when }],
+});
+
+const loaded = (formalization: Formalization, reply: PermissionReply) => {
+  const state = withBlock(stateOf({ formalization }), reply);
+  return savedPermissions(state.permissions, {
+    sourceDigest: state.sourceDigest,
+    answers: state.answers,
+    formalization: state.formalization ?? formalization,
+  });
 };
 
 describe("a new condition that names a compared quantity is refused", () => {
@@ -57,6 +76,9 @@ describe("a new condition that names a compared quantity is refused", () => {
   it("refuses, on purpose, a condition that only mentions the quantity", () =>
     // Safe here, but whether a new property restates a comparison cannot be told from its words.
     refused(declaring("交通費の領収書がある")));
+
+  it("refuses one used as it is, not only negated", () =>
+    refused(declaring("交通費が3万円を超える", [lit("New")])));
 
   it("refuses one whose formula names a quantity that has no declared name", () => {
     const unnamed = { ...withRule, quantities: [] };
@@ -88,6 +110,53 @@ describe("conditions and acts that a new property may still be", () => {
       predicates: [],
       permissions: [{ ...mayWorkRemotely, when: [lit(OVER, true)] }],
     });
+  });
+});
+
+describe("a sent plain property that names a quantity is refused in a condition too", () => {
+  const copy = withPlain(withRule, { id: "Copy", label: "交通費 > 30000円" });
+
+  it("refuses the formula written as a sent plain property, and does not reuse it saved", async () => {
+    await refused(using([lit("Copy", true)]), copy);
+    const found = loaded(copy, using([lit("Copy", true)]));
+    assert.ok(found.kind === "invalid" && found.problems.some((line) => line.includes(TOUCHES)));
+  });
+
+  it("refuses a quantity no comparison uses yet", async () => {
+    const days = {
+      ...withPlain(withRule, { id: "Long", label: "日数 ≥ 7日" }),
+      quantities: [...(withRule.quantities ?? []), { id: "Days", label: "日数", unit: "日" }],
+    };
+    await refused(declaring("日数 ≤ 5日", [lit("New")]), days);
+    await refused(using([lit("Long")]), days);
+  });
+
+  it("accepts a sent plain property that names no quantity", () =>
+    accepted(
+      using([lit("Approved")]),
+      withPlain(withRule, { id: "Approved", label: "部長の承認がある" }),
+    ));
+
+  it("checks nothing when nothing is compared", () => {
+    const plainOnly: Formalization = {
+      ...formalizationOf(["Remote"], [rule("rule1", [], "all", [lit("Remote", true)])]),
+      quantities: [{ id: "Fare", label: "交通費", unit: "円" }],
+    };
+    return accepted(declaring("交通費の領収書がある"), plainOnly);
+  });
+
+  it("tells a property used many times once", () => {
+    const REPEATS = 100;
+    const repeated = {
+      predicates: [{ id: "New", label: "交通費が3万円を超える" }],
+      permissions: [
+        { ...mayWorkRemotely, when: Array.from({ length: REPEATS }, () => lit("New")) },
+        { ...mayWorkRemotely, id: "permission2", when: [lit("New", true)] },
+      ],
+    };
+    const merged = mergePermissionReplies(withRule, [splitArticles("第2条 乙。")], [repeated]);
+    assert.ok(!merged.ok);
+    assert.equal(merged.problems.filter((line) => line.includes(TOUCHES)).length, 1);
   });
 });
 
