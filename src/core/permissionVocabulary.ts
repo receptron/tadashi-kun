@@ -2,7 +2,8 @@ import { comparisonFormula } from "./explain.js";
 import { comparisonProblems, comparisonsOf, quantitiesOf, quantityKey } from "./quantities.js";
 import type { QuantityComparison } from "./quantityIntervals.js";
 import type { Formalization, Predicate, Quantity } from "./schema.js";
-import { carriesFormula } from "./sentDescriptions.js";
+import { occurrences, quantitiesNamedIn, within } from "./labelSpans.js";
+import { squeezed } from "./sentDescriptions.js";
 import { findDuplicates } from "./validate.js";
 
 // What a reading declared beside the formulas it was sent.
@@ -69,6 +70,17 @@ const repeatedComparisons = (vocabulary: Formalization, declared: readonly Predi
   });
 };
 
+type Formula = { predicate: string; formula: string };
+
+// A copy that lies inside the comparison's own formula (点数≥5 in 点数≥50) is that formula, not a copy.
+const copiesOther = (label: string, own: Formula | undefined, other: Formula): boolean => {
+  const text = squeezed(label);
+  const ownSpans = own === undefined ? [] : occurrences(text, squeezed(own.formula));
+  return occurrences(text, squeezed(other.formula)).some(
+    (span) => !ownSpans.some((ownSpan) => within(span, ownSpan)),
+  );
+};
+
 // The model tells comparisons apart by their descriptions, so a new comparison described with
 // another comparison's formula would read as that other comparison.
 const borrowedFormulas = (vocabulary: Formalization, declared: readonly Predicate[]) => {
@@ -82,8 +94,9 @@ const borrowedFormulas = (vocabulary: Formalization, declared: readonly Predicat
     .filter((predicate) => own.has(predicate.id))
     .flatMap((predicate) => {
       const label = predicate.label.trim();
+      const itself = formulas.find((each) => each.predicate === predicate.id);
       const other = formulas.find(
-        (each) => each.predicate !== predicate.id && carriesFormula(label, each.formula),
+        (each) => each.predicate !== predicate.id && copiesOther(label, itself, each),
       );
       return other === undefined
         ? []
@@ -91,6 +104,23 @@ const borrowedFormulas = (vocabulary: Formalization, declared: readonly Predicat
             `述語 ${predicate.id} の説明「${label}」に、述語 ${other.predicate} の比較の式「${other.formula}」が入っています。比較の説明には、その比較のことだけを書いてください`,
           ];
     });
+};
+
+// A description naming some quantity but not the one compared would be read as that other quantity.
+// Matched as written: a paraphrase of a quantity's name is not seen.
+const otherQuantityNamed = (vocabulary: Formalization, declared: readonly Predicate[]) => {
+  const quantities = quantitiesOf(vocabulary).filter(({ label }) => label.trim().length > 0);
+  return comparisonsOf({ predicates: [...declared] }).flatMap((comparison) => {
+    const label = declared.find(({ id }) => id === comparison.predicate)?.label.trim() ?? "";
+    const named = quantitiesNamedIn(label, quantities);
+    if (named.size === 0 || named.has(comparison.quantity)) return [];
+    const shown = quantities
+      .filter(({ id }) => named.has(id))
+      .map(({ label: name }) => name.trim());
+    return [
+      `述語 ${comparison.predicate} の説明「${label}」は量「${shown.join("」「")}」に触れていますが、比べる量は ${comparison.quantity} です。比較の説明には、比べる量の名前を書いてください`,
+    ];
+  });
 };
 
 const quantityNameProblems = (formalization: Formalization, words: DeclaredWords): string[] => {
@@ -148,5 +178,6 @@ export const declaredComparisonProblems = (
     ...comparisonProblems(declared),
     ...repeatedComparisons(vocabulary, words.predicates),
     ...borrowedFormulas(vocabulary, words.predicates),
+    ...otherQuantityNamed(vocabulary, words.predicates),
   ];
 };

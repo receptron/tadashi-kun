@@ -48,9 +48,9 @@ export const sentDescriptionCollisions = (
 // a quantity's name is matched as written.
 type Mark = { shown: string; kind: "formula" | "quantity" };
 
-const squeezed = (text: string): string => text.replace(/\s/gu, "");
+export const squeezed = (text: string): string => text.replace(/\s/gu, "");
 
-export const carriesFormula = (label: string, formula: string): boolean =>
+const carriesFormula = (label: string, formula: string): boolean =>
   squeezed(label).includes(squeezed(formula));
 
 const holds = (label: string, mark: Mark): boolean =>
