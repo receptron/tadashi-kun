@@ -333,3 +333,28 @@ describe("how each comparison is shown", () => {
     );
   });
 });
+
+describe("merging a predicate whose comparison moved", () => {
+  const fareOver = (value: number): Formalization => {
+    const moved = comparedFormalization([], [compared("Over5", ">", value)], []);
+    return {
+      ...moved,
+      predicates: moved.predicates.map((predicate) => ({ ...predicate, label: "交通費が多い" })),
+    };
+  };
+
+  it("keeps both declarations when only the threshold differs, so validation reports the name", () => {
+    const merged = mergeFormalizations(fareOver(5), fareOver(6));
+    assert.deepEqual(
+      merged.predicates.map((predicate) => predicate.comparison?.value),
+      [5, 6],
+    );
+    assert.ok(validateFormalization(merged).includes("名前「Over5」が重複しています"));
+  });
+
+  it("keeps an identical declaration once", () => {
+    const merged = mergeFormalizations(fareOver(5), fareOver(5));
+    assert.equal(merged.predicates.length, 1);
+    assert.ok(!validateFormalization(merged).some((line) => line.includes("重複")));
+  });
+});

@@ -296,3 +296,34 @@ describe("Lean models with many entities and quantities", { skip: skipWithoutLea
     await checkEach(models, "");
   });
 });
+
+describe("Lean text for comparisons", () => {
+  it("writes each operator with its Lean sign", () => {
+    const signs = (["<", "<=", ">", ">=", "=", "!="] as const).map((operator) => {
+      const formalization = comparedFormalization(
+        [],
+        [compared("Q", operator, 5)],
+        [rule("r1", [lit("Q")], "all", [])],
+      );
+      const { source } = generateLean(formalization, analyze(formalization));
+      return /model_Fare t (\S+) 5\)/.exec(source)?.[1];
+    });
+    assert.deepEqual(signs, ["<", "≤", ">", "≥", "=", "≠"]);
+  });
+
+  it("refuses a supplied model whose comparisons no value meets", () => {
+    const formalization = comparedFormalization(
+      [],
+      [compared("Over5", ">", 5), compared("AtMost5", "<=", 5)],
+      [],
+    );
+    const analysis = {
+      ...analyze(formalization),
+      model: [{ Over5: true, AtMost5: true }],
+    };
+    assert.throws(
+      () => generateLean(formalization, analysis),
+      /モデルの比較の述語に合う量の値がありません/,
+    );
+  });
+});

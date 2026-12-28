@@ -284,6 +284,34 @@ describe("solving with comparisons, size limits", () => {
     assert.equal(findWitness(rules, impossible, [over5, atMost5]), null);
     const possible = { ...impossible, literals: [lit("Over5"), lit("AtMost5", true)] };
     assert.notEqual(findWitness(rules, possible, [over5, atMost5]), null);
+    const breaksRule = { ...possible, literals: [...possible.literals, lit("P"), lit("Q", true)] };
+    assert.equal(findWitness(rules, breaksRule, [over5, atMost5]), null);
+    const keepsRule = { ...possible, literals: [...possible.literals, lit("P"), lit("Q")] };
+    assert.notEqual(findWitness(rules, keepsRule, [over5, atMost5]), null);
+  });
+});
+
+describe("solving with comparisons, closed gaps", () => {
+  it("charges a closed gap for every value named inside it", () => {
+    const comparisons = [
+      compared("AtMost0", "<=", 0),
+      compared("AtMost2", "<=", 2),
+      compared("Is1", "=", 1),
+      compared("Is2", "=", 2),
+    ];
+    const clauses = quantityClauses(comparisons);
+    const built = clauses.reduce((sum, clause) => sum + clause.length, 0);
+    assert.equal(quantityClauseSize(comparisons), built);
+    const GAP_LITERALS = 4;
+    assert.ok(
+      clauses.some(
+        (clause) =>
+          clause.length === GAP_LITERALS &&
+          ["AtMost0", "AtMost2", "Is1", "Is2"].every((id) =>
+            clause.some((literal) => literal.predicate === id),
+          ),
+      ),
+    );
   });
 });
 
