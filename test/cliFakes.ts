@@ -51,9 +51,15 @@ export const assertInOrder = (text: string, parts: string[]): void => {
 const asReplyShape = (expression: string): string =>
   `((value) => value !== null && typeof value === "object" && Array.isArray(value.rules) && Array.isArray(value.predicates) ? { ...value, quantities: value.quantities ?? [], predicates: value.predicates.map((predicate) => ({ comparison: null, ...predicate })) } : value)(${expression})`;
 
+// Claude Code 2.1.358 refuses a --json-schema that declares a root "$schema"; the fakes do too.
+export const DECLARED_DRAFT_ERROR =
+  'Error: --json-schema is not a valid JSON Schema: no schema with key or ref "https://json-schema.org/draft/2020-12/schema"';
+
+export const refuseDeclaredDraftLine = `{ const at = process.argv.indexOf("--json-schema"); if (at >= 0 && "$schema" in JSON.parse(process.argv[at + 1] ?? "{}")) { process.stderr.write(${JSON.stringify(DECLARED_DRAFT_ERROR)} + "\\n"); process.exit(1); } }`;
+
 // A line of a fake claude script that answers with the value in `expression`: in structured_output
 // when it was given --json-schema, as text in result otherwise, as the real command does.
 export const claudeReplyLine = (expression: string): string => {
   const reply = asReplyShape(expression);
-  return `process.stdout.write(JSON.stringify(process.argv.includes("--json-schema") ? { structured_output: ${reply} } : { result: JSON.stringify(${reply}) }));`;
+  return `${refuseDeclaredDraftLine} process.stdout.write(JSON.stringify(process.argv.includes("--json-schema") ? { structured_output: ${reply} } : { result: JSON.stringify(${reply}) }));`;
 };
