@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { z } from "zod";
 import { createGenerator } from "../src/node/llm.js";
-import { SHEBANG_SKIP } from "./cliFakes.js";
+import { claudeJsonSchema } from "../src/core/claudeJsonSchema.js";
+import { DECLARED_DRAFT_ERROR, refuseDeclaredDraftLine, SHEBANG_SKIP } from "./cliFakes.js";
 
 const schema = z.object({ answer: z.number(), note: z.string() });
 const PROMPT = { system: "指示です", user: "本文です" };
@@ -30,6 +32,7 @@ const fakeClaude = (dir: string, replies: Reply[]): string => {
     'calls.push({ input: fs.readFileSync(0, "utf8"), args: process.argv.slice(2) });',
     "fs.writeFileSync(log, JSON.stringify(calls));",
     `const reply = ${JSON.stringify(replies)}[calls.length - 1] ?? {};`,
+    refuseDeclaredDraftLine,
     'const withSchema = process.argv.includes("--json-schema");',
     'process.stderr.write(reply.stderr ?? "");',
     'process.stdout.write((withSchema ? reply.structured : reply.text) ?? "");',
@@ -70,7 +73,9 @@ describe("createClaudeGenerator with the answer's format", SHEBANG_SKIP, () => {
         const [call] = callsIn(dir);
         const at = call?.args.indexOf("--json-schema") ?? -1;
         assert.ok(at >= 0, JSON.stringify(call?.args));
-        assert.equal(call?.args[at + 1], JSON.stringify(z.toJSONSchema(schema)));
+        const argument = call?.args[at + 1] ?? "";
+        assert.equal(argument, JSON.stringify(claudeJsonSchema(schema)));
+        assert.ok(!("$schema" in z.record(z.string(), z.unknown()).parse(JSON.parse(argument))));
       },
     ));
 
@@ -119,6 +124,24 @@ describe("createClaudeGenerator with the answer's format", SHEBANG_SKIP, () => {
         assert.equal(callsIn(dir).length, 1);
       },
     ));
+});
+describe("createClaudeGenerator and the declared JSON Schema draft", SHEBANG_SKIP, () => {
+  it("has a fake that refuses a declared draft as Claude Code 2.1.358 does", () =>
+    withFakeClaude([structured({ answer: 7, note: "ok" })], async (__generate, dir) => {
+      const declared = JSON.stringify(z.toJSONSchema(schema));
+      const run = spawnSync(path.join(dir, "bin", "claude"), ["--json-schema", declared], {
+        encoding: "utf8",
+        input: "",
+      });
+      assert.equal(run.status, 1);
+      assert.equal(run.stderr, `${DECLARED_DRAFT_ERROR}\n`);
+    }));
+
+  it("is not refused by a claude that will not load the declared draft", () =>
+    withFakeClaude([structured({ answer: 7, note: "ok" })], async (generate, dir) => {
+      assert.deepEqual(await generate(schema, PROMPT), { answer: 7, note: "ok" });
+      assert.equal(callsIn(dir).length, 1);
+    }));
 });
 
 const UNKNOWN_OPTION: Reply = {
