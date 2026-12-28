@@ -19,6 +19,7 @@ import {
   type PermissionsRun,
 } from "../src/node/permissionsStep.js";
 import { formalizationOf, lit, rule } from "./helpers.js";
+import { strictReply } from "./strictReply.js";
 
 export const formalization: Formalization = formalizationOf(
   ["Remote", "Training"],
@@ -73,7 +74,7 @@ const fakeGenerate = (replies: (PermissionReply | Error)[], recorded: Recorded):
     recorded.events.push(`send:${prompt.user}`);
     const next = queue.shift() ?? new Error("答えがありません");
     if (next instanceof Error) throw next;
-    return schema.parse(next);
+    return strictReply(schema, next);
   };
 };
 

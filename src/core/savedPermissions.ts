@@ -1,12 +1,13 @@
 import { z } from "zod";
 import {
   permissionSchema,
-  predicateSchema,
+  plainPredicateSchema,
   type Formalization,
   type Literal,
   type Permission,
   type Predicate,
 } from "./schema.js";
+import { comparisonsOf } from "./quantities.js";
 import { shortDigest } from "./sourceChange.js";
 import type { Answer } from "./state.js";
 import { findDuplicates, sameDescriptions } from "./validate.js";
@@ -22,7 +23,7 @@ export const savedPermissionsSchema = z
         "許可を読み取ったときの、条文の指紋・質問への答え・論理式をまとめた指紋。一つでも変わったら使わない",
       ),
     predicates: z
-      .array(predicateSchema)
+      .array(plainPredicateSchema)
       .describe("許可にだけ出てくる述語。ふだんの式（Lean・例の確かめ）には入れない"),
     permissions: z.array(permissionSchema).describe("読み取った許可。空なら許可は無かった"),
   })
@@ -79,6 +80,14 @@ const contradictoryConditions = (permissions: Permission[]): string[] =>
     })
     .map((permission) => permission.id);
 
+// A comparison states a quantity, not something one does, so it is never what a permission allows.
+const comparedActs = (formalization: Formalization, permissions: Permission[]): string[] => {
+  const compared = new Set(comparisonsOf(formalization).map((comparison) => comparison.predicate));
+  return permissions
+    .filter((permission) => compared.has(permission.permits.predicate))
+    .map((permission) => permission.id);
+};
+
 // Problems in the saved permissions themselves; they never fail the ordinary formalization.
 // Two names with one description are checked over both vocabularies together, because the search
 // tells properties apart by name and an alias would hide every clash on it.
@@ -103,6 +112,9 @@ export const permissionProblems = (
     ...unknownPredicates(saved.permissions, known).map((id) => `述語 ${id} がどこにもありません`),
     ...contradictoryConditions(saved.permissions).map(
       (id) => `許可 ${id} の条件が食い違っています`,
+    ),
+    ...comparedActs(formalization, saved.permissions).map(
+      (id) => `許可 ${id} の行いが量の比較になっています。してよい行いは比較にできません`,
     ),
   ];
 };

@@ -1,10 +1,10 @@
 import type { Article } from "../core/articles.js";
 import { describeFormalization } from "../core/explain.js";
 import { unformalizedArticles } from "../core/coverage.js";
-import { mergeFormalizations, rulesOutside, sectionProblems } from "../core/mergeFormalization.js";
+import { rulesOutside, sectionProblems, withKnownNames } from "../core/mergeFormalization.js";
 import { buildFormalizePrompt, type Prompt } from "../core/prompts.js";
 import type { SectionTask } from "../core/sections.js";
-import { formalizationSchema, type Formalization } from "../core/schema.js";
+import { formalizationReplySchema, type Formalization } from "../core/schema.js";
 import type { Answer } from "../core/state.js";
 import { sameDescriptions, validateFormalization } from "../core/validate.js";
 import type { GenerateJson } from "./llm.js";
@@ -46,7 +46,7 @@ const settleRound = async (
   corrections: string[] = [],
 ): Promise<Settled> => {
   if (round > MAX_REVISIONS) throw new Error(UNSETTLED_MESSAGE);
-  const formalization = await generate(formalizationSchema, attempt.request(feedback));
+  const formalization = await generate(formalizationReplySchema, attempt.request(feedback));
   const problems = attempt.problems(formalization);
   if (problems.length > 0)
     return settleRound(attempt, deps, generate, [...feedback, ...problems], round + 1, corrections);
@@ -166,11 +166,5 @@ export const sectionAttempt = (
       : []),
   ],
   show: (formalization) =>
-    printFormalization(
-      section.articles,
-      known === null
-        ? formalization
-        : { ...formalization, predicates: mergeFormalizations(known, formalization).predicates },
-      io,
-    ),
+    printFormalization(section.articles, withKnownNames(known, formalization), io),
 });

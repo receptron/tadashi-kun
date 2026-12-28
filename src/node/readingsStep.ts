@@ -1,6 +1,6 @@
 import { visibleText } from "../core/articleList.js";
 import type { Article } from "../core/articles.js";
-import { mergeFormalizations, rulesOutside } from "../core/mergeFormalization.js";
+import { mergeFormalizations, rulesOutside, withKnownNames } from "../core/mergeFormalization.js";
 import { numberedAfter } from "../core/questions.js";
 import {
   chosenIndex,
@@ -25,7 +25,7 @@ import {
 import { leftOutReadings, readingSplits, type ArticleSplit } from "../core/readingSplits.js";
 import { redoCheck, redoCheckLines, writtenInLine, type ChosenSplit } from "../core/redoCheck.js";
 import { splitWhere, type SectionAt } from "../core/splitPlaces.js";
-import { formalizationSchema, type Formalization } from "../core/schema.js";
+import { formalizationReplySchema, type Formalization } from "../core/schema.js";
 import type { Answer } from "../core/state.js";
 import {
   MAX_REVISIONS,
@@ -72,7 +72,7 @@ const rereadRound = async (
   round: number,
 ): Promise<Formalization> => {
   if (round > MAX_REVISIONS) throw new Error(UNSETTLED_MESSAGE);
-  const reading = await task.generate(formalizationSchema, task.attempt.request(feedback));
+  const reading = await task.generate(formalizationReplySchema, task.attempt.request(feedback));
   const labels = task.articles.map((article) => article.label);
   const problems = [...task.attempt.problems(reading), ...rulesOutside(labels, reading)];
   if (problems.length === 0) return reading;
@@ -96,12 +96,6 @@ const readAgain = (task: ReadingTask, times: number): Promise<Reread> =>
     },
     Promise.resolve({ readings: [], failures: [] }),
   );
-
-// The labels of earlier sections' predicates are needed to compare and to show a section's rules.
-const withKnown = (known: Formalization | null, reading: Formalization): Formalization =>
-  known === null
-    ? reading
-    : { ...reading, predicates: mergeFormalizations(known, reading).predicates };
 
 // Later sections are counted with every predicate known so far; they will know more by then.
 const passChars = (task: ReadingTask): number => {
@@ -152,7 +146,7 @@ const redoChecker = (
 ): ((draft: Formalization) => void) => {
   const choices = chosen.flatMap(chosenSplit);
   return (draft) =>
-    redoCheckLines(redoCheck(withKnown(task.known, draft), choices, compared, task.articles))
+    redoCheckLines(redoCheck(withKnownNames(task.known, draft), choices, compared, task.articles))
       .map(visibleText)
       .forEach((line) => io.print(line));
 };
@@ -189,7 +183,7 @@ const compared = async (task: ReadingTask, deps: ReadingsDeps): Promise<ReadingR
     deps.io.print(NOT_COMPARED_LINE);
     return kept;
   }
-  const all = [task.first, ...readings].map((reading) => withKnown(task.known, reading));
+  const all = [task.first, ...readings].map((reading) => withKnownNames(task.known, reading));
   const splits = readingSplits(all, task.articles);
   const leftOut = leftOutReadings(all, task.articles);
   leftOut.forEach((item) => deps.io.print(visibleText(leftOutLine(item))));

@@ -1,4 +1,5 @@
 import { describeLiteral } from "./explain.js";
+import type { QuantityComparison } from "./quantityIntervals.js";
 import type { Assumption, Formalization, Literal, Rule } from "./schema.js";
 import type { Assignment } from "./search.js";
 import { findWitness } from "./solve.js";
@@ -58,13 +59,18 @@ export const opposite = (literal: Literal): Literal => ({
 });
 
 // Passes only when the situation can happen under the rules and every result is unavoidable in it.
-export const checkExample = (rules: Rule[], example: ExampleFormula): ExampleResult => {
-  const witness = findWitness(rules, assumptionOf(example.premise));
+export const checkExample = (
+  rules: Rule[],
+  example: ExampleFormula,
+  comparisons: QuantityComparison[] = [],
+): ExampleResult => {
+  const witness = findWitness(rules, assumptionOf(example.premise), comparisons);
   if (witness === null) return { kind: "impossible" };
   const failures = example.expected.flatMap((expected) => {
     const counterexample = findWitness(
       rules,
       assumptionOf([...example.premise, opposite(expected)]),
+      comparisons,
     );
     return counterexample === null ? [] : [{ expected, counterexample }];
   });

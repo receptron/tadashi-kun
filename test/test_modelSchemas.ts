@@ -3,12 +3,14 @@ import { describe, it } from "node:test";
 import { zodTextFormat } from "openai/helpers/zod";
 import type { z } from "zod";
 import { rewriteSchema } from "../src/core/rewrite.js";
-import { formalizationSchema } from "../src/core/schema.js";
+import { permissionReplySchema } from "../src/core/permissionExtraction.js";
+import { formalizationReplySchema, formalizationSchema } from "../src/core/schema.js";
 import { questionListSchema } from "../src/core/state.js";
 
 const SCHEMAS: [string, z.ZodType][] = [
   ["questionListSchema", questionListSchema],
-  ["formalizationSchema", formalizationSchema],
+  ["formalizationReplySchema", formalizationReplySchema],
+  ["permissionReplySchema", permissionReplySchema],
   ["rewriteSchema", rewriteSchema],
 ];
 
@@ -21,5 +23,46 @@ describe("the answer shapes asked of a model", () => {
       assert.equal(format.schema.type, "object");
       assert.equal(format.schema.additionalProperties, false);
     });
+  });
+});
+
+const propertiesOf = (schema: unknown, path: string[]): string[] => {
+  const found = path.reduce<unknown>(
+    (node, key) =>
+      typeof node === "object" && node !== null && key in node
+        ? Object.getOwnPropertyDescriptor(node, key)?.value
+        : undefined,
+    schema,
+  );
+  return typeof found === "object" && found !== null ? Object.keys(found) : [];
+};
+
+// The saved shape gained optional fields; the replies keep the old shape until a model is taught them.
+describe("the reply shapes stay apart from the saved shape", () => {
+  it("formalizationReplySchema asks for neither quantities nor comparisons", () => {
+    const { schema } = zodTextFormat(formalizationReplySchema, "answer");
+    assert.deepEqual(propertiesOf(schema, ["properties"]).sort(), [
+      "assumptions",
+      "entity",
+      "limitations",
+      "predicates",
+      "rules",
+    ]);
+    assert.deepEqual(propertiesOf(schema, ["properties", "predicates", "items", "properties"]), [
+      "id",
+      "label",
+    ]);
+  });
+
+  it("permissionReplySchema declares only plain predicates", () => {
+    const { schema } = zodTextFormat(permissionReplySchema, "answer");
+    assert.deepEqual(propertiesOf(schema, ["properties", "predicates", "items", "properties"]), [
+      "id",
+      "label",
+    ]);
+  });
+
+  it("the saved formalizationSchema has no strict form, which is why replies do not use it", () => {
+    assert.throws(() => zodTextFormat(formalizationSchema, "answer"), /optional/);
   });
 });

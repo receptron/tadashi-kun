@@ -3,7 +3,7 @@ import { renderedLine, type Article } from "./articles.js";
 import type { Prompt, SectionPosition } from "./prompts.js";
 import {
   permissionSchema,
-  predicateSchema,
+  plainPredicateSchema,
   type Formalization,
   type Permission,
   type Predicate,
@@ -28,7 +28,7 @@ const SYSTEM = [
 ].join("\n");
 
 export const permissionReplySchema = z.object({
-  predicates: z.array(predicateSchema),
+  predicates: z.array(plainPredicateSchema),
   permissions: z.array(permissionSchema),
 });
 export type PermissionReply = z.infer<typeof permissionReplySchema>;

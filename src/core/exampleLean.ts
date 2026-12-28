@@ -13,6 +13,7 @@ import {
   type LeanTheorem,
 } from "./lean.js";
 import { commentText } from "./leanComment.js";
+import { comparisonsOf } from "./quantities.js";
 import type { Assumption, Formalization } from "./schema.js";
 import type { Assignment } from "./search.js";
 import { minimizeConflict } from "./solve.js";
@@ -45,11 +46,12 @@ const ruledOut = (formalization: Formalization, claim: Claim): Piece => {
   // The situation alone may already be too wide; finding the rules that matter costs more searches.
   const tooWide = caseSplitLimitReason(predicatesIn([], assumption).length);
   if (tooWide !== null) return { ...empty, skipped: [{ line: claim.line, reason: tooWide }] };
-  const rules = minimizeConflict(formalization.rules, assumption);
+  const comparisons = comparisonsOf(formalization);
+  const rules = minimizeConflict(formalization.rules, assumption, comparisons);
   const reason = caseSplitLimitReason(predicatesIn(rules, assumption).length);
   if (reason !== null) return { ...empty, skipped: [{ line: claim.line, reason }] };
   return {
-    lines: refutationTheorem(claim.name, rules, assumption),
+    lines: refutationTheorem(claim.name, rules, assumption, comparisons),
     theorems: [{ name: claim.name, kind: "refutation" }],
     skipped: [],
   };

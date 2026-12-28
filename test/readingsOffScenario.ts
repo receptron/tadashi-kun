@@ -7,6 +7,7 @@ import { emptyState, type Answer, type State } from "../src/core/state.js";
 import type { GenerateJson } from "../src/node/llm.js";
 import type { Deps } from "../src/node/pipeline.js";
 import { longText } from "./pipelineFakes.js";
+import { strictReply } from "./strictReply.js";
 
 // Runs that cover retries, a rejected reading with a correction, checkpoints and a resume, recorded
 // in full so a run without --readings can be compared with what main recorded for the same runs.
@@ -105,7 +106,7 @@ export const record = async (scenario: Scenario, step: FormalizeStep): Promise<T
     prompt: Prompt,
   ): Promise<z.infer<Schema>> => {
     prompts.push(hashed(`${prompt.system}\n${prompt.user}`));
-    return schema.parse(replies.shift());
+    return strictReply(schema, replies.shift());
   }) satisfies GenerateJson;
   const deps: Deps = {
     io: {

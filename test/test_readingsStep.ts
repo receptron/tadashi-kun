@@ -19,6 +19,7 @@ import { createReadings, type ReadingTask } from "../src/node/readingsStep.js";
 import { SendDeclined } from "../src/node/sendGate.js";
 import { lit } from "./helpers.js";
 import { fakeIo } from "./pipelineFakes.js";
+import { strictReply } from "./strictReply.js";
 
 const ARTICLES: Article[] = [
   { label: "第1条", text: "出張する場合は、事前に申請する。" },
@@ -64,7 +65,7 @@ const fakeGenerate = (replies: Reply[], prompts: Prompt[]): GenerateJson =>
     const reply = replies.shift();
     if (reply === undefined) throw new Error("偽の言語モデルに答えが用意されていません");
     if (reply instanceof Error) throw reply;
-    return schema.parse(reply);
+    return strictReply(schema, reply);
   }) satisfies GenerateJson;
 
 const SAVED: Answer = { questionId: "q4", articles: ["第1条"], question: "問", answer: "答" };
