@@ -50,10 +50,11 @@ type Mark = { shown: string; kind: "formula" | "quantity" };
 
 const squeezed = (text: string): string => text.replace(/\s/gu, "");
 
+export const carriesFormula = (label: string, formula: string): boolean =>
+  squeezed(label).includes(squeezed(formula));
+
 const holds = (label: string, mark: Mark): boolean =>
-  mark.kind === "formula"
-    ? squeezed(label).includes(squeezed(mark.shown))
-    : label.includes(mark.shown);
+  mark.kind === "formula" ? carriesFormula(label, mark.shown) : label.includes(mark.shown);
 
 // With nothing compared there is no interval a plain property could be confused with, so nothing
 // is reserved.
@@ -139,6 +140,14 @@ const roleProblems = (
 const conditionTold = ({ permission, predicate }: Use, label: string, mark: Mark): string =>
   `許可 ${permission.id} の条件の述語 ${predicate}（「${label}」）は、量「${mark.shown}」に触れています。量の比較は、送った比較の述語かその否定で書いてください`;
 
+// When the reading made comparisons of its own, those are as good a way to write the condition.
+const conditionToldWithDeclared = (
+  { permission, predicate }: Use,
+  label: string,
+  mark: Mark,
+): string =>
+  `許可 ${permission.id} の条件の述語 ${predicate}（「${label}」）は、量「${mark.shown}」に触れています。量の比較は、送った比較の述語かその否定か、読み取りで作った比較の述語かその否定で書いてください`;
+
 const actTold = ({ permission, predicate }: Use, label: string, mark: Mark): string =>
   mark.kind === "formula"
     ? `許可 ${permission.id} の行いの述語 ${predicate}（「${label}」）に、比較の式「${mark.shown}」が入っています。してよい行いは、式を含まない性質で書いてください`
@@ -164,7 +173,9 @@ export const roleCheckOf = (
     inRole: (permission) => permission.when,
     sent: marks.named,
     declared: marks.named,
-    told: conditionTold,
+    told: declared.some((predicate) => predicate.comparison !== undefined)
+      ? conditionToldWithDeclared
+      : conditionTold,
   };
   const acts: Role = {
     inRole: (permission) => [permission.permits],

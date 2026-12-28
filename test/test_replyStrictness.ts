@@ -51,7 +51,12 @@ describe("a permission reply's own predicates", () => {
       permissionReplySchema,
       textEnvelope(permissionReply({ comparison })),
     );
-    assert.ok(read.ok && read.value.predicates[0]?.comparison?.value === 10);
+    assert.ok(read.ok, JSON.stringify(read));
+    assert.deepEqual(read.value.predicates[0], {
+      id: "Small",
+      label: "交通費が少ない",
+      comparison: { quantity: "Fare", operator: "<", value: 10 },
+    });
   });
 
   it("are read with a null comparison, and refused without the field", () => {

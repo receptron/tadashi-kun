@@ -1,64 +1,29 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { mergePermissionReplies } from "../src/core/permissionExtraction.js";
-import { PERMISSIONS_HEADING } from "../src/core/permissionReport.js";
 import type { ComparisonOperator } from "../src/core/quantityIntervals.js";
-import { savedPermissions } from "../src/core/savedPermissions.js";
-import type { Formalization, Literal, Quantity } from "../src/core/schema.js";
-import { analyze } from "../src/core/solve.js";
-import { lit, rule } from "./helpers.js";
-import { fullReply, writtenBlock, type WrittenReply } from "./permissionReplies.js";
+import type { Quantity } from "../src/core/schema.js";
+import { lit } from "./helpers.js";
+import { fullReply, type WrittenReply } from "./permissionReplies.js";
+import { formalization as plainFormulas, mayWorkRemotely } from "./permissionsStepFakes.js";
+import { compared, ORACLE_OPERATORS, oracleHolds } from "./quantityHelpers.js";
 import {
-  formalization as plainFormulas,
-  mayWorkRemotely,
-  run,
-  stateOf,
-  TEXT,
-  withBlock,
-} from "./permissionsStepFakes.js";
-import { splitArticles } from "../src/core/articles.js";
-import {
-  compared,
-  comparedFormalization,
-  ORACLE_OPERATORS,
-  oracleHolds,
-} from "./quantityHelpers.js";
-
-const BAN_FROM_YEN = 50000;
-const FROM = "FareFrom";
-// 第1条: no remote work on a trip costing BAN_FROM_YEN or more.
-const banned = comparedFormalization(
-  ["Remote"],
-  [compared(FROM, ">=", BAN_FROM_YEN)],
-  [{ ...rule("rule1", [lit(FROM)], "all", [lit("Remote", true)]), article: "第1条" }],
-);
-const FARE: Quantity = { id: "Fare", label: "交通費", unit: "円" };
-const DAYS: Quantity = { id: "Days", label: "出発までの日数", unit: "日" };
-
-const declaring = (
-  predicates: WrittenReply["predicates"],
-  when: Literal[],
-  quantities: Quantity[] = [],
-): WrittenReply => ({ predicates, quantities, permissions: [{ ...mayWorkRemotely, when }] });
-
-const smallFare = (operator: ComparisonOperator, value: number, quantity = "Fare") => ({
-  id: "Small",
-  label: `${quantity} ${operator} ${value}`,
-  comparison: { quantity, operator, value },
-});
-
-const reportOf = async (formalization: Formalization, reply: WrittenReply) => {
-  const result = await run(
-    "check",
-    stateOf({ formalization }),
-    { analysis: analyze(formalization) },
-    { replies: [reply] },
-  );
-  return { ...result, report: result.lines.slice(result.lines.indexOf(PERMISSIONS_HEADING)) };
-};
-
-const clashed = (report: readonly string[]): boolean =>
-  report.some((line) => line.includes("（permission1）"));
+  ARTICLES,
+  BAN_FROM_YEN,
+  banned,
+  clashed,
+  DAYS,
+  declaring,
+  FARE,
+  FROM,
+  loadedFrom,
+  refusedAtMerge,
+  refusedOnLoad,
+  reportOf,
+  savedState,
+  SECTIONS,
+  smallFare,
+} from "./declaredComparisons.js";
 
 // The permission meets the ban when some whole amount of yen satisfies both.
 const meetsBan = (operator: ComparisonOperator, value: number, negated: boolean): boolean => {
@@ -120,30 +85,6 @@ describe("a comparison the permission reading declares is searched as a comparis
   });
 });
 
-const ARTICLES = splitArticles(TEXT);
-const SECTIONS = [ARTICLES.slice(0, 1), ARTICLES.slice(1)];
-
-const refusedAtMerge = (replies: WrittenReply[], says: string, sections = [ARTICLES]) => {
-  const merged = mergePermissionReplies(banned, sections, replies.map(fullReply));
-  assert.ok(
-    !merged.ok && merged.problems.some((problem) => problem.includes(says)),
-    JSON.stringify(merged),
-  );
-};
-
-const refusedOnLoad = (reply: WrittenReply, says: string) => {
-  const state = withBlock(stateOf({ formalization: banned }), writtenBlock(reply));
-  const found = savedPermissions(state.permissions, {
-    sourceDigest: state.sourceDigest,
-    formalization: state.formalization ?? banned,
-    answers: state.answers,
-  });
-  assert.ok(
-    found.kind === "invalid" && found.problems.some((problem) => problem.includes(says)),
-    JSON.stringify(found),
-  );
-};
-
 const REFUSED: { name: string; reply: WrittenReply; says: string; loadSays?: string }[] = [
   {
     name: "a sent quantity's id with another label",
@@ -167,12 +108,14 @@ const REFUSED: { name: string; reply: WrittenReply; says: string; loadSays?: str
       [lit("Small")],
       [DAYS, { ...DAYS, unit: "時間" }],
     ),
-    says: "量 Days",
+    says: "量 Days の名前か単位が区切りによって違います",
+    loadSays: "量 Days が二つあります",
   },
   {
     name: "a comparison on a quantity nobody declared",
     reply: declaring([smallFare("<", 1, "Weight")], [lit("Small")]),
-    says: "どこにもない量 Weight",
+    says: "区切り 1 の述語 Small の比較は、その区切りで宣言していない量 Weight を使っています",
+    loadSays: "述語 Small の比較が、どこにもない量 Weight を使っています",
   },
   {
     name: "a value past the exact integers",
@@ -266,12 +209,7 @@ describe("the role rules count what the reading declared", () => {
 describe("a block with declared quantities", () => {
   it("is loaded back with the same quantities and comparisons it was saved with", () => {
     const reply = declaring([smallFare("<=", 7, "Days")], [lit("Small")], [DAYS]);
-    const state = withBlock(stateOf({ formalization: banned }), writtenBlock(reply));
-    const found = savedPermissions(state.permissions, {
-      sourceDigest: state.sourceDigest,
-      formalization: state.formalization ?? banned,
-      answers: state.answers,
-    });
+    const found = loadedFrom(savedState(reply));
     assert.ok(found.kind === "usable", JSON.stringify(found));
     assert.deepEqual(found.quantities, [...(banned.quantities ?? []), DAYS]);
     assert.deepEqual(found.predicates, [...banned.predicates, smallFare("<=", 7, "Days")]);

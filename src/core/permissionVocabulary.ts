@@ -2,6 +2,7 @@ import { comparisonFormula } from "./explain.js";
 import { comparisonProblems, comparisonsOf, quantitiesOf, quantityKey } from "./quantities.js";
 import type { QuantityComparison } from "./quantityIntervals.js";
 import type { Formalization, Predicate, Quantity } from "./schema.js";
+import { carriesFormula } from "./sentDescriptions.js";
 import { findDuplicates } from "./validate.js";
 
 // What a reading declared beside the formulas it was sent.
@@ -42,31 +43,66 @@ export const permissionVocabulary = (
   predicates: [...formalization.predicates, ...words.predicates],
 });
 
-const sameComparison = (one: QuantityComparison, other: QuantityComparison): boolean =>
-  one.quantity === other.quantity && one.operator === other.operator && one.value === other.value;
+const declaredComparisonIds = (declared: readonly Predicate[]): Set<string> =>
+  new Set(
+    declared
+      .filter((predicate) => predicate.comparison !== undefined)
+      .map((predicate) => predicate.id),
+  );
+
+const tupleOf = ({ quantity, operator, value }: QuantityComparison): string =>
+  JSON.stringify([quantity, operator, value]);
 
 // Two names for one comparison would be two properties the reading could use for one thing.
 const repeatedComparisons = (vocabulary: Formalization, declared: readonly Predicate[]) => {
-  const all = comparisonsOf(vocabulary);
-  const own = new Set(declared.map((predicate) => predicate.id));
-  return all.flatMap((comparison, index) => {
-    const earlier = all.slice(0, index).find((other) => sameComparison(other, comparison));
+  const own = declaredComparisonIds(declared);
+  if (own.size === 0) return [];
+  const firstByTuple = new Map<string, string>();
+  return comparisonsOf(vocabulary).flatMap((comparison) => {
+    const earlier = firstByTuple.get(tupleOf(comparison));
+    if (earlier === undefined) firstByTuple.set(tupleOf(comparison), comparison.predicate);
     return own.has(comparison.predicate) && earlier !== undefined
       ? [
-          `述語 ${earlier.predicate} と ${comparison.predicate} は、同じ比較「${comparisonFormula(vocabulary, comparison)}」です。同じ性質なら一つの名前にまとめてください`,
+          `述語 ${earlier} と ${comparison.predicate} は、同じ比較「${comparisonFormula(vocabulary, comparison)}」です。同じ性質なら一つの名前にまとめてください`,
         ]
       : [];
   });
+};
+
+// The model tells comparisons apart by their descriptions, so a new comparison described with
+// another comparison's formula would read as that other comparison.
+const borrowedFormulas = (vocabulary: Formalization, declared: readonly Predicate[]) => {
+  const own = declaredComparisonIds(declared);
+  if (own.size === 0) return [];
+  const formulas = comparisonsOf(vocabulary).map((comparison) => ({
+    predicate: comparison.predicate,
+    formula: comparisonFormula(vocabulary, comparison).trim(),
+  }));
+  return declared
+    .filter((predicate) => own.has(predicate.id))
+    .flatMap((predicate) => {
+      const label = predicate.label.trim();
+      const other = formulas.find(
+        (each) => each.predicate !== predicate.id && carriesFormula(label, each.formula),
+      );
+      return other === undefined
+        ? []
+        : [
+            `述語 ${predicate.id} の説明「${label}」に、述語 ${other.predicate} の比較の式「${other.formula}」が入っています。比較の説明には、その比較のことだけを書いてください`,
+          ];
+    });
 };
 
 const quantityNameProblems = (formalization: Formalization, words: DeclaredWords): string[] => {
   const sent = quantitiesOf(formalization);
   const declared = words.quantities ?? [];
   const merged = quantitiesOf(permissionVocabulary(formalization, words));
-  const added = new Set(newQuantities(formalization, declared).map(quantityKey));
+  const addedQuantities = newQuantities(formalization, declared);
+  const added = new Set(addedQuantities.map(quantityKey));
   const predicateIds = new Set(
     [...formalization.predicates, ...words.predicates].map((predicate) => predicate.id),
   );
+  const sentIds = new Set(sent.map((quantity) => quantity.id));
   return [
     ...declared
       .filter((quantity) => sent.some((each) => each.id === quantity.id))
@@ -82,9 +118,14 @@ const quantityNameProblems = (formalization: Formalization, words: DeclaredWords
         (quantity) =>
           `量「${quantity.label}」（単位「${quantity.unit}」）が二つの名前に付いています。同じ量なら一つの名前にまとめてください`,
       ),
-    ...declared
+    // A sent quantity repeated as it was is the sent one, so it is judged as sent, below.
+    ...addedQuantities
       .filter((quantity) => predicateIds.has(quantity.id))
       .map((quantity) => `量 ${quantity.id} は、述語と同じ名前です`),
+    // Plain properties sharing a sent quantity's name were accepted before comparisons, and still are.
+    ...words.predicates
+      .filter((predicate) => predicate.comparison !== undefined && sentIds.has(predicate.id))
+      .map((predicate) => `量 ${predicate.id} は、述語と同じ名前です`),
   ];
 };
 
@@ -106,5 +147,6 @@ export const declaredComparisonProblems = (
       ),
     ...comparisonProblems(declared),
     ...repeatedComparisons(vocabulary, words.predicates),
+    ...borrowedFormulas(vocabulary, words.predicates),
   ];
 };

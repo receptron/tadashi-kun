@@ -136,18 +136,22 @@ describe("buildPermissionPrompt", () => {
     ].forEach((phrase) => assert.ok(system.includes(phrase), phrase));
     const empty = { predicates: [], quantities: [], permissions: [], unrepresented: [] };
     assert.ok(permissionReplySchema.safeParse(empty).success);
-    assert.ok(!permissionReplySchema.safeParse({ ...empty, predicates: undefined }).success);
-    assert.ok(!permissionReplySchema.safeParse({ ...empty, permissions: undefined }).success);
-    assert.ok(!permissionReplySchema.safeParse({ ...empty, quantities: undefined }).success);
-    assert.ok(!permissionReplySchema.safeParse({ predicates: [], permissions: [] }).success);
+    (["predicates", "quantities", "permissions", "unrepresented"] as const).forEach((field) => {
+      const omitted = Object.fromEntries(Object.entries(empty).filter(([key]) => key !== field));
+      assert.ok(!permissionReplySchema.safeParse(omitted).success, field);
+    });
     const malformed = { ...empty, permissions: [{ id: "permission1" }] };
     assert.ok(!permissionReplySchema.safeParse(malformed).success);
     assert.ok(
-      !permissionReplySchema.safeParse({ ...empty, predicates: [{ id: "Childcare" }] }).success,
+      !permissionReplySchema.safeParse({
+        ...empty,
+        predicates: [{ id: "Childcare", comparison: null }],
+      }).success,
     );
     assert.ok(
       permissionReplySchema.safeParse({ ...empty, permissions: block.permissions }).success,
     );
+    assert.ok(system.includes("新しい性質を作り、comparison に quantity（量の id）"), system);
     assert.ok(system.includes("unrepresented に article"), system);
   });
 });

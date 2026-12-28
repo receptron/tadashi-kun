@@ -164,6 +164,23 @@ const undeclaredInSection = (
   );
 };
 
+// Each request saw only the formulas' quantities, so a section may compare only those and its own:
+// another section's quantity, met by name alone, may be a different one.
+const unseenQuantities = (
+  formalization: Formalization,
+  reply: PermissionReply,
+  index: number,
+): string[] => {
+  const seen = new Set([...quantitiesOf(formalization), ...reply.quantities].map(({ id }) => id));
+  return reply.predicates.flatMap(({ id, comparison }) =>
+    comparison === null || seen.has(comparison.quantity)
+      ? []
+      : [
+          `区切り ${index + 1} の述語 ${id} の比較は、その区切りで宣言していない量 ${comparison.quantity} を使っています`,
+        ],
+  );
+};
+
 const repliesInOrder = (
   sections: readonly Article[][],
   replies: readonly PermissionReply[],
@@ -180,6 +197,7 @@ const sectionProblems = (
 ): string[] => [
   ...replies.flatMap((reply, index) => outsideSection(reply, sections[index] ?? [], index)),
   ...replies.flatMap((reply, index) => undeclaredInSection(formalization, reply, index)),
+  ...replies.flatMap((reply, index) => unseenQuantities(formalization, reply, index)),
 ];
 
 const markedBlock = (
