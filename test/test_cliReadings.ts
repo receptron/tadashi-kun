@@ -76,6 +76,18 @@ describe("--readings on the command line", () => {
     assert.match(result.stderr, /--readings は check と formalize でだけ使えます/);
   });
 
+  it("is refused when given twice, before anything is read", () => {
+    [
+      ["--readings", "2", "--readings", "3"],
+      ["--readings", "9", "--readings", "2"],
+    ].forEach((options) => {
+      const result = runCli("check", "どこにもない.txt", "--no-llm", ...options);
+      assert.equal(result.status, 2, result.stderr);
+      assert.match(result.stderr, /--readings は一度だけ指定できます/);
+      assert.doesNotMatch(result.stderr, /どこにもない/);
+    });
+  });
+
   it("is refused for a count out of range or without a count", () => {
     const outOfRange = runCli("check", "どこにもない.txt", "--readings", "9");
     assert.equal(outOfRange.status, 2);
