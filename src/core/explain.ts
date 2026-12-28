@@ -1,6 +1,6 @@
 import { comparisonsOf, quantitiesOf } from "./quantities.js";
 import { quantityValues, type ComparisonOperator } from "./quantityIntervals.js";
-import type { Assumption, Comparison, Formalization, Literal, Rule } from "./schema.js";
+import type { Assumption, Comparison, Formalization, Literal, Predicate, Rule } from "./schema.js";
 import type { Assignment } from "./search.js";
 import type { Analysis, Conflict } from "./solve.js";
 
@@ -22,6 +22,12 @@ const quantityUnit = (formalization: Formalization, quantityId: string): string 
 // The formula beside the words, so a label that misstates its number can be seen.
 const comparisonText = (formalization: Formalization, comparison: Comparison): string =>
   `（${quantityLabel(formalization, comparison.quantity)} ${SHOWN_OPERATORS[comparison.operator]} ${comparison.value}${quantityUnit(formalization, comparison.quantity)}）`;
+
+// The description as words, with the formula beside a compared one, for text sent to be read.
+export const labelWithComparison = (formalization: Formalization, predicate: Predicate): string =>
+  predicate.comparison === undefined
+    ? predicate.label
+    : `${predicate.label}${comparisonText(formalization, predicate.comparison)}`;
 
 const labelOf = (formalization: Formalization, predicateId: string): string => {
   const predicate = formalization.predicates.find((candidate) => candidate.id === predicateId);

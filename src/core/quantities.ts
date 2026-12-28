@@ -43,6 +43,10 @@ export const comparisonsAmong = (
 export const quantitiesOf = (formalization: Pick<Formalization, "quantities">): Quantity[] =>
   formalization.quantities ?? [];
 
+// What tells two quantities apart: two ids with one name and unit would be one quantity read twice.
+export const quantityKey = (quantity: Quantity): string =>
+  JSON.stringify([quantity.label.trim(), quantity.unit.trim()]);
+
 // The validated-input contract of the interval rule, for comparisons handed over directly.
 export const comparisonProblems = (comparisons: readonly QuantityComparison[]): string[] => {
   const seen = new Set<string>();

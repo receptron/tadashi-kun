@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { labelWithComparison } from "./explain.js";
 import type { Prompt } from "./prompts.js";
 import type { ReadBackItem } from "./readBack.js";
 import type { Formalization } from "./schema.js";
@@ -34,7 +35,10 @@ const usedPredicates = (formalization: Formalization, items: readonly ReadBackIt
   );
   return formalization.predicates
     .filter((predicate) => ids.has(predicate.id))
-    .map((predicate) => ({ id: predicate.id, label: predicate.label }));
+    .map((predicate) => ({
+      id: predicate.id,
+      label: labelWithComparison(formalization, predicate),
+    }));
 };
 
 export type ReadBackPayload = {

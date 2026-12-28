@@ -1,6 +1,6 @@
-import { comparisonProblems, comparisonsOf, quantitiesOf } from "./quantities.js";
+import { comparisonProblems, comparisonsOf, quantitiesOf, quantityKey } from "./quantities.js";
 import { quantityValues } from "./quantityIntervals.js";
-import type { Assumption, Formalization, Literal, Quantity } from "./schema.js";
+import type { Assumption, Formalization, Literal } from "./schema.js";
 
 const RESERVED_NAMES = new Set([
   "Type",
@@ -94,9 +94,6 @@ const impossibleQuantities = (formalization: Formalization, contradictory: strin
     .filter((assumption) => quantityValues(comparisons, assignmentOf(assumption)) === null)
     .map((assumption) => assumption.id);
 };
-
-const quantityKey = (quantity: Quantity): string =>
-  JSON.stringify([quantity.label.trim(), quantity.unit.trim()]);
 
 // Two ids for one name and unit get separate values, which hides every conflict between them.
 const sameQuantities = (formalization: Formalization): string[] => {
