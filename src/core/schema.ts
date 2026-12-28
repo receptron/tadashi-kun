@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { gatedAnswer } from "./answerText.js";
 import { COMPARISON_OPERATORS, isComparableValue } from "./quantityIntervals.js";
 
 const IDENTIFIER_PATTERN = /^[A-Za-z][A-Za-z0-9_]*$/;
@@ -134,14 +135,18 @@ export const replyPermissionSchema = replyObject({
 
 // What a language model is asked to return: every field required, as strict structured output
 // needs, so no quantity is an empty list and no comparison is null.
-export const formalizationReplySchema = replyObject({
-  entity: formalizationFields.entity,
-  quantities: z.array(replyObject(quantitySchema.shape)).describe("比較に使う量。比較がなければ空"),
-  predicates: z.array(replyPredicateSchema),
-  rules: z.array(replyRuleSchema),
-  assumptions: z.array(replyAssumptionSchema),
-  limitations: formalizationFields.limitations,
-});
+export const formalizationReplySchema = gatedAnswer(
+  replyObject({
+    entity: formalizationFields.entity,
+    quantities: z
+      .array(replyObject(quantitySchema.shape))
+      .describe("比較に使う量。比較がなければ空"),
+    predicates: z.array(replyPredicateSchema),
+    rules: z.array(replyRuleSchema),
+    assumptions: z.array(replyAssumptionSchema),
+    limitations: formalizationFields.limitations,
+  }),
+);
 
 // What is saved; a formalization with no quantities has neither field, as before they existed.
 export const formalizationSchema = z.object({

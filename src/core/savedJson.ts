@@ -114,15 +114,20 @@ const objectsWithin = (tokens: Tokens, opener: number): number[] => {
   );
 };
 
+const NOT_ONE_OBJECT = "答えの JSON が、オブジェクト一つ（か、それだけを入れた配列）ではありません";
+
 const answerRoot = (tokens: Tokens, at: number): number | string => {
-  if (tokens.text[at] !== "[") return at;
-  const elements = elementsOf(tokens, at);
-  return elements.length === 1 ? elements[0] : "答えの JSON の配列に、答えが一つだけではありません";
+  const elements = tokens.text[at] === "[" ? elementsOf(tokens, at) : [at];
+  const [root] = elements;
+  return elements.length === 1 && root !== undefined && tokens.text[root] === "{"
+    ? root
+    : NOT_ONE_OBJECT;
 };
 
-// What a reply may be, judged on its text before JSON.parse keeps the last of repeated names and
-// rounds fractions: one object (or an array holding just one), no name twice in any object (after
-// escapes are decoded), compared values written as integers. `at` is where the answer sits in `json`.
+// What a formula or permission reply may be, judged on its text before JSON.parse keeps the last of
+// repeated names and rounds fractions: one object (or an array holding just that object), no name
+// twice in any object (after escapes are decoded), compared values written as integers. `at` is
+// where the answer sits in `json`.
 export const answerTextProblem = (json: string, at: readonly string[] = []): string | undefined => {
   const tokens = tokensOf(json);
   const start = memberAt(tokens, at);

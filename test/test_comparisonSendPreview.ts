@@ -28,9 +28,9 @@ const REDO: Article[] = [{ label: "第2条", text: "出張は申請する。" }]
 
 // What a person must be told leaves the machine, written here rather than taken from the code.
 const RECHECK_DETAILS =
-  /量の名前と単位、比較の量・比べ方・値と、比較を条件に持つ規則の番号・条件・結論も送ります/;
+  /量の名前と単位も送ります。量の比較があれば、比較の量・比べ方・値と、比較を条件に持つ規則の番号・条件・結論も送ります/;
 const READINGS_DETAILS =
-  /先の区切りで量の比較を決めたときは、量の名前と単位、比較の量・比べ方・値と、比較を条件に持つ規則の番号・条件・結論も送ります。/;
+  /先の区切りで量を決めたときは量の名前と単位を、量の比較があれば比較の量・比べ方・値と、比較を条件に持つ規則の番号・条件・結論も送ります。/;
 const ESTIMATE = /あとの区切りの分は、今決まっている述語までで数えています/;
 
 const carried = (formalization: Formalization, redo: Article[]): Carried => ({

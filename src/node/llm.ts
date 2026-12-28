@@ -15,6 +15,7 @@ import type {
   MessageCreateParamsNonStreaming,
 } from "@anthropic-ai/sdk/resources/beta/messages/messages";
 import { apiFailureMessage, RETRY_ADVICE, UNREADABLE_ANSWER_MESSAGE } from "../core/apiFailure.js";
+import { isGatedAnswer } from "../core/answerText.js";
 import { answerTextProblem } from "../core/savedJson.js";
 import { sentences } from "../core/sentences.js";
 import { classifyApiError } from "./apiErrors.js";
@@ -86,7 +87,7 @@ export const createApiGenerator = (
     if (response.stop_reason === "refusal") throw new Error(REFUSAL_MESSAGE);
     const answer = response.parsed_output;
     if (answer === null || answer === undefined) throw new Error(UNREADABLE_ANSWER_MESSAGE);
-    if (answerTextProblem(firstAnswerText(response.content)) !== undefined)
+    if (isGatedAnswer(schema) && answerTextProblem(firstAnswerText(response.content)) !== undefined)
       throw new Error(UNREADABLE_ANSWER_MESSAGE);
     return answer;
   };

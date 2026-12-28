@@ -9,7 +9,7 @@ const removedLine = (carried: Carried): string[] =>
       ];
 
 const CARRIED_COMPARISONS_SENT =
-  "保存してある式に量の比較があるので、量の名前と単位、比較の量・比べ方・値と、比較を条件に持つ規則の番号・条件・結論も送ります。";
+  "保存してある式に量があるので、量の名前と単位も送ります。量の比較があれば、比較の量・比べ方・値と、比較を条件に持つ規則の番号・条件・結論も送ります。";
 
 const sentLines = (carried: Carried): string[] =>
   carried.redo.length === 0

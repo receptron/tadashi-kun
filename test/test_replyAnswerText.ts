@@ -8,8 +8,11 @@ import {
   parseWholeAnswer,
   type ParseResult,
 } from "../src/core/claudeOutput.js";
+import { exampleGenerationSchema } from "../src/core/exampleReply.js";
 import { permissionReplySchema } from "../src/core/permissionExtraction.js";
 import { formalizationReplySchema } from "../src/core/schema.js";
+import { answerWithRetry } from "../src/node/commandAnswer.js";
+import { answerTextProblem } from "../src/core/savedJson.js";
 import { askAnthropic, askOpenAi } from "./rawReplyFakes.js";
 
 // Every reply here is written as text: a JS object cannot hold a repeated name.
@@ -130,5 +133,108 @@ describe("a reply written as an array in claude's result text", () => {
 
   it("is read when the answer is the only element", () => {
     assert.ok(resultText(formalizationReplySchema, `[${CLEAN_FORMULA}]`).ok);
+  });
+});
+
+const FENCE = "```";
+const SIBLING = '["when","Fare",">",30000]';
+const UNGUARDED: [string, z.ZodType, string][] = [
+  ["formula", formalizationReplySchema, formula(OVER, '"when":[]')],
+  ["permission", permissionReplySchema, permissions('"when":[]', PERMITS)],
+];
+
+// Each wraps an answer with an empty condition so that something else can be read as its guard.
+const WRAPPED: [string, (answer: string) => string][] = [
+  ["nested in a further array", (answer) => `[[${answer},${SIBLING}]]`],
+  ["after prose", (answer) => `答えです: [${answer},${SIBLING}]`],
+  ["in an inline fence", (answer) => `答えです: ${FENCE}json [${answer},${SIBLING}]${FENCE}`],
+  ["in a fenced block", (answer) => `${FENCE}json\n[${answer},${SIBLING}]\n${FENCE}`],
+  [
+    "between backticks quoted in strings",
+    (answer) => `[{"before":"${FENCE}json","answer":${answer},"after":"${FENCE}"}]`,
+  ],
+  [
+    "between backticks quoted in an object's strings",
+    (answer) => `{"before":"${FENCE}json","answer":${answer},"after":"${FENCE}"}`,
+  ],
+];
+
+describe("the one JSON value of a gated answer in claude's result text", () => {
+  UNGUARDED.forEach(([kind, schema, answer]) => {
+    WRAPPED.forEach(([how, wrap]) => {
+      it(`refuses a ${kind} reply ${how}`, () => {
+        assert.equal(resultText(schema, wrap(answer)).ok, false);
+      });
+    });
+  });
+
+  it("reads back a lone formula whose limitations quote triple backticks", () => {
+    const quoting = CLEAN_FORMULA.replace(
+      '"limitations":[]',
+      `"limitations":["${FENCE}json {\\"x\\":[1]} ${FENCE}"]`,
+    );
+    const read = resultText(formalizationReplySchema, `[${quoting}]`);
+    assert.ok(read.ok);
+    assert.deepEqual(read.value, JSON.parse(quoting));
+  });
+
+  it("reads back a lone permission reply whose source quotes triple backticks", () => {
+    const quoting = CLEAN_PERMISSIONS.replace("申請しなくてよい。", `${FENCE}{\\"x\\":1}${FENCE}`);
+    const read = resultText(permissionReplySchema, `[${quoting}]`);
+    assert.ok(read.ok);
+    assert.deepEqual(read.value, JSON.parse(quoting));
+  });
+});
+
+// An example reply is not judged on its text: a refusal beside a sibling repeating a name is kept,
+// and nothing is asked again that could turn the refusal into a translation.
+const EXAMPLE_REFUSAL =
+  '{"examples":[{"id":"e1","unsupported":["承認"],"premise":[],"expected":[]},{"id":"e1","premise":[],"premise":[]}]}';
+const EXAMPLE_TRANSLATED =
+  '{"examples":[{"id":"e1","premise":[{"predicate":"Applied","negated":false}],"expected":[{"index":0,"literal":{"predicate":"Applied","negated":false}}],"unsupported":[]}]}';
+
+const EXAMPLE_READERS: [string, (raw: string) => ParseResult<unknown>][] = [
+  ["codex answer text", (raw) => parseWholeAnswer(exampleGenerationSchema(["e1"]), raw)],
+  [
+    "claude result text",
+    (raw) =>
+      parseClaudeOutput(exampleGenerationSchema(["e1"]), `{"result":${JSON.stringify(raw)}}`),
+  ],
+];
+
+describe("an example reply with a refusal and a sibling repeating a name", () => {
+  EXAMPLE_READERS.forEach(([path, read]) => {
+    it(`keeps the refusal in one call on the ${path} path`, async () => {
+      const answers = [EXAMPLE_REFUSAL, EXAMPLE_TRANSLATED];
+      const calls = { count: 0 };
+      const value = await answerWithRetry(
+        async () => {
+          calls.count += 1;
+          return read(answers.shift() ?? "");
+        },
+        (error) => new Error(error),
+      );
+      assert.equal(calls.count, 1);
+      assert.deepEqual(value, {
+        examples: [{ id: "e1", premise: [], expected: [], unsupported: ["承認"] }],
+      });
+    });
+  });
+});
+
+describe("the root a gated answer's text may have", () => {
+  it("is one object, or an array holding just that object", () => {
+    assert.equal(answerTextProblem("{}"), undefined);
+    assert.equal(answerTextProblem("[{}]"), undefined);
+    ["[[{}]]", '["x"]', "[]", "[{},{}]", "3"].forEach((text) =>
+      assert.notEqual(answerTextProblem(text), undefined, text),
+    );
+  });
+
+  it("is found after prose when it is an array holding the answer", () => {
+    assert.ok(resultText(formalizationReplySchema, `答えです: [${CLEAN_FORMULA}]`).ok);
+    assert.ok(
+      resultText(permissionReplySchema, `答えです:\n[${CLEAN_PERMISSIONS}]\n以上です。`).ok,
+    );
   });
 });
