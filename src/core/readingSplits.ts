@@ -98,12 +98,23 @@ const writtenAlike = (left: readonly AtomRule[], right: readonly AtomRule[]): bo
 
 type Compare = (left: readonly AtomRule[], right: readonly AtomRule[]) => boolean;
 
+type Mode = { written: boolean; same: Compare };
+
 // Decided once per article, so every reading of it is compared the same way.
-const compareFor = (rulesByReading: readonly AtomRule[][]): Compare => {
+const modeFor = (rulesByReading: readonly (readonly AtomRule[])[]): Mode => {
   const variables = [...new Set(rulesByReading.flatMap(atomsOf))];
   return variables.length > MAX_TABLE_VARIABLES
-    ? writtenAlike
-    : (left, right) => sameTable(variables, left, right);
+    ? { written: true, same: writtenAlike }
+    : { written: false, same: (left, right) => sameTable(variables, left, right) };
+};
+
+type Side = { rules: readonly AtomRule[]; entity: string };
+
+// The subject counts too: an obligation on the employee is not one on the employer.
+const agrees = (same: Compare, left: Side, right: Side): boolean => {
+  const bothWritten = left.rules.length > 0 && right.rules.length > 0;
+  if (bothWritten && left.entity !== right.entity) return false;
+  return same(left.rules, right.rules);
 };
 
 export type ReadingGroup = { members: number[]; rules: Rule[] };
@@ -112,7 +123,13 @@ export type ReadingGroup = { members: number[]; rules: Rule[] };
 // have.
 export type SplitPlace = { kind: "line"; index: number } | { kind: "outside" };
 
-export type ArticleSplit = { article: string; place: SplitPlace; groups: ReadingGroup[] };
+// written: the readings were compared as written there, the article having too many properties.
+export type ArticleSplit = {
+  article: string;
+  place: SplitPlace;
+  written: boolean;
+  groups: ReadingGroup[];
+};
 
 // A rule of a number two lines share whose line no copied text pins down has no place of its own.
 type RulePlace = SplitPlace | { kind: "unresolved" };
@@ -216,22 +233,16 @@ export const leftOutReadings = (
 
 type ArticleReadings = { atomRules: AtomRule[][]; rules: Rule[][]; entities: string[] };
 
-// The subject counts too: an obligation on the employee is not one on the employer.
-const sameFor = ({ atomRules, entities }: ArticleReadings) => {
-  const same = compareFor(atomRules);
-  return (left: number, right: number): boolean => {
-    const leftRules = atomRules[left] ?? [];
-    const rightRules = atomRules[right] ?? [];
-    const bothWritten = leftRules.length > 0 && rightRules.length > 0;
-    if (bothWritten && entities[left] !== entities[right]) return false;
-    return same(leftRules, rightRules);
-  };
-};
+const sideOf = ({ atomRules, entities }: ArticleReadings, index: number): Side => ({
+  rules: atomRules[index] ?? [],
+  entity: entities[index] ?? "",
+});
 
 // Each reading joins the first group every member of which it means the same as; one member
 // alone could be a reading with no rule, which agrees with readings that disagree with each other.
-const groupsFor = (readings: ArticleReadings): ReadingGroup[] => {
-  const same = sameFor(readings);
+const groupsFor = (readings: ArticleReadings, mode: Mode): ReadingGroup[] => {
+  const same = (left: number, right: number): boolean =>
+    agrees(mode.same, sideOf(readings, left), sideOf(readings, right));
   return readings.atomRules.reduce<ReadingGroup[]>((groups, __current, index) => {
     const at = groups.findIndex((group) => group.members.every((member) => same(member, index)));
     return at === -1
@@ -267,10 +278,45 @@ export const readingSplits = (
       return (rules[index] ?? []).map((rule) => atomRule(atomOf, rule));
     });
     const entities = included.map((reading) => comparedLabel(readings[reading]?.entity ?? ""));
-    const groups = groupsFor({ atomRules, rules, entities }).map((group) => ({
+    const mode = modeFor(atomRules);
+    const groups = groupsFor({ atomRules, rules, entities }, mode).map((group) => ({
       ...group,
       members: group.members.map((member) => included[member] ?? member),
     }));
-    return groups.length < MIN_READINGS ? [] : [{ ...place, groups }];
+    return groups.length < MIN_READINGS ? [] : [{ ...place, written: mode.written, groups }];
   });
+};
+
+export type GroupCheck = "same" | "differs" | "unplaced";
+
+const sideAt = (articles: readonly Article[], reading: Formalization, key: string): Side => {
+  const atomOf = atomsFor(reading);
+  const rules = placedRules(articles, reading).filter((item) => keyOf(item) === key);
+  return {
+    rules: rules.map((item) => atomRule(atomOf, item.rule)),
+    entity: comparedLabel(reading.entity),
+  };
+};
+
+// Whether a reading means at a split's place what every member of one of its groups means, compared
+// as that split was; one whose line there cannot be told is neither.
+export const followsGroup = (
+  readings: readonly Formalization[],
+  articles: readonly Article[],
+  split: ArticleSplit,
+  members: readonly number[],
+  candidate: Formalization,
+): GroupCheck => {
+  const unresolved = unresolvedIn(placedRules(articles, candidate));
+  if (split.place.kind === "line" && unresolved.has(split.article)) return "unplaced";
+  const key = keyOf(split);
+  const own = sideAt(articles, candidate, key);
+  const chosen = members.flatMap((member) => {
+    const reading = readings[member];
+    return reading === undefined ? [] : [sideAt(articles, reading, key)];
+  });
+  const same = split.written
+    ? writtenAlike
+    : modeFor([own, ...chosen].map((side) => side.rules)).same;
+  return chosen.every((side) => agrees(same, side, own)) ? "same" : "differs";
 };

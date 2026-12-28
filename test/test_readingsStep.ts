@@ -71,7 +71,12 @@ const SAVED: Answer = { questionId: "q4", articles: ["第1条"], question: "問"
 
 type Made = { task: ReadingTask; prompts: Prompt[]; redone: Answer[][] };
 
-const taskWith = (replies: Reply[], overrides: Partial<ReadingTask> = {}): Made => {
+// The redo shows its draft, as the real one does, before it is returned.
+const taskWith = (
+  replies: Reply[],
+  overrides: Partial<ReadingTask> = {},
+  redoneAs: Formalization = OTHER,
+): Made => {
   const prompts: Prompt[] = [];
   const redone: Answer[][] = [];
   const task: ReadingTask = {
@@ -87,9 +92,10 @@ const taskWith = (replies: Reply[], overrides: Partial<ReadingTask> = {}): Made 
       problems: validateFormalization,
     },
     generate: fakeGenerate(replies, prompts),
-    redo: async (answers) => {
+    redo: async (answers, shown) => {
       redone.push(answers);
-      return OTHER;
+      shown(redoneAs);
+      return redoneAs;
     },
     ...overrides,
   };
@@ -229,10 +235,16 @@ describe("readings: another reading chosen", () => {
         return (io.asked.length === 1 ? options[0] : options[1]) ?? "";
       },
     };
-    const made = taskWith([bothOther]);
+    const made = taskWith([bothOther], {}, bothOther);
     await createReadings({ io: firstThenOther, count: 2, yes: false }).compare(made.task);
     assert.equal(io.asked.length, 2);
     assert.equal(made.redone.length, 1);
+    assert.deepEqual(
+      io.lines.filter((line) => /読み直した式/.test(line)),
+      [
+        "読み比べ: 読み直した式は、第1条で選んだ読み方と合いません。読み直した式をよく確かめてください。",
+      ],
+    );
   });
 
   it("reads again when the second of two options that read alike is chosen", async () => {
@@ -306,7 +318,7 @@ describe("readings: the formula read again, checked against the choice", () => {
 
   it("names the article when the formula read again went back to the first reading", async () => {
     const io = fakeIo();
-    const made = taskWith([OTHER], { redo: async () => FIRST });
+    const made = taskWith([OTHER], {}, FIRST);
     const result = await createReadings({ io, count: 2, yes: false }).compare(made.task);
     assert.deepEqual(notices(io.lines), [
       "読み比べ: 読み直した式は、第2条で選んだ読み方と合いません。読み直した式をよく確かめてください。",
@@ -317,17 +329,18 @@ describe("readings: the formula read again, checked against the choice", () => {
 
   it("knows an earlier section's predicates the formula read again uses without declaring", async () => {
     const io = fakeIo();
-    const made = taskWith([OTHER], {
-      known: { ...FIRST, rules: [] },
-      redo: async () => ({ ...OTHER, predicates: [] }),
-    });
+    const made = taskWith(
+      [OTHER],
+      { known: { ...FIRST, rules: [] } },
+      { ...OTHER, predicates: [] },
+    );
     await createReadings({ io, count: 2, yes: false }).compare(made.task);
     assert.deepEqual(notices(io.lines), []);
   });
 
   it("does not compare a written answer, and says so", async () => {
     const io = { ...fakeIo(), choose: async () => "日帰りでも申請する" };
-    const made = taskWith([OTHER], { redo: async () => FIRST });
+    const made = taskWith([OTHER], {}, FIRST);
     await createReadings({ io, count: 2, yes: false }).compare(made.task);
     assert.deepEqual(notices(io.lines), [
       "読み比べ: 第2条は自分で書いた答えなので、読み直した式と比べていません。",
@@ -391,5 +404,81 @@ describe("readings: readings that cannot be made", () => {
       createReadings({ io: fakeIo(), count: 2, yes: false }).compare(made.task),
       SendDeclined,
     );
+  });
+});
+
+const TWO_LINES: Article[] = [
+  { label: "第1条", text: "出張する場合は、事前に申請する。" },
+  { label: "第1条", text: "日帰りの出張は、申請を要しない。" },
+];
+const [one = "", two = ""] = TWO_LINES.map((line) => line.text);
+const TWO_NAMES = ["第1条（1つ目の第1条）", "第1条（2つ目の第1条）"];
+const twoLines = (first: Literal, second: Literal, sources = [one, two]): Formalization => ({
+  ...FIRST,
+  rules: [
+    {
+      id: "r1",
+      article: "第1条",
+      source: sources[0] ?? "",
+      when: [lit("Trip")],
+      then: { kind: "all", literals: [first] },
+    },
+    {
+      id: "r2",
+      article: "第1条",
+      source: sources[1] ?? "",
+      when: [lit("DayTrip")],
+      then: { kind: "all", literals: [second] },
+    },
+  ],
+});
+const READ_A = twoLines(lit("Apply"), lit("Apply", true));
+const READ_B = twoLines(lit("Apply", true), lit("Apply"));
+const redoneTwoLines = async (redoneAs: Formalization): Promise<string[]> => {
+  const io = fakeIo();
+  const pickSecond = {
+    ...io,
+    choose: async (__question: string, options: string[]) => options[1] ?? "",
+  };
+  const made = taskWith(
+    [READ_A, READ_B],
+    {
+      articles: TWO_LINES,
+      section: wholeSection(TWO_LINES),
+      first: READ_A,
+      attempt: {
+        request: (feedback) => buildFormalizePrompt(TWO_LINES, [], feedback),
+        problems: () => [],
+      },
+    },
+    redoneAs,
+  );
+  await createReadings({ io: pickSecond, count: 3, yes: false }).compare(made.task);
+  assert.equal(made.redone.length, 1);
+  return io.lines.filter((line) => /読み直した式/.test(line));
+};
+
+describe("readings: two answered lines of one number, read again", () => {
+  it("says nothing when the formula read again follows the chosen group on both lines", async () => {
+    assert.deepEqual(await redoneTwoLines(READ_B), []);
+  });
+
+  it("names only the line the formula read again went back on, whichever it is", async () => {
+    const [firstBack, secondBack] = await Promise.all([
+      redoneTwoLines(twoLines(lit("Apply"), lit("Apply"))),
+      redoneTwoLines(twoLines(lit("Apply", true), lit("Apply", true))),
+    ]);
+    assert.deepEqual(firstBack, [
+      `読み比べ: 読み直した式は、${TWO_NAMES[0]}で選んだ読み方と合いません。読み直した式をよく確かめてください。`,
+    ]);
+    assert.deepEqual(secondBack, [
+      `読み比べ: 読み直した式は、${TWO_NAMES[1]}で選んだ読み方と合いません。読み直した式をよく確かめてください。`,
+    ]);
+  });
+
+  it("names both lines in one notice when the formula read again cannot be placed", async () => {
+    assert.deepEqual(await redoneTwoLines(twoLines(lit("Apply", true), lit("Apply"), ["?", "?"])), [
+      `読み比べ: 読み直した式は、${TWO_NAMES.join("・")}のどの行の式か決められないので、選んだ読み方と合っているか確かめられませんでした。読み直した式をよく確かめてください。`,
+    ]);
   });
 });

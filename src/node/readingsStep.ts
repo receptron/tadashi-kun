@@ -48,8 +48,9 @@ export type ReadingTask = {
   corrections: string[];
   attempt: Pick<Attempt, "request" | "problems">;
   generate: GenerateJson;
-  // Reads the section again with these answers, shown and confirmed as the first reading was.
-  redo: (answers: Answer[]) => Promise<Formalization>;
+  // Reads the section again with these answers, shown and confirmed as the first reading was;
+  // shown is called with each draft right after it is displayed.
+  redo: (answers: Answer[], shown: (draft: Formalization) => void) => Promise<Formalization>;
 };
 
 export type ReadingResult = { formalization: Formalization; answers: Answer[] };
@@ -133,31 +134,33 @@ const askAll = (asked: readonly Asked[], io: Io): Promise<Chosen[]> =>
     Promise.resolve([]),
   );
 
-const chosenSplit = (choice: Chosen, all: readonly Formalization[]): ChosenSplit[] => {
-  const member = choice.split.groups[choice.index]?.members[0];
-  const chosen = member === undefined ? undefined : all[member];
-  return chosen === undefined
+// A written answer has no group, so it is left out of the check.
+const chosenSplit = (choice: Chosen): ChosenSplit[] => {
+  const members = choice.split.groups[choice.index]?.members;
+  return members === undefined
     ? []
-    : [{ named: choice.question.named, split: choice.split, chosen }];
+    : [{ named: choice.question.named, split: choice.split, members }];
 };
 
-// A redo that slips back to another reading is still saved under the reader's choice, so say so.
-const checkRedo = (
+// Run on every draft as it is shown, before it is confirmed, so a slip can still be corrected;
+// a choice of the first reading is checked too, as the redo may change that line as well.
+const redoChecker = (
   task: ReadingTask,
   chosen: readonly Chosen[],
-  redone: Formalization,
   compared: readonly Formalization[],
   io: Io,
-): void => {
+): ((draft: Formalization) => void) => {
+  const choices = chosen.flatMap(chosenSplit);
+  return (draft) =>
+    redoCheckLines(redoCheck(withKnown(task.known, draft), choices, compared, task.articles))
+      .map(visibleText)
+      .forEach((line) => io.print(line));
+};
+
+const printWrittenIn = (chosen: readonly Chosen[], io: Io): void => {
   const writtenIn = chosen.filter((choice) => choice.index === -1);
   if (writtenIn.length > 0)
     io.print(visibleText(writtenInLine(writtenIn.map((choice) => choice.question.named))));
-  const choices = chosen
-    .filter((choice) => !choice.first)
-    .flatMap((choice) => chosenSplit(choice, compared));
-  redoCheckLines(redoCheck(withKnown(task.known, redone), choices, task.articles))
-    .map(visibleText)
-    .forEach((line) => io.print(line));
 };
 
 const answered = async (
@@ -173,8 +176,8 @@ const answered = async (
   const answers = [...kept, ...numbered];
   if (chosen.every((choice) => choice.first)) return { formalization: task.first, answers };
   const sectionAnswers = [...withoutReplaced(task.answers.section, fresh), ...numbered];
-  const redone = await task.redo(sectionAnswers);
-  checkRedo(task, chosen, redone, compared, io);
+  printWrittenIn(chosen, io);
+  const redone = await task.redo(sectionAnswers, redoChecker(task, chosen, compared, io));
   return { formalization: redone, answers };
 };
 

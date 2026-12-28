@@ -92,8 +92,23 @@ export const settledReading = async (
   );
   if (deps.readings === undefined)
     return { formalization: settled.formalization, answers: input.answers.all };
-  const redo = (answers: Answer[]): Promise<Formalization> =>
-    formalizeRound(input.attemptWith(answers), deps, generate, settled.corrections, 1);
+  const redo = (
+    answers: Answer[],
+    shown: (draft: Formalization) => void,
+  ): Promise<Formalization> => {
+    const attempt = input.attemptWith(answers);
+    const showThenCheck = (draft: Formalization): void => {
+      attempt.show(draft);
+      shown(draft);
+    };
+    return formalizeRound(
+      { ...attempt, show: showThenCheck },
+      deps,
+      generate,
+      settled.corrections,
+      1,
+    );
+  };
   return deps.readings.compare({
     articles: input.articles,
     known: input.known,

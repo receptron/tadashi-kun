@@ -1,8 +1,17 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Article } from "../src/core/articles.js";
-import { readingSplits, type ArticleSplit } from "../src/core/readingSplits.js";
-import { redoCheck, redoCheckLines, writtenInLine } from "../src/core/redoCheck.js";
+import {
+  MAX_TABLE_VARIABLES,
+  readingSplits,
+  type ArticleSplit,
+} from "../src/core/readingSplits.js";
+import {
+  redoCheck,
+  redoCheckLines,
+  writtenInLine,
+  type ChosenSplit,
+} from "../src/core/redoCheck.js";
 import type { Formalization, Literal, Rule } from "../src/core/schema.js";
 import { lit } from "./helpers.js";
 
@@ -44,15 +53,30 @@ const splitOf = (readings: Formalization[], articles: Article[], at = 0): Articl
   return split;
 };
 
-const CHOICE = { named: "第2条", split: splitOf([FIRST, OTHER], ARTICLES), chosen: OTHER };
+const choiceOf = (
+  readings: Formalization[],
+  articles: Article[],
+  named: string,
+  group = 1,
+  at = 0,
+): ChosenSplit => {
+  const split = splitOf(readings, articles, at);
+  return { named, split, members: split.groups[group]?.members ?? [] };
+};
+
+const PAIR = [FIRST, OTHER];
+const CHOICE = choiceOf(PAIR, ARTICLES, "第2条");
 
 describe("redoCheck: one article", () => {
   it("finds nothing when the redo reads as the chosen reading", () => {
-    assert.deepEqual(redoCheck(OTHER, [CHOICE], ARTICLES), { differs: [], unplaced: [] });
+    assert.deepEqual(redoCheck(OTHER, [CHOICE], PAIR, ARTICLES), { differs: [], unplaced: [] });
   });
 
   it("finds a redo that went back to the first reading", () => {
-    assert.deepEqual(redoCheck(FIRST, [CHOICE], ARTICLES), { differs: ["第2条"], unplaced: [] });
+    assert.deepEqual(redoCheck(FIRST, [CHOICE], PAIR, ARTICLES), {
+      differs: ["第2条"],
+      unplaced: [],
+    });
   });
 
   it("compares as the readings were: renamed ids and spaced descriptions still agree", () => {
@@ -60,11 +84,11 @@ describe("redoCheck: one article", () => {
       [ruleOf("a", "第1条", [lit("T")], [lit("A")]), ruleOf("b", "第2条", [lit("D")], [lit("A")])],
       { T: " 出張する", A: "事前に申請する ", D: "日帰りである" },
     );
-    assert.deepEqual(redoCheck(renamed, [CHOICE], ARTICLES).differs, []);
+    assert.deepEqual(redoCheck(renamed, [CHOICE], PAIR, ARTICLES).differs, []);
   });
 
   it("finds a redo with another subject", () => {
-    assert.deepEqual(redoCheck({ ...OTHER, entity: "研修" }, [CHOICE], ARTICLES).differs, [
+    assert.deepEqual(redoCheck({ ...OTHER, entity: "研修" }, [CHOICE], PAIR, ARTICLES).differs, [
       "第2条",
     ]);
   });
@@ -74,16 +98,16 @@ describe("redoCheck: one article", () => {
       ruleOf("rule1", "第1条", [lit("Trip")], [lit("Apply", true)]),
       ruleOf("rule2", "第2条", [lit("DayTrip")], [lit("Apply")]),
     ]);
-    assert.deepEqual(redoCheck(elsewhere, [CHOICE], ARTICLES).differs, []);
+    assert.deepEqual(redoCheck(elsewhere, [CHOICE], PAIR, ARTICLES).differs, []);
   });
 
   it("finds a redo with no rule for the article", () => {
     const dropped = reading([ruleOf("rule1", "第1条", [lit("Trip")], [lit("Apply")])]);
-    assert.deepEqual(redoCheck(dropped, [CHOICE], ARTICLES).differs, ["第2条"]);
+    assert.deepEqual(redoCheck(dropped, [CHOICE], PAIR, ARTICLES).differs, ["第2条"]);
   });
 
   it("finds nothing with nothing chosen", () => {
-    assert.deepEqual(redoCheck(FIRST, [], ARTICLES), { differs: [], unplaced: [] });
+    assert.deepEqual(redoCheck(FIRST, [], PAIR, ARTICLES), { differs: [], unplaced: [] });
   });
 });
 
@@ -100,16 +124,14 @@ describe("redoCheck: one number on two lines", () => {
     ]);
   const first = placed(lit("Apply", true));
   const other = placed(lit("Apply"));
-  const choice = {
-    named: "第1条（2つ目の第1条）",
-    split: splitOf([first, other], LINES),
-    chosen: other,
-  };
+  const choice = choiceOf([first, other], LINES, "第1条（2つ目の第1条）");
 
   it("checks the line that split", () => {
     assert.deepEqual(choice.split.place, { kind: "line", index: 1 });
-    assert.deepEqual(redoCheck(other, [choice], LINES).differs, []);
-    assert.deepEqual(redoCheck(first, [choice], LINES).differs, ["第1条（2つ目の第1条）"]);
+    assert.deepEqual(redoCheck(other, [choice], [first, other], LINES).differs, []);
+    assert.deepEqual(redoCheck(first, [choice], [first, other], LINES).differs, [
+      "第1条（2つ目の第1条）",
+    ]);
   });
 
   it("does not count a change on the other line against this one", () => {
@@ -117,7 +139,7 @@ describe("redoCheck: one number on two lines", () => {
       ruleOf("r1", "第1条", [lit("Trip")], [lit("Apply", true)], one),
       ruleOf("r2", "第1条", [lit("DayTrip")], [lit("Apply")], two),
     ]);
-    assert.deepEqual(redoCheck(otherLine, [choice], LINES).differs, []);
+    assert.deepEqual(redoCheck(otherLine, [choice], [first, other], LINES).differs, []);
   });
 
   it("does not take the other line's agreement for this one's", () => {
@@ -125,12 +147,14 @@ describe("redoCheck: one number on two lines", () => {
       ruleOf("r1", "第1条", [lit("Trip")], [lit("Apply")], two),
       ruleOf("r2", "第1条", [lit("DayTrip")], [lit("Apply", true)], one),
     ]);
-    assert.deepEqual(redoCheck(swapped, [choice], LINES).differs, ["第1条（2つ目の第1条）"]);
+    assert.deepEqual(redoCheck(swapped, [choice], [first, other], LINES).differs, [
+      "第1条（2つ目の第1条）",
+    ]);
   });
 
   it("says it cannot tell when the redo leaves the line open, rather than agreeing", () => {
     const open = placed(lit("Apply"), "?", "?");
-    assert.deepEqual(redoCheck(open, [choice], LINES), {
+    assert.deepEqual(redoCheck(open, [choice], [first, other], LINES), {
       differs: [],
       unplaced: ["第1条（2つ目の第1条）"],
     });
@@ -156,5 +180,66 @@ describe("redoCheckLines and writtenInLine", () => {
       writtenInLine(["第2条"]),
       /^読み比べ: 第2条は自分で書いた答えなので、読み直した式と比べていません。$/,
     );
+  });
+});
+
+describe("redoCheck: the whole chosen group", () => {
+  const ONE: Article[] = [{ label: "第1条", text: "申請する。" }];
+  const always = (entity: string, rules: Rule[]): Formalization => ({
+    ...reading(rules, { P: "申請する" }),
+    entity,
+  });
+  const unconditional = always("会社", [ruleOf("r", "第1条", [], [lit("P")])]);
+  const none = always("会社", []);
+  const employeeSelf = always("従業員", [ruleOf("r", "第1条", [lit("P")], [lit("P")])]);
+  const companySelf = always("会社", [ruleOf("r", "第1条", [lit("P")], [lit("P")])]);
+
+  it("reports a redo that agrees with one member of the group but not another, in either order", () => {
+    [
+      [unconditional, none, employeeSelf],
+      [unconditional, employeeSelf, none],
+    ].forEach((readings) => {
+      const choice = choiceOf(readings, ONE, "第1条");
+      assert.deepEqual(choice.members, [1, 2]);
+      assert.deepEqual(redoCheck(companySelf, [choice], readings, ONE).differs, ["第1条"]);
+      assert.deepEqual(redoCheck(employeeSelf, [choice], readings, ONE).differs, []);
+    });
+  });
+
+  it("checks a choice of the first reading as well", () => {
+    const choice = choiceOf(PAIR, ARTICLES, "第2条", 0);
+    assert.deepEqual(redoCheck(FIRST, [choice], PAIR, ARTICLES).differs, []);
+    assert.deepEqual(redoCheck(OTHER, [choice], PAIR, ARTICLES).differs, ["第2条"]);
+  });
+});
+
+describe("redoCheck: compared the way the question was", () => {
+  const ONE: Article[] = [{ label: "第1条", text: "申請する。" }];
+  const many = Array.from({ length: MAX_TABLE_VARIABLES }, (__unused, index) => `A${index}`);
+  const labels = Object.fromEntries([...many, "P"].map((id) => [id, `性質${id}`]));
+  const allOf = reading([ruleOf("r", "第1条", [], [lit("P")])], labels);
+  const anyOf = reading(
+    [{ ...ruleOf("r", "第1条", [], [lit("P")]), then: { kind: "any", literals: [lit("P")] } }],
+    labels,
+  );
+  const wide = reading(
+    [
+      ruleOf(
+        "r",
+        "第1条",
+        many.map((id) => lit(id)),
+        [lit("P")],
+      ),
+    ],
+    labels,
+  );
+
+  it("keeps comparing as written when the question was, even for a pair a table would fit", () => {
+    const readings = [allOf, anyOf, wide];
+    const choice = choiceOf(readings, ONE, "第1条", 1);
+    assert.equal(choice.split.written, true);
+    assert.deepEqual(choice.split.groups.length, 3);
+    assert.deepEqual(redoCheck(allOf, [choice], readings, ONE).differs, ["第1条"]);
+    assert.deepEqual(redoCheck(anyOf, [choice], readings, ONE).differs, []);
   });
 });

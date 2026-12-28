@@ -1,45 +1,25 @@
 import type { Article } from "./articles.js";
-import { leftOutReadings, readingSplits, type ArticleSplit } from "./readingSplits.js";
+import { followsGroup, type ArticleSplit, type GroupCheck } from "./readingSplits.js";
 import type { Formalization } from "./schema.js";
 
-// One answered split whose chosen reading the section was read again for.
-export type ChosenSplit = { named: string; split: ArticleSplit; chosen: Formalization };
+// One answered split: the group of readings the reader chose there.
+export type ChosenSplit = { named: string; split: ArticleSplit; members: readonly number[] };
 
 export type RedoCheck = { differs: string[]; unplaced: string[] };
 
-type Verdict = "same" | "differs" | "unplaced";
-
-const samePlace = (left: ArticleSplit, right: ArticleSplit): boolean =>
-  left.article === right.article &&
-  left.place.kind === right.place.kind &&
-  (left.place.kind !== "line" ||
-    (right.place.kind === "line" && left.place.index === right.place.index));
-
-// Compared exactly as the readings were: the redo agrees when the two would not split there.
-const verdictFor = (
-  redone: Formalization,
-  choice: ChosenSplit,
-  articles: readonly Article[],
-): Verdict => {
-  const pair = [choice.chosen, redone];
-  if (leftOutReadings(pair, articles).some((item) => item.article === choice.split.article))
-    return "unplaced";
-  return readingSplits(pair, articles).some((split) => samePlace(split, choice.split))
-    ? "differs"
-    : "same";
-};
-
-// The answered articles the formula read again does not follow, and those it cannot be told for.
+// Every answered article whose formula read again does not mean what its whole chosen group means,
+// and those whose line it cannot be told for.
 export const redoCheck = (
   redone: Formalization,
   choices: readonly ChosenSplit[],
+  readings: readonly Formalization[],
   articles: readonly Article[],
 ): RedoCheck => {
   const verdicts = choices.map((choice) => ({
     named: choice.named,
-    verdict: verdictFor(redone, choice, articles),
+    verdict: followsGroup(readings, articles, choice.split, choice.members, redone),
   }));
-  const named = (verdict: Verdict): string[] =>
+  const named = (verdict: GroupCheck): string[] =>
     verdicts.filter((item) => item.verdict === verdict).map((item) => item.named);
   return { differs: named("differs"), unplaced: named("unplaced") };
 };
