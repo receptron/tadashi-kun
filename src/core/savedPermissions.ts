@@ -7,8 +7,8 @@ import {
   type Permission,
   type Predicate,
 } from "./schema.js";
-import { labelWithComparison } from "./explain.js";
 import { comparisonsOf } from "./quantities.js";
+import { sentDescriptionCollisions } from "./sentDescriptions.js";
 import { isRecord } from "./savedJson.js";
 import { shortDigest } from "./sourceChange.js";
 import type { Answer } from "./state.js";
@@ -90,22 +90,6 @@ const comparedActs = (formalization: Formalization, permissions: Permission[]): 
     .map((permission) => permission.id);
 };
 
-// A compared property is sent with its formula beside its words, so a new property described with
-// those very words is the comparison copied as a plain true-or-false property.
-const echoedComparisons = (formalization: Formalization, own: Predicate[]): string[] => {
-  const rendered = new Set(
-    formalization.predicates
-      .filter((predicate) => predicate.comparison !== undefined)
-      .map((predicate) => labelWithComparison(formalization, predicate).trim()),
-  );
-  return own
-    .filter((predicate) => rendered.has(predicate.label.trim()))
-    .map(
-      (predicate) =>
-        `述語 ${predicate.id} の説明「${predicate.label.trim()}」は、式を添えて送った比較の述語の説明と同じです。その比較なら、その述語を使ってください`,
-    );
-};
-
 // Problems in the saved permissions themselves; they never fail the ordinary formalization.
 // Two names with one description are checked over both vocabularies together, because the search
 // tells properties apart by name and an alias would hide every clash on it.
@@ -124,7 +108,7 @@ export const permissionProblems = (
     ...own.filter((id) => ordinary.has(id)).map((id) => `述語 ${id} は、ふだんの式にもあります`),
     ...findDuplicates(own).map((id) => `述語 ${id} が二つあります`),
     ...sameDescriptions(vocabulary),
-    ...echoedComparisons(formalization, saved.predicates),
+    ...sentDescriptionCollisions(formalization, saved.predicates),
     ...findDuplicates(saved.permissions.map((permission) => permission.id)).map(
       (id) => `許可 ${id} が二つあります`,
     ),

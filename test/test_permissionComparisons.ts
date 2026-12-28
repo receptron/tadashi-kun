@@ -125,7 +125,7 @@ describe("a new property described as a sent comparison is refused", () => {
     const result = await checkWith(withRule, copy);
     assert.deepEqual(result.saves, []);
     assert.ok(
-      result.lines.some((line) => line.includes("述語 Copy の説明")),
+      result.lines.some((line) => line.includes("式を添えて送る説明が同じ")),
       result.output,
     );
     assert.ok(!result.report.some((line) => line.includes("（permission1）")), result.output);
@@ -138,7 +138,7 @@ describe("a new property described as a sent comparison is refused", () => {
       [readingWith([], [{ id: "Copy", label: ` Fare > ${THRESHOLD_YEN}${OVER_FORMULA}\n` }])],
     );
     assert.ok(
-      !merged.ok && merged.problems.some((problem) => problem.includes("述語 Copy の説明")),
+      !merged.ok && merged.problems.some((problem) => problem.includes("式を添えて送る説明が同じ")),
       JSON.stringify(merged),
     );
   });
