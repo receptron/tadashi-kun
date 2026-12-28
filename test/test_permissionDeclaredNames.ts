@@ -162,6 +162,23 @@ describe("one property declared twice in one reply", () => {
   });
 });
 
+describe("a quantity the reading added under a new predicate's name", () => {
+  const reply = declaring(
+    [comparing("Small", "出発まで3日以内", "Days", "<=", 3)],
+    [lit("Small")],
+    [DAYS, { ...DAYS, id: "Small", label: "小さな量" }],
+  );
+
+  it("is refused whole at merge", () => {
+    const merged = mergePermissionReplies(banned, [ARTICLES], [fullReply(reply)]);
+    assert.deepEqual(merged, { ok: false, problems: ["量 Small は、述語と同じ名前です"] });
+  });
+
+  it("is invalid on load", () => {
+    refusedOnLoad(reply, "量 Small は、述語と同じ名前です");
+  });
+});
+
 describe("a sent act whose description holds a formula only the reading declared", () => {
   const declared = smallFare("<", 1);
   const formula = comparisonFormula(banned, declared.comparison);
