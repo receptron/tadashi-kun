@@ -2,8 +2,8 @@ import { z } from "zod";
 import { renderedLine, type Article } from "./articles.js";
 import type { Prompt, SectionPosition } from "./prompts.js";
 import {
-  permissionSchema,
   plainPredicateSchema,
+  replyPermissionSchema,
   type Formalization,
   type Permission,
   type Predicate,
@@ -31,7 +31,7 @@ const SYSTEM = [
 // Strict so a comparison on a new predicate is refused rather than stripped; the wire form is unchanged.
 export const permissionReplySchema = z.object({
   predicates: z.array(plainPredicateSchema.strict()),
-  permissions: z.array(permissionSchema),
+  permissions: z.array(replyPermissionSchema),
 });
 export type PermissionReply = z.infer<typeof permissionReplySchema>;
 

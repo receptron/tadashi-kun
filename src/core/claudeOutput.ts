@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { extractJsonText } from "./backend.js";
+import { comparesIn, inexactComparisonValue } from "./savedJson.js";
 
 // error is shown to the person; retryHint is sent back to the model, so it never quotes the answer.
 export type ParseFailure = { ok: false; error: string; retryHint: string };
@@ -10,6 +11,7 @@ const NOT_JSON_HINT = "答えを JSON として読めませんでした。";
 const NO_JSON_HINT = "答えに JSON が見つかりませんでした。";
 const SCHEMA_MISMATCH_HINT = "答えが JSON スキーマに合いませんでした。";
 const OUTPUT_SHAPE_HINT = "コマンドの出力が決まった形ではありませんでした。";
+const INEXACT_HINT = "比較の value は、小数点や指数を使わない整数で書いてください。";
 
 const failure = (error: string, retryHint: string): ParseFailure => ({
   ok: false,
@@ -42,12 +44,31 @@ const checkedValue = <Schema extends z.ZodType>(
     : failure(z.prettifyError(parsed.error), SCHEMA_MISMATCH_HINT);
 };
 
+// A formula's compared values are judged by the text, before JSON.parse has rounded them; `at` is
+// where the answer sits in `json`.
+export const inexactAnswerValue = (
+  value: unknown,
+  json: string,
+  at: readonly string[] = [],
+): string | undefined => (comparesIn(value) ? inexactComparisonValue(json, [at]) : undefined);
+
+const exactValue = <Schema extends z.ZodType>(
+  schema: Schema,
+  value: unknown,
+  raw: { json: string; at: readonly string[] },
+): ParseResult<z.infer<Schema>> => {
+  const inexact = inexactAnswerValue(value, raw.json, raw.at);
+  return inexact === undefined
+    ? checkedValue(schema, value)
+    : failure(`比較の値「${inexact}」が整数ではありません`, INEXACT_HINT);
+};
+
 const parsedAs = <Schema extends z.ZodType>(
   schema: Schema,
   jsonText: string,
 ): ParseResult<z.infer<Schema>> => {
   const value = parseJson(jsonText);
-  return value.ok ? checkedValue(schema, value.value) : value;
+  return value.ok ? exactValue(schema, value.value, { json: jsonText, at: [] }) : value;
 };
 
 const LINE_FENCE_OPEN = /^```(?:json)?$/;
@@ -128,5 +149,5 @@ export const parseClaudeStructuredOutput = <Schema extends z.ZodType>(
     return { ok: false, refused: typeof result === "string" ? result.trim() : "" };
   return answer === undefined
     ? failure(NO_STRUCTURED_OUTPUT, OUTPUT_SHAPE_HINT)
-    : checkedValue(schema, answer);
+    : exactValue(schema, answer, { json: stdout, at: ["structured_output"] });
 };

@@ -74,6 +74,37 @@ describe("a later section sees the whole condition of an earlier compared rule",
   });
 });
 
+// A compared condition in second place, an `any` of negated literals, and a plain rule to leave out.
+const MIXED_EARLIER = comparedFormalization(
+  ["Apply", "Day", "Abroad", "Receipt"],
+  [compared("AtLeast", ">=", 30000)],
+  [
+    {
+      ...rule("rule1", [lit("Day", true), lit("AtLeast")], "any", [
+        lit("Apply", true),
+        lit("Receipt", true),
+      ]),
+      article: "第1条",
+    },
+    { ...rule("rule2", [lit("Abroad")], "all", [lit("Receipt")]), article: "第2条" },
+  ],
+);
+
+describe("the handover of a mixed earlier section", () => {
+  const user = userFor(MIXED_EARLIER, LATER_SECTION);
+
+  it("lists a rule whose comparison is not its first condition, with its any conclusion", () => {
+    assert.match(
+      user,
+      /^- rule1（第1条）: 条件 Day でない、AtLeast → 結論（一つ以上）Apply でない、Receipt でない$/m,
+    );
+  });
+
+  it("leaves out a rule without a comparison in its condition", () => {
+    assert.doesNotMatch(user, /^- rule2（/m);
+  });
+});
+
 // Why the whole condition matters: the joint assumption that finds the clash differs by sign.
 describe("the joint assumption depends on the earlier plain condition", () => {
   const merged = (dayNegated: boolean, jointDayNegated: boolean): Formalization => {

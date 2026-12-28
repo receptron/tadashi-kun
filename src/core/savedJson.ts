@@ -67,7 +67,7 @@ const comparisonValueSources = (tokens: Tokens, formalization: number | undefine
     return value === undefined ? [] : [tokens.text[value]];
   });
 
-const comparesIn = (formalization: unknown): boolean =>
+export const comparesIn = (formalization: unknown): boolean =>
   isRecord(formalization) &&
   Array.isArray(formalization.predicates) &&
   formalization.predicates.some(
@@ -78,19 +78,32 @@ const hasComparison = (state: Record<string, unknown>): boolean =>
   comparesIn(state.formalization) ||
   (isRecord(state.formalizing) && comparesIn(state.formalizing.formalization));
 
-// JSON.parse rounds 5.9999999999999999 to 6 before any schema sees it, so the compared values of the
-// formulas are judged by the text written in the file. Nothing else in the file is looked at: a
-// broken optional block (saved permissions) must still be read and set aside as before.
+const memberAt = (tokens: Tokens, path: readonly string[]): number | undefined =>
+  path.reduce<number | undefined>(
+    (at, key) => (at === undefined ? undefined : membersOf(tokens, at).get(key)),
+    0,
+  );
+
+// JSON.parse rounds 5.9999999999999999 to 6 before any schema sees it, so the compared values of a
+// formula are judged by the text written. `formalizations` are member paths from the outer object.
+export const inexactComparisonValue = (
+  json: string,
+  formalizations: readonly (readonly string[])[],
+): string | undefined => {
+  const tokens = tokensOf(json);
+  return formalizations
+    .flatMap((path) => comparisonValueSources(tokens, memberAt(tokens, path)))
+    .find((source) => NUMBER_START.test(source) && !INTEGER_SOURCE.test(source));
+};
+
+const SAVED_FORMALIZATIONS = [["formalization"], ["formalizing", "formalization"]] as const;
+
+// Nothing else in the file is looked at: a broken optional block (saved permissions) must still be
+// read and set aside as before.
 export const parseSavedJson = (text: string): unknown => {
   const parsed: unknown = JSON.parse(text);
   if (!isRecord(parsed) || !hasComparison(parsed)) return parsed;
-  const tokens = tokensOf(text);
-  const root = membersOf(tokens, 0);
-  const formalizing = membersOf(tokens, root.get("formalizing")).get("formalization");
-  const inexact = [
-    ...comparisonValueSources(tokens, root.get("formalization")),
-    ...comparisonValueSources(tokens, formalizing),
-  ].find((source) => NUMBER_START.test(source) && !INTEGER_SOURCE.test(source));
+  const inexact = inexactComparisonValue(text, SAVED_FORMALIZATIONS);
   if (inexact !== undefined) throw new Error(`保存した比較の値「${inexact}」は整数ではありません`);
   return parsed;
 };

@@ -5,15 +5,21 @@ import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { zodTextFormat } from "openai/helpers/zod";
 import { z } from "zod";
 import { parseClaudeOutput, parseClaudeStructuredOutput } from "../src/core/claudeOutput.js";
-import { permissionReplySchema } from "../src/core/permissionExtraction.js";
+import { permissionReplySchema, type PermissionReply } from "../src/core/permissionExtraction.js";
 import {
+  assumptionSchema,
   formalizationReplySchema,
+  formalizationSchema,
   permissionSchema,
   plainPredicateSchema,
+  ruleSchema,
+  type FormalizationReply,
+  type Literal,
 } from "../src/core/schema.js";
 import { claudeReplyLine } from "./cliFakes.js";
 import { compared, comparedFormalization } from "./quantityHelpers.js";
-import { lit, rule } from "./helpers.js";
+import { formalizationOf, lit, rule } from "./helpers.js";
+import { replyOf } from "./strictReply.js";
 
 const textEnvelope = (reply: unknown): string => JSON.stringify({ result: JSON.stringify(reply) });
 
@@ -57,8 +63,122 @@ describe("a permission reply's own predicates", () => {
     assert.equal(read.ok, true);
   });
 
+  it("are refused when they carry any other extra key, such as a description", () => {
+    const read = parseClaudeOutput(
+      permissionReplySchema,
+      textEnvelope(permissionReply({ description: "少額の出張" })),
+    );
+    assert.equal(read.ok, false);
+  });
+
   it("are asked for in the same plain form as before", () => {
     assert.equal(wireForms(permissionReplySchema), wireForms(PLAIN_PERMISSION_REPLY));
+  });
+});
+
+const INLINE = { quantity: "Fare", operator: ">", value: 6 };
+const inline = (literal: Literal) => ({ ...literal, comparison: INLINE });
+const PLAIN = formalizationOf(
+  ["P", "Q"],
+  [rule("rule1", [lit("P")], "all", [lit("Q")])],
+  [[lit("P")]],
+);
+
+type ReplyEdit = (reply: FormalizationReply) => FormalizationReply;
+
+const FORMULA_SITES: [string, ReplyEdit][] = [
+  [
+    "a rule's condition",
+    (reply) => ({
+      ...reply,
+      rules: reply.rules.map((item) => ({ ...item, when: item.when.map(inline) })),
+    }),
+  ],
+  [
+    "a rule's conclusion",
+    (reply) => ({
+      ...reply,
+      rules: reply.rules.map((item) => ({
+        ...item,
+        then: { ...item.then, literals: item.then.literals.map(inline) },
+      })),
+    }),
+  ],
+  [
+    "an assumption",
+    (reply) => ({
+      ...reply,
+      assumptions: reply.assumptions.map((item) => ({
+        ...item,
+        literals: item.literals.map(inline),
+      })),
+    }),
+  ],
+];
+
+const PERMISSION_SITES: [string, (reply: PermissionReply) => unknown][] = [
+  [
+    "a permission's condition",
+    (reply) => ({
+      ...reply,
+      permissions: reply.permissions.map((item) => ({ ...item, when: [inline(lit("P"))] })),
+    }),
+  ],
+  [
+    "what a permission permits",
+    (reply) => ({
+      ...reply,
+      permissions: reply.permissions.map((item) => ({ ...item, permits: inline(item.permits) })),
+    }),
+  ],
+];
+
+const PLAIN_PERMISSIONS: PermissionReply = {
+  predicates: [],
+  permissions: [
+    {
+      id: "permission1",
+      article: "第3条",
+      source: "Pの出張は、Qしてよい。",
+      when: [lit("P")],
+      permits: lit("Q"),
+    },
+  ],
+};
+
+const LOOSE_FORMULA_REPLY = formalizationReplySchema.extend({
+  rules: z.array(ruleSchema),
+  assumptions: z.array(assumptionSchema),
+});
+
+describe("a comparison written inline on a reply's literal", () => {
+  FORMULA_SITES.forEach(([site, edit]) => {
+    it(`is refused in ${site} of a formula reply`, () => {
+      const reply = replyOf(PLAIN);
+      assert.ok(parseClaudeOutput(formalizationReplySchema, textEnvelope(reply)).ok);
+      const read = parseClaudeOutput(formalizationReplySchema, textEnvelope(edit(reply)));
+      assert.equal(read.ok, false);
+    });
+  });
+
+  PERMISSION_SITES.forEach(([site, edit]) => {
+    it(`is refused in ${site}`, () => {
+      assert.ok(parseClaudeOutput(permissionReplySchema, textEnvelope(PLAIN_PERMISSIONS)).ok);
+      const read = parseClaudeOutput(permissionReplySchema, textEnvelope(edit(PLAIN_PERMISSIONS)));
+      assert.equal(read.ok, false);
+    });
+  });
+
+  it("is asked for in the same form as before", () => {
+    assert.equal(wireForms(formalizationReplySchema), wireForms(LOOSE_FORMULA_REPLY));
+  });
+
+  it("is still read from a saved file, as before", () => {
+    const saved = {
+      ...PLAIN,
+      rules: PLAIN.rules.map((item) => ({ ...item, when: item.when.map(inline) })),
+    };
+    assert.ok(formalizationSchema.safeParse(saved).success);
   });
 });
 
