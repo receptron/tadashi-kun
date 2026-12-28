@@ -3,6 +3,7 @@ import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import { isSafeModelName, UNSAFE_MODEL_NAME, type BackendName } from "../core/backend.js";
 import { claudeArgs, rejectsJsonSchemaOption } from "../core/claudeCommand.js";
+import { claudeJsonSchema } from "../core/claudeJsonSchema.js";
 import {
   parseClaudeOutput,
   parseClaudeStructuredOutput,
@@ -97,7 +98,7 @@ const askClaude = async (
   mode: ClaudeMode,
 ): Promise<ClaudeReply> => {
   if (mode.structured) {
-    const outcome = await runClaude(input, model, JSON.stringify(z.toJSONSchema(schema)));
+    const outcome = await runClaude(input, model, JSON.stringify(claudeJsonSchema(schema)));
     if (outcome.ok) return { structured: true, stdout: outcome.stdout };
     if (!rejectsJsonSchemaOption(outcome.failure))
       throw claudeFailure(commandFailureText(outcome.failure));
