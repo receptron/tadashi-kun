@@ -71,6 +71,9 @@ import {
 } from "./exampleWiring.js";
 import { readBackFor, readBackOptionProblem } from "./readBackWiring.js";
 import { permissionsFor, permissionsOptionProblem } from "./permissionsWiring.js";
+import { readingsFor, readingsOptionProblem } from "./readingsWiring.js";
+import { READINGS_UNUSED_LINE } from "../core/readingQuestions.js";
+import { countingChoices } from "./choiceCount.js";
 import { DOCTOR_USAGE, USAGE } from "./usage.js";
 import { createLlm, gatedLlm, type Llm } from "./llmChoice.js";
 
@@ -89,6 +92,7 @@ const OPTIONS = {
   pairs: { type: "boolean", default: false },
   "read-back": { type: "boolean", default: false },
   permissions: { type: "boolean", default: false },
+  readings: { type: "string" },
   yes: { type: "boolean", default: false },
   help: { type: "boolean", short: "h", default: false },
 } satisfies ParseArgsOptionsConfig;
@@ -320,6 +324,7 @@ const buildDeps = async (
   ...examplesFor(values, io),
   ...readBackFor(values, io),
   ...permissionsFor(values, io, paths.state, written),
+  ...readingsFor(values, io),
   combinations: values.pairs === true,
   io,
   save: (state) => saveState(paths, withSourceFile(paths, state), written),
@@ -386,6 +391,7 @@ const runSteps = async (
     ? withSourceFile(paths, await formalizeStep(text, asked, deps, source.layout))
     : asked;
   if (plan.formalize) await saveState(paths, formalized, written);
+  else deps.readings?.notice(READINGS_UNUSED_LINE);
   if (!plan.verify) {
     // Read only when asked: an optional call evaluates no argument when there is nothing to call.
     await deps.permissions?.({
@@ -403,16 +409,6 @@ const runSteps = async (
   if (formalized.formalization !== null) await deps.readBack?.(formalized.formalization, articles);
   await deps.permissions?.({ articles, analysis: result.analysis, exitCode: code });
   return code;
-};
-
-const countingChoices = (io: Io): { io: Io; choicesMade: () => number } => {
-  const counter = { made: 0 };
-  const choose: Io["choose"] = async (question, options) => {
-    const choice = await io.choose(question, options);
-    counter.made += 1;
-    return choice;
-  };
-  return { io: { ...io, choose }, choicesMade: () => counter.made };
 };
 
 const currentText = async (paths: Paths): Promise<string | null> => {
@@ -631,7 +627,8 @@ const main = async (): Promise<number> => {
     ? null
     : (examplesOptionProblem(command, values.examples) ??
       readBackOptionProblem(command, values["read-back"]) ??
-      permissionsOptionProblem(command, values.permissions));
+      permissionsOptionProblem(command, values.permissions) ??
+      readingsOptionProblem(command, values.readings));
   if (misuse !== null) {
     writeError(`${misuse}\n`);
     return 2;

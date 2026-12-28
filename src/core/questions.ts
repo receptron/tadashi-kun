@@ -32,3 +32,14 @@ export const toAnswer = (question: Question, answer: string): Answer => ({
   question: question.question,
   answer,
 });
+
+const QUESTION_NUMBER = /^q([0-9]+)$/;
+
+// New answers are numbered after every kept one, so no two answers share a number.
+export const numberedAfter = (kept: readonly Answer[], fresh: readonly Answer[]): Answer[] => {
+  const last = Math.max(
+    kept.length,
+    ...kept.map((answer) => Number(QUESTION_NUMBER.exec(answer.questionId)?.[1] ?? 0)),
+  );
+  return fresh.map((answer, index) => ({ ...answer, questionId: `q${last + index + 1}` }));
+};

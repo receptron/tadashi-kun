@@ -1,29 +1,39 @@
 import { describeCombinations } from "../core/combinationReport.js";
 import type { PermissionsRun } from "./permissionsStep.js";
+import type { Readings } from "./readingsStep.js";
+import { READINGS_RECHECK_LINE, resumedSectionsLine } from "../core/readingQuestions.js";
+import {
+  sectionAnswers,
+  sectionsAt,
+  unplacedAnswers,
+  unplacedLine,
+  wholeSection,
+  type SectionAt,
+} from "../core/splitPlaces.js";
 import { combinedClashes } from "../core/ruleCombinations.js";
 import { anchoredToAsked } from "../core/freshAnswers.js";
 import { splitArticles, type Article } from "../core/articles.js";
 import type { Carried } from "../core/carryOver.js";
 import { lineMarks } from "../core/lineMarks.js";
-import { describeUnformalized, unformalizedArticles } from "../core/coverage.js";
+import { describeUnformalized } from "../core/coverage.js";
 import { detectCandidatesByArticle, type Candidate, type Tokenize } from "../core/detect.js";
 import { canContinue, isUnfinished, UNFINISHED_MESSAGE } from "../core/plan.js";
 import { DOCUMENT_KIND_NAMES, guessDocumentKind, type DocumentKind } from "../core/documentKind.js";
 import { writeInLines } from "../core/writeIns.js";
-import { describeAnalysis, describeFormalization, describeLimitations } from "../core/explain.js";
+import { describeAnalysis, describeLimitations } from "../core/explain.js";
 import { generateLean, type LeanSkip } from "../core/lean.js";
 import { judgeLeanRun, type LeanRun, type LeanVerdict } from "../core/leanOutput.js";
 import { LEAN_RUNNING_MESSAGE, resultSummary, type LeanOutcome } from "../core/resultSummary.js";
-import { mergeFormalizations, rulesOutside, sectionProblems } from "../core/mergeFormalization.js";
+import { mergeFormalizations } from "../core/mergeFormalization.js";
+import { answersForSections, buildRefinePrompt } from "../core/prompts.js";
 import {
-  answersForSections,
-  buildFormalizePrompt,
-  buildRefinePrompt,
-  type Prompt,
-} from "../core/prompts.js";
-import { candidatesToQuestions, renumberQuestions, toAnswer } from "../core/questions.js";
+  candidatesToQuestions,
+  numberedAfter,
+  renumberQuestions,
+  toAnswer,
+} from "../core/questions.js";
 import { sectionName, sectionTasks, type SectionTask } from "../core/sections.js";
-import { formalizationSchema, type Formalization } from "../core/schema.js";
+import type { Formalization } from "../core/schema.js";
 import { analyze, type Analysis } from "../core/solve.js";
 import {
   hasStaleAnswers,
@@ -39,8 +49,18 @@ import {
   type Question,
   type State,
 } from "../core/state.js";
-import { sameDescriptions, validateFormalization } from "../core/validate.js";
+import { validateFormalization } from "../core/validate.js";
 import type { GenerateJson } from "./llm.js";
+import {
+  formalizeRound,
+  labelsOf,
+  sectionAttempt,
+  settledReading,
+  wholeAttempt,
+  type Reading,
+  type LaterSections,
+  type SectionReading,
+} from "./formalizeRound.js";
 import { generateExampleLean, type ExampleLeanSkip } from "../core/exampleLean.js";
 import {
   exampleReport,
@@ -49,9 +69,6 @@ import {
   type ExampleOutcome,
   type ExampleRequest,
 } from "./exampleCheck.js";
-
-export const MAX_REVISIONS = 3;
-const UNSETTLED_MESSAGE = `${MAX_REVISIONS} 回作り直しても読み方が決まりませんでした。条文の書き方を見直してから、もう一度調べてください`;
 
 export type Io = {
   print: (line: string) => void;
@@ -74,6 +91,8 @@ export type Deps = {
   readBack?: (formalization: Formalization, articles: readonly Article[]) => Promise<void>;
   // --permissions: after that, read the permissions (or reuse them) and look for clashes.
   permissions?: (run: PermissionsRun) => Promise<void>;
+  // --readings: each section's confirmed reading is compared with more readings of it.
+  readings?: Readings;
 };
 
 export type VerifyResult = {
@@ -244,86 +263,46 @@ export const askStep = async (
   return finished(await askRemaining(collected, deps));
 };
 
-const printFormalization = (articles: Article[], formalization: Formalization, io: Io): void => {
-  io.print("");
-  io.print("条文を次のように読みました:");
-  describeFormalization(formalization).forEach((line) => io.print(`  ${line}`));
-  formalization.limitations.forEach((line) => io.print(`  （式に入れていないこと）${line}`));
-  unformalizedArticles(articles, formalization).forEach((article) =>
-    io.print(`  （式にしなかった条文）${article.label} ${article.text}`),
-  );
+// Where each section sits and how answers are routed to it, worked out once for the run.
+type Run = { at: readonly SectionAt[]; route: (answers: Answer[]) => Answer[][] };
+
+// Without --readings the answers never change, so they are routed once; with it, a comparison
+// can add one in any section, so they are routed again for each.
+const runFor = (at: readonly SectionAt[], answers: Answer[], deps: Deps): Run => {
+  if (deps.readings === undefined) {
+    const routed = sectionAnswers(at, answers);
+    return { at, route: () => routed };
+  }
+  return { at, route: (current) => sectionAnswers(at, current) };
 };
 
-// One reading to settle: how to ask for it, what must be fixed in it, and how to show it.
-type Attempt = {
-  request: (feedback: string[]) => Prompt;
-  problems: (formalization: Formalization) => string[];
-  show: (formalization: Formalization) => void;
-};
-
-const formalizeRound = async (
-  attempt: Attempt,
-  deps: Deps,
-  generate: GenerateJson,
-  feedback: string[],
-  round: number,
-): Promise<Formalization> => {
-  if (round > MAX_REVISIONS) throw new Error(UNSETTLED_MESSAGE);
-  const formalization = await generate(formalizationSchema, attempt.request(feedback));
-  const problems = attempt.problems(formalization);
-  if (problems.length > 0)
-    return formalizeRound(attempt, deps, generate, [...feedback, ...problems], round + 1);
-  attempt.show(formalization);
-  if (await deps.io.confirm("この読み方で合っていますか？")) return formalization;
-  const correction = await deps.io.input("どこが違いますか？");
-  return formalizeRound(attempt, deps, generate, [...feedback, correction], round + 1);
-};
-
-const labelsOf = (section: SectionTask): string[] =>
-  section.articles.map((article) => article.label);
-
-const wholeAttempt = (articles: Article[], answers: Answer[], io: Io): Attempt => ({
-  request: (feedback) => buildFormalizePrompt(articles, answers, feedback),
-  problems: (formalization) => [
-    ...validateFormalization(formalization),
-    ...sameDescriptions(formalization),
-  ],
-  show: (formalization) => printFormalization(articles, formalization, io),
-});
-
-// A section's rules may use predicates named in earlier sections, so it is shown with all of them.
-const sectionAttempt = (
-  section: SectionTask,
-  answers: Answer[],
-  known: Formalization | null,
+const laterSections = (
+  sections: SectionTask[],
+  index: number,
+  routed: Answer[][],
+  run: Run,
   io: Io,
-): Attempt => ({
-  request: (feedback) =>
-    buildFormalizePrompt(section.articles, answers, feedback, {
-      position: section.position,
-      kind: section.kind,
-      known,
-    }),
-  problems: (formalization) => [
-    ...sectionProblems(known, formalization),
-    ...(section.position.changedOnly === true
-      ? rulesOutside(labelsOf(section), formalization)
-      : []),
-  ],
-  show: (formalization) =>
-    printFormalization(
-      section.articles,
-      known === null
-        ? formalization
-        : { ...formalization, predicates: mergeFormalizations(known, formalization).predicates },
-      io,
-    ),
+): LaterSections => ({
+  count: sections.length - index - 1,
+  requests: (known) =>
+    sections
+      .slice(index + 1)
+      .map((task) =>
+        sectionAttempt(
+          task,
+          routed[task.position.index] ?? [],
+          known,
+          io,
+          run.at[task.position.index] ?? null,
+        ).request([]),
+      ),
 });
 
 const formalizeSection = async (
   state: State,
   section: SectionTask,
-  answers: Answer[],
+  sections: SectionTask[],
+  run: Run,
   generate: GenerateJson,
   deps: Deps,
 ): Promise<State> => {
@@ -331,13 +310,24 @@ const formalizeSection = async (
   const { index, total } = section.position;
   deps.io.print("");
   deps.io.print(`区切り ${index + 1}/${total} を式に直しています…`);
-  const attempt = sectionAttempt(section, answers, known, deps.io);
+  const routed = run.route(state.answers);
+  const answers = { section: routed[index] ?? [], all: state.answers };
+  const at = run.at[index] ?? wholeSection(section.articles);
+  const input: SectionReading = {
+    attemptWith: (given) => sectionAttempt(section, given, known, deps.io, at),
+    articles: section.articles,
+    known,
+    answers,
+    section: at,
+    later: laterSections(sections, index, routed, run, deps.io),
+  };
   const read = await stopsIn(section, "式に直す", deps.save !== undefined, () =>
-    formalizeRound(attempt, deps, generate, [], 1),
+    settledReading(input, generate, deps),
   );
-  const formalization = known === null ? read : mergeFormalizations(known, read);
+  const formalization =
+    known === null ? read.formalization : mergeFormalizations(known, read.formalization);
   const formalizing = { formalization, sectionsDone: index + 1, sectionCount: total };
-  return saved({ ...state, formalization: null, formalizing }, deps);
+  return saved({ ...state, answers: read.answers, formalization: null, formalizing }, deps);
 };
 
 // Only a version of this tool that cuts sections differently gets here; dropping the saved
@@ -360,32 +350,46 @@ const formalizeSections = async (
   state: State,
   digest: string,
   sections: SectionTask[],
+  at: readonly SectionAt[],
   generate: GenerateJson,
   deps: Deps,
-): Promise<Formalization> => {
-  const routed = answersForSections(
-    sections.map((section) => section.articles),
-    state.answers,
-  );
+): Promise<Reading> => {
   const { lines: __forLaterText, ...continued } = await startingFormalizing(state, digest, deps);
   // The line marks are written with the finished reading, so a half-done one never looks reusable.
   const started = { ...continued, sourceDigest: digest };
   const done = started.formalizing?.sectionsDone ?? 0;
+  if (done > 0) deps.readings?.notice(resumedSectionsLine(done));
+  const run = runFor(at, state.answers, deps);
   const last = await sections
     .slice(done)
     .reduce<Promise<State>>(
       async (current, section) =>
-        formalizeSection(
-          await current,
-          section,
-          routed[section.position.index] ?? [],
-          generate,
-          deps,
-        ),
+        formalizeSection(await current, section, sections, run, generate, deps),
       Promise.resolve(started),
     );
   if (last.formalizing === undefined) throw new Error("式に直した区切りがありません");
-  return last.formalizing.formalization;
+  return { formalization: last.formalizing.formalization, answers: last.answers };
+};
+
+const wholeReading = (
+  articles: Article[],
+  state: State,
+  generate: GenerateJson,
+  deps: Deps,
+): Promise<Reading> => {
+  const whole = wholeSection(articles);
+  return settledReading(
+    {
+      attemptWith: (given) => wholeAttempt(articles, given, deps.io, whole),
+      articles,
+      known: null,
+      answers: { section: state.answers, all: state.answers },
+      section: whole,
+      later: { count: 0, requests: () => [] },
+    },
+    generate,
+    deps,
+  );
 };
 
 const readingOf = (
@@ -394,9 +398,12 @@ const readingOf = (
   state: State,
   generate: GenerateJson,
   deps: Deps,
-): Promise<Formalization> => {
+): Promise<Reading> => {
   const articles = splitArticles(text);
   const sections = sectionTasks(articles, [], guessDocumentKind(articles));
+  const at = sectionsAt(sections.map((task) => task.articles));
+  const unplaced = unplacedAnswers(at, state.answers);
+  if (unplaced.length > 0) deps.io.print(unplacedLine(unplaced));
   const partial = state.formalizing;
   if (
     partial !== undefined &&
@@ -405,8 +412,8 @@ const readingOf = (
   )
     throw new Error(OTHER_CUT_MESSAGE);
   return sections.length === 1
-    ? formalizeRound(wholeAttempt(articles, state.answers, deps.io), deps, generate, [], 1)
-    : formalizeSections(state, digest, sections, generate, deps);
+    ? wholeReading(articles, state, generate, deps)
+    : formalizeSections(state, digest, sections, at, generate, deps);
 };
 
 export const formalizeStep = async (
@@ -420,9 +427,10 @@ export const formalizeStep = async (
   if (isUnfinished(state)) throw new Error(UNFINISHED_MESSAGE);
   if (hasStaleAnswers(state, text, layout)) throw new Error(STALE_ANSWERS_MESSAGE);
   const digest = sourceDigest(text, layout);
-  const formalization = await readingOf(text, digest, state, deps.generate, deps);
+  const { formalization, answers } = await readingOf(text, digest, state, deps.generate, deps);
   const { formalizing: __finished, ...rest } = state;
-  return { ...rest, sourceDigest: digest, lines: lineMarks(splitArticles(text)), formalization };
+  const lines = lineMarks(splitArticles(text));
+  return { ...rest, answers, sourceDigest: digest, lines, formalization };
 };
 
 const changedTasks = (
@@ -445,17 +453,6 @@ const askAboutChanged = async (
   const collected = await collectByModel(emptyState(""), tasks, generate, deps);
   announceCount(collected, deps.io);
   return (await askRemaining(collected, deps)).answers;
-};
-
-const QUESTION_NUMBER = /^q([0-9]+)$/;
-
-// New answers are numbered after every kept one, so no two answers share a number.
-const numberedAfter = (kept: readonly Answer[], fresh: readonly Answer[]): Answer[] => {
-  const last = Math.max(
-    kept.length,
-    ...kept.map((answer) => Number(QUESTION_NUMBER.exec(answer.questionId)?.[1] ?? 0)),
-  );
-  return fresh.map((answer, index) => ({ ...answer, questionId: `q${last + index + 1}` }));
 };
 
 const formalizeChanged = (
@@ -498,6 +495,7 @@ export const recheckStep = async (
   if (generate === null && carried.redo.length > 0) throw new Error(NEEDS_MODEL_FOR_CHANGE);
   const articles = splitArticles(text);
   const kind = announceKind(articles, deps.io);
+  deps.readings?.notice(READINGS_RECHECK_LINE);
   const { save: __notPartway, ...quiet } = deps;
   const fresh =
     generate === null || carried.redo.length === 0

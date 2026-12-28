@@ -1,0 +1,101 @@
+[
+  {
+    "name": "short",
+    "prompts": [
+      "7849fa7f4a4dd50aa313a87e615b0d8856c8ace1c9a33e41c4d221953eeb1b2c",
+      "cd23c2f4205770aab2d405c83d335910337e4a04ded81663603345305cb9b8bb",
+      "d0dbe5a658a2065a666b41c6e51427d7c0e210856d2e49cfe23800acaa936765"
+    ],
+    "lines": [
+      "",
+      "条文を次のように読みました:",
+      "  [第1条 r2] どの出張も、「性質2」が成り立つ。",
+      "  （式にしなかった条文）第1条 会社は旅費を支給する。",
+      "  （式にしなかった条文）第2条 日帰りは支給しない。",
+      "? この読み方で合っていますか？",
+      "> どこが違いますか？",
+      "",
+      "条文を次のように読みました:",
+      "  [第2条 r3] どの出張も、「性質3」が成り立つ。",
+      "  （式にしなかった条文）第1条 会社は旅費を支給する。",
+      "  （式にしなかった条文）第2条 日帰りは支給しない。",
+      "? この読み方で合っていますか？"
+    ],
+    "saves": [],
+    "result": "{\"version\":1,\"sourceFile\":\"x\",\"answers\":[{\"questionId\":\"q1\",\"articles\":[\"第1条\"],\"question\":\"問1\",\"answer\":\"答1\"},{\"questionId\":\"q2\",\"articles\":[\"第3条\"],\"question\":\"問2\",\"answer\":\"答2\"},{\"questionId\":\"q3\",\"articles\":[],\"question\":\"問3\",\"answer\":\"答3\"}],\"formalization\":{\"entity\":\"出張\",\"predicates\":[{\"id\":\"P3\",\"label\":\"性質3\"}],\"rules\":[{\"id\":\"r3\",\"article\":\"第2条\",\"source\":\"s\",\"when\":[],\"then\":{\"kind\":\"all\",\"literals\":[{\"predicate\":\"P3\",\"negated\":false}]}}],\"assumptions\":[],\"limitations\":[]},\"sourceDigest\":\"articles-cyrb53-v2:1d70469c2db475\",\"lines\":[{\"label\":\"第1条\",\"digest\":\"1423ce267fe7bd\",\"leansOn\":[]},{\"label\":\"第2条\",\"digest\":\"690ae0759901e\",\"leansOn\":[]}]}"
+  },
+  {
+    "name": "sections",
+    "prompts": [
+      "b102336e7315b9f812d0140b6742092ce6419e0b4134ed17b283f5576ecdf9b7",
+      "3d56b866961e1a183676c4bf0be31f25c42724dde5972d01289ceb9755e57ca1",
+      "7dd0eef6fc336916c6726286389c712c1dc6426cfee0ff812cc49ab758d9879b",
+      "c773fff5e454e0c8362954a8ee903b83469c97e9d0dafdd0ce57890f3ce31f01",
+      "bf3319290636cd52ff16b975612288a61deafb3dcd1f65fdaea17d7b3e058ecb"
+    ],
+    "lines": [
+      "",
+      "区切り 1/3 を式に直しています…",
+      "",
+      "条文を次のように読みました:",
+      "  [第1条 r2] どの出張も、「性質2」が成り立つ。",
+      "  （式にしなかった条文）第1条 あ×3990。",
+      "? この読み方で合っていますか？",
+      "",
+      "区切り 2/3 を式に直しています…",
+      "",
+      "条文を次のように読みました:",
+      "  [第2条 r3] どの出張も、「性質3」が成り立つ。",
+      "  （式にしなかった条文）第2条 あ×3990。",
+      "? この読み方で合っていますか？",
+      "> どこが違いますか？",
+      "",
+      "条文を次のように読みました:",
+      "  [第2条 r4] どの出張も、「性質4」が成り立つ。",
+      "  （式にしなかった条文）第2条 あ×3990。",
+      "? この読み方で合っていますか？",
+      "",
+      "区切り 3/3 を式に直しています…",
+      "",
+      "条文を次のように読みました:",
+      "  [第3条 r5] どの出張も、「性質5」が成り立つ。",
+      "  （式にしなかった条文）第3条 あ×3990。",
+      "? この読み方で合っていますか？"
+    ],
+    "saves": [
+      "{\"version\":1,\"sourceFile\":\"x\",\"answers\":[{\"questionId\":\"q1\",\"articles\":[\"第1条\"],\"question\":\"問1\",\"answer\":\"答1\"},{\"questionId\":\"q2\",\"articles\":[\"第3条\"],\"question\":\"問2\",\"answer\":\"答2\"},{\"questionId\":\"q3\",\"articles\":[],\"question\":\"問3\",\"answer\":\"答3\"}],\"formalization\":null,\"sourceDigest\":\"articles-cyrb53-v2:d0add3960d53e\",\"formalizing\":{\"formalization\":{\"entity\":\"出張\",\"predicates\":[{\"id\":\"P2\",\"label\":\"性質2\"}],\"rules\":[{\"id\":\"r2\",\"article\":\"第1条\",\"source\":\"s\",\"when\":[],\"then\":{\"kind\":\"all\",\"literals\":[{\"predicate\":\"P2\",\"negated\":false}]}}],\"assumptions\":[],\"limitations\":[]},\"sectionsDone\":1,\"sectionCount\":3}}",
+      "{\"version\":1,\"sourceFile\":\"x\",\"answers\":[{\"questionId\":\"q1\",\"articles\":[\"第1条\"],\"question\":\"問1\",\"answer\":\"答1\"},{\"questionId\":\"q2\",\"articles\":[\"第3条\"],\"question\":\"問2\",\"answer\":\"答2\"},{\"questionId\":\"q3\",\"articles\":[],\"question\":\"問3\",\"answer\":\"答3\"}],\"formalization\":null,\"sourceDigest\":\"articles-cyrb53-v2:d0add3960d53e\",\"formalizing\":{\"formalization\":{\"entity\":\"出張\",\"predicates\":[{\"id\":\"P2\",\"label\":\"性質2\"},{\"id\":\"P4\",\"label\":\"性質4\"}],\"rules\":[{\"id\":\"r2\",\"article\":\"第1条\",\"source\":\"s\",\"when\":[],\"then\":{\"kind\":\"all\",\"literals\":[{\"predicate\":\"P2\",\"negated\":false}]}},{\"id\":\"r4\",\"article\":\"第2条\",\"source\":\"s\",\"when\":[],\"then\":{\"kind\":\"all\",\"literals\":[{\"predicate\":\"P4\",\"negated\":false}]}}],\"assumptions\":[],\"limitations\":[]},\"sectionsDone\":2,\"sectionCount\":3}}",
+      "{\"version\":1,\"sourceFile\":\"x\",\"answers\":[{\"questionId\":\"q1\",\"articles\":[\"第1条\"],\"question\":\"問1\",\"answer\":\"答1\"},{\"questionId\":\"q2\",\"articles\":[\"第3条\"],\"question\":\"問2\",\"answer\":\"答2\"},{\"questionId\":\"q3\",\"articles\":[],\"question\":\"問3\",\"answer\":\"答3\"}],\"formalization\":null,\"sourceDigest\":\"articles-cyrb53-v2:d0add3960d53e\",\"formalizing\":{\"formalization\":{\"entity\":\"出張\",\"predicates\":[{\"id\":\"P2\",\"label\":\"性質2\"},{\"id\":\"P4\",\"label\":\"性質4\"},{\"id\":\"P5\",\"label\":\"性質5\"}],\"rules\":[{\"id\":\"r2\",\"article\":\"第1条\",\"source\":\"s\",\"when\":[],\"then\":{\"kind\":\"all\",\"literals\":[{\"predicate\":\"P2\",\"negated\":false}]}},{\"id\":\"r4\",\"article\":\"第2条\",\"source\":\"s\",\"when\":[],\"then\":{\"kind\":\"all\",\"literals\":[{\"predicate\":\"P4\",\"negated\":false}]}},{\"id\":\"r5\",\"article\":\"第3条\",\"source\":\"s\",\"when\":[],\"then\":{\"kind\":\"all\",\"literals\":[{\"predicate\":\"P5\",\"negated\":false}]}}],\"assumptions\":[],\"limitations\":[]},\"sectionsDone\":3,\"sectionCount\":3}}"
+    ],
+    "result": "{\"version\":1,\"sourceFile\":\"x\",\"answers\":[{\"questionId\":\"q1\",\"articles\":[\"第1条\"],\"question\":\"問1\",\"answer\":\"答1\"},{\"questionId\":\"q2\",\"articles\":[\"第3条\"],\"question\":\"問2\",\"answer\":\"答2\"},{\"questionId\":\"q3\",\"articles\":[],\"question\":\"問3\",\"answer\":\"答3\"}],\"formalization\":{\"entity\":\"出張\",\"predicates\":[{\"id\":\"P2\",\"label\":\"性質2\"},{\"id\":\"P4\",\"label\":\"性質4\"},{\"id\":\"P5\",\"label\":\"性質5\"}],\"rules\":[{\"id\":\"r2\",\"article\":\"第1条\",\"source\":\"s\",\"when\":[],\"then\":{\"kind\":\"all\",\"literals\":[{\"predicate\":\"P2\",\"negated\":false}]}},{\"id\":\"r4\",\"article\":\"第2条\",\"source\":\"s\",\"when\":[],\"then\":{\"kind\":\"all\",\"literals\":[{\"predicate\":\"P4\",\"negated\":false}]}},{\"id\":\"r5\",\"article\":\"第3条\",\"source\":\"s\",\"when\":[],\"then\":{\"kind\":\"all\",\"literals\":[{\"predicate\":\"P5\",\"negated\":false}]}}],\"assumptions\":[],\"limitations\":[]},\"sourceDigest\":\"articles-cyrb53-v2:d0add3960d53e\",\"lines\":[{\"label\":\"第1条\",\"digest\":\"18ca7b668e22be\",\"leansOn\":[]},{\"label\":\"第2条\",\"digest\":\"18ca7b668e22be\",\"leansOn\":[]},{\"label\":\"第3条\",\"digest\":\"18ca7b668e22be\",\"leansOn\":[]}]}"
+  },
+  {
+    "name": "resume",
+    "prompts": [
+      "d2e5ebdd6be729cd83b8554f03918a24445d83637b0e22942c403431173ba991",
+      "ce53ece7396d72ea2264bb89db0bcda7d9281930c3c2d68deac71bc8f9f92acf"
+    ],
+    "lines": [
+      "? 式に直すのを、前回の続きから始めますか？（3 区切りのうち 1 区切りを式に直し済み）",
+      "",
+      "区切り 2/3 を式に直しています…",
+      "",
+      "条文を次のように読みました:",
+      "  [第2条 r6] どの出張も、「性質6」が成り立つ。",
+      "  （式にしなかった条文）第2条 あ×3990。",
+      "? この読み方で合っていますか？",
+      "",
+      "区切り 3/3 を式に直しています…",
+      "",
+      "条文を次のように読みました:",
+      "  [第3条 r7] どの出張も、「性質7」が成り立つ。",
+      "  （式にしなかった条文）第3条 あ×3990。",
+      "? この読み方で合っていますか？"
+    ],
+    "saves": [
+      "{\"version\":1,\"sourceFile\":\"x\",\"answers\":[{\"questionId\":\"q1\",\"articles\":[\"第1条\"],\"question\":\"問1\",\"answer\":\"答1\"},{\"questionId\":\"q2\",\"articles\":[\"第3条\"],\"question\":\"問2\",\"answer\":\"答2\"},{\"questionId\":\"q3\",\"articles\":[],\"question\":\"問3\",\"answer\":\"答3\"}],\"formalization\":null,\"sourceDigest\":\"articles-cyrb53-v2:d0add3960d53e\",\"formalizing\":{\"formalization\":{\"entity\":\"出張\",\"predicates\":[{\"id\":\"P9\",\"label\":\"性質9\"},{\"id\":\"P6\",\"label\":\"性質6\"}],\"rules\":[{\"id\":\"r9\",\"article\":\"第1条\",\"source\":\"s\",\"when\":[],\"then\":{\"kind\":\"all\",\"literals\":[{\"predicate\":\"P9\",\"negated\":false}]}},{\"id\":\"r6\",\"article\":\"第2条\",\"source\":\"s\",\"when\":[],\"then\":{\"kind\":\"all\",\"literals\":[{\"predicate\":\"P6\",\"negated\":false}]}}],\"assumptions\":[],\"limitations\":[]},\"sectionsDone\":2,\"sectionCount\":3}}",
+      "{\"version\":1,\"sourceFile\":\"x\",\"answers\":[{\"questionId\":\"q1\",\"articles\":[\"第1条\"],\"question\":\"問1\",\"answer\":\"答1\"},{\"questionId\":\"q2\",\"articles\":[\"第3条\"],\"question\":\"問2\",\"answer\":\"答2\"},{\"questionId\":\"q3\",\"articles\":[],\"question\":\"問3\",\"answer\":\"答3\"}],\"formalization\":null,\"sourceDigest\":\"articles-cyrb53-v2:d0add3960d53e\",\"formalizing\":{\"formalization\":{\"entity\":\"出張\",\"predicates\":[{\"id\":\"P9\",\"label\":\"性質9\"},{\"id\":\"P6\",\"label\":\"性質6\"},{\"id\":\"P7\",\"label\":\"性質7\"}],\"rules\":[{\"id\":\"r9\",\"article\":\"第1条\",\"source\":\"s\",\"when\":[],\"then\":{\"kind\":\"all\",\"literals\":[{\"predicate\":\"P9\",\"negated\":false}]}},{\"id\":\"r6\",\"article\":\"第2条\",\"source\":\"s\",\"when\":[],\"then\":{\"kind\":\"all\",\"literals\":[{\"predicate\":\"P6\",\"negated\":false}]}},{\"id\":\"r7\",\"article\":\"第3条\",\"source\":\"s\",\"when\":[],\"then\":{\"kind\":\"all\",\"literals\":[{\"predicate\":\"P7\",\"negated\":false}]}}],\"assumptions\":[],\"limitations\":[]},\"sectionsDone\":3,\"sectionCount\":3}}"
+    ],
+    "result": "{\"version\":1,\"sourceFile\":\"x\",\"answers\":[{\"questionId\":\"q1\",\"articles\":[\"第1条\"],\"question\":\"問1\",\"answer\":\"答1\"},{\"questionId\":\"q2\",\"articles\":[\"第3条\"],\"question\":\"問2\",\"answer\":\"答2\"},{\"questionId\":\"q3\",\"articles\":[],\"question\":\"問3\",\"answer\":\"答3\"}],\"formalization\":{\"entity\":\"出張\",\"predicates\":[{\"id\":\"P9\",\"label\":\"性質9\"},{\"id\":\"P6\",\"label\":\"性質6\"},{\"id\":\"P7\",\"label\":\"性質7\"}],\"rules\":[{\"id\":\"r9\",\"article\":\"第1条\",\"source\":\"s\",\"when\":[],\"then\":{\"kind\":\"all\",\"literals\":[{\"predicate\":\"P9\",\"negated\":false}]}},{\"id\":\"r6\",\"article\":\"第2条\",\"source\":\"s\",\"when\":[],\"then\":{\"kind\":\"all\",\"literals\":[{\"predicate\":\"P6\",\"negated\":false}]}},{\"id\":\"r7\",\"article\":\"第3条\",\"source\":\"s\",\"when\":[],\"then\":{\"kind\":\"all\",\"literals\":[{\"predicate\":\"P7\",\"negated\":false}]}}],\"assumptions\":[],\"limitations\":[]},\"sourceDigest\":\"articles-cyrb53-v2:d0add3960d53e\",\"lines\":[{\"label\":\"第1条\",\"digest\":\"18ca7b668e22be\",\"leansOn\":[]},{\"label\":\"第2条\",\"digest\":\"18ca7b668e22be\",\"leansOn\":[]},{\"label\":\"第3条\",\"digest\":\"18ca7b668e22be\",\"leansOn\":[]}]}"
+  }
+]

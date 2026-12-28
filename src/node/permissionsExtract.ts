@@ -11,9 +11,16 @@ import {
   type PermissionReply,
 } from "../core/permissionExtraction.js";
 import { permissionConsentLines } from "../core/permissionPreview.js";
-import { answersForSections } from "../core/prompts.js";
 import type { Formalization } from "../core/schema.js";
 import { splitSections } from "../core/sections.js";
+import {
+  sectionAnswers,
+  sectionsAt,
+  sentAnswers,
+  unplacedAnswers,
+  unplacedLine,
+  type SectionAt,
+} from "../core/splitPlaces.js";
 import type { Answer } from "../core/state.js";
 import { withSentNotice } from "./articleShow.js";
 import type { GenerateJson } from "./llm.js";
@@ -33,7 +40,7 @@ export type Extracted =
 const errorText = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
-type Plan = { sections: Article[][]; payloads: PermissionPayload[] };
+type Plan = { sections: Article[][]; placed: SectionAt[]; payloads: PermissionPayload[] };
 
 // One request per section the formulas were made in, with the answers that section was given.
 const planned = (
@@ -42,14 +49,21 @@ const planned = (
   answers: Answer[],
 ): Plan => {
   const sections = splitSections(articles);
-  const sectionAnswers = answersForSections(sections, answers);
+  const placed = sectionsAt(sections);
+  const routed = sectionAnswers(placed, answers);
   return {
     sections,
-    payloads: sections.map((section, index) =>
-      permissionPayload(formalization, section, sectionAnswers[index] ?? [], {
-        index,
-        total: sections.length,
-      }),
+    placed,
+    payloads: placed.map((section, index) =>
+      permissionPayload(
+        formalization,
+        section.articles,
+        sentAnswers(section, routed[index] ?? []),
+        {
+          index,
+          total: sections.length,
+        },
+      ),
     ),
   };
 };
@@ -99,6 +113,8 @@ export const extractPermissions = async (
   if (llm.permissionsGate.kind === "refuse")
     return { kind: "refused", message: llm.permissionsGate.message };
   const plan = planned(formalization, read.articles, read.answers);
+  const unplaced = unplacedAnswers(plan.placed, read.answers);
+  if (unplaced.length > 0) io.print(unplacedLine(unplaced));
   if (!(await consented(llm, plan.payloads, io))) return { kind: "declined" };
   try {
     const asked = await askFrom(formalization, plan, llm.generate, []);
