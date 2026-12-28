@@ -20,9 +20,12 @@ const quantityLabel = (formalization: Formalization, quantityId: string): string
 const quantityUnit = (formalization: Formalization, quantityId: string): string =>
   quantitiesOf(formalization).find((quantity) => quantity.id === quantityId)?.unit ?? "";
 
+export const comparisonFormula = (formalization: Formalization, comparison: Comparison): string =>
+  `${quantityLabel(formalization, comparison.quantity)} ${SHOWN_OPERATORS[comparison.operator]} ${valueWithUnit(comparison.value, quantityUnit(formalization, comparison.quantity))}`;
+
 // The formula beside the words, so a label that misstates its number can be seen.
 const comparisonText = (formalization: Formalization, comparison: Comparison): string =>
-  `（${quantityLabel(formalization, comparison.quantity)} ${SHOWN_OPERATORS[comparison.operator]} ${valueWithUnit(comparison.value, quantityUnit(formalization, comparison.quantity))}）`;
+  `（${comparisonFormula(formalization, comparison)}）`;
 
 // The description as words, with the formula beside a compared one, for text sent to be read.
 export const labelWithComparison = (formalization: Formalization, predicate: Predicate): string =>

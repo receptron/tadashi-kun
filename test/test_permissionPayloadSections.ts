@@ -93,8 +93,15 @@ describe("two sections mixing compared and plain properties", () => {
   it("show exactly the expected properties for each request before asking", () => {
     const shown = permissionConsentLines(payloads);
     const starts = shown.flatMap((line, index) => (line === "  述語:" ? [index] : []));
+    // Each list runs to the next request's heading, or to the end.
+    const ends = starts.map((start) => {
+      const next = shown.findIndex(
+        (line, index) => index > start && line.startsWith("問い合わせ "),
+      );
+      return next === -1 ? shown.length : next;
+    });
     assert.deepEqual(
-      starts.map((start) => shown.slice(start, start + SHOWN_PREDICATES.length)),
+      starts.map((start, index) => shown.slice(start, ends[index])),
       [SHOWN_PREDICATES, SHOWN_PREDICATES],
     );
   });

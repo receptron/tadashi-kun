@@ -4,6 +4,7 @@ import type { Article } from "../core/articles.js";
 import {
   buildPermissionPrompt,
   mergePermissionReplies,
+  noReplyProblems,
   permissionPayload,
   permissionReplySchema,
   type PermissionBlock,
@@ -11,7 +12,6 @@ import {
   type PermissionReply,
 } from "../core/permissionExtraction.js";
 import { permissionConsentLines } from "../core/permissionPreview.js";
-import { sentDescriptionCollisions } from "../core/sentDescriptions.js";
 import type { Formalization } from "../core/schema.js";
 import { splitSections } from "../core/sections.js";
 import {
@@ -113,8 +113,8 @@ export const extractPermissions = async (
 ): Promise<Extracted> => {
   if (llm.permissionsGate.kind === "refuse")
     return { kind: "refused", message: llm.permissionsGate.message };
-  const ambiguous = sentDescriptionCollisions(formalization, []);
-  if (ambiguous.length > 0) return { kind: "failed", problems: ambiguous };
+  const blocked = noReplyProblems(formalization);
+  if (blocked.length > 0) return { kind: "failed", problems: blocked };
   const plan = planned(formalization, read.articles, read.answers);
   const unplaced = unplacedAnswers(plan.placed, read.answers);
   if (unplaced.length > 0) io.print(unplacedLine(unplaced));

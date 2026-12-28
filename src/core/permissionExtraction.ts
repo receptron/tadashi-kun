@@ -186,6 +186,13 @@ export const mergePermissionReplies = (
   return problems.length > 0 ? { ok: false, problems } : { ok: true, block };
 };
 
+// The check every reading must pass, made with no reply at all: when even that fails, nothing the
+// model returns could be saved, so nothing is asked or sent.
+export const noReplyProblems = (formalization: Formalization): string[] => {
+  const merged = mergePermissionReplies(formalization, [], []);
+  return merged.ok ? [] : merged.problems;
+};
+
 // Stamped with the state exactly as it reads back from the file (parsed by stateSchema), so the
 // fingerprint made now is the one savedPermissions makes when the file is loaded again.
 export const permissionsToSave = (saved: State, block: PermissionBlock): SavedPermissions | null =>

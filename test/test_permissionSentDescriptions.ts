@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { splitArticles } from "../src/core/articles.js";
-import type { PermissionReply } from "../src/core/permissionExtraction.js";
+import { noReplyProblems, type PermissionReply } from "../src/core/permissionExtraction.js";
 import { savedPermissions } from "../src/core/savedPermissions.js";
+import { sentDescriptionCollisions } from "../src/core/sentDescriptions.js";
 import type { Formalization, Literal } from "../src/core/schema.js";
 import { analyze } from "../src/core/solve.js";
 import type { State } from "../src/core/state.js";
@@ -88,6 +89,16 @@ describe("a vocabulary that would send one description twice is never sent", () 
     assert.deepEqual(calls, { generate: 0, confirm: 0, print: 0 });
   });
 
+  it("refuses two plain properties with one description before consent, on its own", async () => {
+    const calls = { generate: 0, confirm: 0, print: 0 };
+    const extracted = await extractAlone(withOrdinaryCopy("Remote"), calls);
+    assert.ok(
+      extracted.kind === "failed" && extracted.problems[0]?.startsWith("述語の説明「Remote」"),
+      JSON.stringify(extracted),
+    );
+    assert.deepEqual(calls, { generate: 0, confirm: 0, print: 0 });
+  });
+
   it("refuses on purpose even where the ids alone would keep the two apart", async () => {
     // The model reads descriptions, not the solver's ids; no attempt is made to judge which
     // identical descriptions it could still tell apart.
@@ -110,11 +121,34 @@ describe("a vocabulary that would send one description twice is never sent", () 
     assert.deepEqual(result.saves, []);
     assert.ok(result.output.includes(COLLISION), result.output);
   });
+});
 
-  it("tells a pair whose plain descriptions already agree only once", async () => {
-    const formalization = withOrdinaryCopy(`Fare > ${THRESHOLD_YEN}`);
-    const result = await checkWith(stateOf({ formalization }), reading([]));
-    assert.ok(!result.output.includes("式を添えて送る説明が同じ"), result.output);
+describe("how colliding descriptions are told", () => {
+  it("tells a pair whose plain descriptions already agree only once, as sameDescriptions", () => {
+    const twin = {
+      id: "FareOver30000Twin",
+      label: `Fare > ${THRESHOLD_YEN}`,
+      comparison: { quantity: "Fare", operator: ">" as const, value: THRESHOLD_YEN },
+    };
+    const problems = noReplyProblems({ ...withRule, predicates: [...withRule.predicates, twin] });
+    assert.equal(problems.filter((line) => line.startsWith("述語の説明「")).length, 1);
+    assert.equal(problems.filter((line) => line.includes("式を添えて送る説明が同じ")).length, 0);
+  });
+
+  it("tells many copies of one description once, not once per pair", () => {
+    const COPIES = 40;
+    const copies = Array.from({ length: COPIES }, (_unused, index) => ({
+      id: `Copy${index}`,
+      label: OVER_SENT,
+    }));
+    assert.equal(sentDescriptionCollisions(withRule, copies).length, 1);
+    assert.equal(
+      sentDescriptionCollisions(
+        { ...withRule, predicates: [...withRule.predicates, ...copies] },
+        [],
+      ).length,
+      1,
+    );
   });
 });
 
