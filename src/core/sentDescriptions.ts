@@ -1,6 +1,6 @@
 import { comparisonFormula, labelWithComparison } from "./explain.js";
 import { comparisonsOf, quantitiesOf } from "./quantities.js";
-import type { Formalization, Permission, Predicate } from "./schema.js";
+import type { Formalization, Literal, Permission, Predicate } from "./schema.js";
 
 type Described = { id: string; raw: string; sent: string };
 
@@ -44,24 +44,29 @@ export const sentDescriptionCollisions = (
         ],
   );
 
-// What names a quantity once something is compared: every declared quantity's name and every sent
-// formula. With nothing compared there is no interval a plain property could be confused with.
-const quantityMarks = (formalization: Formalization): string[] => {
-  const comparisons = comparisonsOf(formalization);
-  if (comparisons.length === 0) return [];
-  return [
-    ...quantitiesOf(formalization).map((quantity) => quantity.label.trim()),
-    ...comparisons.map((comparison) => comparisonFormula(formalization, comparison).trim()),
-  ].filter((mark) => mark.length > 0);
-};
+// The sent formulas, and with them every declared quantity's name for a condition. With nothing
+// compared there is no interval a plain property could be confused with, so nothing is reserved.
+const sentFormulas = (formalization: Formalization): string[] =>
+  comparisonsOf(formalization).map((comparison) => comparisonFormula(formalization, comparison));
+
+const conditionMarks = (formalization: Formalization): string[] =>
+  sentFormulas(formalization).length === 0
+    ? []
+    : [
+        ...quantitiesOf(formalization).map((quantity) => quantity.label),
+        ...sentFormulas(formalization),
+      ];
 
 type Use = { permission: Permission; predicate: string };
 
-// Each property once, with the first permission that uses it as the one named.
-const firstUses = (permissions: readonly Permission[]): Use[] => [
+// Each property once, with the first permission that uses it in the role as the one named.
+const firstUses = (
+  permissions: readonly Permission[],
+  inRole: (permission: Permission) => Literal[],
+): Use[] => [
   ...permissions
     .flatMap((permission) =>
-      permission.when.map((literal) => ({ permission, predicate: literal.predicate })),
+      inRole(permission).map((literal) => ({ permission, predicate: literal.predicate })),
     )
     .reduce(
       (uses, use) => (uses.has(use.predicate) ? uses : uses.set(use.predicate, use)),
@@ -70,28 +75,51 @@ const firstUses = (permissions: readonly Permission[]): Use[] => [
     .values(),
 ];
 
-// A true-or-false property in a condition cannot stand for a comparison: the search would treat it
-// as unrelated to the quantity. One that names a quantity is refused, sent or new, safe ones
-// included, because which of them restate a comparison cannot be told from the words.
-export const quantityConditions = (
+type Role = {
+  inRole: (permission: Permission) => Literal[];
+  marks: string[];
+  told: (use: Use, label: string, mark: string) => string;
+};
+
+const roleProblems = (
   formalization: Formalization,
   declared: readonly Predicate[],
   permissions: readonly Permission[],
+  role: Role,
 ): string[] => {
-  const marks = quantityMarks(formalization);
+  const marks = role.marks.map((mark) => mark.trim()).filter((mark) => mark.length > 0);
   if (marks.length === 0) return [];
   const plain = new Map(
     [...formalization.predicates, ...declared]
       .filter((predicate) => predicate.comparison === undefined)
       .map((predicate) => [predicate.id, predicate.label.trim()]),
   );
-  return firstUses(permissions).flatMap(({ permission, predicate }) => {
-    const label = plain.get(predicate);
+  return firstUses(permissions, role.inRole).flatMap((use) => {
+    const label = plain.get(use.predicate);
     const mark = label === undefined ? undefined : marks.find((each) => label.includes(each));
-    return mark === undefined
-      ? []
-      : [
-          `許可 ${permission.id} の条件の述語 ${predicate}（「${label}」）は、量「${mark}」に触れています。量の比較は、送った比較の述語かその否定で書いてください`,
-        ];
+    return label === undefined || mark === undefined ? [] : [role.told(use, label, mark)];
   });
 };
+
+// A true-or-false property cannot stand for a comparison: the search treats it as unrelated to the
+// quantity. So, once something is compared, a condition is a sent comparison (or its negation) or a
+// plain property naming no declared quantity and no sent formula, and an act carries no sent formula.
+// Safe words are refused too: which of them restate a comparison cannot be told from the words.
+export const roleProblemsOf = (
+  formalization: Formalization,
+  declared: readonly Predicate[],
+  permissions: readonly Permission[],
+): string[] => [
+  ...roleProblems(formalization, declared, permissions, {
+    inRole: (permission) => permission.when,
+    marks: conditionMarks(formalization),
+    told: ({ permission, predicate }, label, mark) =>
+      `許可 ${permission.id} の条件の述語 ${predicate}（「${label}」）は、量「${mark}」に触れています。量の比較は、送った比較の述語かその否定で書いてください`,
+  }),
+  ...roleProblems(formalization, declared, permissions, {
+    inRole: (permission) => [permission.permits],
+    marks: sentFormulas(formalization),
+    told: ({ permission, predicate }, label, mark) =>
+      `許可 ${permission.id} の行いの述語 ${predicate}（「${label}」）に、比較の式「${mark}」が入っています。してよい行いは、式を含まない性質で書いてください`,
+  }),
+];

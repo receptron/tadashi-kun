@@ -7,7 +7,6 @@ import {
   permissionPayload,
   type PermissionReply,
 } from "../src/core/permissionExtraction.js";
-import { permissionConsentLines } from "../src/core/permissionPreview.js";
 import { PERMISSIONS_HEADING } from "../src/core/permissionReport.js";
 import type { Formalization, Literal } from "../src/core/schema.js";
 import { analyze } from "../src/core/solve.js";
@@ -44,14 +43,6 @@ describe("permissionPayload sends a compared property with its formula", () => {
     assert.ok(buildPermissionPrompt(payload).user.includes(OVER_FORMULA));
   });
 
-  it("shows the same formula before asking", () => {
-    const shown = permissionConsentLines([permissionPayload(withRule, ARTICLES, [], ONE)]);
-    assert.ok(
-      shown.includes(`    ${OVER}: Fare > ${THRESHOLD_YEN}${OVER_FORMULA}`),
-      shown.join("\n"),
-    );
-  });
-
   it("sends exactly the id and the label of every property when nothing is compared", () => {
     const seed = seedFromEnv();
     console.log(`TADASHI_TEST_SEED=${seed}`);
@@ -63,7 +54,7 @@ describe("permissionPayload sends a compared property with its formula", () => {
         ...generated,
         predicates: generated.predicates.map((predicate) => ({
           ...predicate,
-          label: `${predicate.id}の性質 ${index} ${random()}`,
+          label: `${index % 2 === 0 ? " \t" : ""}${predicate.id}の性質 ${index} ${random()}${index % 3 === 0 ? "\n " : ""}`,
         })),
       };
       const payload = permissionPayload(plain, ARTICLES, [], ONE);

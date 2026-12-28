@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { splitArticles } from "../src/core/articles.js";
 import { mergePermissionReplies, type PermissionReply } from "../src/core/permissionExtraction.js";
+import { PERMISSIONS_HEADING } from "../src/core/permissionReport.js";
 import { savedPermissions } from "../src/core/savedPermissions.js";
 import type { Formalization, Literal } from "../src/core/schema.js";
 import { analyze } from "../src/core/solve.js";
@@ -156,7 +157,64 @@ describe("a sent plain property that names a quantity is refused in a condition 
     };
     const merged = mergePermissionReplies(withRule, [splitArticles("第2条 乙。")], [repeated]);
     assert.ok(!merged.ok);
-    assert.equal(merged.problems.filter((line) => line.includes(TOUCHES)).length, 1);
+    const told = merged.problems.filter((line) => line.includes(TOUCHES));
+    assert.equal(told.length, 1);
+    assert.ok(told[0]?.startsWith("許可 permission1 の条件"), told[0]);
+  });
+});
+
+// 「交通費が3万円を超えるなら在宅勤務をしてもよい。」 beside 第1条, which forbids it on such a trip.
+const actOnly = comparedFormalization(
+  ["Remote"],
+  [compared(OVER, ">", 30000)],
+  [{ ...rule("rule1", [lit(OVER)], "all", [lit("Remote", true)]), article: "第1条" }],
+);
+const actFixture: Formalization = {
+  ...actOnly,
+  predicates: actOnly.predicates.map((predicate) =>
+    predicate.id === "Remote"
+      ? { ...predicate, label: "在宅勤務する" }
+      : predicate.id === OVER
+        ? { ...predicate, label: "高額" }
+        : predicate,
+  ),
+};
+const ACT_COPY = "在宅勤務する（交通費 > 30000円）";
+const COPIED_ACT = "に、比較の式「交通費 > 30000円」が入っています";
+const actReply = (permits: Literal, predicates = [{ id: "New", label: ACT_COPY }]) => ({
+  predicates,
+  permissions: [{ ...mayWorkRemotely, when: [lit(OVER)], permits }],
+});
+
+describe("an act may not carry a sent formula", () => {
+  it("refuses a new act that copies the formula, and does not reuse it saved", async () => {
+    const result = await checkWith(actReply(lit("New")), actFixture);
+    assert.deepEqual(result.saves, []);
+    assert.ok(result.output.includes(COPIED_ACT), result.output);
+    const found = loaded(actFixture, actReply(lit("New")));
+    assert.ok(found.kind === "invalid" && found.problems.some((line) => line.includes(COPIED_ACT)));
+  });
+
+  it("refuses it negated, and as a sent plain property", async () => {
+    const negated = await checkWith(actReply(lit("New", true)), actFixture);
+    assert.ok(negated.output.includes(COPIED_ACT), negated.output);
+    const sent = withPlain(actFixture, { id: "Copied", label: ACT_COPY });
+    const reused = await checkWith(actReply(lit("Copied"), []), sent);
+    assert.ok(reused.output.includes(COPIED_ACT), reused.output);
+  });
+
+  it("still finds the clash for the act as sent", async () => {
+    const result = await checkWith(actReply(lit("Remote"), []), actFixture);
+    assert.equal(result.saves.length, 1, result.output);
+    const report = result.lines.slice(result.lines.indexOf(PERMISSIONS_HEADING));
+    assert.ok(
+      report.some((line) => line.includes("（permission1）")),
+      result.output,
+    );
+    assert.ok(
+      report.some((line) => line.includes("（rule1）")),
+      result.output,
+    );
   });
 });
 
