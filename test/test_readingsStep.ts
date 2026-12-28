@@ -8,8 +8,8 @@ import {
   READINGS_DECLINED_LINE,
   READINGS_SEND_QUESTION,
   SPLITS_WARNING_HEADING,
-  splitQuestionText,
 } from "../src/core/readingQuestions.js";
+import { splitQuestionText } from "../src/core/splitPlaces.js";
 import type { Formalization, Literal } from "../src/core/schema.js";
 import type { Answer } from "../src/core/state.js";
 import { validateFormalization } from "../src/core/validate.js";

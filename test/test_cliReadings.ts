@@ -27,6 +27,9 @@ const check = (source: string, env: NodeJS.ProcessEnv, ...options: string[]) =>
     { encoding: "utf8", env },
   );
 
+// Sending, the first reading, the comparison, the second option, then the formula made again.
+const INTERACTIVE = ["y", "y", "y", "2", "y", "y", "y", "y"].join("\n");
+
 const EXAMPLE: unknown = JSON.parse(
   readFileSync(path.join(examplesDir, `${NAME}.tadashi.json`), "utf8"),
 );
@@ -92,7 +95,9 @@ describe("--readings on the command line", () => {
       assert.equal(result.stdout.replace(`${READINGS_UNUSED_LINE}\n`, ""), plain.stdout);
     });
   });
+});
 
+describe("--readings on the command line, comparing", () => {
   it("with --yes uses the first reading and warns about the split", SHEBANG_SKIP, () => {
     inTempDir((dir) => {
       const source = path.join(dir, `${NAME}.txt`);
@@ -127,6 +132,48 @@ describe("--readings on the command line", () => {
       assert.equal(result.status, 2, result.stderr);
       assert.match(result.stderr, /--yes のため、手元で動く claude/);
       assert.equal(existsSync(path.join(dir, "called")), false);
+    });
+  });
+});
+
+describe("--readings on the command line, answered", () => {
+  it("asks, saves the chosen second reading and makes the formula again", SHEBANG_SKIP, () => {
+    inTempDir((dir) => {
+      const source = path.join(dir, `${NAME}.txt`);
+      copyFileSync(path.join(examplesDir, `${NAME}.txt`), source);
+      const result = spawnSync(
+        process.execPath,
+        [
+          "--import",
+          "tsx",
+          cli,
+          "check",
+          source,
+          "--no-lean",
+          "--llm",
+          "claude",
+          "--readings",
+          "2",
+        ],
+        { encoding: "utf8", env: envWith(wavering(dir)), input: INTERACTIVE },
+      );
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      assert.ok(result.stdout.includes(READINGS_SEND_QUESTION), result.stdout);
+      assert.ok(!result.stdout.includes(SPLITS_WARNING_HEADING), result.stdout);
+      const saved = stateSchema.parse(
+        JSON.parse(readFileSync(path.join(dir, `${NAME}.tadashi.json`), "utf8")),
+      );
+      assert.deepEqual(
+        saved.answers.map((answer) => [answer.articles, answer.answer]),
+        [
+          [
+            ["第1条"],
+            "出張について「日帰りである」が成り立たないならば、「事前に申請されている」が成り立たない。",
+          ],
+        ],
+      );
+      // First reading, the other reading, then the formula made again with the answer.
+      assert.equal(readFileSync(path.join(dir, "count"), "utf8"), "3");
     });
   });
 });

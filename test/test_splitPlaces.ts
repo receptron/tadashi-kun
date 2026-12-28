@@ -1,9 +1,17 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Article } from "../src/core/articles.js";
-import { splitQuestionText } from "../src/core/readingQuestions.js";
 import type { ArticleSplit } from "../src/core/readingSplits.js";
-import { isSplitAnswer, sectionAnswers, splitWhere } from "../src/core/splitPlaces.js";
+import { answersForSections } from "../src/core/prompts.js";
+import {
+  isSplitAnswer,
+  sectionAnswers,
+  sentAnswers,
+  unplacedAnswers,
+  unplacedLine,
+  splitQuestionText,
+  splitWhere,
+} from "../src/core/splitPlaces.js";
 import type { Answer } from "../src/core/state.js";
 
 const line = (label: string, text: string): Article => ({ label, text });
@@ -58,6 +66,20 @@ describe("splitWhere", () => {
   });
 });
 
+describe("sentAnswers", () => {
+  it("names the section's own line in the copy it sends, and leaves the rest alone", () => {
+    const where = { note: "（2つ目の第1条）", grouped: false };
+    const compared = answer(splitQuestionText("第1条", where));
+    const ordinary = answer("第1条とは？");
+    const section = { articles: SECTIONS[1] ?? [], document: DOCUMENT, offset: 2 };
+    const [sent, plain] = sentAnswers(section, [compared, ordinary]);
+    assert.match(sent?.question ?? "", /^第1条（2つ目の第1条、この区切りの条文の1行目）は、/);
+    assert.equal(plain, ordinary);
+    const elsewhere = { articles: SECTIONS[0] ?? [], document: DOCUMENT, offset: 0 };
+    assert.deepEqual(sentAnswers(elsewhere, [compared]), []);
+  });
+});
+
 describe("sectionAnswers", () => {
   it("sends a comparison's answer about one line only to that line's section", () => {
     const where = { note: "（2つ目の第1条）", quoted: null, grouped: false };
@@ -69,9 +91,36 @@ describe("sectionAnswers", () => {
     assert.deepEqual(route([answer(splitQuestionText("第1条"))]), [1, 1, 0]);
   });
 
-  it("leaves an answer whose note names a line no longer there where it was routed", () => {
-    const where = { note: "（5つ目の第1条）", quoted: null, grouped: false };
-    assert.deepEqual(route([answer(splitQuestionText("第1条", where))]), [1, 1, 0]);
+  it("sends an answer whose note names a line no longer there nowhere, and lists it", () => {
+    const where = { note: "（5つ目の第1条）", grouped: false };
+    const stale = answer(splitQuestionText("第1条", where));
+    assert.deepEqual(route([stale]), [0, 0, 0]);
+    assert.deepEqual(unplacedAnswers(SECTIONS, [stale, answer("第1条とは？")]), [stale]);
+    assert.match(unplacedLine([stale]), /第1条についての答えは、指している行が今の文章にない/);
+  });
+
+  it("routes a question that only ends like a comparison as answers always were", () => {
+    const ordinary = answer(
+      "補足（2つ目の第1条）。式に直すたびに読み方が分かれました。どの読み方が合っていますか？",
+    );
+    assert.equal(isSplitAnswer(ordinary), false);
+    assert.deepEqual(
+      sectionAnswers(SECTIONS, [ordinary]),
+      answersForSections(SECTIONS, [ordinary]),
+    );
+    assert.deepEqual(unplacedAnswers(SECTIONS, [ordinary]), []);
+  });
+
+  it("counts as a comparison only with its one number in the question and the notes", () => {
+    const where = { note: "（2つ目の第1条）", grouped: false };
+    assert.equal(isSplitAnswer(answer(splitQuestionText("第1条", where))), true);
+    assert.equal(isSplitAnswer(answer(splitQuestionText("第1条", where), ["第2条"])), false);
+    assert.equal(
+      isSplitAnswer(answer(splitQuestionText("第1条", where), ["第1条", "第2条"])),
+      false,
+    );
+    const otherNote = { note: "（2つ目の第2条）", grouped: false };
+    assert.equal(isSplitAnswer(answer(splitQuestionText("第1条", otherNote))), false);
   });
 
   it("routes nothing when there is nothing", () => {

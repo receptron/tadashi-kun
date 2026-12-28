@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import type { z } from "zod";
 import { splitArticles } from "../src/core/articles.js";
 import type { Prompt } from "../src/core/prompts.js";
-import { splitQuestionText } from "../src/core/readingQuestions.js";
+import { splitQuestionText } from "../src/core/splitPlaces.js";
 import type { Formalization } from "../src/core/schema.js";
 import { sourceDigest } from "../src/core/sourceChange.js";
 import { emptyState, type Answer, type State } from "../src/core/state.js";
@@ -11,6 +11,7 @@ import type { GenerateJson } from "../src/node/llm.js";
 import { extractPermissions } from "../src/node/permissionsExtract.js";
 import { formalizeStep } from "../src/node/pipeline.js";
 import { createReadings } from "../src/node/readingsStep.js";
+import { SECTION_CHARS } from "../src/core/sections.js";
 import { lit } from "./helpers.js";
 import { deps, fakeGenerate, fakeIo, longText } from "./pipelineFakes.js";
 
@@ -22,7 +23,6 @@ const compared = (nth: number, answer = `読み${nth}`): Answer => ({
   articles: ["第1条"],
   question: splitQuestionText("第1条", {
     note: `（${nth}つ目の第1条）`,
-    quoted: null,
     grouped: false,
   }),
   answer,
@@ -96,6 +96,64 @@ describe("a saved comparison answer about one of several same-numbered lines", (
     const generate = fakeGenerate({ formalizations: [1, 2, 3].map(readingOf) }, prompts);
     await formalizeStep(SAME_NUMBERS, state, deps({ generate }));
     assert.deepEqual(carries(prompts, "ふつう"), [true, true, true]);
+  });
+});
+
+describe("a comparison answer sent with a section", () => {
+  // The same saved note names a different line of the second section in each layout.
+  const layout = (heading: string) =>
+    `${heading} ${"あ".repeat(SECTION_CHARS)}。\n第1条 甲とする。\n第1条 乙とする。`;
+  const neutral = { ...compared(2, "その読みで合っています") };
+
+  it("says which of the section's lines it is, so the two layouts send different requests", async () => {
+    const second = async (heading: string): Promise<string> => {
+      const prompts: Prompt[] = [];
+      const generate = fakeGenerate({ formalizations: [readingOf(1), readingOf(2)] }, prompts);
+      const state = { ...emptyState("x"), answers: [neutral] };
+      await formalizeStep(layout(heading), state, deps({ generate }));
+      assert.equal(prompts.length, 2);
+      return prompts[1]?.user ?? "";
+    };
+    const sameNumber = await second("第1条");
+    const otherNumber = await second("第2条");
+    assert.notEqual(sameNumber, otherNumber);
+    assert.match(sameNumber, /（2つ目の第1条、この区切りの条文の1行目）/u);
+    assert.match(otherNumber, /（2つ目の第1条、この区切りの条文の2行目）/u);
+  });
+
+  it("says the same in the permissions payload", async () => {
+    const payload = async (heading: string): Promise<string> => {
+      const prompts: Prompt[] = [];
+      const generate = (async <Schema extends z.ZodType>(
+        schema: Schema,
+        prompt: Prompt,
+      ): Promise<z.infer<Schema>> => {
+        prompts.push(prompt);
+        return schema.parse({ predicates: [], permissions: [] });
+      }) satisfies GenerateJson;
+      await extractPermissions(
+        readingOf(1),
+        { articles: splitArticles(layout(heading)), answers: [neutral] },
+        { generate, permissionsGate: { kind: "none" } },
+        fakeIo(),
+      );
+      return prompts.at(-1)?.user ?? "";
+    };
+    const sameNumber = await payload("第1条");
+    const otherNumber = await payload("第2条");
+    assert.notEqual(sameNumber, otherNumber);
+    assert.match(sameNumber, /この区切りの条文の1行目/u);
+    assert.match(otherNumber, /この区切りの条文の2行目/u);
+  });
+
+  it("is not sent anywhere when its note names no line, and that is said", async () => {
+    const prompts: Prompt[] = [];
+    const io = fakeIo();
+    const generate = fakeGenerate({ formalizations: [1, 2, 3].map(readingOf) }, prompts);
+    const state = { ...emptyState("x"), answers: [compared(4)] };
+    await formalizeStep(SAME_NUMBERS, state, deps({ io, generate }));
+    assert.deepEqual(carries(prompts, "読み4"), [false, false, false]);
+    assert.ok(io.lines.some((line) => line.includes("指している行が今の文章にない")));
   });
 });
 

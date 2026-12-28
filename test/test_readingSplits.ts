@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Article } from "../src/core/articles.js";
-import { MAX_TABLE_VARIABLES, normalizedLabel, readingSplits } from "../src/core/readingSplits.js";
+import { comparedLabel, MAX_TABLE_VARIABLES, readingSplits } from "../src/core/readingSplits.js";
 import type { Formalization, Literal, Rule } from "../src/core/schema.js";
 import { createRandom, lit, randomFormalization, seedFromEnv } from "./helpers.js";
 
@@ -58,7 +58,7 @@ describe("readingSplits: nothing to compare", () => {
 describe("readingSplits: the same meaning written another way", () => {
   it("matches predicates by their description, not their name", () => {
     const renamed = reading(
-      { Go: "出張する。", Ask: "事前に 申請する", Short: "「日帰りである」" },
+      { Go: " 出張する", Ask: "事前に申請する\u3000", Short: "\t日帰りである" },
       [
         ruleOf("a", "第1条", [lit("Go")], [lit("Ask")]),
         ruleOf("b", "第2条", [lit("Short")], [lit("Ask", true)]),
@@ -262,7 +262,8 @@ describe("readingSplits: the subject", () => {
     const employee = { ...reading(LABELS, [rule]), entity: "従業員" };
     const employer = { ...reading(LABELS, [rule]), entity: "雇用主" };
     assert.deepEqual(members([employee, employer]), [{ article: "第1条", groups: [[0], [1]] }]);
-    assert.deepEqual(members([employee, { ...employee, entity: "従業員。" }]), []);
+    assert.deepEqual(members([employee, { ...employee, entity: " 従業員 " }]), []);
+    assert.equal(members([employee, { ...employee, entity: "従業員。" }]).length, 1);
   });
 
   it("splits on the subject also when the rules are compared as written", () => {
@@ -278,6 +279,19 @@ describe("readingSplits: the subject", () => {
     ]);
     assert.deepEqual(members([big, { ...big, entity: "雇用主" }]), [
       { article: "第1条", groups: [[0], [1]] },
+    ]);
+  });
+
+  it("finds two written subjects apart in either order next to a reading with no rule", () => {
+    const tautology = ruleOf("r", "第1条", [lit("Trip")], [lit("Trip")]);
+    const none = reading(LABELS, []);
+    const employee = { ...reading(LABELS, [tautology]), entity: "従業員" };
+    const company = { ...reading(LABELS, [tautology]), entity: "会社" };
+    assert.deepEqual(members([none, employee, company]), [
+      { article: "第1条", groups: [[0, 1], [2]] },
+    ]);
+    assert.deepEqual(members([employee, none, company]), [
+      { article: "第1条", groups: [[0, 1], [2]] },
     ]);
   });
 
@@ -308,48 +322,71 @@ describe("readingSplits: at the size where the table is still built", () => {
   });
 });
 
-describe("readingSplits: descriptions that read alike in one reading", () => {
-  const labels = { A: "申請する", B: "申請する。", C: "出張する" };
-  const needing = (id: string) => reading(labels, [ruleOf("r", "第1条", [lit("C")], [lit(id)])]);
+describe("readingSplits: the same description twice in one reading", () => {
+  const twins = { A: "申請する", B: "申請する", C: "出張する" };
+  const needing = (id: string) => reading(twins, [ruleOf("r", "第1条", [lit("C")], [lit(id)])]);
 
-  it("finds a reading the same as itself", () => {
-    const same = needing("A");
-    assert.deepEqual(members([same, same]), []);
-    assert.deepEqual(members([same, needing("B")]), [{ article: "第1条", groups: [[0], [1]] }]);
+  it("never splits a reading from itself", () => {
+    assert.deepEqual(members([needing("A"), needing("A")]), []);
   });
 
-  it("matches by the exact description when it is the only one written that way", () => {
-    const alone = reading({ X: "申請する", C: "出張する" }, [
+  it("keeps the two apart from each other and from a reading where it is written once", () => {
+    assert.deepEqual(members([needing("A"), needing("B")]), [
+      { article: "第1条", groups: [[0], [1]] },
+    ]);
+    const once = reading({ X: "申請する", C: "出張する" }, [
       ruleOf("r", "第1条", [lit("C")], [lit("X")]),
     ]);
-    assert.deepEqual(members([alone, needing("A")]), []);
-    assert.deepEqual(members([needing("A"), alone]), []);
-    assert.deepEqual(members([alone, needing("B")]), [{ article: "第1条", groups: [[0], [1]] }]);
+    assert.deepEqual(members([once, needing("A")]), [{ article: "第1条", groups: [[0], [1]] }]);
   });
 
-  it("keeps apart two properties written exactly alike", () => {
-    const twins = { A: "申請する", B: "申請する", C: "出張する" };
-    const one = reading(twins, [ruleOf("r", "第1条", [lit("C")], [lit("A")])]);
-    assert.deepEqual(members([one, one]), [{ article: "第1条", groups: [[0], [1]] }]);
+  it("groups the same way whatever order the readings come in", () => {
+    const empty = reading({}, []);
+    const asking = reading({ P: "申請" }, [ruleOf("r", "第1条", [], [lit("P")])]);
+    const withUnused = reading({ P: "申請", Q: "申請。" }, asking.rules);
+    assert.deepEqual(members([empty, asking, withUnused]), [
+      { article: "第1条", groups: [[0], [1, 2]] },
+    ]);
+    assert.deepEqual(members([asking, empty, withUnused]), [
+      { article: "第1条", groups: [[0, 2], [1]] },
+    ]);
   });
 });
 
-describe("readingSplits: descriptions that only look alike", () => {
-  it("keeps a point between digits, so 1.5 days is not 15 days", () => {
-    const left = reading({ Long: "1.5日以上である", Pay: "支給する" }, [
-      ruleOf("r", "第1条", [lit("Long")], [lit("Pay")]),
-    ]);
-    const right = reading({ Long: "15日以上である", Pay: "支給する" }, [
-      ruleOf("r", "第1条", [lit("Long")], [lit("Pay")]),
-    ]);
-    assert.deepEqual(members([left, right]), [{ article: "第1条", groups: [[0], [1]] }]);
+describe("readingSplits: descriptions compared as written", () => {
+  // Only the spaces around a description are ignored; anything else, even a difference that
+  // means nothing, counts as another property, which over-reports on purpose.
+  it("trims the spaces around a description and nothing else", () => {
+    assert.equal(comparedLabel("\u3000申請する \n"), "申請する");
+    assert.equal(comparedLabel("申請 する"), "申請 する");
+    assert.equal(comparedLabel("申請する。"), "申請する。");
   });
 
-  it("keeps two names in one reading apart when their descriptions read alike", () => {
-    const labels = { A: "申請する", B: "申請する。", C: "出張する" };
-    const left = reading(labels, [ruleOf("r", "第1条", [lit("A")], [lit("C")])]);
-    const right = reading(labels, [ruleOf("r", "第1条", [lit("A")], [lit("B")])]);
-    assert.deepEqual(members([left, right]), [{ article: "第1条", groups: [[0], [1]] }]);
+  it("splits readings whose descriptions differ in anything but those spaces", () => {
+    [
+      ["1.5日以上", "15日以上"],
+      ["第1、2条に該当する", "第12条に該当する"],
+      [".5日以上", "5日以上"],
+      ["10²円", "102円"],
+      ["入力値が「Ａ「仮」」である", "入力値が「A「仮」」である"],
+      ["入力値が『Ａ』", "入力値が『A』"],
+      ["ファイル名が報告書.", "ファイル名が報告書"],
+      ["登録番号がAB- 12", "登録番号がAB-12"],
+      ["容量が1 1/2 L以上", "容量が11/2 L以上"],
+      ["登録番号が「AB 12」である", "登録番号が「AB12」である"],
+      ["ファイル名がreport.", "ファイル名がreport"],
+      ["入力値が「Ａ」である", "入力値が「A」である"],
+      ["申請する。", "申請する"],
+      ["申請しない", "申請する"],
+    ].forEach(([left = "", right = ""]) => {
+      const one = (label: string) =>
+        reading({ P: label, Pay: "支給する" }, [ruleOf("r", "第1条", [lit("P")], [lit("Pay")])]);
+      assert.deepEqual(
+        members([one(left), one(right)]),
+        [{ article: "第1条", groups: [[0], [1]] }],
+        `${left} / ${right}`,
+      );
+    });
   });
 
   it("does not let a description written like the key join two separate rules", () => {
@@ -378,55 +415,6 @@ describe("readingSplits: descriptions that only look alike", () => {
   });
 });
 
-describe("normalizedLabel", () => {
-  // Only width, spaces, one sentence end and one wrapping 「」 are ignored; anything else, even
-  // a difference that means nothing, counts as another property, which over-reports on purpose.
-  it("drops width, spaces, a sentence end and wrapping brackets but keeps negation", () => {
-    assert.equal(normalizedLabel("\u3000「申請 する」。 "), normalizedLabel("申請する"));
-    assert.equal(normalizedLabel("申請する."), normalizedLabel("申請する"));
-    assert.equal(normalizedLabel("容量が1　1/2 L以上"), normalizedLabel("容量が1 1/2 L以上"));
-    assert.equal(normalizedLabel("ＡＢ"), "AB");
-    assert.equal(normalizedLabel("申請する．"), normalizedLabel("申請する"));
-    assert.notEqual(normalizedLabel("1.5日"), normalizedLabel("15日"));
-    assert.notEqual(normalizedLabel("1,000円"), normalizedLabel("1000円"));
-    assert.notEqual(normalizedLabel("申請しない"), normalizedLabel("申請する"));
-  });
-
-  it("keeps everything else, so these stay different", () => {
-    [
-      ["第1、2条に該当する", "第12条に該当する"],
-      [".5日以上", "5日以上"],
-      ["10²円", "102円"],
-      ["1.5日以上", "15日以上"],
-      ["「日帰り」である", "日帰りである"],
-      ["申請する。。", "申請する"],
-      ["容量が1 1/2 L以上", "容量が11/2 L以上"],
-      ["入力値が「Ａ」である", "入力値が「A」である"],
-      ["登録番号が「AB 12」である", "登録番号が「AB12」である"],
-      ["登録番号がAB 12である", "登録番号がAB12である"],
-      ["ファイル名がreport.", "ファイル名がreport"],
-      ["「申請者」又は「代理人」", "申請者」又は「代理人"],
-    ].forEach(([left = "", right = ""]) =>
-      assert.notEqual(normalizedLabel(left), normalizedLabel(right), `${left} / ${right}`),
-    );
-  });
-
-  it("splits readings that differ only in such a description", () => {
-    [
-      ["第1、2条に該当する", "第12条に該当する"],
-      [".5日以上", "5日以上"],
-      ["10²円", "102円"],
-      ["1.5日以上", "15日以上"],
-    ].forEach(([left = "", right = ""]) => {
-      const one = (label: string) =>
-        reading({ P: label, Pay: "支給する" }, [ruleOf("r", "第1条", [lit("P")], [lit("Pay")])]);
-      assert.deepEqual(members([one(left), one(right)]), [
-        { article: "第1条", groups: [[0], [1]] },
-      ]);
-    });
-  });
-});
-
 const inArticle = (formalization: Formalization): Formalization => ({
   ...formalization,
   rules: formalization.rules.map((rule) => ({ ...rule, article: "第1条" })),
@@ -449,7 +437,7 @@ const disguised = (formalization: Formalization, random: () => number): Formaliz
     ...formalization,
     predicates: formalization.predicates.map((predicate) => ({
       id: renamed(predicate.id),
-      label: ` ${predicate.label}。`,
+      label: ` ${predicate.label}\u3000`,
     })),
     rules: shuffled(formalization.rules, random).map((rule, index) => ({
       ...rule,

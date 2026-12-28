@@ -1,11 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Prompt } from "../src/core/prompts.js";
-import {
-  READINGS_RECHECK_LINE,
-  resumedSectionsLine,
-  splitQuestionText,
-} from "../src/core/readingQuestions.js";
+import { READINGS_RECHECK_LINE, resumedSectionsLine } from "../src/core/readingQuestions.js";
+import { splitQuestionText } from "../src/core/splitPlaces.js";
 import type { Formalization, Literal } from "../src/core/schema.js";
 import { sourceDigest } from "../src/core/sourceChange.js";
 import { emptyState, type Answer, type State } from "../src/core/state.js";
