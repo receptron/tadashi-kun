@@ -190,6 +190,19 @@ describe("readingSplits: many properties in one article", () => {
     assert.deepEqual(members([joined, doubled]), []);
   });
 
+  it("reports a conclusion turned negative as split", () => {
+    const negated = reading(labels, [
+      ruleOf(
+        "r",
+        "第1条",
+        many.map((id) => lit(id)),
+        [lit("Q", true)],
+      ),
+    ]);
+    assert.ok(Object.keys(labels).length > MAX_TABLE_VARIABLES);
+    assert.deepEqual(members([joined, negated]), [{ article: "第1条", groups: [[0], [1]] }]);
+  });
+
   it("reports rules written differently, even ones that mean the same, as split", () => {
     const anyOfOne = reading(labels, [
       ruleOf(
