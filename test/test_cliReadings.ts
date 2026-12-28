@@ -1,10 +1,17 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { READINGS_UNUSED_LINE, SPLITS_WARNING_HEADING } from "../src/core/readingQuestions.js";
-import { claudeReplyLine, envWith, inTempDir, SHEBANG_SKIP } from "./cliFakes.js";
+import { claudeReplyLine, envWith, inTempDir, markingClaude, SHEBANG_SKIP } from "./cliFakes.js";
 import { childEnv, cli, runCli } from "./cliRun.js";
 import { copied, examplesDir, NAME } from "./readBackCliFakes.js";
 
@@ -86,6 +93,24 @@ describe("--readings on the command line", () => {
       assert.ok(typeof saved === "object" && saved !== null && "answers" in saved);
       assert.deepEqual(saved.answers, []);
       assert.equal(readFileSync(path.join(dir, "count"), "utf8"), "2");
+    });
+  });
+
+  it("with --yes and an agent chosen automatically, sends nothing", SHEBANG_SKIP, () => {
+    inTempDir((dir) => {
+      const source = path.join(dir, `${NAME}.txt`);
+      copyFileSync(path.join(examplesDir, `${NAME}.txt`), source);
+      const bin = markingClaude(dir);
+      const node = path.join(bin, "node");
+      if (!existsSync(node)) symlinkSync(process.execPath, node);
+      const result = spawnSync(
+        process.execPath,
+        ["--import", "tsx", cli, "formalize", source, "--yes", "--readings", "2"],
+        { encoding: "utf8", env: { ...envWith(bin), PATH: bin } },
+      );
+      assert.equal(result.status, 2, result.stderr);
+      assert.match(result.stderr, /--yes のため、手元で動く claude/);
+      assert.equal(existsSync(path.join(dir, "called")), false);
     });
   });
 });

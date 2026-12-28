@@ -8,7 +8,7 @@ import {
   splitQuestion,
   splitWarningLines,
   SPLITS_WARNING_HEADING,
-  UNFORMALIZED_READING,
+  NO_RULE_READING,
   withoutReplaced,
 } from "../src/core/readingQuestions.js";
 import type { ArticleSplit } from "../src/core/readingSplits.js";
@@ -29,7 +29,7 @@ const reading: Formalization = {
 
 const split: ArticleSplit = {
   article: "第3条",
-  line: { label: "第3条", text: "日帰りの出張は、申請を要しない。" },
+  place: { kind: "line", index: 0 },
   groups: [
     {
       members: [0, 2],
@@ -47,13 +47,14 @@ const split: ArticleSplit = {
   ],
 };
 
-const question = splitQuestion(split, [reading, reading, reading]);
+const where = { note: "", quoted: "日帰りの出張は、申請を要しない。", grouped: false };
+const question = splitQuestion(split, [reading, reading, reading], where);
 
 describe("splitQuestion", () => {
   it("offers the first reading first, each with how often it was read", () => {
     assert.deepEqual(question.options, [
       "出張について「日帰りである」が成り立つならば、「申請する」が成り立たない。（3 回のうち 2 回）",
-      `${UNFORMALIZED_READING}（3 回のうち 1 回）`,
+      `${NO_RULE_READING}（3 回のうち 1 回）`,
     ]);
     assert.equal(question.quoted, "日帰りの出張は、申請を要しない。");
     assert.match(question.question, /^第3条は、/);
@@ -61,11 +62,55 @@ describe("splitQuestion", () => {
 
   it("saves the reading without the count, or what the reader wrote", () => {
     const [firstOption = "", secondOption = ""] = question.options;
-    assert.equal(chosenReading(question, secondOption), UNFORMALIZED_READING);
+    assert.equal(chosenReading(question, secondOption), NO_RULE_READING);
     assert.equal(chosenReading(question, "  自分の読み "), "自分の読み");
     assert.equal(choseFirst(question, firstOption), true);
     assert.equal(choseFirst(question, secondOption), false);
     assert.equal(choseFirst(question, "自分の読み"), false);
+  });
+});
+
+describe("splitQuestion: options that read alike", () => {
+  it("keeps two groups that read the same apart, and the second is not the first", () => {
+    const anyRule = split.groups[0]?.rules[0];
+    assert.ok(anyRule !== undefined);
+    const alike: ArticleSplit = {
+      ...split,
+      groups: [
+        { members: [0], rules: [anyRule] },
+        { members: [1], rules: [anyRule] },
+      ],
+    };
+    const asked = splitQuestion(alike, [reading, reading], where);
+    const [first = "", second = ""] = asked.options;
+    assert.notEqual(first, second);
+    assert.equal(choseFirst(asked, second), false);
+    assert.equal(chosenReading(asked, second), asked.readings[1]);
+    assert.doesNotMatch(chosenReading(asked, second), /つ目の読み方/);
+  });
+});
+
+describe("splitQuestion: where the split is", () => {
+  it("names one of several same-numbered lines and quotes it", () => {
+    const asked = splitQuestion(split, [reading, reading, reading], {
+      note: "（2つ目の第3条）",
+      quoted: "乙",
+      grouped: false,
+    });
+    assert.equal(asked.named, "第3条（2つ目の第3条）");
+    assert.match(asked.question, /^第3条（2つ目の第3条）は、式に直すたびに/);
+  });
+
+  it("names grouped lines together and quotes none", () => {
+    const asked = splitQuestion(split, [reading, reading, reading], {
+      note: "（1つ目の第3条）（2つ目の第3条）",
+      quoted: null,
+      grouped: true,
+    });
+    assert.equal(asked.quoted, null);
+    assert.match(asked.question, /どの行の式か決められないので、まとめて比べました/);
+    const lines = splitWarningLines([asked]);
+    assert.equal(lines[2], "  第3条（1つ目の第3条）（2つ目の第3条）（まとめて）");
   });
 });
 
@@ -90,7 +135,7 @@ describe("splitWarningLines", () => {
       "  第3条 日帰りの出張は、申請を要しない。",
     ]);
     assert.match(lines[3] ?? "", /^ {4}使った読み: 出張について/);
-    assert.match(lines[4] ?? "", /^ {4}ほかの読み: 式にしない/);
+    assert.match(lines[4] ?? "", /^ {4}ほかの読み: この条文に対応する規則の式はありません/);
   });
 });
 

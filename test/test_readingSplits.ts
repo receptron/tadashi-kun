@@ -220,9 +220,72 @@ describe("readingSplits: two lines with one number", () => {
     ]);
     const splits = readingSplits([base, changed], lines);
     assert.deepEqual(
-      splits.map((split) => [split.article, split.line?.text]),
-      [["第1条", lines[1].text]],
+      splits.map((split) => [split.article, split.place]),
+      [["第1条", { kind: "line", index: 1 }]],
     );
+  });
+
+  it("puts rules whose line cannot be told in one group, apart from the lines", () => {
+    const unknown = (when: Literal[], then: Literal[]) => copying("?", when, then);
+    const left = reading(LABELS, [unknown([lit("Trip")], [lit("Apply")])]);
+    const right = reading(LABELS, [unknown([lit("Trip")], [lit("Apply", true)])]);
+    assert.deepEqual(
+      readingSplits([left, right], lines).map((split) => split.place),
+      [{ kind: "grouped" }],
+    );
+  });
+
+  it("marks a number the section does not have as outside", () => {
+    const left = reading(LABELS, [ruleOf("r", "第9条", [], [lit("Trip")])]);
+    const right = reading(LABELS, [ruleOf("r", "第9条", [], [lit("Trip", true)])]);
+    assert.deepEqual(
+      readingSplits([left, right], lines).map((split) => split.place),
+      [{ kind: "outside" }],
+    );
+  });
+});
+
+describe("readingSplits: descriptions that only look alike", () => {
+  it("keeps a point between digits, so 1.5 days is not 15 days", () => {
+    const left = reading({ Long: "1.5日以上である", Pay: "支給する" }, [
+      ruleOf("r", "第1条", [lit("Long")], [lit("Pay")]),
+    ]);
+    const right = reading({ Long: "15日以上である", Pay: "支給する" }, [
+      ruleOf("r", "第1条", [lit("Long")], [lit("Pay")]),
+    ]);
+    assert.deepEqual(members([left, right]), [{ article: "第1条", groups: [[0], [1]] }]);
+  });
+
+  it("keeps two names in one reading apart when their descriptions read alike", () => {
+    const labels = { A: "申請する", B: "申請する。", C: "出張する" };
+    const left = reading(labels, [ruleOf("r", "第1条", [lit("A")], [lit("C")])]);
+    const right = reading(labels, [ruleOf("r", "第1条", [lit("A")], [lit("B")])]);
+    assert.deepEqual(members([left, right]), [{ article: "第1条", groups: [[0], [1]] }]);
+  });
+
+  it("does not let a description written like the key join two separate rules", () => {
+    const many = Array.from({ length: MAX_TABLE_VARIABLES + 1 }, (__unused, index) => `P${index}`);
+    const base = Object.fromEntries(many.map((id) => [id, `性質${id}`]));
+    const big = reading(base, [
+      ruleOf(
+        "r",
+        "第1条",
+        many.map((id) => lit(id)),
+        [],
+      ),
+    ]);
+    const tricky = reading({ ...base, Odd: "x);=>all(?y" }, [
+      ...big.rules,
+      ruleOf("s", "第1条", [], [lit("Odd")]),
+    ]);
+    const plain = reading({ ...base, X: "x", Y: "y" }, [
+      ...big.rules,
+      ruleOf("s", "第1条", [], [lit("X")]),
+      ruleOf("t", "第1条", [], [lit("Y")]),
+    ]);
+    assert.deepEqual(members([big, tricky, plain]), [
+      { article: "第1条", groups: [[0], [1], [2]] },
+    ]);
   });
 });
 
@@ -230,6 +293,9 @@ describe("normalizedLabel", () => {
   it("drops width, spaces, punctuation and brackets but keeps negation", () => {
     assert.equal(normalizedLabel(" 「申請」する。 "), normalizedLabel("申請する"));
     assert.equal(normalizedLabel("ＡＢ"), "AB");
+    assert.equal(normalizedLabel("申請する．"), normalizedLabel("申請する"));
+    assert.notEqual(normalizedLabel("1.5日"), normalizedLabel("15日"));
+    assert.notEqual(normalizedLabel("1,000円"), normalizedLabel("1000円"));
     assert.notEqual(normalizedLabel("申請しない"), normalizedLabel("申請する"));
   });
 });
@@ -308,7 +374,11 @@ describe("readingSplits on generated readings", () => {
     const random = createRandom(seed);
     const outcomes = Array.from({ length: 300 }, () => {
       const left = inArticle(randomFormalization(random));
-      const right = { ...inArticle(randomFormalization(random)), predicates: left.predicates };
+      const drawn = inArticle(randomFormalization(random));
+      const predicates = [...left.predicates, ...drawn.predicates].filter(
+        (predicate, index, all) => all.findIndex((other) => other.id === predicate.id) === index,
+      );
+      const right = { ...drawn, predicates };
       const ids = ["A", "B", "C", "D", "E"];
       const differ = rowsOf(ids).some((row) => truthOf(left, row) !== truthOf(right, row));
       assert.equal(members([left, right]).length === 1, differ, `seed ${seed}`);

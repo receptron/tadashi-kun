@@ -77,7 +77,8 @@ const taskWith = (replies: Reply[], overrides: Partial<ReadingTask> = {}): Made 
     articles: ARTICLES,
     known: null,
     answers: { section: [SAVED], all: [SAVED] },
-    later: [],
+    section: { articles: ARTICLES, document: ARTICLES, offset: 0 },
+    later: { count: 0, requests: () => [] },
     first: FIRST,
     corrections: [],
     attempt: {
@@ -129,6 +130,38 @@ describe("readings: consent", () => {
 });
 
 describe("readings: comparing", () => {
+  it("binds no answer to a rule the first reading put outside the section", async () => {
+    const io = fakeIo();
+    const extra = FIRST.rules[0];
+    assert.ok(extra !== undefined);
+    const outside: Formalization = {
+      ...FIRST,
+      rules: [...FIRST.rules, { ...extra, id: "r9", article: "第9条" }],
+    };
+    const made = taskWith([FIRST], { first: outside });
+    const result = await createReadings({ io, count: 2, yes: false }).compare(made.task);
+    assert.deepEqual(result, { formalization: outside, answers: [SAVED] });
+    assert.deepEqual(io.asked, []);
+    assert.ok(io.lines.some((line) => line.includes("第9条は、この区切りにない番号")));
+  });
+
+  it("knows the predicates earlier sections declared", async () => {
+    const io = fakeIo();
+    const known: Formalization = { ...FIRST, rules: [] };
+    const bare: Formalization = { ...FIRST, predicates: [] };
+    const made = taskWith([bare, bare], {
+      known,
+      first: bare,
+      attempt: {
+        request: (feedback) => buildFormalizePrompt(ARTICLES, [], feedback),
+        problems: () => [],
+      },
+    });
+    await createReadings({ io, count: 3, yes: false }).compare(made.task);
+    assert.deepEqual(io.asked, []);
+    assert.match(io.lines.at(-1) ?? "", /読み方の分かれた条文はありませんでした/);
+  });
+
   it("asks nothing when every reading agrees", async () => {
     const io = fakeIo();
     const made = taskWith([FIRST, FIRST]);
@@ -159,6 +192,24 @@ describe("readings: comparing", () => {
 });
 
 describe("readings: another reading chosen", () => {
+  it("reads again when the second of two options that read alike is chosen", async () => {
+    const io = fakeIo();
+    const alike: Formalization = {
+      ...FIRST,
+      predicates: [...FIRST.predicates, { id: "Apply2", label: "事前に申請する" }],
+      rules: FIRST.rules.map((rule) =>
+        rule.id === "rule2"
+          ? { ...rule, then: { kind: "all", literals: [lit("Apply2", true)] } }
+          : rule,
+      ),
+    };
+    const made = taskWith([alike]);
+    await createReadings({ io, count: 2, yes: false }).compare(made.task);
+    assert.equal(made.redone.length, 1);
+    const saved = made.redone[0]?.at(-1)?.answer ?? "";
+    assert.doesNotMatch(saved, /つ目の読み方/);
+  });
+
   it("reads the section again with the answer when another reading is chosen", async () => {
     const made = taskWith([OTHER]);
     const result = await createReadings({ io: fakeIo(), count: 2, yes: false }).compare(made.task);
