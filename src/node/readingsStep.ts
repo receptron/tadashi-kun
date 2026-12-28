@@ -3,6 +3,7 @@ import type { Article } from "../core/articles.js";
 import { mergeFormalizations, rulesOutside } from "../core/mergeFormalization.js";
 import { numberedAfter } from "../core/questions.js";
 import {
+  chosenIndex,
   chosenReading,
   choseFirst,
   droppedLine,
@@ -21,7 +22,8 @@ import {
   withoutReplaced,
   type SplitQuestion,
 } from "../core/readingQuestions.js";
-import { leftOutReadings, readingSplits } from "../core/readingSplits.js";
+import { leftOutReadings, readingSplits, type ArticleSplit } from "../core/readingSplits.js";
+import { redoCheck, redoCheckLines, writtenInLine, type ChosenSplit } from "../core/redoCheck.js";
 import { splitWhere, type SectionAt } from "../core/splitPlaces.js";
 import { formalizationSchema, type Formalization } from "../core/schema.js";
 import type { Answer } from "../core/state.js";
@@ -107,39 +109,73 @@ const passChars = (task: ReadingTask): number => {
   return task.attempt.request(task.corrections).user.length + later;
 };
 
-type Chosen = { question: SplitQuestion; reading: string; first: boolean };
+type Asked = { question: SplitQuestion; split: ArticleSplit };
 
-const askSplit = async (question: SplitQuestion, io: Io): Promise<Chosen> => {
+type Chosen = Asked & { reading: string; first: boolean; index: number };
+
+const askSplit = async ({ question, split }: Asked, io: Io): Promise<Chosen> => {
   questionLines(question)
     .map(visibleText)
     .forEach((line) => io.print(line));
   const chosen = await io.choose(question.question, question.options);
   return {
     question,
+    split,
     reading: chosenReading(question, chosen),
     first: choseFirst(question, chosen),
+    index: chosenIndex(question, chosen),
   };
 };
 
-const askAll = (questions: readonly SplitQuestion[], io: Io): Promise<Chosen[]> =>
-  questions.reduce<Promise<Chosen[]>>(
-    async (asked, question) => [...(await asked), await askSplit(question, io)],
+const askAll = (asked: readonly Asked[], io: Io): Promise<Chosen[]> =>
+  asked.reduce<Promise<Chosen[]>>(
+    async (sofar, one) => [...(await sofar), await askSplit(one, io)],
     Promise.resolve([]),
   );
 
+const chosenSplit = (choice: Chosen, all: readonly Formalization[]): ChosenSplit[] => {
+  const member = choice.split.groups[choice.index]?.members[0];
+  const chosen = member === undefined ? undefined : all[member];
+  return chosen === undefined
+    ? []
+    : [{ named: choice.question.named, split: choice.split, chosen }];
+};
+
+// A redo that slips back to another reading is still saved under the reader's choice, so say so.
+const checkRedo = (
+  task: ReadingTask,
+  chosen: readonly Chosen[],
+  redone: Formalization,
+  compared: readonly Formalization[],
+  io: Io,
+): void => {
+  const writtenIn = chosen.filter((choice) => choice.index === -1);
+  if (writtenIn.length > 0)
+    io.print(visibleText(writtenInLine(writtenIn.map((choice) => choice.question.named))));
+  const choices = chosen
+    .filter((choice) => !choice.first)
+    .flatMap((choice) => chosenSplit(choice, compared));
+  redoCheckLines(redoCheck(withKnown(task.known, redone), choices, task.articles))
+    .map(visibleText)
+    .forEach((line) => io.print(line));
+};
+
 const answered = async (
   task: ReadingTask,
-  questions: readonly SplitQuestion[],
+  asked: readonly Asked[],
+  compared: readonly Formalization[],
   io: Io,
 ): Promise<ReadingResult> => {
-  const chosen = await askAll(questions, io);
+  const chosen = await askAll(asked, io);
   const fresh = chosen.map((choice) => splitAnswer(choice.question, choice.reading));
   const kept = withoutReplaced(task.answers.all, fresh);
   const numbered = numberedAfter(kept, fresh);
   const answers = [...kept, ...numbered];
   if (chosen.every((choice) => choice.first)) return { formalization: task.first, answers };
   const sectionAnswers = [...withoutReplaced(task.answers.section, fresh), ...numbered];
-  return { formalization: await task.redo(sectionAnswers), answers };
+  const redone = await task.redo(sectionAnswers);
+  checkRedo(task, chosen, redone, compared, io);
+  return { formalization: redone, answers };
 };
 
 const compared = async (task: ReadingTask, deps: ReadingsDeps): Promise<ReadingResult> => {
@@ -157,9 +193,13 @@ const compared = async (task: ReadingTask, deps: ReadingsDeps): Promise<ReadingR
   const outside = splits.filter((split) => split.place.kind === "outside");
   if (outside.length > 0)
     deps.io.print(visibleText(outsideLine(outside.map((split) => split.article))));
-  const questions = splits
+  const asked = splits
     .filter((split) => split.place.kind !== "outside")
-    .map((split) => splitQuestion(split, all, splitWhere(split, task.section)));
+    .map((split) => ({
+      split,
+      question: splitQuestion(split, all, splitWhere(split, task.section)),
+    }));
+  const questions = asked.map((one) => one.question);
   if (splits.length === 0) {
     const whole = leftOut.length === 0 && failures.length === 0;
     deps.io.print(whole ? noSplitLine(all.length) : PARTLY_COMPARED_LINE);
@@ -172,7 +212,7 @@ const compared = async (task: ReadingTask, deps: ReadingsDeps): Promise<ReadingR
       .forEach((line) => deps.io.print(line));
     return kept;
   }
-  return answered(task, questions, deps.io);
+  return answered(task, asked, all, deps.io);
 };
 
 // Asked once, before the first extra request; declining turns the comparison off for the run.

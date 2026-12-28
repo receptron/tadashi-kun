@@ -295,6 +295,46 @@ describe("readings: another reading chosen, read again", () => {
   });
 });
 
+describe("readings: the formula read again, checked against the choice", () => {
+  const notices = (lines: readonly string[]) => lines.filter((line) => /読み直した式/.test(line));
+
+  it("says nothing when the formula read again follows the chosen reading", async () => {
+    const io = fakeIo();
+    await createReadings({ io, count: 2, yes: false }).compare(taskWith([OTHER]).task);
+    assert.deepEqual(notices(io.lines), []);
+  });
+
+  it("names the article when the formula read again went back to the first reading", async () => {
+    const io = fakeIo();
+    const made = taskWith([OTHER], { redo: async () => FIRST });
+    const result = await createReadings({ io, count: 2, yes: false }).compare(made.task);
+    assert.deepEqual(notices(io.lines), [
+      "読み比べ: 読み直した式は、第2条で選んだ読み方と合いません。読み直した式をよく確かめてください。",
+    ]);
+    assert.equal(result.formalization, FIRST);
+    assert.match(result.answers.at(-1)?.answer ?? "", /「事前に申請する」が成り立つ。$/);
+  });
+
+  it("knows an earlier section's predicates the formula read again uses without declaring", async () => {
+    const io = fakeIo();
+    const made = taskWith([OTHER], {
+      known: { ...FIRST, rules: [] },
+      redo: async () => ({ ...OTHER, predicates: [] }),
+    });
+    await createReadings({ io, count: 2, yes: false }).compare(made.task);
+    assert.deepEqual(notices(io.lines), []);
+  });
+
+  it("does not compare a written answer, and says so", async () => {
+    const io = { ...fakeIo(), choose: async () => "日帰りでも申請する" };
+    const made = taskWith([OTHER], { redo: async () => FIRST });
+    await createReadings({ io, count: 2, yes: false }).compare(made.task);
+    assert.deepEqual(notices(io.lines), [
+      "読み比べ: 第2条は自分で書いた答えなので、読み直した式と比べていません。",
+    ]);
+  });
+});
+
 describe("readings: with --yes", () => {
   it("uses the first reading, warns, and saves no answer", async () => {
     const io = fakeIo();
