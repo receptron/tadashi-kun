@@ -11,9 +11,9 @@ import {
   type PermissionReply,
 } from "../core/permissionExtraction.js";
 import { permissionConsentLines } from "../core/permissionPreview.js";
-import { answersForSections } from "../core/prompts.js";
 import type { Formalization } from "../core/schema.js";
 import { splitSections } from "../core/sections.js";
+import { sectionAnswers } from "../core/splitPlaces.js";
 import type { Answer } from "../core/state.js";
 import { withSentNotice } from "./articleShow.js";
 import type { GenerateJson } from "./llm.js";
@@ -42,11 +42,11 @@ const planned = (
   answers: Answer[],
 ): Plan => {
   const sections = splitSections(articles);
-  const sectionAnswers = answersForSections(sections, answers);
+  const routed = sectionAnswers(sections, answers);
   return {
     sections,
     payloads: sections.map((section, index) =>
-      permissionPayload(formalization, section, sectionAnswers[index] ?? [], {
+      permissionPayload(formalization, section, routed[index] ?? [], {
         index,
         total: sections.length,
       }),

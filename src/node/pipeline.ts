@@ -1,12 +1,8 @@
 import { describeCombinations } from "../core/combinationReport.js";
 import type { PermissionsRun } from "./permissionsStep.js";
 import type { Readings } from "./readingsStep.js";
-import {
-  isSplitAnswer,
-  READINGS_RECHECK_LINE,
-  resumedSectionsLine,
-} from "../core/readingQuestions.js";
-import { routeSplitAnswers, type SectionAt } from "../core/splitPlaces.js";
+import { READINGS_RECHECK_LINE, resumedSectionsLine } from "../core/readingQuestions.js";
+import { sectionAnswers, type SectionAt } from "../core/splitPlaces.js";
 import { combinedClashes } from "../core/ruleCombinations.js";
 import { anchoredToAsked } from "../core/freshAnswers.js";
 import { splitArticles, type Article } from "../core/articles.js";
@@ -262,15 +258,15 @@ export const askStep = async (
 
 type Route = (answers: Answer[]) => Answer[][];
 
-// Without --readings the answers never change, so they are routed once, as before; with it, a
-// comparison's answer about one of several same-numbered lines goes only to that line's section.
+// Without --readings the answers never change, so they are routed once; with it, a comparison
+// can add one in any section, so they are routed again for each.
 const routeFor = (sections: SectionTask[], answers: Answer[], deps: Deps): Route => {
   const all = sections.map((task) => task.articles);
   if (deps.readings === undefined) {
-    const routed = answersForSections(all, answers);
+    const routed = sectionAnswers(all, answers);
     return () => routed;
   }
-  return (current) => routeSplitAnswers(all, answersForSections(all, current), isSplitAnswer);
+  return (current) => sectionAnswers(all, current);
 };
 
 const laterSections = (

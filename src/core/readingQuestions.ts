@@ -1,6 +1,6 @@
 import { describeRule } from "./explain.js";
 import type { ArticleSplit, ReadingGroup } from "./readingSplits.js";
-import type { SplitWhere } from "./splitPlaces.js";
+import { isSplitAnswer, notesOf, SPLIT_ENDING, type SplitWhere } from "./splitPlaces.js";
 import type { Formalization } from "./schema.js";
 import type { Answer } from "./state.js";
 
@@ -15,8 +15,6 @@ const groupText = (readings: readonly Formalization[], group: ReadingGroup): str
 const share = (group: ReadingGroup, total: number): string =>
   `（${total} 回のうち ${group.members.length} 回）`;
 
-const SPLIT_ENDING = "式に直すたびに読み方が分かれました。どの読み方が合っていますか？";
-
 // Kept the same each time, so a later comparison of the same line replaces its earlier answer.
 export const splitQuestionText = (article: string, where: SplitWhere = NOWHERE): string =>
   where.grouped
@@ -24,8 +22,6 @@ export const splitQuestionText = (article: string, where: SplitWhere = NOWHERE):
     : `${article}${where.note}は、${SPLIT_ENDING}`;
 
 const NOWHERE: SplitWhere = { note: "", quoted: null, grouped: false };
-
-export const isSplitAnswer = (answer: Answer): boolean => answer.question.endsWith(SPLIT_ENDING);
 
 export const SPLIT_REASON =
   "同じ条文から違う式ができたので、書き方が一通りに読めないおそれがあります";
@@ -88,10 +84,19 @@ export const splitAnswer = (question: SplitQuestion, reading: string): Answer =>
   answer: reading,
 });
 
-const replaces = (earlier: Answer, fresh: Answer): boolean =>
-  earlier.question === fresh.question &&
+const sameArticles = (earlier: Answer, fresh: Answer): boolean =>
   earlier.articles.length === fresh.articles.length &&
   earlier.articles.every((article, index) => fresh.articles[index] === article);
+
+// Lines compared together and one of those lines alone are the same question asked two ways.
+const overlaps = (earlier: Answer, fresh: Answer): boolean => {
+  if (!isSplitAnswer(earlier) || !isSplitAnswer(fresh)) return false;
+  const named = new Set(notesOf(fresh.question));
+  return notesOf(earlier.question).some((note) => named.has(note));
+};
+
+const replaces = (earlier: Answer, fresh: Answer): boolean =>
+  sameArticles(earlier, fresh) && (earlier.question === fresh.question || overlaps(earlier, fresh));
 
 // Answers from an earlier comparison of the same line go, so two readings are never both asked for.
 export const withoutReplaced = (kept: readonly Answer[], fresh: readonly Answer[]): Answer[] =>
@@ -130,13 +135,18 @@ export const NOT_COMPARED_LINE =
 export const droppedLine = (dropped: number, reasons: readonly string[]): string =>
   `読み比べ: ${dropped} 回の読みは作れなかったので、比べていません（${[...new Set(reasons)].join(" / ")}）。`;
 
-export type ReadingsPlan = { count: number; sections: number; chars: number };
+export type ReadingsPlan = { count: number; sections: number; chars: number; yes: boolean };
+
+const splitOutcome = (yes: boolean): string =>
+  yes
+    ? "読み方が分かれた条文は、--yes のため質問にせず、一つ目の読みを使って警告として出します。"
+    : "読み方が分かれた条文は質問にします。";
 
 export const readingsConsentLines = (plan: ReadingsPlan): string[] => {
   const extra = plan.count - 1;
   return [
     "",
-    `--readings ${plan.count}: 式に直すとき、区切りごとに同じ内容をあと ${extra} 回言語モデルに送って式に直させ、条文ごとに読み比べます。読み方が分かれた条文は質問にします。`,
+    `--readings ${plan.count}: 式に直すとき、区切りごとに同じ内容をあと ${extra} 回言語モデルに送って式に直させ、条文ごとに読み比べます。${splitOutcome(plan.yes)}`,
     `増える問い合わせは ${plan.sections * extra} 回の予定です（区切り ${plan.sections} つ × ${extra} 回。形が合わないときは聞き直すことがあり、一つ目と違う読みを選んだ区切りは、もう一度式に直します）。`,
     `送る内容は、式に直すときと同じ条文と答え（と先の区切りで決めた述語、直しの指摘）で、決まった指示を除いて合計約 ${plan.chars * extra} 文字です。${plan.sections > 1 ? "あとの区切りの分は、今決まっている述語までで数えています（これから決まる述語と、あとで足される答えの分は入っていません）。" : ""}`,
   ];

@@ -174,7 +174,12 @@ const compared = async (task: ReadingTask, deps: ReadingsDeps): Promise<ReadingR
 export const createReadings = (deps: ReadingsDeps): Readings => {
   const decision: { pending: Promise<boolean> | null } = { pending: null };
   const consent = async (task: ReadingTask): Promise<boolean> => {
-    const plan = { count: deps.count, sections: task.later.count + 1, chars: passChars(task) };
+    const plan = {
+      count: deps.count,
+      sections: task.later.count + 1,
+      yes: deps.yes,
+      chars: passChars(task),
+    };
     readingsConsentLines(plan).forEach((line) => deps.io.print(line));
     const agreed = await deps.io.confirm(READINGS_SEND_QUESTION);
     if (!agreed) deps.io.print(READINGS_DECLINED_LINE);

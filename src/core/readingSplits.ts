@@ -8,42 +8,84 @@ export const MAX_READINGS = 4;
 // article is compared as written instead, which can only report more splits, never fewer.
 export const MAX_TABLE_VARIABLES = 12;
 
-const LABEL_NOISE = /[\s。、「」]/gu;
-// A point or comma between two digits is part of a number (1.5日 is not 15日); elsewhere it is noise.
-const LOOSE_SEPARATOR = /(?<![0-9])[.,]|[.,](?![0-9])/gu;
+const FULL_WIDTH = /[\uFF01-\uFF5E]/gu;
+const FULL_WIDTH_OFFSET = 0xfee0;
+const IDEOGRAPHIC_SPACE = /\u3000/gu;
+const WHITESPACE_RUN = /\s+/gu;
+const LATIN_OR_DIGIT = /^[A-Za-z0-9]$/u;
+// A point right after a Latin letter or digit can belong to a value (report.), so it stays.
+const SENTENCE_END = /(?:。|(?<![A-Za-z0-9Ａ-Ｚａ-ｚ０-９])[.．])$/u;
+const WRAPPING_BRACKETS = /^「([^「」]*)」$/u;
+const QUOTED = /(「[^「」]*」)/u;
 
-// The description, not the name, says which property a predicate is.
+const halfWidth = (text: string): string =>
+  text.replace(FULL_WIDTH, (char) =>
+    String.fromCharCode((char.codePointAt(0) ?? 0) - FULL_WIDTH_OFFSET),
+  );
+
+// A space between Latin letters or digits can be part of a value (AB 12, 1 1/2), so one is kept.
+const spaceOrNothing = (run: string, offset: number, text: string): string =>
+  LATIN_OR_DIGIT.test(text.charAt(offset - 1)) &&
+  LATIN_OR_DIGIT.test(text.charAt(offset + run.length))
+    ? " "
+    : "";
+
+const loosened = (text: string): string =>
+  halfWidth(text).replace(IDEOGRAPHIC_SPACE, " ").replace(WHITESPACE_RUN, spaceOrNothing);
+
+// Only these differences are ignored; any other, however small, is a different property. What a
+// label quotes inside 「」 is a value and is compared exactly as written.
 export const normalizedLabel = (label: string): string =>
-  label.normalize("NFKC").replace(LABEL_NOISE, "").replace(LOOSE_SEPARATOR, "");
+  label
+    .trim()
+    .replace(SENTENCE_END, "")
+    .replace(WRAPPING_BRACKETS, "$1")
+    .split(QUOTED)
+    .map((part) => (QUOTED.test(part) ? part : loosened(part)))
+    .join("");
 
 // An atom is the first reading's name for a property, or the property's description when the
 // first reading has no such property, so two later readings that add the same one agree.
 type Atoms = (predicateId: string) => string;
 
-const labelsOf = (reading: Formalization): Map<string, string> =>
-  new Map(reading.predicates.map((predicate) => [predicate.id, normalizedLabel(predicate.label)]));
+type Described = { normalized: string; original: string };
 
-// Two names in one reading that read alike are still two properties, so neither is matched.
-const collidingLabels = (labels: ReadonlyMap<string, string>): Set<string> => {
-  const all = [...labels.values()];
-  return new Set(all.filter((label, index) => all.indexOf(label) !== index));
+const describedOf = (reading: Formalization): Map<string, Described> =>
+  new Map(
+    reading.predicates.map((predicate) => [
+      predicate.id,
+      { normalized: normalizedLabel(predicate.label), original: predicate.label },
+    ]),
+  );
+
+// A property is matched by its description, or, where two descriptions in a reading read alike,
+// by its exact description, as long as no other property of that reading is written that way.
+const keysOfDescribed = (all: ReadonlyMap<string, Described>, id: string): string[] => {
+  const own = all.get(id);
+  if (own === undefined) return [];
+  const alike = [...all.values()].filter((other) => other.normalized === own.normalized);
+  const exact = alike.filter((other) => other.original === own.original);
+  return [
+    ...(alike.length === 1 ? [JSON.stringify([own.normalized])] : []),
+    ...(exact.length === 1 ? [JSON.stringify([own.normalized, own.original])] : []),
+  ];
 };
 
 const atomsFor = (first: Formalization, reading: Formalization, position: number): Atoms => {
-  const firstLabels = labelsOf(first);
-  const firstCollisions = collidingLabels(firstLabels);
+  const firstDescribed = describedOf(first);
   const firstIds = new Map(
-    [...firstLabels]
-      .filter(([, label]) => !firstCollisions.has(label))
-      .map(([id, label]) => [label, id]),
+    [...firstDescribed.keys()].flatMap((id) =>
+      keysOfDescribed(firstDescribed, id).map((key) => [key, id] as const),
+    ),
   );
-  const labels = labelsOf(reading);
-  const collisions = collidingLabels(labels);
+  const described = describedOf(reading);
   return (predicateId) => {
-    const label = labels.get(predicateId);
-    if (label === undefined) return JSON.stringify(["undeclared", position, predicateId]);
-    if (collisions.has(label)) return JSON.stringify(["colliding", position, predicateId]);
-    return firstIds.get(label) ?? JSON.stringify(["described", label]);
+    if (!described.has(predicateId)) return JSON.stringify(["undeclared", position, predicateId]);
+    const keys = keysOfDescribed(described, predicateId);
+    const [own] = keys;
+    if (own === undefined) return JSON.stringify(["ambiguous", position, predicateId]);
+    const matched = keys.map((key) => firstIds.get(key)).find((id) => id !== undefined);
+    return matched ?? JSON.stringify(["described", own]);
   };
 };
 
@@ -132,7 +174,7 @@ export type SplitPlace =
 
 export type ArticleSplit = { article: string; place: SplitPlace; groups: ReadingGroup[] };
 
-type Keyed = { rule: Rule; key: string };
+type Placed = { rule: Rule; place: Place };
 
 type Place = { article: string; place: SplitPlace };
 
@@ -157,25 +199,37 @@ const placeOf = (articles: readonly Article[], rule: Rule, copied: Article | und
 };
 
 // A number two lines share is told apart by the line its rule copied, when that is certain.
-const keyedRules = (articles: readonly Article[], reading: Formalization): Keyed[] => {
+const placedRules = (articles: readonly Article[], reading: Formalization): Placed[] => {
   const copied = copiedLines(articles, reading);
   return reading.rules.map((rule, index) => ({
     rule,
-    key: keyOf(placeOf(articles, rule, copied[index])),
+    place: placeOf(articles, rule, copied[index]),
   }));
 };
+
+// When any reading leaves a shared number's line open, every reading's rules of that number are
+// compared together, so no line is compared against a group that holds part of it.
+const groupedNumbers = (placed: readonly Placed[][]): Set<string> =>
+  new Set(
+    placed
+      .flat()
+      .filter((item) => item.place.place.kind === "grouped")
+      .map((item) => item.place.article),
+  );
+
+const scoped = (place: Place, grouped: ReadonlySet<string>): Place =>
+  grouped.has(place.article) && place.place.kind === "line"
+    ? { article: place.article, place: { kind: "grouped" } }
+    : place;
 
 const placesInOrder = (
   articles: readonly Article[],
   readings: readonly Formalization[],
+  grouped: ReadonlySet<string>,
 ): Place[] => {
-  const repeated = repeatedLabels(articles);
-  const lines = articles.flatMap((article, index): Place[] => [
-    { article: article.label, place: { kind: "line", index } },
-    ...(repeated.has(article.label)
-      ? [{ article: article.label, place: { kind: "grouped" as const } }]
-      : []),
-  ]);
+  const lines = articles.map((article, index): Place =>
+    scoped({ article: article.label, place: { kind: "line", index } }, grouped),
+  );
   const outside = readings
     .flatMap((reading) => reading.rules.map((rule) => rule.article))
     .filter((article) => !articles.some((line) => line.label === article))
@@ -186,17 +240,27 @@ const placesInOrder = (
   );
 };
 
-type ArticleReadings = { atomRules: AtomRule[][]; rules: Rule[][] };
+type ArticleReadings = { atomRules: AtomRule[][]; rules: Rule[][]; entities: string[] };
+
+// The subject counts too: an obligation on the employee is not one on the employer.
+const sameFor = ({ atomRules, entities }: ArticleReadings) => {
+  const same = compareFor(atomRules);
+  return (left: number, right: number): boolean => {
+    const leftRules = atomRules[left] ?? [];
+    const rightRules = atomRules[right] ?? [];
+    const bothWritten = leftRules.length > 0 && rightRules.length > 0;
+    if (bothWritten && entities[left] !== entities[right]) return false;
+    return same(leftRules, rightRules);
+  };
+};
 
 // Each reading joins the first group whose first member it means the same as.
-const groupsFor = ({ atomRules, rules }: ArticleReadings): ReadingGroup[] => {
-  const same = compareFor(atomRules);
-  return atomRules.reduce<ReadingGroup[]>((groups, current, index) => {
-    const at = groups.findIndex((group) =>
-      same(atomRules[group.members[0] ?? index] ?? [], current),
-    );
+const groupsFor = (readings: ArticleReadings): ReadingGroup[] => {
+  const same = sameFor(readings);
+  return readings.atomRules.reduce<ReadingGroup[]>((groups, __current, index) => {
+    const at = groups.findIndex((group) => same(group.members[0] ?? index, index));
     return at === -1
-      ? [...groups, { members: [index], rules: rules[index] ?? [] }]
+      ? [...groups, { members: [index], rules: readings.rules[index] ?? [] }]
       : groups.map((group, position) =>
           position === at ? { ...group, members: [...group.members, index] } : group,
         );
@@ -210,18 +274,20 @@ export const readingSplits = (
 ): ArticleSplit[] => {
   const [first] = readings;
   if (first === undefined || readings.length < MIN_READINGS) return [];
-  const keyed = readings.map((reading) => keyedRules(articles, reading));
+  const placed = readings.map((reading) => placedRules(articles, reading));
+  const grouped = groupedNumbers(placed);
   const atoms = readings.map((reading, index) => atomsFor(first, reading, index));
-  return placesInOrder(articles, readings).flatMap((place) => {
+  const entities = readings.map((reading) => normalizedLabel(reading.entity));
+  return placesInOrder(articles, readings, grouped).flatMap((place) => {
     const key = keyOf(place);
-    const rules = keyed.map((items) =>
-      items.filter((item) => item.key === key).map((item) => item.rule),
+    const rules = placed.map((items) =>
+      items.filter((item) => keyOf(scoped(item.place, grouped)) === key).map((item) => item.rule),
     );
     const atomRules = rules.map((list, index) => {
       const atomOf = atoms[index] ?? atomsFor(first, first, 0);
       return list.map((rule) => atomRule(atomOf, rule));
     });
-    const groups = groupsFor({ atomRules, rules });
+    const groups = groupsFor({ atomRules, rules, entities });
     return groups.length < MIN_READINGS ? [] : [{ ...place, groups }];
   });
 };
