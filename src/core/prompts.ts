@@ -7,7 +7,7 @@ import {
   type DocumentKind,
 } from "./documentKind.js";
 import { quantitiesOf } from "./quantities.js";
-import type { Formalization, Predicate } from "./schema.js";
+import type { Formalization, Literal, Predicate, Rule } from "./schema.js";
 import type { Answer } from "./state.js";
 
 export const MAX_QUESTIONS = 8;
@@ -47,7 +47,7 @@ const FORMALIZE_SYSTEM = [
   "- 書いた人の答えがあれば、答えに合う読み方を必ず選びます。",
   "- 「してもよい」「しなくてよい」（許可）は条件を足さないので、式にしないで limitations に書きます。ただし、明記された例外として、ほかの決まりの義務や禁止を外す許可（「前条の規定にかかわらず、日帰りの出張は申請しなくてよい」）は、許可そのものは式にせず、その条件を外される決まりに例外として入れます。",
   "- 比較の書き方: 数は整数に直します（「3万円」は 30000）。「超える」は >、「以上」は >=、「未満」は <、「以下」は <= です。比較にできるのは、一つの量と一つの整数の定数を比べるものだけです。「7日以内に申請する」のように、一つの量（何日で申請したか）と整数で書けるものは比較にします。合計（「交通費と宿泊費の合計が」）、量どうしの比較、割合や小数、日付の計算は比較にせず、limitations に書きます。同じ量の比較には、どれも同じ quantities の id を使います。比較の述語は、rules と assumptions にだけ使います。",
-  "- 同じ量の比較を条件に持つ決まりが二つあり、両方の条件を同時に満たす値があるとき（「3万円以上」と「3万円以下」のように、境目の一つの値だけで重なるときも含みます）は、例外がなくても、両方の決まりの条件を全部満たす対象を assumptions に足してください。両方の条件を同時に満たす値がないとき（「3万円を超える」と「3万円以下」）は足しません。解く段は前提ごとに場面を一つ探すだけなので、足さないと、重なったところでのぶつかりが見えません。",
+  "- 同じ量の比較を条件に持つ決まりが二つあり、両方の条件を同時に満たす値があるとき（「3万円以上」と「3万円以下」のように、境目の一つの値だけで重なるときも含みます）は、例外がなくても、両方の決まりの条件を全部満たす対象を assumptions に足してください。両方の条件を同時に満たす値がないとき（「3万円を超える」と「3万円以下」）は足しません。先の区切りの決まりと重なるときも同じで、「先の区切りで決めたこと」にあるその決まりの条件を全部使います。解く段は前提ごとに場面を一つ探すだけなので、足さないと、重なったところでのぶつかりが見えません。",
   "- 条文の文面にない条件を足さないでください。矛盾があっても直さず、そのまま式にしてください。矛盾を見つけるのは後の段階の仕事です。",
   "- 例外は、条文に明記されているとき（「ただし、〜の場合は、この限りでない」「〜を除き」「前条の規定にかかわらず」「〜には、適用しない」など）か、書いた人の答えや読み直しの指摘で例外だと決まったときだけ式に入れます。答えのない読み方では、明記されていない優先（狭い決まりが広い決まりに勝つ、後の条文が前の条文に勝つ、など）を足さないでください。",
   "- 例外の入れ方: 例外を受ける決まりが「W なら C」で、例外の条件が E なら、「W かつ E でない なら C」にします。「E でない」は、E のリテラルそれぞれの negated を反転して作ります（「承認を受けていない場合は、この限りでない」なら、when に「承認を受けている」を足します）。E が「AかつB」なら、W に「Aでない」を足した式と「Bでない」を足した式の二つに分け、どちらにも W と C をそのまま持たせます。E が「AかB」なら、「Aでない」「Bでない」の両方を足します。「前条の規定にかかわらず」のように条文を指す例外では、E は例外として書かれた決まり（「前条の規定にかかわらず」と書いた側）の条件全体で、指された側の決まりに入れます。E を式にできないときは、例外を受ける決まりを式にせず、limitations に書きます。",
@@ -185,6 +185,32 @@ const knownQuantityLines = (known: Formalization): string[] => {
       ];
 };
 
+const literalText = ({ predicate, negated }: Literal): string =>
+  negated ? `${predicate} でない` : predicate;
+
+const KIND_TEXT = { all: "全部", any: "一つ以上" } as const;
+
+const knownRuleLine = (rule: Rule): string =>
+  `- ${rule.id}（${rule.article}）: 条件 ${rule.when.map(literalText).join("、")} → 結論（${KIND_TEXT[rule.then.kind]}）${rule.then.literals.map(literalText).join("、")}`;
+
+// A joint assumption needs the earlier rule's whole condition, which the predicate list alone hides.
+const knownComparedRuleLines = (known: Formalization): string[] => {
+  const compared = new Set(
+    known.predicates.flatMap((predicate) =>
+      predicate.comparison === undefined ? [] : [predicate.id],
+    ),
+  );
+  const rules = known.rules.filter((rule) =>
+    rule.when.some((literal) => compared.has(literal.predicate)),
+  );
+  return rules.length === 0
+    ? []
+    : [
+        "比較を条件に持つ決まり（この区切りの決まりと同じ量の比較で重なるときは、ここにある条件を全部使って assumptions を足してください）:",
+        ...rules.map(knownRuleLine),
+      ];
+};
+
 const knownLines = (known: Formalization | null): string[] => {
   if (known === null) return [];
   const used = [...known.rules, ...known.assumptions].map((item) => item.id);
@@ -195,6 +221,7 @@ const knownLines = (known: Formalization | null): string[] => {
       "述語（同じ性質には同じ id を使ってください。ここにある述語は predicates に入れ直さなくてかまいません。literals の predicate には、この区切りの predicates の id と、ここにある id のどちらも使えます）:",
       knownPredicateLines(known),
       ...knownQuantityLines(known),
+      ...knownComparedRuleLines(known),
       `使った名前（rules と assumptions の id には、これと違う名前を使ってください）: ${used.join("、") || "（まだありません）"}`,
     ].join("\n"),
   ];

@@ -28,8 +28,9 @@ const SYSTEM = [
   "許可が一つもなければ、permissions を空にします。predicates と permissions は、空でも必ず返してください。",
 ].join("\n");
 
+// Strict so a comparison on a new predicate is refused rather than stripped; the wire form is unchanged.
 export const permissionReplySchema = z.object({
-  predicates: z.array(plainPredicateSchema),
+  predicates: z.array(plainPredicateSchema.strict()),
   permissions: z.array(permissionSchema),
 });
 export type PermissionReply = z.infer<typeof permissionReplySchema>;

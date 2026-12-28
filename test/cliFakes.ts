@@ -46,9 +46,10 @@ export const assertInOrder = (text: string, parts: string[]): void => {
   at.slice(1).forEach((position, index) => assert.ok(at[index] < position, text));
 };
 
-// Fakes write formulas in the saved shape; a reply must also send no quantities and no comparison.
+// Fakes write formulas in the saved shape, where quantities and each comparison may be absent;
+// a reply sends every one of them, empty or null, keeping those the fake gave.
 const asReplyShape = (expression: string): string =>
-  `((value) => value !== null && typeof value === "object" && Array.isArray(value.rules) && Array.isArray(value.predicates) && !("quantities" in value) ? { ...value, quantities: [], predicates: value.predicates.map((predicate) => ({ comparison: null, ...predicate })) } : value)(${expression})`;
+  `((value) => value !== null && typeof value === "object" && Array.isArray(value.rules) && Array.isArray(value.predicates) ? { ...value, quantities: value.quantities ?? [], predicates: value.predicates.map((predicate) => ({ comparison: null, ...predicate })) } : value)(${expression})`;
 
 // A line of a fake claude script that answers with the value in `expression`: in structured_output
 // when it was given --json-schema, as text in result otherwise, as the real command does.

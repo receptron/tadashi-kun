@@ -25,7 +25,7 @@ import { strictReply } from "./strictReply.js";
 
 // The formalize request for 出張規程.txt with its saved answers, as taught to write comparisons; a short document must
 // still send exactly this.
-const MAIN_FORMALIZE_SHA256 = "0bfc4a40be18869934f44b9e18cdb36d2ebdfbaef547cb4cd08a94f2d991ec51";
+const MAIN_FORMALIZE_SHA256 = "41c93a645538e4e7bd2294af1a280ac64c414c6f11dfb2c90be75d80ffe94e97";
 
 const readingFor = (number: string, entity = "出張"): Formalization => ({
   entity,
