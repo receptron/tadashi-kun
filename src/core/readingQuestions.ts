@@ -1,6 +1,6 @@
 import { describeRule } from "./explain.js";
-import type { ArticleSplit, ReadingGroup } from "./readingSplits.js";
-import { isSplitAnswer, notesOf, splitQuestionText, type SplitWhere } from "./splitPlaces.js";
+import type { ArticleSplit, LeftOut, ReadingGroup } from "./readingSplits.js";
+import { splitQuestionText, type SplitWhere } from "./splitPlaces.js";
 import type { Formalization } from "./schema.js";
 import type { Answer } from "./state.js";
 
@@ -15,7 +15,7 @@ const groupText = (readings: readonly Formalization[], group: ReadingGroup): str
 const share = (group: ReadingGroup, total: number): string =>
   `（${total} 回のうち ${group.members.length} 回）`;
 
-const NOWHERE: SplitWhere = { note: "", quoted: null, grouped: false };
+const NOWHERE: SplitWhere = { note: "", quoted: null };
 
 export const SPLIT_REASON =
   "同じ条文から違う式ができたので、書き方が一通りに読めないおそれがあります";
@@ -45,9 +45,9 @@ export const splitQuestion = (
   const texts = split.groups.map((group) => groupText(readings, group));
   return {
     article: split.article,
-    named: `${split.article}${where.note}${where.grouped ? "（まとめて）" : ""}`,
+    named: `${split.article}${where.note}`,
     quoted: where.quoted,
-    question: splitQuestionText(split.article, where),
+    question: splitQuestionText(split.article, where.note),
     readings: texts,
     options: distinct(
       texts.map((text, index) => {
@@ -82,15 +82,8 @@ const sameArticles = (earlier: Answer, fresh: Answer): boolean =>
   earlier.articles.length === fresh.articles.length &&
   earlier.articles.every((article, index) => fresh.articles[index] === article);
 
-// Lines compared together and one of those lines alone are the same question asked two ways.
-const overlaps = (earlier: Answer, fresh: Answer): boolean => {
-  if (!isSplitAnswer(earlier) || !isSplitAnswer(fresh)) return false;
-  const named = new Set(notesOf(fresh.question));
-  return notesOf(earlier.question).some((note) => named.has(note));
-};
-
 const replaces = (earlier: Answer, fresh: Answer): boolean =>
-  sameArticles(earlier, fresh) && (earlier.question === fresh.question || overlaps(earlier, fresh));
+  sameArticles(earlier, fresh) && earlier.question === fresh.question;
 
 // Answers from an earlier comparison of the same line go, so two readings are never both asked for.
 export const withoutReplaced = (kept: readonly Answer[], fresh: readonly Answer[]): Answer[] =>
@@ -122,6 +115,14 @@ export const questionLines = (question: SplitQuestion): string[] => [
 
 export const noSplitLine = (compared: number): string =>
   `読み比べ: ${compared} 回の読みで、読み方の分かれた条文はありませんでした。`;
+
+export const leftOutLine = ({ article, leftOut, compared }: LeftOut): string =>
+  compared
+    ? `読み比べ: ${article}は、どの行の式か決められなかった ${leftOut} 回の読みを外して比べました。`
+    : `読み比べ: ${article}は、どの行の式か決められなかった読み（${leftOut} 回）があり、一つ目の読みを含めて二つ以上の読みが残らないので、比べていません。`;
+
+export const PARTLY_COMPARED_LINE =
+  "読み比べ: 比べられなかった読みがあるので、ほかに読み方の分かれた条文がないとは言えません。";
 
 export const NOT_COMPARED_LINE =
   "読み比べ: 二つ目からの読みがどれも作れなかったので、比べていません（分かれなかったという意味ではありません）。";

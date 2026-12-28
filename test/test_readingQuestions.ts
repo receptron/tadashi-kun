@@ -47,7 +47,7 @@ const split: ArticleSplit = {
   ],
 };
 
-const where = { note: "", quoted: "日帰りの出張は、申請を要しない。", grouped: false };
+const where = { note: "", quoted: "日帰りの出張は、申請を要しない。" };
 const question = splitQuestion(split, [reading, reading, reading], where);
 
 describe("splitQuestion", () => {
@@ -95,22 +95,9 @@ describe("splitQuestion: where the split is", () => {
     const asked = splitQuestion(split, [reading, reading, reading], {
       note: "（2つ目の第3条）",
       quoted: "乙",
-      grouped: false,
     });
     assert.equal(asked.named, "第3条（2つ目の第3条）");
     assert.match(asked.question, /^第3条（2つ目の第3条）は、式に直すたびに/);
-  });
-
-  it("names grouped lines together and quotes none", () => {
-    const asked = splitQuestion(split, [reading, reading, reading], {
-      note: "（1つ目の第3条）（2つ目の第3条）",
-      quoted: null,
-      grouped: true,
-    });
-    assert.equal(asked.quoted, null);
-    assert.match(asked.question, /どの行の式か決められないので、まとめて比べました/);
-    const lines = splitWarningLines([asked]);
-    assert.equal(lines[2], "  第3条（1つ目の第3条）（2つ目の第3条）（まとめて）");
   });
 });
 

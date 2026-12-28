@@ -4,8 +4,10 @@ import type { Readings } from "./readingsStep.js";
 import { READINGS_RECHECK_LINE, resumedSectionsLine } from "../core/readingQuestions.js";
 import {
   sectionAnswers,
+  sectionsAt,
   unplacedAnswers,
   unplacedLine,
+  wholeSection,
   type SectionAt,
 } from "../core/splitPlaces.js";
 import { combinedClashes } from "../core/ruleCombinations.js";
@@ -261,23 +263,25 @@ export const askStep = async (
   return finished(await askRemaining(collected, deps));
 };
 
-type Route = (answers: Answer[]) => Answer[][];
+// Where each section sits and how answers are routed to it, worked out once for the run.
+type Run = { at: readonly SectionAt[]; route: (answers: Answer[]) => Answer[][] };
 
 // Without --readings the answers never change, so they are routed once; with it, a comparison
 // can add one in any section, so they are routed again for each.
-const routeFor = (sections: SectionTask[], answers: Answer[], deps: Deps): Route => {
-  const all = sections.map((task) => task.articles);
+const runFor = (sections: SectionTask[], answers: Answer[], deps: Deps): Run => {
+  const at = sectionsAt(sections.map((task) => task.articles));
   if (deps.readings === undefined) {
-    const routed = sectionAnswers(all, answers);
-    return () => routed;
+    const routed = sectionAnswers(at, answers);
+    return { at, route: () => routed };
   }
-  return (current) => sectionAnswers(all, current);
+  return { at, route: (current) => sectionAnswers(at, current) };
 };
 
 const laterSections = (
   sections: SectionTask[],
   index: number,
   routed: Answer[][],
+  run: Run,
   io: Io,
 ): LaterSections => ({
   count: sections.length - index - 1,
@@ -290,22 +294,16 @@ const laterSections = (
           routed[task.position.index] ?? [],
           known,
           io,
-          sectionAt(sections, task.position.index),
+          run.at[task.position.index] ?? null,
         ).request([]),
       ),
-});
-
-const sectionAt = (sections: SectionTask[], index: number): SectionAt => ({
-  articles: sections[index]?.articles ?? [],
-  document: sections.flatMap((task) => task.articles),
-  offset: sections.slice(0, index).reduce((sum, task) => sum + task.articles.length, 0),
 });
 
 const formalizeSection = async (
   state: State,
   section: SectionTask,
   sections: SectionTask[],
-  route: Route,
+  run: Run,
   generate: GenerateJson,
   deps: Deps,
 ): Promise<State> => {
@@ -313,16 +311,16 @@ const formalizeSection = async (
   const { index, total } = section.position;
   deps.io.print("");
   deps.io.print(`区切り ${index + 1}/${total} を式に直しています…`);
-  const routed = route(state.answers);
+  const routed = run.route(state.answers);
   const answers = { section: routed[index] ?? [], all: state.answers };
-  const at = sectionAt(sections, index);
+  const at = run.at[index] ?? wholeSection(section.articles);
   const input: SectionReading = {
     attemptWith: (given) => sectionAttempt(section, given, known, deps.io, at),
     articles: section.articles,
     known,
     answers,
     section: at,
-    later: laterSections(sections, index, routed, deps.io),
+    later: laterSections(sections, index, routed, run, deps.io),
   };
   const read = await stopsIn(section, "式に直す", deps.save !== undefined, () =>
     settledReading(input, generate, deps),
@@ -361,12 +359,12 @@ const formalizeSections = async (
   const started = { ...continued, sourceDigest: digest };
   const done = started.formalizing?.sectionsDone ?? 0;
   if (done > 0) deps.readings?.notice(resumedSectionsLine(done));
-  const route = routeFor(sections, state.answers, deps);
+  const run = runFor(sections, state.answers, deps);
   const last = await sections
     .slice(done)
     .reduce<Promise<State>>(
       async (current, section) =>
-        formalizeSection(await current, section, sections, route, generate, deps),
+        formalizeSection(await current, section, sections, run, generate, deps),
       Promise.resolve(started),
     );
   if (last.formalizing === undefined) throw new Error("式に直した区切りがありません");
@@ -394,14 +392,15 @@ const readingOf = (
     partial.sectionCount !== sections.length
   )
     throw new Error(OTHER_CUT_MESSAGE);
+  const whole = wholeSection(articles);
   return sections.length === 1
     ? settledReading(
         {
-          attemptWith: (given) => wholeAttempt(articles, given, deps.io),
+          attemptWith: (given) => wholeAttempt(articles, given, deps.io, whole),
           articles,
           known: null,
           answers: { section: state.answers, all: state.answers },
-          section: { articles, document: articles, offset: 0 },
+          section: whole,
           later: { count: 0, requests: () => [] },
         },
         generate,

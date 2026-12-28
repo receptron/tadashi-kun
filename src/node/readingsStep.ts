@@ -7,7 +7,9 @@ import {
   choseFirst,
   droppedLine,
   noSplitLine,
+  leftOutLine,
   NOT_COMPARED_LINE,
+  PARTLY_COMPARED_LINE,
   outsideLine,
   questionLines,
   READINGS_DECLINED_LINE,
@@ -19,7 +21,7 @@ import {
   withoutReplaced,
   type SplitQuestion,
 } from "../core/readingQuestions.js";
-import { readingSplits } from "../core/readingSplits.js";
+import { leftOutReadings, readingSplits } from "../core/readingSplits.js";
 import { splitWhere, type SectionAt } from "../core/splitPlaces.js";
 import { formalizationSchema, type Formalization } from "../core/schema.js";
 import type { Answer } from "../core/state.js";
@@ -150,6 +152,8 @@ const compared = async (task: ReadingTask, deps: ReadingsDeps): Promise<ReadingR
   }
   const all = [task.first, ...readings].map((reading) => withKnown(task.known, reading));
   const splits = readingSplits(all, task.articles);
+  const leftOut = leftOutReadings(all, task.articles);
+  leftOut.forEach((item) => deps.io.print(visibleText(leftOutLine(item))));
   const outside = splits.filter((split) => split.place.kind === "outside");
   if (outside.length > 0)
     deps.io.print(visibleText(outsideLine(outside.map((split) => split.article))));
@@ -157,7 +161,7 @@ const compared = async (task: ReadingTask, deps: ReadingsDeps): Promise<ReadingR
     .filter((split) => split.place.kind !== "outside")
     .map((split) => splitQuestion(split, all, splitWhere(split, task.section)));
   if (splits.length === 0) {
-    deps.io.print(noSplitLine(all.length));
+    deps.io.print(leftOut.length === 0 ? noSplitLine(all.length) : PARTLY_COMPARED_LINE);
     return kept;
   }
   if (questions.length === 0) return kept;

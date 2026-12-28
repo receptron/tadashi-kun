@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Article } from "../src/core/articles.js";
-import { comparedLabel, MAX_TABLE_VARIABLES, readingSplits } from "../src/core/readingSplits.js";
+import {
+  comparedLabel,
+  leftOutReadings,
+  MAX_TABLE_VARIABLES,
+  readingSplits,
+} from "../src/core/readingSplits.js";
 import type { Formalization, Literal, Rule } from "../src/core/schema.js";
 import { createRandom, lit, randomFormalization, seedFromEnv } from "./helpers.js";
 
@@ -199,15 +204,16 @@ describe("readingSplits: many properties in one article", () => {
   });
 });
 
+const lines: Article[] = [
+  { label: "第1条", text: "出張する場合は、事前に申請する。" },
+  { label: "第1条", text: "日帰りの出張は、申請を要しない。" },
+];
+const copying = (source: string, when: Literal[], then: Literal[]): Rule => ({
+  ...ruleOf("r", "第1条", when, then),
+  source,
+});
+
 describe("readingSplits: two lines with one number", () => {
-  const lines: Article[] = [
-    { label: "第1条", text: "出張する場合は、事前に申請する。" },
-    { label: "第1条", text: "日帰りの出張は、申請を要しない。" },
-  ];
-  const copying = (source: string, when: Literal[], then: Literal[]): Rule => ({
-    ...ruleOf("r", "第1条", when, then),
-    source,
-  });
   const base = reading(LABELS, [
     copying(lines[0].text, [lit("Trip")], [lit("Apply")]),
     copying(lines[1].text, [lit("DayTrip")], [lit("Apply", true)]),
@@ -225,27 +231,6 @@ describe("readingSplits: two lines with one number", () => {
     );
   });
 
-  it("puts rules whose line cannot be told in one group, apart from the lines", () => {
-    const unknown = (when: Literal[], then: Literal[]) => copying("?", when, then);
-    const left = reading(LABELS, [unknown([lit("Trip")], [lit("Apply")])]);
-    const right = reading(LABELS, [unknown([lit("Trip")], [lit("Apply", true)])]);
-    assert.deepEqual(
-      readingSplits([left, right], lines).map((split) => split.place),
-      [{ kind: "grouped" }],
-    );
-  });
-
-  it("compares a number as one group in every reading when any reading leaves its line open", () => {
-    const sure = reading(LABELS, [copying(lines[0].text, [lit("Trip")], [lit("Apply")])]);
-    const unsure = reading(LABELS, [copying("?", [lit("Trip")], [lit("Apply")])]);
-    assert.deepEqual(readingSplits([sure, unsure], lines), []);
-    const other = reading(LABELS, [copying("?", [lit("Trip")], [lit("Apply", true)])]);
-    assert.deepEqual(
-      readingSplits([sure, other], lines).map((split) => [split.place, split.groups.length]),
-      [[{ kind: "grouped" }, 2]],
-    );
-  });
-
   it("marks a number the section does not have as outside", () => {
     const left = reading(LABELS, [ruleOf("r", "第9条", [], [lit("Trip")])]);
     const right = reading(LABELS, [ruleOf("r", "第9条", [], [lit("Trip", true)])]);
@@ -253,6 +238,68 @@ describe("readingSplits: two lines with one number", () => {
       readingSplits([left, right], lines).map((split) => split.place),
       [{ kind: "outside" }],
     );
+  });
+});
+
+describe("readingSplits: a reading that cannot place its lines", () => {
+  const exact = (firstLine: string, secondLine: string) =>
+    reading({ P: "甲である", Q: "乙である" }, [
+      { ...copying(lines[0].text, [], [lit(firstLine)]), id: "r1" },
+      { ...copying(lines[1].text, [], [lit(secondLine)]), id: "r2" },
+    ]);
+  const unknownSources = reading({ P: "甲である", Q: "乙である" }, [
+    { ...copying("?", [], [lit("P")]), id: "r1" },
+    { ...copying("?", [], [lit("Q")]), id: "r2" },
+  ]);
+  const A = exact("P", "Q");
+  const B = exact("Q", "P");
+  const placesOf = (formalizations: Formalization[]) =>
+    readingSplits(formalizations, lines).map((split) => [
+      split.place,
+      split.groups.map((group) => group.members),
+    ]);
+
+  it("keeps a split between readings that place their lines, whatever a reading that cannot adds", () => {
+    assert.deepEqual(placesOf([A, B, unknownSources]), [
+      [{ kind: "line", index: 0 }, [[0], [1]]],
+      [{ kind: "line", index: 1 }, [[0], [1]]],
+    ]);
+    assert.deepEqual(placesOf([A, unknownSources, B]), [
+      [{ kind: "line", index: 0 }, [[0], [2]]],
+      [{ kind: "line", index: 1 }, [[0], [2]]],
+    ]);
+    assert.deepEqual(placesOf([B, A, unknownSources]).length, 2);
+    assert.deepEqual(placesOf([B, unknownSources, A]).length, 2);
+    assert.deepEqual(leftOutReadings([A, unknownSources, B], lines), [
+      { article: "第1条", leftOut: 1, compared: true },
+    ]);
+  });
+
+  it("compares nothing for the number when the first reading cannot place its lines", () => {
+    [
+      [unknownSources, A, B],
+      [unknownSources, B, A],
+    ].forEach((order) => {
+      assert.deepEqual(placesOf(order), []);
+      assert.deepEqual(leftOutReadings(order, lines), [
+        { article: "第1条", leftOut: 1, compared: false },
+      ]);
+    });
+  });
+
+  it("compares nothing when fewer than two readings place their lines", () => {
+    assert.deepEqual(placesOf([unknownSources, unknownSources]), []);
+    assert.deepEqual(leftOutReadings([unknownSources, unknownSources], lines), [
+      { article: "第1条", leftOut: 2, compared: false },
+    ]);
+    assert.deepEqual(placesOf([A, unknownSources]), []);
+    assert.deepEqual(leftOutReadings([A, unknownSources], lines), [
+      { article: "第1条", leftOut: 1, compared: false },
+    ]);
+  });
+
+  it("leaves nothing out when every reading places its lines", () => {
+    assert.deepEqual(leftOutReadings([A, B], lines), []);
   });
 });
 
@@ -426,7 +473,7 @@ const shuffled = <T>(items: readonly T[], random: () => number): T[] =>
     .sort((left, right) => left.key - right.key)
     .map(({ item }) => item);
 
-// The same rules, renamed, reworded with noise and reordered.
+// The same rules, renamed, with spaces added around each description, and reordered.
 const disguised = (formalization: Formalization, random: () => number): Formalization => {
   const renamed = (id: string) => `X${id}`;
   const renamedLiteral = (literal: Literal) => ({
@@ -469,7 +516,7 @@ const rowsOf = (ids: readonly string[]): Map<string, boolean>[] =>
   );
 
 describe("readingSplits on generated readings", () => {
-  it("never splits a reading from itself renamed, reworded and reordered", () => {
+  it("never splits a reading from itself renamed, spaced around its descriptions and reordered", () => {
     const seed = seedFromEnv();
     console.log(`TADASHI_TEST_SEED=${seed}`);
     const random = createRandom(seed);

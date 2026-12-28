@@ -9,7 +9,7 @@ import type { Answer } from "../core/state.js";
 import { sameDescriptions, validateFormalization } from "../core/validate.js";
 import type { GenerateJson } from "./llm.js";
 import type { Deps, Io } from "./pipeline.js";
-import { sentAnswers, type SectionAt } from "../core/splitPlaces.js";
+import { sentAnswers, wholeSection, type SectionAt } from "../core/splitPlaces.js";
 
 // The sections still to be read after this one, and what each would be sent knowing these predicates.
 export type LaterSections = { count: number; requests: (known: Formalization) => Prompt[] };
@@ -111,13 +111,13 @@ export const settledReading = async (
 export const labelsOf = (section: SectionTask): string[] =>
   section.articles.map((article) => article.label);
 
-export const wholeAttempt = (articles: Article[], answers: Answer[], io: Io): Attempt => ({
-  request: (feedback) =>
-    buildFormalizePrompt(
-      articles,
-      sentAnswers({ articles, document: articles, offset: 0 }, answers),
-      feedback,
-    ),
+export const wholeAttempt = (
+  articles: Article[],
+  answers: Answer[],
+  io: Io,
+  whole: SectionAt = wholeSection(articles),
+): Attempt => ({
+  request: (feedback) => buildFormalizePrompt(articles, sentAnswers(whole, answers), feedback),
   problems: (formalization) => [
     ...validateFormalization(formalization),
     ...sameDescriptions(formalization),

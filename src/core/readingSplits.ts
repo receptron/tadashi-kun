@@ -108,18 +108,20 @@ const compareFor = (rulesByReading: readonly AtomRule[][]): Compare => {
 
 export type ReadingGroup = { members: number[]; rules: Rule[] };
 
-// Where a split is: one line of the section (its index there), every line of the section that
-// shares a number when no rule says which, or a number the section does not have.
-export type SplitPlace =
-  { kind: "line"; index: number } | { kind: "grouped" } | { kind: "outside" };
+// Where a split is: one line of the section (its index there), or a number the section does not
+// have.
+export type SplitPlace = { kind: "line"; index: number } | { kind: "outside" };
 
 export type ArticleSplit = { article: string; place: SplitPlace; groups: ReadingGroup[] };
 
-type Placed = { rule: Rule; place: Place };
+// A rule of a number two lines share whose line no copied text pins down has no place of its own.
+type RulePlace = SplitPlace | { kind: "unresolved" };
+
+type Placed = { rule: Rule; article: string; place: RulePlace };
 
 type Place = { article: string; place: SplitPlace };
 
-const keyOf = ({ article, place }: Place): string =>
+const keyOf = ({ article, place }: { article: string; place: RulePlace }): string =>
   JSON.stringify([article, place.kind, place.kind === "line" ? place.index : null]);
 
 const repeatedLabels = (articles: readonly Article[]): Set<string> =>
@@ -129,48 +131,42 @@ const repeatedLabels = (articles: readonly Article[]): Set<string> =>
       .filter((label, index, labels) => labels.indexOf(label) !== index),
   );
 
-const placeOf = (articles: readonly Article[], rule: Rule, copied: Article | undefined): Place => {
-  const article = rule.article;
-  const index = articles.findIndex((line) => line.label === article);
-  if (index === -1) return { article, place: { kind: "outside" } };
-  if (!repeatedLabels(articles).has(article)) return { article, place: { kind: "line", index } };
+const placeOf = (
+  articles: readonly Article[],
+  repeated: ReadonlySet<string>,
+  rule: Rule,
+  copied: Article | undefined,
+): RulePlace => {
+  const index = articles.findIndex((line) => line.label === rule.article);
+  if (index === -1) return { kind: "outside" };
+  if (!repeated.has(rule.article)) return { kind: "line", index };
   return copied === undefined
-    ? { article, place: { kind: "grouped" } }
-    : { article, place: { kind: "line", index: articles.indexOf(copied) } };
+    ? { kind: "unresolved" }
+    : { kind: "line", index: articles.indexOf(copied) };
 };
 
 // A number two lines share is told apart by the line its rule copied, when that is certain.
 const placedRules = (articles: readonly Article[], reading: Formalization): Placed[] => {
+  const repeated = repeatedLabels(articles);
   const copied = copiedLines(articles, reading);
   return reading.rules.map((rule, index) => ({
     rule,
-    place: placeOf(articles, rule, copied[index]),
+    article: rule.article,
+    place: placeOf(articles, repeated, rule, copied[index]),
   }));
 };
 
-// When any reading leaves a shared number's line open, every reading's rules of that number are
-// compared together, so no line is compared against a group that holds part of it.
-const groupedNumbers = (placed: readonly Placed[][]): Set<string> =>
-  new Set(
-    placed
-      .flat()
-      .filter((item) => item.place.place.kind === "grouped")
-      .map((item) => item.place.article),
-  );
-
-const scoped = (place: Place, grouped: ReadonlySet<string>): Place =>
-  grouped.has(place.article) && place.place.kind === "line"
-    ? { article: place.article, place: { kind: "grouped" } }
-    : place;
+const unresolvedIn = (placed: readonly Placed[]): Set<string> =>
+  new Set(placed.filter((item) => item.place.kind === "unresolved").map((item) => item.article));
 
 const placesInOrder = (
   articles: readonly Article[],
   readings: readonly Formalization[],
-  grouped: ReadonlySet<string>,
 ): Place[] => {
-  const lines = articles.map((article, index): Place =>
-    scoped({ article: article.label, place: { kind: "line", index } }, grouped),
-  );
+  const lines = articles.map((article, index): Place => ({
+    article: article.label,
+    place: { kind: "line", index },
+  }));
   const outside = readings
     .flatMap((reading) => reading.rules.map((rule) => rule.article))
     .filter((article) => !articles.some((line) => line.label === article))
@@ -178,6 +174,43 @@ const placesInOrder = (
   const all = [...lines, ...outside];
   return all.filter(
     (place, index) => all.findIndex((other) => keyOf(other) === keyOf(place)) === index,
+  );
+};
+
+// A number some readings could not place line by line: how many were left out, and whether the
+// rest could still be compared (two or more remain, the first among them).
+export type LeftOut = { article: string; leftOut: number; compared: boolean };
+
+type Scope = { included: number[]; leftOut: LeftOut[] };
+
+// Only readings that place every rule of a shared number on a line are compared for it; one that
+// does not is left out rather than folded in, so it can neither hide nor invent a split.
+const scopeOf = (articles: readonly Article[], placed: readonly Placed[][]): Scope[] => {
+  const unresolved = placed.map(unresolvedIn);
+  return articles.map((article) => {
+    const included = unresolved.flatMap((labels, index) =>
+      labels.has(article.label) ? [] : [index],
+    );
+    const leftOut = placed.length - included.length;
+    const compared = included[0] === 0 && included.length >= MIN_READINGS;
+    return {
+      included: compared ? included : [],
+      leftOut: leftOut === 0 ? [] : [{ article: article.label, leftOut, compared }],
+    };
+  });
+};
+
+export const leftOutReadings = (
+  readings: readonly Formalization[],
+  articles: readonly Article[],
+): LeftOut[] => {
+  const scopes = scopeOf(
+    articles,
+    readings.map((reading) => placedRules(articles, reading)),
+  );
+  const all = scopes.flatMap((scope) => scope.leftOut);
+  return all.filter(
+    (item, index) => all.findIndex((other) => other.article === item.article) === index,
   );
 };
 
@@ -209,27 +242,35 @@ const groupsFor = (readings: ArticleReadings): ReadingGroup[] => {
   }, []);
 };
 
+const includedFor = (place: Place, scopes: readonly Scope[], count: number): number[] =>
+  place.place.kind === "line"
+    ? (scopes[place.place.index]?.included ?? [])
+    : Array.from({ length: count }, (__unused, index) => index);
+
 // The first reading is readings[0], so the first group of every split holds it.
 export const readingSplits = (
   readings: readonly Formalization[],
   articles: readonly Article[],
 ): ArticleSplit[] => {
-  const [first] = readings;
-  if (first === undefined || readings.length < MIN_READINGS) return [];
+  if (readings.length < MIN_READINGS) return [];
   const placed = readings.map((reading) => placedRules(articles, reading));
-  const grouped = groupedNumbers(placed);
+  const scopes = scopeOf(articles, placed);
   const atoms = readings.map(atomsFor);
-  const entities = readings.map((reading) => comparedLabel(reading.entity));
-  return placesInOrder(articles, readings, grouped).flatMap((place) => {
+  return placesInOrder(articles, readings).flatMap((place) => {
+    const included = includedFor(place, scopes, readings.length);
     const key = keyOf(place);
-    const rules = placed.map((items) =>
-      items.filter((item) => keyOf(scoped(item.place, grouped)) === key).map((item) => item.rule),
+    const rules = included.map((reading) =>
+      (placed[reading] ?? []).filter((item) => keyOf(item) === key).map((item) => item.rule),
     );
-    const atomRules = rules.map((list, index) => {
-      const atomOf = atoms[index] ?? atomsFor(first);
-      return list.map((rule) => atomRule(atomOf, rule));
+    const atomRules = included.map((reading, index) => {
+      const atomOf = atoms[reading] ?? (() => "");
+      return (rules[index] ?? []).map((rule) => atomRule(atomOf, rule));
     });
-    const groups = groupsFor({ atomRules, rules, entities });
+    const entities = included.map((reading) => comparedLabel(readings[reading]?.entity ?? ""));
+    const groups = groupsFor({ atomRules, rules, entities }).map((group) => ({
+      ...group,
+      members: group.members.map((member) => included[member] ?? member),
+    }));
     return groups.length < MIN_READINGS ? [] : [{ ...place, groups }];
   });
 };

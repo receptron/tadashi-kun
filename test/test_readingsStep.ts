@@ -9,7 +9,7 @@ import {
   READINGS_SEND_QUESTION,
   SPLITS_WARNING_HEADING,
 } from "../src/core/readingQuestions.js";
-import { splitQuestionText } from "../src/core/splitPlaces.js";
+import { splitQuestionText, wholeSection } from "../src/core/splitPlaces.js";
 import type { Formalization, Literal } from "../src/core/schema.js";
 import type { Answer } from "../src/core/state.js";
 import { validateFormalization } from "../src/core/validate.js";
@@ -77,7 +77,7 @@ const taskWith = (replies: Reply[], overrides: Partial<ReadingTask> = {}): Made 
     articles: ARTICLES,
     known: null,
     answers: { section: [SAVED], all: [SAVED] },
-    section: { articles: ARTICLES, document: ARTICLES, offset: 0 },
+    section: wholeSection(ARTICLES),
     later: { count: 0, requests: () => [] },
     first: FIRST,
     corrections: [],
@@ -145,23 +145,6 @@ describe("readings: comparing", () => {
     assert.ok(io.lines.some((line) => line.includes("第9条は、この区切りにない番号")));
   });
 
-  it("knows the predicates earlier sections declared", async () => {
-    const io = fakeIo();
-    const known: Formalization = { ...FIRST, rules: [] };
-    const bare: Formalization = { ...FIRST, predicates: [] };
-    const made = taskWith([bare, bare], {
-      known,
-      first: bare,
-      attempt: {
-        request: (feedback) => buildFormalizePrompt(ARTICLES, [], feedback),
-        problems: () => [],
-      },
-    });
-    await createReadings({ io, count: 3, yes: false }).compare(made.task);
-    assert.deepEqual(io.asked, []);
-    assert.match(io.lines.at(-1) ?? "", /読み方の分かれた条文はありませんでした/);
-  });
-
   it("asks nothing when every reading agrees", async () => {
     const io = fakeIo();
     const made = taskWith([FIRST, FIRST]);
@@ -188,6 +171,42 @@ describe("readings: comparing", () => {
       question: splitQuestionText("第2条"),
       answer: "出張について「日帰りである」が成り立つならば、「事前に申請する」が成り立たない。",
     });
+  });
+});
+
+describe("readings: an earlier section's predicates", () => {
+  const inheriting = (others: Formalization[]) =>
+    taskWith(others, {
+      known: { ...FIRST, rules: [] },
+      first: { ...FIRST, predicates: [] },
+      attempt: {
+        request: (feedback) => buildFormalizePrompt(ARTICLES, [], feedback),
+        problems: () => [],
+      },
+    });
+
+  it("finds a reading that uses an earlier section's predicate the same as one declaring it again", async () => {
+    const io = fakeIo();
+    const made = inheriting([FIRST]);
+    await createReadings({ io, count: 2, yes: false }).compare(made.task);
+    assert.deepEqual(io.asked, []);
+    assert.match(io.lines.at(-1) ?? "", /読み方の分かれた条文はありませんでした/);
+  });
+
+  it("describes an earlier section's predicate in the options and the saved answer", async () => {
+    const io = fakeIo();
+    const offered: string[] = [];
+    const choosing = {
+      ...io,
+      choose: async (__question: string, options: string[]) => {
+        offered.push(...options);
+        return options[0] ?? "";
+      },
+    };
+    const made = inheriting([OTHER]);
+    const result = await createReadings({ io: choosing, count: 2, yes: false }).compare(made.task);
+    assert.match(offered[0] ?? "", /「事前に申請する」が成り立たない/);
+    assert.match(result.answers.at(-1)?.answer ?? "", /「事前に申請する」が成り立たない/);
   });
 });
 

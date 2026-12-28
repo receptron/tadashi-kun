@@ -21,10 +21,7 @@ const SAME_NUMBERS = longText.replace(/第[0-9]条/gu, "第1条");
 const compared = (nth: number, answer = `読み${nth}`): Answer => ({
   questionId: `q${nth}`,
   articles: ["第1条"],
-  question: splitQuestionText("第1条", {
-    note: `（${nth}つ目の第1条）`,
-    grouped: false,
-  }),
+  question: splitQuestionText("第1条", `（${nth}つ目の第1条）`),
   answer,
 });
 
@@ -157,43 +154,92 @@ describe("a comparison answer sent with a section", () => {
   });
 });
 
-describe("--readings on two lines of one number, run again", () => {
-  const TEXT = "第1条 甲とする。\n第1条 乙とする。";
-  const withSource = (source: string, negated: boolean): Formalization => ({
-    ...readingOf(1),
-    rules: [
-      {
-        id: "rule1",
-        article: "第1条",
-        source,
-        when: [],
-        then: { kind: "all", literals: [lit("P1", negated)] },
-      },
-    ],
-  });
-  const run = async (state: State, first: Formalization, other: Formalization) => {
+const TEXT = "第1条 甲とする。\n第1条 乙とする。";
+const withSource = (source: string, negated: boolean): Formalization => ({
+  ...readingOf(1),
+  rules: [
+    {
+      id: "rule1",
+      article: "第1条",
+      source,
+      when: [],
+      then: { kind: "all", literals: [lit("P1", negated)] },
+    },
+  ],
+});
+const run = async (state: State, first: Formalization, other: Formalization) => {
+  const io = fakeIo();
+  const pickFirst = { ...io, choose: async (__q: string, options: string[]) => options[0] ?? "" };
+  const readings = createReadings({ io: pickFirst, count: 2, yes: false });
+  const generate = fakeGenerate({ formalizations: [first, other] });
+  return formalizeStep(TEXT, state, deps({ io: pickFirst, generate, readings }));
+};
+const scopes = (answers: readonly Answer[]): string[] =>
+  answers.map((answer) => /^第1条((?:（[0-9]つ目の第1条）)+)/u.exec(answer.question)?.[1] ?? "");
+
+describe("--readings on two lines of one number", () => {
+  it("asks about each line the placed readings split on, leaving out one that cannot place them", async () => {
+    const both = (
+      source: (line: string) => string,
+      first: string,
+      second: string,
+    ): Formalization => ({
+      ...readingOf(1),
+      predicates: [
+        { id: "P", label: "甲である" },
+        { id: "Q", label: "乙である" },
+      ],
+      rules: [
+        {
+          id: "r1",
+          article: "第1条",
+          source: source("甲とする。"),
+          when: [],
+          then: { kind: "all", literals: [lit(first)] },
+        },
+        {
+          id: "r2",
+          article: "第1条",
+          source: source("乙とする。"),
+          when: [],
+          then: { kind: "all", literals: [lit(second)] },
+        },
+      ],
+    });
+    const exact = (line: string) => line;
+    const unknown = () => "?";
     const io = fakeIo();
     const pickFirst = { ...io, choose: async (__q: string, options: string[]) => options[0] ?? "" };
-    const readings = createReadings({ io: pickFirst, count: 2, yes: false });
-    const generate = fakeGenerate({ formalizations: [first, other] });
-    return formalizeStep(TEXT, state, deps({ io: pickFirst, generate, readings }));
-  };
-  const scopes = (answers: readonly Answer[]): string[] =>
-    answers.map((answer) => /^第1条((?:（[0-9]つ目の第1条）)+)/u.exec(answer.question)?.[1] ?? "");
-
-  it("replaces a grouped answer with one about a line of that group, and back", async () => {
-    const grouped = await run(emptyState("x"), withSource("?", false), withSource("?", true));
-    assert.deepEqual(scopes(grouped.answers), ["（1つ目の第1条）（2つ目の第1条）"]);
-    const line = await run(
-      grouped,
-      withSource("乙とする。", false),
-      withSource("乙とする。", true),
+    const readings = createReadings({ io: pickFirst, count: 3, yes: false });
+    const generate = fakeGenerate({
+      formalizations: [both(exact, "P", "Q"), both(exact, "Q", "P"), both(unknown, "P", "Q")],
+    });
+    const after = await formalizeStep(
+      TEXT,
+      emptyState("x"),
+      deps({ io: pickFirst, generate, readings }),
     );
-    assert.deepEqual(scopes(line.answers), ["（2つ目の第1条）"]);
-    const again = await run(line, withSource("?", false), withSource("?", true));
-    assert.deepEqual(scopes(again.answers), ["（1つ目の第1条）（2つ目の第1条）"]);
+    assert.deepEqual(scopes(after.answers), ["（1つ目の第1条）", "（2つ目の第1条）"]);
+    assert.ok(
+      io.lines.some((line) => line.includes("決められなかった 1 回の読みを外して比べました")),
+    );
+    assert.ok(!io.lines.some((line) => line.includes("分かれた条文はありませんでした")));
   });
 
+  it("does not say nothing split when a reading was left out", async () => {
+    const io = fakeIo();
+    const readings = createReadings({ io, count: 2, yes: false });
+    const generate = fakeGenerate({
+      formalizations: [withSource("甲とする。", false), withSource("?", false)],
+    });
+    await formalizeStep(TEXT, emptyState("x"), deps({ io, generate, readings }));
+    assert.ok(!io.lines.some((line) => line.includes("分かれた条文はありませんでした")));
+    assert.ok(io.lines.some((line) => line.includes("比べられなかった読みがある")));
+    assert.ok(io.lines.some((line) => line.includes("比べていません")));
+  });
+});
+
+describe("--readings on two lines of one number, run again", () => {
   it("keeps an answer about another line", async () => {
     const other = compared(1, "前の読み");
     const otherText: Answer = {

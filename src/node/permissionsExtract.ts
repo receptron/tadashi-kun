@@ -48,10 +48,11 @@ const planned = (
   answers: Answer[],
 ): Plan => {
   const sections = splitSections(articles);
-  const routed = sectionAnswers(sections, answers);
+  const placed = sectionsAt(sections);
+  const routed = sectionAnswers(placed, answers);
   return {
     sections,
-    payloads: sectionsAt(sections).map((section, index) =>
+    payloads: placed.map((section, index) =>
       permissionPayload(
         formalization,
         section.articles,
