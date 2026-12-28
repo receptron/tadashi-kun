@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { gatedAnswer } from "./answerText.js";
 import { renderedLine, type Article } from "./articles.js";
+import { labelWithComparison } from "./explain.js";
 import type { Prompt, SectionPosition } from "./prompts.js";
 import {
   replyObject,
@@ -56,7 +57,11 @@ export const permissionPayload = (
 ): PermissionPayload => ({
   entity: formalization.entity,
   ...(position.total > 1 ? { section: { number: position.index + 1, total: position.total } } : {}),
-  predicates: formalization.predicates.map(({ id, label }) => ({ id, label })),
+  // A compared property goes with its formula, so a condition at its threshold can reuse it.
+  predicates: formalization.predicates.map((predicate) => ({
+    id: predicate.id,
+    label: labelWithComparison(formalization, predicate),
+  })),
   articles: articles.map((article, index) => ({
     number: index + 1,
     label: article.label,
