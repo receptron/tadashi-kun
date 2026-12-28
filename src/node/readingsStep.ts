@@ -1,7 +1,6 @@
 import { visibleText } from "../core/articleList.js";
 import type { Article } from "../core/articles.js";
 import { mergeFormalizations, rulesOutside } from "../core/mergeFormalization.js";
-import { answersForSections, buildFormalizePrompt } from "../core/prompts.js";
 import { numberedAfter } from "../core/questions.js";
 import {
   chosenReading,
@@ -9,6 +8,7 @@ import {
   droppedLine,
   noSplitLine,
   NOT_COMPARED_LINE,
+  outsideLine,
   questionLines,
   READINGS_DECLINED_LINE,
   READINGS_SEND_QUESTION,
@@ -20,9 +20,15 @@ import {
   type SplitQuestion,
 } from "../core/readingQuestions.js";
 import { readingSplits } from "../core/readingSplits.js";
+import { splitWhere, type SectionAt } from "../core/splitPlaces.js";
 import { formalizationSchema, type Formalization } from "../core/schema.js";
 import type { Answer } from "../core/state.js";
-import { MAX_REVISIONS, UNSETTLED_MESSAGE, type Attempt } from "./formalizeRound.js";
+import {
+  MAX_REVISIONS,
+  UNSETTLED_MESSAGE,
+  type Attempt,
+  type LaterSections,
+} from "./formalizeRound.js";
 import type { GenerateJson } from "./llm.js";
 import type { Io } from "./pipeline.js";
 import { isSendDeclined } from "./sendGate.js";
@@ -32,7 +38,8 @@ export type ReadingTask = {
   articles: Article[];
   known: Formalization | null;
   answers: { section: Answer[]; all: Answer[] };
-  later: Article[][];
+  section: SectionAt;
+  later: LaterSections;
   first: Formalization;
   corrections: string[];
   attempt: Pick<Attempt, "request" | "problems">;
@@ -91,14 +98,10 @@ const withKnown = (known: Formalization | null, reading: Formalization): Formali
     ? reading
     : { ...reading, predicates: mergeFormalizations(known, reading).predicates };
 
+// Later sections are counted with every predicate known so far; they will know more by then.
 const passChars = (task: ReadingTask): number => {
-  const sections = [task.articles, ...task.later];
-  const routed = answersForSections(sections, task.answers.all);
-  const later = task.later.reduce(
-    (sum, articles, index) =>
-      sum + buildFormalizePrompt(articles, routed[index + 1] ?? []).user.length,
-    0,
-  );
+  const knownNow = task.known === null ? task.first : mergeFormalizations(task.known, task.first);
+  const later = task.later.requests(knownNow).reduce((sum, prompt) => sum + prompt.user.length, 0);
   return task.attempt.request(task.corrections).user.length + later;
 };
 
@@ -146,11 +149,18 @@ const compared = async (task: ReadingTask, deps: ReadingsDeps): Promise<ReadingR
     return kept;
   }
   const all = [task.first, ...readings].map((reading) => withKnown(task.known, reading));
-  const questions = readingSplits(all, task.articles).map((split) => splitQuestion(split, all));
-  if (questions.length === 0) {
+  const splits = readingSplits(all, task.articles);
+  const outside = splits.filter((split) => split.place.kind === "outside");
+  if (outside.length > 0)
+    deps.io.print(visibleText(outsideLine(outside.map((split) => split.article))));
+  const questions = splits
+    .filter((split) => split.place.kind !== "outside")
+    .map((split) => splitQuestion(split, all, splitWhere(split, task.section)));
+  if (splits.length === 0) {
     deps.io.print(noSplitLine(all.length));
     return kept;
   }
+  if (questions.length === 0) return kept;
   if (deps.yes) {
     splitWarningLines(questions)
       .map(visibleText)
@@ -164,7 +174,7 @@ const compared = async (task: ReadingTask, deps: ReadingsDeps): Promise<ReadingR
 export const createReadings = (deps: ReadingsDeps): Readings => {
   const decision: { pending: Promise<boolean> | null } = { pending: null };
   const consent = async (task: ReadingTask): Promise<boolean> => {
-    const plan = { count: deps.count, sections: task.later.length + 1, chars: passChars(task) };
+    const plan = { count: deps.count, sections: task.later.count + 1, chars: passChars(task) };
     readingsConsentLines(plan).forEach((line) => deps.io.print(line));
     const agreed = await deps.io.confirm(READINGS_SEND_QUESTION);
     if (!agreed) deps.io.print(READINGS_DECLINED_LINE);

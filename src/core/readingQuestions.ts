@@ -1,59 +1,85 @@
 import { describeRule } from "./explain.js";
 import type { ArticleSplit, ReadingGroup } from "./readingSplits.js";
+import type { SplitWhere } from "./splitPlaces.js";
 import type { Formalization } from "./schema.js";
 import type { Answer } from "./state.js";
 
-export const UNFORMALIZED_READING = "式にしない（決まりを述べていないと読む）";
+export const NO_RULE_READING = "この条文に対応する規則の式はありません";
 
 const groupText = (readings: readonly Formalization[], group: ReadingGroup): string => {
   const reading = readings[group.members[0] ?? 0];
-  if (reading === undefined || group.rules.length === 0) return UNFORMALIZED_READING;
+  if (reading === undefined || group.rules.length === 0) return NO_RULE_READING;
   return group.rules.map((rule) => describeRule(reading, rule)).join(" ");
 };
 
 const share = (group: ReadingGroup, total: number): string =>
   `（${total} 回のうち ${group.members.length} 回）`;
 
-// Kept the same each time, so a later comparison of the same article replaces its earlier answer.
-export const splitQuestionText = (article: string): string =>
-  `${article}は、式に直すたびに読み方が分かれました。どの読み方が合っていますか？`;
+const SPLIT_ENDING = "式に直すたびに読み方が分かれました。どの読み方が合っていますか？";
+
+// Kept the same each time, so a later comparison of the same line replaces its earlier answer.
+export const splitQuestionText = (article: string, where: SplitWhere = NOWHERE): string =>
+  where.grouped
+    ? `${article}${where.note}は、どの行の式か決められないので、まとめて比べました。${SPLIT_ENDING}`
+    : `${article}${where.note}は、${SPLIT_ENDING}`;
+
+const NOWHERE: SplitWhere = { note: "", quoted: null, grouped: false };
+
+export const isSplitAnswer = (answer: Answer): boolean => answer.question.endsWith(SPLIT_ENDING);
 
 export const SPLIT_REASON =
   "同じ条文から違う式ができたので、書き方が一通りに読めないおそれがあります";
 
 export type SplitQuestion = {
   article: string;
+  named: string;
   quoted: string | null;
   question: string;
   readings: string[];
   options: string[];
 };
 
+// Two groups can read alike in Japanese (all and any of one thing); each option is still its own.
+const distinct = (options: readonly string[]): string[] =>
+  options.map((option, index) =>
+    options.indexOf(option) === index && options.lastIndexOf(option) === index
+      ? option
+      : `${option}［${index + 1} つ目の読み方］`,
+  );
+
 export const splitQuestion = (
   split: ArticleSplit,
   readings: readonly Formalization[],
+  where: SplitWhere = NOWHERE,
 ): SplitQuestion => {
   const texts = split.groups.map((group) => groupText(readings, group));
   return {
     article: split.article,
-    quoted: split.line?.text ?? null,
-    question: splitQuestionText(split.article),
+    named: `${split.article}${where.note}${where.grouped ? "（まとめて）" : ""}`,
+    quoted: where.quoted,
+    question: splitQuestionText(split.article, where),
     readings: texts,
-    options: texts.map((text, index) => {
-      const group = split.groups[index];
-      return group === undefined ? text : `${text}${share(group, readings.length)}`;
-    }),
+    options: distinct(
+      texts.map((text, index) => {
+        const group = split.groups[index];
+        return group === undefined ? text : `${text}${share(group, readings.length)}`;
+      }),
+    ),
   };
 };
 
+// The option chosen, by its place in the list, or -1 for what the reader wrote.
+export const chosenIndex = (question: SplitQuestion, chosen: string): number =>
+  question.options.indexOf(chosen);
+
 // An option is saved as the reading alone; anything else is what the reader wrote.
 export const chosenReading = (question: SplitQuestion, chosen: string): string => {
-  const index = question.options.indexOf(chosen);
+  const index = chosenIndex(question, chosen);
   return index === -1 ? chosen.trim() : (question.readings[index] ?? chosen);
 };
 
 export const choseFirst = (question: SplitQuestion, chosen: string): boolean =>
-  question.options.indexOf(chosen) === 0;
+  chosenIndex(question, chosen) === 0;
 
 export const splitAnswer = (question: SplitQuestion, reading: string): Answer => ({
   questionId: "",
@@ -67,7 +93,7 @@ const replaces = (earlier: Answer, fresh: Answer): boolean =>
   earlier.articles.length === fresh.articles.length &&
   earlier.articles.every((article, index) => fresh.articles[index] === article);
 
-// Answers from an earlier comparison of the same article go, so two readings are never both asked for.
+// Answers from an earlier comparison of the same line go, so two readings are never both asked for.
 export const withoutReplaced = (kept: readonly Answer[], fresh: readonly Answer[]): Answer[] =>
   kept.filter((earlier) => !fresh.some((answer) => replaces(earlier, answer)));
 
@@ -81,7 +107,7 @@ export const splitWarningLines = (questions: readonly SplitQuestion[]): string[]
         "",
         SPLITS_WARNING_HEADING,
         ...questions.flatMap((question) => [
-          `  ${question.article}${question.quoted === null ? "" : ` ${question.quoted}`}`,
+          `  ${question.named}${question.quoted === null ? "" : ` ${question.quoted}`}`,
           ...question.options.map(
             (option, index) => `    ${index === 0 ? "使った読み" : "ほかの読み"}: ${option}`,
           ),
@@ -90,7 +116,7 @@ export const splitWarningLines = (questions: readonly SplitQuestion[]): string[]
 
 export const questionLines = (question: SplitQuestion): string[] => [
   "",
-  `[${question.article}] ${question.question}`,
+  `[${question.named}] ${question.question}`,
   ...(question.quoted === null ? [] : [`  条文: ${question.quoted}`]),
   `  （${SPLIT_REASON}）`,
 ];
@@ -112,9 +138,12 @@ export const readingsConsentLines = (plan: ReadingsPlan): string[] => {
     "",
     `--readings ${plan.count}: 式に直すとき、区切りごとに同じ内容をあと ${extra} 回言語モデルに送って式に直させ、条文ごとに読み比べます。読み方が分かれた条文は質問にします。`,
     `増える問い合わせは ${plan.sections * extra} 回の予定です（区切り ${plan.sections} つ × ${extra} 回。形が合わないときは聞き直すことがあり、一つ目と違う読みを選んだ区切りは、もう一度式に直します）。`,
-    `送る内容は、式に直すときと同じ条文と答え（と先の区切りで決めた述語、直しの指摘）で、決まった指示を除いて合計約 ${plan.chars * extra} 文字です。`,
+    `送る内容は、式に直すときと同じ条文と答え（と先の区切りで決めた述語、直しの指摘）で、決まった指示を除いて合計約 ${plan.chars * extra} 文字です。${plan.sections > 1 ? "あとの区切りの分は、今決まっている述語までで数えています（これから決まる述語と、あとで足される答えの分は入っていません）。" : ""}`,
   ];
 };
+
+export const outsideLine = (labels: readonly string[]): string =>
+  `読み比べ: ${labels.join("・")}は、この区切りにない番号の式で読み方が分かれましたが、どの行のことか決められないので、質問にせず答えも保存していません。`;
 
 export const READINGS_SEND_QUESTION =
   "読み比べのために、同じ内容を言語モデルにもう一度送りますか？";

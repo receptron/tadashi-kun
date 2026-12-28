@@ -9,6 +9,10 @@ import type { Answer } from "../core/state.js";
 import { sameDescriptions, validateFormalization } from "../core/validate.js";
 import type { GenerateJson } from "./llm.js";
 import type { Deps, Io } from "./pipeline.js";
+import type { SectionAt } from "../core/splitPlaces.js";
+
+// The sections still to be read after this one, and what each would be sent knowing these predicates.
+export type LaterSections = { count: number; requests: (known: Formalization) => Prompt[] };
 
 export const MAX_REVISIONS = 3;
 export const UNSETTLED_MESSAGE = `${MAX_REVISIONS} 回作り直しても読み方が決まりませんでした。条文の書き方を見直してから、もう一度調べてください`;
@@ -67,7 +71,8 @@ export type SectionReading = {
   articles: Article[];
   known: Formalization | null;
   answers: { section: Answer[]; all: Answer[] };
-  later: Article[][];
+  section: SectionAt;
+  later: LaterSections;
 };
 
 export type Reading = { formalization: Formalization; answers: Answer[] };
@@ -93,6 +98,7 @@ export const settledReading = async (
     articles: input.articles,
     known: input.known,
     answers: input.answers,
+    section: input.section,
     later: input.later,
     first: settled.formalization,
     corrections: settled.corrections,

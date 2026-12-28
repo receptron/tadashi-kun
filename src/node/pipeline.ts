@@ -1,7 +1,12 @@
 import { describeCombinations } from "../core/combinationReport.js";
 import type { PermissionsRun } from "./permissionsStep.js";
 import type { Readings } from "./readingsStep.js";
-import { READINGS_RECHECK_LINE, resumedSectionsLine } from "../core/readingQuestions.js";
+import {
+  isSplitAnswer,
+  READINGS_RECHECK_LINE,
+  resumedSectionsLine,
+} from "../core/readingQuestions.js";
+import { routeSplitAnswers, type SectionAt } from "../core/splitPlaces.js";
 import { combinedClashes } from "../core/ruleCombinations.js";
 import { anchoredToAsked } from "../core/freshAnswers.js";
 import { splitArticles, type Article } from "../core/articles.js";
@@ -50,6 +55,7 @@ import {
   settledReading,
   wholeAttempt,
   type Reading,
+  type LaterSections,
   type SectionReading,
 } from "./formalizeRound.js";
 import { generateExampleLean, type ExampleLeanSkip } from "../core/exampleLean.js";
@@ -254,11 +260,45 @@ export const askStep = async (
   return finished(await askRemaining(collected, deps));
 };
 
-// Routed from the answers as they are now, so an answer given for an earlier section counts.
+type Route = (answers: Answer[]) => Answer[][];
+
+// Without --readings the answers never change, so they are routed once, as before; with it, a
+// comparison's answer about one of several same-numbered lines goes only to that line's section.
+const routeFor = (sections: SectionTask[], answers: Answer[], deps: Deps): Route => {
+  const all = sections.map((task) => task.articles);
+  if (deps.readings === undefined) {
+    const routed = answersForSections(all, answers);
+    return () => routed;
+  }
+  return (current) => routeSplitAnswers(all, answersForSections(all, current), isSplitAnswer);
+};
+
+const laterSections = (
+  sections: SectionTask[],
+  index: number,
+  routed: Answer[][],
+  io: Io,
+): LaterSections => ({
+  count: sections.length - index - 1,
+  requests: (known) =>
+    sections
+      .slice(index + 1)
+      .map((task) =>
+        sectionAttempt(task, routed[task.position.index] ?? [], known, io).request([]),
+      ),
+});
+
+const sectionAt = (sections: SectionTask[], index: number): SectionAt => ({
+  articles: sections[index]?.articles ?? [],
+  document: sections.flatMap((task) => task.articles),
+  offset: sections.slice(0, index).reduce((sum, task) => sum + task.articles.length, 0),
+});
+
 const formalizeSection = async (
   state: State,
   section: SectionTask,
   sections: SectionTask[],
+  route: Route,
   generate: GenerateJson,
   deps: Deps,
 ): Promise<State> => {
@@ -266,17 +306,15 @@ const formalizeSection = async (
   const { index, total } = section.position;
   deps.io.print("");
   deps.io.print(`区切り ${index + 1}/${total} を式に直しています…`);
-  const all = sections.map((task) => task.articles);
-  const answers = {
-    section: answersForSections(all, state.answers)[index] ?? [],
-    all: state.answers,
-  };
+  const routed = route(state.answers);
+  const answers = { section: routed[index] ?? [], all: state.answers };
   const input: SectionReading = {
     attemptWith: (given) => sectionAttempt(section, given, known, deps.io),
     articles: section.articles,
     known,
     answers,
-    later: all.slice(index + 1),
+    section: sectionAt(sections, index),
+    later: laterSections(sections, index, routed, deps.io),
   };
   const read = await stopsIn(section, "式に直す", deps.save !== undefined, () =>
     settledReading(input, generate, deps),
@@ -315,11 +353,12 @@ const formalizeSections = async (
   const started = { ...continued, sourceDigest: digest };
   const done = started.formalizing?.sectionsDone ?? 0;
   if (done > 0) deps.readings?.notice(resumedSectionsLine(done));
+  const route = routeFor(sections, state.answers, deps);
   const last = await sections
     .slice(done)
     .reduce<Promise<State>>(
       async (current, section) =>
-        formalizeSection(await current, section, sections, generate, deps),
+        formalizeSection(await current, section, sections, route, generate, deps),
       Promise.resolve(started),
     );
   if (last.formalizing === undefined) throw new Error("式に直した区切りがありません");
@@ -349,7 +388,8 @@ const readingOf = (
           articles,
           known: null,
           answers: { section: state.answers, all: state.answers },
-          later: [],
+          section: { articles, document: articles, offset: 0 },
+          later: { count: 0, requests: () => [] },
         },
         generate,
         deps,

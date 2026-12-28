@@ -8,27 +8,42 @@ export const MAX_READINGS = 4;
 // article is compared as written instead, which can only report more splits, never fewer.
 export const MAX_TABLE_VARIABLES = 12;
 
-const LABEL_NOISE = /[\s。．.、，,「」]/gu;
+const LABEL_NOISE = /[\s。、「」]/gu;
+// A point or comma between two digits is part of a number (1.5日 is not 15日); elsewhere it is noise.
+const LOOSE_SEPARATOR = /(?<![0-9])[.,]|[.,](?![0-9])/gu;
 
 // The description, not the name, says which property a predicate is.
 export const normalizedLabel = (label: string): string =>
-  label.normalize("NFKC").replace(LABEL_NOISE, "");
+  label.normalize("NFKC").replace(LABEL_NOISE, "").replace(LOOSE_SEPARATOR, "");
 
 // An atom is the first reading's name for a property, or the property's description when the
 // first reading has no such property, so two later readings that add the same one agree.
 type Atoms = (predicateId: string) => string;
 
-const atomsFor = (first: Formalization, reading: Formalization): Atoms => {
+const labelsOf = (reading: Formalization): Map<string, string> =>
+  new Map(reading.predicates.map((predicate) => [predicate.id, normalizedLabel(predicate.label)]));
+
+// Two names in one reading that read alike are still two properties, so neither is matched.
+const collidingLabels = (labels: ReadonlyMap<string, string>): Set<string> => {
+  const all = [...labels.values()];
+  return new Set(all.filter((label, index) => all.indexOf(label) !== index));
+};
+
+const atomsFor = (first: Formalization, reading: Formalization, position: number): Atoms => {
+  const firstLabels = labelsOf(first);
+  const firstCollisions = collidingLabels(firstLabels);
   const firstIds = new Map(
-    first.predicates.map((predicate) => [normalizedLabel(predicate.label), predicate.id]),
+    [...firstLabels]
+      .filter(([, label]) => !firstCollisions.has(label))
+      .map(([id, label]) => [label, id]),
   );
-  const labels = new Map(
-    reading.predicates.map((predicate) => [predicate.id, normalizedLabel(predicate.label)]),
-  );
+  const labels = labelsOf(reading);
+  const collisions = collidingLabels(labels);
   return (predicateId) => {
     const label = labels.get(predicateId);
-    if (label === undefined) return `!${predicateId}`;
-    return firstIds.get(label) ?? `?${label}`;
+    if (label === undefined) return JSON.stringify(["undeclared", position, predicateId]);
+    if (collisions.has(label)) return JSON.stringify(["colliding", position, predicateId]);
+    return firstIds.get(label) ?? JSON.stringify(["described", label]);
   };
 };
 
@@ -82,17 +97,21 @@ const sameTable = (
     assignmentAt(variables, row),
   ).every((assignment) => allHold(assignment, left) === allHold(assignment, right));
 
-const literalKey = (literal: AtomLiteral): string => `${literal.negated ? "¬" : ""}${literal.atom}`;
+const literalKey = (literal: AtomLiteral): string =>
+  JSON.stringify([literal.atom, literal.negated]);
 
-const sortedKeys = (literals: readonly AtomLiteral[]): string =>
-  [...new Set(literals.map(literalKey))].sort().join(",");
+const sortedUnique = (keys: readonly string[]): string[] => [...new Set(keys)].sort();
 
 const ruleKey = (rule: AtomRule): string =>
-  `${sortedKeys(rule.when)}=>${rule.kind}(${sortedKeys(rule.then)})`;
+  JSON.stringify([
+    sortedUnique(rule.when.map(literalKey)),
+    rule.kind,
+    sortedUnique(rule.then.map(literalKey)),
+  ]);
 
 const writtenAlike = (left: readonly AtomRule[], right: readonly AtomRule[]): boolean =>
-  [...new Set(left.map(ruleKey))].sort().join(";") ===
-  [...new Set(right.map(ruleKey))].sort().join(";");
+  JSON.stringify(sortedUnique(left.map(ruleKey))) ===
+  JSON.stringify(sortedUnique(right.map(ruleKey)));
 
 type Compare = (left: readonly AtomRule[], right: readonly AtomRule[]) => boolean;
 
@@ -106,11 +125,19 @@ const compareFor = (rulesByReading: readonly AtomRule[][]): Compare => {
 
 export type ReadingGroup = { members: number[]; rules: Rule[] };
 
-export type ArticleSplit = { article: string; line: Article | undefined; groups: ReadingGroup[] };
+// Where a split is: one line of the section (its index there), every line of the section that
+// shares a number when no rule says which, or a number the section does not have.
+export type SplitPlace =
+  { kind: "line"; index: number } | { kind: "grouped" } | { kind: "outside" };
+
+export type ArticleSplit = { article: string; place: SplitPlace; groups: ReadingGroup[] };
 
 type Keyed = { rule: Rule; key: string };
 
-const KEY_SEPARATOR = "\u0000";
+type Place = { article: string; place: SplitPlace };
+
+const keyOf = ({ article, place }: Place): string =>
+  JSON.stringify([article, place.kind, place.kind === "line" ? place.index : null]);
 
 const repeatedLabels = (articles: readonly Article[]): Set<string> =>
   new Set(
@@ -119,35 +146,44 @@ const repeatedLabels = (articles: readonly Article[]): Set<string> =>
       .filter((label, index, labels) => labels.indexOf(label) !== index),
   );
 
-// A label that two lines share is told apart by the line its rule copied, when that is certain.
+const placeOf = (articles: readonly Article[], rule: Rule, copied: Article | undefined): Place => {
+  const article = rule.article;
+  const index = articles.findIndex((line) => line.label === article);
+  if (index === -1) return { article, place: { kind: "outside" } };
+  if (!repeatedLabels(articles).has(article)) return { article, place: { kind: "line", index } };
+  return copied === undefined
+    ? { article, place: { kind: "grouped" } }
+    : { article, place: { kind: "line", index: articles.indexOf(copied) } };
+};
+
+// A number two lines share is told apart by the line its rule copied, when that is certain.
 const keyedRules = (articles: readonly Article[], reading: Formalization): Keyed[] => {
-  const repeated = repeatedLabels(articles);
   const copied = copiedLines(articles, reading);
-  return reading.rules.map((rule, index) => {
-    const line = copied[index];
-    const key =
-      repeated.has(rule.article) && line !== undefined
-        ? `${rule.article}${KEY_SEPARATOR}${articles.indexOf(line)}`
-        : rule.article;
-    return { rule, key };
-  });
+  return reading.rules.map((rule, index) => ({
+    rule,
+    key: keyOf(placeOf(articles, rule, copied[index])),
+  }));
 };
 
-const keysInOrder = (articles: readonly Article[], keyed: readonly Keyed[][]): string[] => {
+const placesInOrder = (
+  articles: readonly Article[],
+  readings: readonly Formalization[],
+): Place[] => {
   const repeated = repeatedLabels(articles);
-  const lineKeys = articles.flatMap((article, index) =>
-    repeated.has(article.label)
-      ? [`${article.label}${KEY_SEPARATOR}${index}`, article.label]
-      : [article.label],
+  const lines = articles.flatMap((article, index): Place[] => [
+    { article: article.label, place: { kind: "line", index } },
+    ...(repeated.has(article.label)
+      ? [{ article: article.label, place: { kind: "grouped" as const } }]
+      : []),
+  ]);
+  const outside = readings
+    .flatMap((reading) => reading.rules.map((rule) => rule.article))
+    .filter((article) => !articles.some((line) => line.label === article))
+    .map((article): Place => ({ article, place: { kind: "outside" } }));
+  const all = [...lines, ...outside];
+  return all.filter(
+    (place, index) => all.findIndex((other) => keyOf(other) === keyOf(place)) === index,
   );
-  return [...new Set([...lineKeys, ...keyed.flat().map((item) => item.key)])];
-};
-
-const lineOf = (articles: readonly Article[], key: string): Article | undefined => {
-  const [label, index] = key.split(KEY_SEPARATOR);
-  return index === undefined
-    ? articles.find((article) => article.label === label)
-    : articles[Number(index)];
 };
 
 type ArticleReadings = { atomRules: AtomRule[][]; rules: Rule[][] };
@@ -175,17 +211,17 @@ export const readingSplits = (
   const [first] = readings;
   if (first === undefined || readings.length < MIN_READINGS) return [];
   const keyed = readings.map((reading) => keyedRules(articles, reading));
-  const atoms = readings.map((reading) => atomsFor(first, reading));
-  return keysInOrder(articles, keyed).flatMap((key) => {
+  const atoms = readings.map((reading, index) => atomsFor(first, reading, index));
+  return placesInOrder(articles, readings).flatMap((place) => {
+    const key = keyOf(place);
     const rules = keyed.map((items) =>
       items.filter((item) => item.key === key).map((item) => item.rule),
     );
-    const atomRules = rules.map((list, index) =>
-      list.map((rule) => atomRule(atoms[index] ?? atomsFor(first, first), rule)),
-    );
+    const atomRules = rules.map((list, index) => {
+      const atomOf = atoms[index] ?? atomsFor(first, first, 0);
+      return list.map((rule) => atomRule(atomOf, rule));
+    });
     const groups = groupsFor({ atomRules, rules });
-    if (groups.length < MIN_READINGS) return [];
-    const [label = key] = key.split(KEY_SEPARATOR);
-    return [{ article: label, line: lineOf(articles, key), groups }];
+    return groups.length < MIN_READINGS ? [] : [{ ...place, groups }];
   });
 };
