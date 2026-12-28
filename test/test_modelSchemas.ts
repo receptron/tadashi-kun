@@ -62,11 +62,17 @@ describe("the reply shapes stay apart from the saved shape", () => {
     ]);
   });
 
-  it("permissionReplySchema declares only plain predicates", () => {
+  it("permissionReplySchema declares predicates and quantities as a formalization reply does", () => {
     const { schema } = zodTextFormat(permissionReplySchema, "answer");
     assert.deepEqual(propertiesOf(schema, ["properties", "predicates", "items", "properties"]), [
       "id",
       "label",
+      "comparison",
+    ]);
+    assert.deepEqual(propertiesOf(schema, ["properties", "quantities", "items", "properties"]), [
+      "id",
+      "label",
+      "unit",
     ]);
   });
 

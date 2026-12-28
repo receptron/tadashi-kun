@@ -74,7 +74,7 @@ describe("a saved comparison answer about one of several same-numbered lines", (
       prompt: Prompt,
     ): Promise<z.infer<Schema>> => {
       prompts.push(prompt);
-      return schema.parse({ predicates: [], permissions: [], unrepresented: [] });
+      return schema.parse({ predicates: [], quantities: [], permissions: [], unrepresented: [] });
     }) satisfies GenerateJson;
     const formalization = readingOf(1);
     await extractPermissions(
@@ -126,7 +126,7 @@ describe("a comparison answer sent with a section", () => {
         prompt: Prompt,
       ): Promise<z.infer<Schema>> => {
         prompts.push(prompt);
-        return schema.parse({ predicates: [], permissions: [], unrepresented: [] });
+        return schema.parse({ predicates: [], quantities: [], permissions: [], unrepresented: [] });
       }) satisfies GenerateJson;
       await extractPermissions(
         readingOf(1),

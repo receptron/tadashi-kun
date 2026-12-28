@@ -107,9 +107,7 @@ const replyComparisonSchema = replyObject({
   value: z.number().int(),
 });
 
-export const replyPlainPredicateSchema = replyObject(plainPredicateSchema.shape);
-
-const replyPredicateSchema = replyObject({
+export const replyPredicateSchema = replyObject({
   ...plainPredicateSchema.shape,
   comparison: replyComparisonSchema
     .nullable()
@@ -136,6 +134,8 @@ const replyAssumptionSchema = replyObject({
 
 export const replyUnrepresentedSchema = replyObject(unrepresentedSchema.shape);
 
+export const replyQuantitySchema = replyObject(quantitySchema.shape);
+
 export const replyPermissionSchema = replyObject({
   ...permissionSchema.shape,
   when: replyLiterals(permissionSchema.shape.when),
@@ -147,9 +147,7 @@ export const replyPermissionSchema = replyObject({
 export const formalizationReplySchema = gatedAnswer(
   replyObject({
     entity: formalizationFields.entity,
-    quantities: z
-      .array(replyObject(quantitySchema.shape))
-      .describe("比較に使う量。比較がなければ空"),
+    quantities: z.array(replyQuantitySchema).describe("比較に使う量。比較がなければ空"),
     predicates: z.array(replyPredicateSchema),
     rules: z.array(replyRuleSchema),
     assumptions: z.array(replyAssumptionSchema),

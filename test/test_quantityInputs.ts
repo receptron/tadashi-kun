@@ -167,22 +167,31 @@ describe("saved permissions and comparisons", () => {
     [rule("r1", [], "all", [lit("Approved")])],
   );
   const basis: PermissionBasis = { sourceDigest: "source-v1:abc", answers: [], formalization };
-  const block = (comparison: Record<string, unknown> | null) => ({
+  const block = (comparison: Record<string, unknown> | null, quantities?: unknown[]) => ({
     version: 1,
     basisDigest: permissionBasisDigest(basis),
     predicates: [{ id: "L", label: "5 以下", ...(comparison === null ? {} : { comparison }) }],
-    permissions: [{ id: "permission1", article: "第1条", source: "", when: [], permits: lit("L") }],
-  });
-
-  it("refuses a permission's own predicate that declares a comparison", () => {
-    assert.equal(savedPermissions(block(null), basis).kind, "usable");
-    assert.deepEqual(
-      savedPermissions(block({ quantity: "Fare", operator: "<=", value: 5 }), basis),
+    ...(quantities === undefined ? {} : { quantities }),
+    permissions: [
       {
-        kind: "invalid",
-        problems: ["述語 L に量の比較が付いています。許可にだけ出てくる述語は比較にできません"],
+        id: "permission1",
+        article: "第1条",
+        source: "",
+        when: [lit("L")],
+        permits: lit("Approved"),
       },
-    );
+    ],
+  });
+  const atMostFive = { quantity: "Fare", operator: "<=", value: 5 };
+
+  it("uses a permission's own comparison only on a quantity it saved too", () => {
+    assert.equal(savedPermissions(block(null), basis).kind, "usable");
+    assert.deepEqual(savedPermissions(block(atMostFive), basis), {
+      kind: "invalid",
+      problems: ["述語 L の比較が、どこにもない量 Fare を使っています"],
+    });
+    const fare = { id: "Fare", label: "交通費", unit: "円" };
+    assert.equal(savedPermissions(block(atMostFive, [fare]), basis).kind, "usable");
   });
 });
 

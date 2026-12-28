@@ -50,11 +50,16 @@ const SENT_PREDICATES = [
   { id: "EarlyEnough", label: "7日前までに申請した（申請から出発までの日数 ≥ 7日）" },
   { id: "Training", label: "研修中である" },
 ];
+const SENT_QUANTITIES = [
+  { id: "Fare", label: "交通費", unit: "円" },
+  { id: "Days", label: "申請から出発までの日数", unit: "日" },
+];
 const EXPECTED_SENT = [
   {
     entity: "出張",
     section: { number: 1, total: 2 },
     predicates: SENT_PREDICATES,
+    quantities: SENT_QUANTITIES,
     articles: [
       { number: 1, label: "第1条", line: "第1条 甲は申請する。" },
       { number: 2, label: "第2条", line: "第2条 乙は承認する。" },
@@ -65,6 +70,7 @@ const EXPECTED_SENT = [
     entity: "出張",
     section: { number: 2, total: 2 },
     predicates: SENT_PREDICATES,
+    quantities: SENT_QUANTITIES,
     articles: [
       { number: 1, label: "第3条", line: "第3条 丙は報告する。" },
       { number: 2, label: "第4条", line: "第4条 丁は保管する。" },
@@ -78,6 +84,11 @@ const SHOWN_PREDICATES = [
   "    FareOver: 交通費が3万円を超える（交通費 > 30000円）",
   "    EarlyEnough: 7日前までに申請した（申請から出発までの日数 ≥ 7日）",
   "    Training: 研修中である",
+];
+const SHOWN_QUANTITIES = [
+  "  量:",
+  "    Fare: 交通費（単位「円」）",
+  "    Days: 申請から出発までの日数（単位「日」）",
 ];
 
 const payloads = [
@@ -105,7 +116,10 @@ describe("two sections mixing compared and plain properties", () => {
     });
     assert.deepEqual(
       starts.map((start, index) => shown.slice(start, ends[index])),
-      [SHOWN_PREDICATES, SHOWN_PREDICATES],
+      [
+        [...SHOWN_PREDICATES, ...SHOWN_QUANTITIES],
+        [...SHOWN_PREDICATES, ...SHOWN_QUANTITIES],
+      ],
     );
   });
 });
@@ -119,15 +133,32 @@ const longArticles = splitArticles(
 );
 const EMPTY = { predicates: [], permissions: [] };
 
-// The predicate lines of each request as printed before asking, each up to the first line that
-// is not one of them.
-const printedPredicates = (lines: readonly string[]): string[][] =>
+// The lines under one heading of each request as printed before asking, each up to the first
+// line that is not one of them.
+const printedUnder = (heading: string, lines: readonly string[]): string[][] =>
   lines.flatMap((line, index) => {
-    if (line !== "  述語:") return [];
+    if (line !== heading) return [];
     const rest = lines.slice(index + 1);
     const end = rest.findIndex((each) => !each.startsWith("    "));
-    return [["  述語:", ...rest.slice(0, end === -1 ? rest.length : end)]];
+    return [[heading, ...rest.slice(0, end === -1 ? rest.length : end)]];
   });
+
+const sentQuantities = (sent: string): string[] => {
+  const parsed: unknown = JSON.parse(sent);
+  const quantities =
+    typeof parsed === "object" && parsed !== null && "quantities" in parsed
+      ? parsed.quantities
+      : null;
+  assert.ok(Array.isArray(quantities));
+  return [
+    "  量:",
+    ...quantities.map((quantity: unknown) => {
+      assert.ok(typeof quantity === "object" && quantity !== null);
+      assert.ok("id" in quantity && "label" in quantity && "unit" in quantity);
+      return `    ${String(quantity.id)}: ${String(quantity.label)}（単位「${String(quantity.unit)}」）`;
+    }),
+  ];
+};
 
 const sentPredicates = (sent: string): string[] => {
   const parsed: unknown = JSON.parse(sent);
@@ -163,7 +194,9 @@ describe("two sections read through the permissions step", () => {
     assert.ok(confirmed > 0);
     const firstSend = result.events.findIndex((event) => event.startsWith("send:"));
     assert.ok(firstSend > confirmed, `${firstSend} ${confirmed}`);
-    assert.deepEqual(printedPredicates(printedBefore), [SHOWN_PREDICATES, SHOWN_PREDICATES]);
+    assert.deepEqual(printedUnder("  述語:", printedBefore), [SHOWN_PREDICATES, SHOWN_PREDICATES]);
     assert.deepEqual(result.sent.map(sentPredicates), [SHOWN_PREDICATES, SHOWN_PREDICATES]);
+    assert.deepEqual(printedUnder("  量:", printedBefore), [SHOWN_QUANTITIES, SHOWN_QUANTITIES]);
+    assert.deepEqual(result.sent.map(sentQuantities), [SHOWN_QUANTITIES, SHOWN_QUANTITIES]);
   });
 });

@@ -11,10 +11,7 @@ import {
   assumptionSchema,
   formalizationReplySchema,
   formalizationSchema,
-  permissionSchema,
-  plainPredicateSchema,
   ruleSchema,
-  unrepresentedSchema,
   type FormalizationReply,
   type Literal,
 } from "../src/core/schema.js";
@@ -26,7 +23,8 @@ import { replyOf } from "./strictReply.js";
 const textEnvelope = (reply: unknown): string => JSON.stringify({ result: JSON.stringify(reply) });
 
 const permissionReply = (small: Record<string, unknown>) => ({
-  predicates: [{ id: "Small", label: "交通費が少ない", ...small }],
+  predicates: [{ id: "Small", label: "交通費が少ない", comparison: null, ...small }],
+  quantities: [],
   permissions: [
     {
       id: "permission1",
@@ -39,12 +37,6 @@ const permissionReply = (small: Record<string, unknown>) => ({
   unrepresented: [],
 });
 
-const PLAIN_PERMISSION_REPLY = z.object({
-  predicates: z.array(plainPredicateSchema),
-  permissions: z.array(permissionSchema),
-  unrepresented: z.array(unrepresentedSchema),
-});
-
 const wireForms = (schema: z.ZodType): string =>
   JSON.stringify([
     zodTextFormat(schema, "answer").schema,
@@ -53,18 +45,37 @@ const wireForms = (schema: z.ZodType): string =>
   ]);
 
 describe("a permission reply's own predicates", () => {
-  it("are refused when they carry a comparison, rather than stripped of it", () => {
+  it("are read with a comparison of one quantity, kept as written", () => {
     const comparison = { quantity: "Fare", operator: "<", value: 10 };
     const read = parseClaudeOutput(
       permissionReplySchema,
       textEnvelope(permissionReply({ comparison })),
     );
-    assert.equal(read.ok, false);
+    assert.ok(read.ok && read.value.predicates[0]?.comparison?.value === 10);
   });
 
-  it("are read when they carry only an id and a label", () => {
+  it("are read with a null comparison, and refused without the field", () => {
     const read = parseClaudeOutput(permissionReplySchema, textEnvelope(permissionReply({})));
     assert.equal(read.ok, true);
+    const without = {
+      ...permissionReply({}),
+      predicates: [{ id: "Small", label: "交通費が少ない" }],
+    };
+    assert.equal(parseClaudeOutput(permissionReplySchema, textEnvelope(without)).ok, false);
+  });
+
+  it("are refused with a comparison that is not of one quantity and an integer", () => {
+    [
+      { quantity: "Fare", operator: "<", value: 1.5 },
+      { quantity: "Fare", operator: "≤", value: 1 },
+      { quantity: "Fare", operator: "<", value: 1, unit: "円" },
+    ].forEach((comparison) => {
+      const read = parseClaudeOutput(
+        permissionReplySchema,
+        textEnvelope(permissionReply({ comparison })),
+      );
+      assert.equal(read.ok, false, JSON.stringify(comparison));
+    });
   });
 
   it("are refused when they carry any other extra key, such as a description", () => {
@@ -73,10 +84,6 @@ describe("a permission reply's own predicates", () => {
       textEnvelope(permissionReply({ description: "少額の出張" })),
     );
     assert.equal(read.ok, false);
-  });
-
-  it("are asked for in the same plain form as before", () => {
-    assert.equal(wireForms(permissionReplySchema), wireForms(PLAIN_PERMISSION_REPLY));
   });
 });
 
@@ -139,6 +146,7 @@ const PERMISSION_SITES: [string, (reply: PermissionReply) => unknown][] = [
 
 const PLAIN_PERMISSIONS: PermissionReply = {
   predicates: [],
+  quantities: [],
   permissions: [
     {
       id: "permission1",
@@ -269,7 +277,7 @@ const rawFormula = (beside: string): string =>
   `{"entity":"出張","quantities":[{"id":"Fare","label":"交通費","unit":"円"}],"predicates":[{"id":"Apply","label":"申請する","comparison":null}],"rules":[{"id":"rule1","article":"第1条","source":"申請する。","when":[]${beside},"then":{"kind":"all","literals":[{"predicate":"Apply","negated":false}]}}],"assumptions":[],"limitations":[]}`;
 
 const rawPermissions = (beside: string): string =>
-  `{"predicates":[],"permissions":[{"id":"permission1","article":"第3条","source":"申請しなくてよい。","when":[]${beside},"permits":{"predicate":"Apply","negated":true}}],"unrepresented":[]}`;
+  `{"predicates":[],"quantities":[],"permissions":[{"id":"permission1","article":"第3条","source":"申請しなくてよい。","when":[]${beside},"permits":{"predicate":"Apply","negated":true}}],"unrepresented":[]}`;
 
 const resultEnvelope = (raw: string): string => `{"result":${JSON.stringify(raw)}}`;
 
@@ -295,7 +303,7 @@ describe("a comparison written beside a condition in a raw reply", () => {
 
 // Recorded from the request forms as sent; a change to what is asked has to update these on purpose.
 const FORMULA_WIRE_SHA256 = "6ce4733957cf4370cfc75763b5ec813c7a22a778b3b3c98f2276a38be00d0f98";
-const PERMISSION_WIRE_SHA256 = "e9de0ac0ea26756262a01ce39903e39189764385886f6cd2354a8968854157a7";
+const PERMISSION_WIRE_SHA256 = "68049a4c858519da256f61e5aa83fc7c5ebf264f1e903cb69ee8bfc9e5b6cc96";
 
 const sha256 = (text: string): string => createHash("sha256").update(text).digest("hex");
 
@@ -341,7 +349,14 @@ const FULL_FORMULA = replyOf(
 );
 
 const FULL_PERMISSIONS = {
-  predicates: [{ id: "Small", label: "少額である" }],
+  predicates: [
+    {
+      id: "Small",
+      label: "少額である",
+      comparison: { quantity: "Fare", operator: "<=", value: 3 },
+    },
+  ],
+  quantities: [{ id: "Fare", label: "交通費", unit: "円" }],
   permissions: [{ ...PLAIN_PERMISSIONS.permissions[0], when: [lit("Small")] }],
   unrepresented: [
     { article: "第4条", source: "3万円以下なら申請してよい。", reason: "比較がない" },

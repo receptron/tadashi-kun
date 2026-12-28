@@ -153,7 +153,11 @@ export const roleCheckOf = (
   formalization: Formalization,
   declared: readonly Predicate[],
 ): ((permissions: readonly Permission[]) => string[]) => {
-  const marks = marksOf(formalization);
+  // A comparison the reading declared is a comparison too: its formula and quantity are reserved.
+  const marks = marksOf({
+    ...formalization,
+    predicates: [...formalization.predicates, ...declared],
+  });
   if (marks.formulas.length === 0) return () => [];
   const plain = plainProperties(formalization, declared);
   const conditions: Role = {

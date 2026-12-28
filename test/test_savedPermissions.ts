@@ -63,6 +63,7 @@ describe("savedPermissions", () => {
     assert.deepEqual(savedPermissions(own, basis), {
       kind: "usable",
       predicates: [...basis.formalization.predicates, childcare],
+      quantities: [],
       permissions: own.permissions,
       unrepresented: [],
     });
@@ -73,6 +74,7 @@ describe("savedPermissions", () => {
     assert.deepEqual(savedPermissions(saved({ permissions: [] }), basis), {
       kind: "usable",
       predicates: basis.formalization.predicates,
+      quantities: [],
       permissions: [],
       unrepresented: [],
     });
@@ -280,6 +282,7 @@ describe("a key made by this version", () => {
     assert.deepEqual(savedPermissions(reloaded.permissions, pinnedWork), {
       kind: "usable",
       predicates: pinnedWork.formalization.predicates,
+      quantities: [],
       permissions: [mayWorkRemotely, mayStayOut],
       unrepresented: [],
     });

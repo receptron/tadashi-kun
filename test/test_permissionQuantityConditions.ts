@@ -7,7 +7,7 @@ import { savedPermissions } from "../src/core/savedPermissions.js";
 import type { Formalization, Literal } from "../src/core/schema.js";
 import { analyze } from "../src/core/solve.js";
 import { formalizationOf, lit, rule } from "./helpers.js";
-import { fullReply, type WrittenReply } from "./permissionReplies.js";
+import { fullReply, writtenBlock, type WrittenReply } from "./permissionReplies.js";
 import { mayWorkRemotely, run, stateOf, withBlock } from "./permissionsStepFakes.js";
 import { comparedFormalization, compared } from "./quantityHelpers.js";
 
@@ -75,7 +75,7 @@ const using = (when: Literal[]): WrittenReply => ({
 });
 
 const loaded = (formalization: Formalization, reply: WrittenReply) => {
-  const state = withBlock(stateOf({ formalization }), reply);
+  const state = withBlock(stateOf({ formalization }), writtenBlock(reply));
   return savedPermissions(state.permissions, {
     sourceDigest: state.sourceDigest,
     answers: state.answers,
@@ -264,7 +264,7 @@ describe("saved permissions with such a condition are not reused", () => {
   it("loads them as invalid even with a matching fingerprint", () => {
     const state = withBlock(
       stateOf({ formalization: withRule }),
-      declaring("交通費が3万円を超える"),
+      writtenBlock(declaring("交通費が3万円を超える")),
     );
     const found = savedPermissions(state.permissions, {
       sourceDigest: state.sourceDigest,

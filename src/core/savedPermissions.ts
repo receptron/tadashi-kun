@@ -1,17 +1,23 @@
 import { z } from "zod";
 import {
   permissionSchema,
-  plainPredicateSchema,
+  predicateSchema,
+  quantitySchema,
   unrepresentedSchema,
   type Formalization,
   type Literal,
   type Permission,
   type Predicate,
+  type Quantity,
   type Unrepresented,
 } from "./schema.js";
-import { comparisonsOf } from "./quantities.js";
+import {
+  declaredComparisonProblems,
+  permissionVocabulary,
+  withDeclaredQuantities,
+} from "./permissionVocabulary.js";
+import { comparisonsOf, quantitiesOf } from "./quantities.js";
 import { roleProblemsOf, sentDescriptionCollisions } from "./sentDescriptions.js";
-import { isRecord } from "./savedJson.js";
 import { shortDigest } from "./sourceChange.js";
 import type { Answer } from "./state.js";
 import { findDuplicates, sameDescriptions } from "./validate.js";
@@ -27,8 +33,14 @@ export const savedPermissionsSchema = z
         "許可を読み取ったときの、条文の指紋・質問への答え・論理式をまとめた指紋。一つでも変わったら使わない",
       ),
     predicates: z
-      .array(plainPredicateSchema)
-      .describe("許可にだけ出てくる述語。ふだんの式（Lean・例の確かめ）には入れない"),
+      .array(predicateSchema)
+      .describe(
+        "許可にだけ出てくる述語。量と整数の比較でもよい。ふだんの式（Lean・例の確かめ）には入れない",
+      ),
+    quantities: z
+      .array(quantitySchema)
+      .optional()
+      .describe("許可の比較にだけ出てくる量。式の量にあるものは書かない。無ければ書かない"),
     permissions: z
       .array(permissionSchema)
       .describe(
@@ -68,6 +80,7 @@ export type PermissionsFound =
   | {
       kind: "usable";
       predicates: Predicate[];
+      quantities: Quantity[];
       permissions: Permission[];
       unrepresented: Unrepresented[];
     };
@@ -105,19 +118,20 @@ const comparedActs = (formalization: Formalization, permissions: Permission[]): 
     .map((permission) => permission.id);
 };
 
-type PermissionWords = Pick<SavedPermissions, "predicates" | "permissions">;
+type PermissionWords = Pick<SavedPermissions, "predicates" | "permissions" | "quantities">;
 
 // Two names with one description are checked over both vocabularies together, because the search
 // tells properties apart by name and an alias would hide every clash on it.
-const vocabularyProblems = (formalization: Formalization, declared: Predicate[]): string[] => {
+const vocabularyProblems = (formalization: Formalization, words: PermissionWords): string[] => {
   const ordinary = new Set(formalization.predicates.map((predicate) => predicate.id));
+  const declared = words.predicates;
   const own = declared.map((predicate) => predicate.id);
-  const vocabulary = { ...formalization, predicates: [...formalization.predicates, ...declared] };
   return [
     ...own.filter((id) => ordinary.has(id)).map((id) => `述語 ${id} は、ふだんの式にもあります`),
     ...findDuplicates(own).map((id) => `述語 ${id} が二つあります`),
-    ...sameDescriptions(vocabulary),
-    ...sentDescriptionCollisions(formalization, declared),
+    ...sameDescriptions(permissionVocabulary(formalization, words)),
+    ...sentDescriptionCollisions(withDeclaredQuantities(formalization, words.quantities), declared),
+    ...declaredComparisonProblems(formalization, words),
   ];
 };
 
@@ -133,7 +147,7 @@ const listProblems = (formalization: Formalization, words: PermissionWords): str
     ...contradictoryConditions(words.permissions).map(
       (id) => `許可 ${id} の条件が食い違っています`,
     ),
-    ...comparedActs(formalization, words.permissions).map(
+    ...comparedActs(permissionVocabulary(formalization, words), words.permissions).map(
       (id) => `許可 ${id} の行いが量の比較になっています。してよい行いは比較にできません`,
     ),
   ];
@@ -144,18 +158,19 @@ const listProblems = (formalization: Formalization, words: PermissionWords): str
 export const wholeReadingProblems = (
   formalization: Formalization,
   words: PermissionWords,
-): string[] => [
-  ...vocabularyProblems(formalization, words.predicates),
-  ...listProblems(formalization, words),
-];
+): string[] => [...vocabularyProblems(formalization, words), ...listProblems(formalization, words)];
 
 // Problems in the saved permissions themselves; they never fail the ordinary formalization.
 export const permissionProblems = (
   formalization: Formalization,
   saved: PermissionWords,
 ): string[] => [
-  ...vocabularyProblems(formalization, saved.predicates),
-  ...roleProblemsOf(formalization, saved.predicates, saved.permissions),
+  ...vocabularyProblems(formalization, saved),
+  ...roleProblemsOf(
+    withDeclaredQuantities(formalization, saved.quantities),
+    saved.predicates,
+    saved.permissions,
+  ),
   ...listProblems(formalization, saved),
 ];
 
@@ -175,17 +190,6 @@ export const keptPermissions = (raw: unknown): unknown =>
 
 export const UNREADABLE_PERMISSIONS = "保存した許可の形が読めません";
 
-// The saved shape drops a comparison on a permission's own predicate, which would leave a plain
-// true-or-false act where the file meant a quantity; it is refused before that happens.
-const comparedOwnPredicates = (saved: unknown): string[] => {
-  if (!isRecord(saved) || !Array.isArray(saved.predicates)) return [];
-  return saved.predicates
-    .flatMap((predicate: unknown) =>
-      isRecord(predicate) && predicate.comparison !== undefined ? [String(predicate.id)] : [],
-    )
-    .map((id) => `述語 ${id} に量の比較が付いています。許可にだけ出てくる述語は比較にできません`);
-};
-
 // Saved permissions are used only with exactly what they were read from, so nothing has to clear
 // them when the text, the answers or the formulas change; without a text to compare, never. They
 // are parsed here rather than with the answer file, so a broken one never stops an ordinary run.
@@ -197,14 +201,12 @@ export const savedPermissions = (saved: unknown, basis: CurrentWork): Permission
   if (sourceDigest === undefined) return { kind: "stale" };
   if (parsed.data.basisDigest !== permissionBasisDigest({ ...basis, sourceDigest }))
     return { kind: "stale" };
-  const problems = [
-    ...comparedOwnPredicates(saved),
-    ...permissionProblems(basis.formalization, parsed.data),
-  ];
+  const problems = permissionProblems(basis.formalization, parsed.data);
   if (problems.length > 0) return { kind: "invalid", problems };
   return {
     kind: "usable",
     predicates: [...basis.formalization.predicates, ...parsed.data.predicates],
+    quantities: quantitiesOf(permissionVocabulary(basis.formalization, parsed.data)),
     permissions: parsed.data.permissions,
     unrepresented: parsed.data.unrepresented ?? [],
   };
