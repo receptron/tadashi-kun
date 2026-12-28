@@ -8,13 +8,11 @@ import {
   type ParseResult,
 } from "../src/core/claudeOutput.js";
 import { formalizationReplySchema, type FormalizationReply } from "../src/core/schema.js";
-import { createApiGenerator } from "../src/node/llm.js";
-import { createOpenAiGenerator } from "../src/node/llmOpenAi.js";
+import { askAnthropic, askOpenAi } from "./rawReplyFakes.js";
 
 // Written as text throughout: as a JS number it would already be 6.
 const FRACTION = "5.9999999999999999";
 const INTEGER = "6";
-const PROMPT = { system: "指示", user: "本文" };
 
 const rawReply = (token: string): string =>
   `{"entity":"出張","quantities":[{"id":"Fare","label":"交通費","unit":"円"}],"predicates":[{"id":"Over","label":"交通費が6円を超える","comparison":{"quantity":"Fare","operator":">","value":${token}}}],"rules":[],"assumptions":[],"limitations":[]}`;
@@ -61,59 +59,8 @@ describe("a fractional compared value in a formula reply", () => {
   });
 });
 
-const jsonResponse = (body: string): Response =>
-  new Response(body, { status: 200, headers: { "content-type": "application/json" } });
-
-const openAiBody = (raw: string): string =>
-  JSON.stringify({
-    id: "resp_1",
-    object: "response",
-    created_at: 0,
-    status: "completed",
-    model: "m",
-    incomplete_details: null,
-    output: [
-      {
-        type: "message",
-        id: "msg_1",
-        status: "completed",
-        role: "assistant",
-        content: [{ type: "output_text", text: raw, annotations: [] }],
-      },
-    ],
-  });
-
-const anthropicBody = (raw: string): string =>
-  JSON.stringify({
-    id: "msg_1",
-    type: "message",
-    role: "assistant",
-    model: "m",
-    content: [{ type: "text", text: raw }],
-    stop_reason: "end_turn",
-    stop_sequence: null,
-    usage: { input_tokens: 1, output_tokens: 1 },
-  });
-
-const openAi = (raw: string) =>
-  createOpenAiGenerator("m-1", {
-    env: { OPENAI_API_KEY: "sk-test" },
-    fetch: async () => jsonResponse(openAiBody(raw)),
-  })(formalizationReplySchema, PROMPT);
-
-const anthropic = async (raw: string) => {
-  const saved = process.env.ANTHROPIC_API_KEY;
-  process.env.ANTHROPIC_API_KEY = "test-key";
-  try {
-    return await createApiGenerator("m-1", async () => jsonResponse(anthropicBody(raw)))(
-      formalizationReplySchema,
-      PROMPT,
-    );
-  } finally {
-    if (saved === undefined) delete process.env.ANTHROPIC_API_KEY;
-    else process.env.ANTHROPIC_API_KEY = saved;
-  }
-};
+const openAi = (raw: string) => askOpenAi(formalizationReplySchema, raw);
+const anthropic = (raw: string) => askAnthropic(formalizationReplySchema, raw);
 
 describe("a fractional compared value from an API", () => {
   (

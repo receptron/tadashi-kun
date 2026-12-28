@@ -78,6 +78,9 @@ const hasComparison = (state: Record<string, unknown>): boolean =>
   comparesIn(state.formalization) ||
   (isRecord(state.formalizing) && comparesIn(state.formalizing.formalization));
 
+const isInexactSource = (source: string): boolean =>
+  NUMBER_START.test(source) && !INTEGER_SOURCE.test(source);
+
 const memberAt = (tokens: Tokens, path: readonly string[]): number | undefined =>
   path.reduce<number | undefined>(
     (at, key) => (at === undefined ? undefined : membersOf(tokens, at).get(key)),
@@ -93,7 +96,45 @@ export const inexactComparisonValue = (
   const tokens = tokensOf(json);
   return formalizations
     .flatMap((path) => comparisonValueSources(tokens, memberAt(tokens, path)))
-    .find((source) => NUMBER_START.test(source) && !INTEGER_SOURCE.test(source));
+    .find(isInexactSource);
+};
+
+const repeatedName = (tokens: Tokens, opener: number): string | undefined => {
+  const names = childIndices(tokens, opener)
+    .filter((index) => tokens.text[index + 1] === ":" && tokens.text[index].startsWith('"'))
+    .map((index) => decodedKey(tokens.text[index]));
+  return names.find((name, index) => names.indexOf(name) !== index);
+};
+
+// Every object from `opener` to where it closes, the opener included.
+const objectsWithin = (tokens: Tokens, opener: number): number[] => {
+  const close = tokens.closeAt.get(opener) ?? opener;
+  return Array.from({ length: close - opener + 1 }, (__, offset) => opener + offset).filter(
+    (index) => tokens.text[index] === "{",
+  );
+};
+
+const answerRoot = (tokens: Tokens, at: number): number | string => {
+  if (tokens.text[at] !== "[") return at;
+  const elements = elementsOf(tokens, at);
+  return elements.length === 1 ? elements[0] : "答えの JSON の配列に、答えが一つだけではありません";
+};
+
+// What a reply may be, judged on its text before JSON.parse keeps the last of repeated names and
+// rounds fractions: one object (or an array holding just one), no name twice in any object (after
+// escapes are decoded), compared values written as integers. `at` is where the answer sits in `json`.
+export const answerTextProblem = (json: string, at: readonly string[] = []): string | undefined => {
+  const tokens = tokensOf(json);
+  const start = memberAt(tokens, at);
+  if (start === undefined) return undefined;
+  const root = answerRoot(tokens, start);
+  if (typeof root === "string") return root;
+  const repeated = objectsWithin(tokens, root)
+    .map((opener) => repeatedName(tokens, opener))
+    .find((name) => name !== undefined);
+  if (repeated !== undefined) return `一つの要素に「${repeated}」が二度あります`;
+  const inexact = comparisonValueSources(tokens, root).find(isInexactSource);
+  return inexact === undefined ? undefined : `比較の値「${inexact}」が整数ではありません`;
 };
 
 const SAVED_FORMALIZATIONS = [["formalization"], ["formalizing", "formalization"]] as const;

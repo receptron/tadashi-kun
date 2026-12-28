@@ -7,6 +7,7 @@ import { readingsConsentLines } from "../src/core/readingQuestions.js";
 import { recheckLines } from "../src/core/recheckPreview.js";
 import type { Formalization } from "../src/core/schema.js";
 import { wholeSection } from "../src/core/splitPlaces.js";
+import { validateFormalization } from "../src/core/validate.js";
 import { createReadings, type ReadingTask } from "../src/node/readingsStep.js";
 import { formalizationOf, lit, rule } from "./helpers.js";
 import { fakeIo } from "./pipelineFakes.js";
@@ -18,6 +19,11 @@ const COMPARED = comparedFormalization(
   [rule("rule1", [lit("Over")], "all", [lit("Apply")])],
 );
 const PLAIN = formalizationOf(["Apply"], [rule("rule1", [], "all", [lit("Apply")])]);
+// Declares a quantity no predicate compares yet; the handover still sends its name and unit.
+const QUANTITY_ONLY: Formalization = {
+  ...PLAIN,
+  quantities: [{ id: "Fare", label: "交通費", unit: "円" }],
+};
 const REDO: Article[] = [{ label: "第2条", text: "出張は申請する。" }];
 
 // What a person must be told leaves the machine, written here rather than taken from the code.
@@ -40,6 +46,11 @@ const recheckText = (formalization: Formalization, redo: Article[]): string =>
 describe("the changed-only recheck preview", () => {
   it("says the carried comparisons and the rules they condition are sent", () => {
     assert.match(recheckText(COMPARED, REDO), RECHECK_DETAILS);
+  });
+
+  it("says so for a formula that only declares a quantity", () => {
+    assert.deepEqual(validateFormalization(QUANTITY_ONLY), []);
+    assert.match(recheckText(QUANTITY_ONLY, REDO), RECHECK_DETAILS);
   });
 
   it("says nothing more for a formula without quantities", () => {
@@ -107,6 +118,10 @@ const consentText = async (known: Formalization | null): Promise<string> => {
 describe("the readings consent asked in the last section", () => {
   it("mentions the comparisons of a resumed run whose earlier section decided them", async () => {
     assert.match(await consentText(COMPARED), READINGS_DETAILS);
+  });
+
+  it("mentions them when the earlier section only declared a quantity", async () => {
+    assert.match(await consentText(QUANTITY_ONLY), READINGS_DETAILS);
   });
 
   it("does not mention them in a fresh single section", async () => {

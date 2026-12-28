@@ -5,7 +5,6 @@ import { isSafeModelName, UNSAFE_MODEL_NAME, type BackendName } from "../core/ba
 import { claudeArgs, rejectsJsonSchemaOption } from "../core/claudeCommand.js";
 import {
   parseClaudeOutput,
-  inexactAnswerValue,
   parseClaudeStructuredOutput,
   type ParseResult,
 } from "../core/claudeOutput.js";
@@ -16,6 +15,7 @@ import type {
   MessageCreateParamsNonStreaming,
 } from "@anthropic-ai/sdk/resources/beta/messages/messages";
 import { apiFailureMessage, RETRY_ADVICE, UNREADABLE_ANSWER_MESSAGE } from "../core/apiFailure.js";
+import { answerTextProblem } from "../core/savedJson.js";
 import { sentences } from "../core/sentences.js";
 import { classifyApiError } from "./apiErrors.js";
 import { commandFailureText } from "../core/commandFailure.js";
@@ -66,7 +66,7 @@ const parseRequest = <Schema extends z.ZodType>(model: string, schema: Schema, p
     output_config: { effort: "high", format: betaZodOutputFormat(schema) },
   }) satisfies MessageCreateParamsNonStreaming;
 
-// The library reads the first text block; its text is checked too, as JSON.parse rounds fractions.
+// The library reads the first text block; its text is judged too, as JSON.parse loses what it hides.
 const firstAnswerText = (content: readonly BetaContentBlock[]): string =>
   content.find((block): block is BetaTextBlock => block.type === "text")?.text ?? "";
 
@@ -86,7 +86,7 @@ export const createApiGenerator = (
     if (response.stop_reason === "refusal") throw new Error(REFUSAL_MESSAGE);
     const answer = response.parsed_output;
     if (answer === null || answer === undefined) throw new Error(UNREADABLE_ANSWER_MESSAGE);
-    if (inexactAnswerValue(answer, firstAnswerText(response.content)) !== undefined)
+    if (answerTextProblem(firstAnswerText(response.content)) !== undefined)
       throw new Error(UNREADABLE_ANSWER_MESSAGE);
     return answer;
   };
