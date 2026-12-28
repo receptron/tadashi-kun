@@ -14,6 +14,7 @@ import {
   permissionSchema,
   plainPredicateSchema,
   ruleSchema,
+  unrepresentedSchema,
   type FormalizationReply,
   type Literal,
 } from "../src/core/schema.js";
@@ -35,11 +36,13 @@ const permissionReply = (small: Record<string, unknown>) => ({
       permits: { predicate: "Small", negated: false },
     },
   ],
+  unrepresented: [],
 });
 
 const PLAIN_PERMISSION_REPLY = z.object({
   predicates: z.array(plainPredicateSchema),
   permissions: z.array(permissionSchema),
+  unrepresented: z.array(unrepresentedSchema),
 });
 
 const wireForms = (schema: z.ZodType): string =>
@@ -145,6 +148,7 @@ const PLAIN_PERMISSIONS: PermissionReply = {
       permits: lit("Q"),
     },
   ],
+  unrepresented: [],
 };
 
 const LOOSE_FORMULA_REPLY = formalizationReplySchema.extend({
@@ -265,7 +269,7 @@ const rawFormula = (beside: string): string =>
   `{"entity":"出張","quantities":[{"id":"Fare","label":"交通費","unit":"円"}],"predicates":[{"id":"Apply","label":"申請する","comparison":null}],"rules":[{"id":"rule1","article":"第1条","source":"申請する。","when":[]${beside},"then":{"kind":"all","literals":[{"predicate":"Apply","negated":false}]}}],"assumptions":[],"limitations":[]}`;
 
 const rawPermissions = (beside: string): string =>
-  `{"predicates":[],"permissions":[{"id":"permission1","article":"第3条","source":"申請しなくてよい。","when":[]${beside},"permits":{"predicate":"Apply","negated":true}}]}`;
+  `{"predicates":[],"permissions":[{"id":"permission1","article":"第3条","source":"申請しなくてよい。","when":[]${beside},"permits":{"predicate":"Apply","negated":true}}],"unrepresented":[]}`;
 
 const resultEnvelope = (raw: string): string => `{"result":${JSON.stringify(raw)}}`;
 
@@ -289,9 +293,9 @@ describe("a comparison written beside a condition in a raw reply", () => {
   });
 });
 
-// Recorded from the request forms before any reply object was closed; closing one must not move them.
+// Recorded from the request forms as sent; a change to what is asked has to update these on purpose.
 const FORMULA_WIRE_SHA256 = "6ce4733957cf4370cfc75763b5ec813c7a22a778b3b3c98f2276a38be00d0f98";
-const PERMISSION_WIRE_SHA256 = "b090b81b35979f59355b7d29081fe6b3fd0f6efdfb8bec706e19885e9495ed7e";
+const PERMISSION_WIRE_SHA256 = "e9de0ac0ea26756262a01ce39903e39189764385886f6cd2354a8968854157a7";
 
 const sha256 = (text: string): string => createHash("sha256").update(text).digest("hex");
 
@@ -339,6 +343,9 @@ const FULL_FORMULA = replyOf(
 const FULL_PERMISSIONS = {
   predicates: [{ id: "Small", label: "少額である" }],
   permissions: [{ ...PLAIN_PERMISSIONS.permissions[0], when: [lit("Small")] }],
+  unrepresented: [
+    { article: "第4条", source: "3万円以下なら申請してよい。", reason: "比較がない" },
+  ],
 };
 
 describe("an unknown key on any object of a raw reply", () => {

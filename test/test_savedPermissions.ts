@@ -64,6 +64,7 @@ describe("savedPermissions", () => {
       kind: "usable",
       predicates: [...basis.formalization.predicates, childcare],
       permissions: own.permissions,
+      unrepresented: [],
     });
   });
 
@@ -73,6 +74,7 @@ describe("savedPermissions", () => {
       kind: "usable",
       predicates: basis.formalization.predicates,
       permissions: [],
+      unrepresented: [],
     });
   });
 
@@ -279,6 +281,7 @@ describe("a key made by this version", () => {
       kind: "usable",
       predicates: pinnedWork.formalization.predicates,
       permissions: [mayWorkRemotely, mayStayOut],
+      unrepresented: [],
     });
   });
 

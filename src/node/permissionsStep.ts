@@ -12,6 +12,7 @@ import {
   PERMISSION_NOTICES,
   PERMISSIONS_HEADING,
   permissionNoticeLines,
+  unrepresentedLines,
   type PermissionNotice,
 } from "../core/permissionReport.js";
 import { savedPermissions, type PermissionsFound } from "../core/savedPermissions.js";
@@ -54,15 +55,22 @@ type Usable = Extract<PermissionsFound, { kind: "usable" }>;
 
 type CountKind = "reused" | "saved" | "read";
 
-const reportLines = (
+const clashLines = (
   formalization: Formalization,
   found: Usable,
   analysis: Analysis | null,
   count: CountKind,
 ): string[] => {
   if (analysis === null)
-    return ["", PERMISSIONS_HEADING, extractedCountLine(found.permissions.length, count)];
-  if (found.permissions.length === 0) return permissionNoticeLines(["empty"]);
+    return [
+      "",
+      PERMISSIONS_HEADING,
+      extractedCountLine(found.permissions.length, count, found.unrepresented.length > 0),
+    ];
+  if (found.permissions.length === 0)
+    return found.unrepresented.length === 0
+      ? permissionNoticeLines(["empty"])
+      : ["", PERMISSIONS_HEADING];
   if (analysis.assumptions.length > 0 && quietAssumptions(analysis).length === 0)
     return permissionNoticeLines(["allConflicting"]);
   const vocabulary = { ...formalization, predicates: found.predicates };
@@ -71,6 +79,11 @@ const reportLines = (
     permissionClashes(formalization, analysis, found.permissions),
   );
 };
+
+const reportLines = (...args: Parameters<typeof clashLines>): string[] => [
+  ...clashLines(...args),
+  ...unrepresentedLines(args[1].unrepresented),
+];
 
 // The model wrote the sources and the labels, so a line break in them is shown as a code rather
 // than starting what would look like another line of the report.

@@ -69,6 +69,7 @@ describe("permissionPayload sends a compared property with its formula", () => {
 const readingWith = (when: Literal[], predicates: PermissionReply["predicates"] = []) => ({
   predicates,
   permissions: [{ ...mayWorkRemotely, when }],
+  unrepresented: [],
 });
 
 const checkWith = async (formalization: Formalization, reply: PermissionReply) => {

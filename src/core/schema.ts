@@ -63,6 +63,13 @@ export const permissionSchema = z.object({
   permits: literalSchema.describe("してもよい行い。「しなくてもよい」なら negated: true"),
 });
 
+// A permission the reading found but could not write with the properties it had.
+export const unrepresentedSchema = z.object({
+  article: z.string().describe("もとの条文の番号（例: 第3条）"),
+  source: z.string().describe("もとの条文の文章"),
+  reason: z.string().describe("式に表せなかった理由"),
+});
+
 export const assumptionSchema = z.object({
   id: identifierSchema,
   description: z.string().describe("前提の日本語（例: 日帰りの出張が少なくとも一件ある）"),
@@ -127,6 +134,8 @@ const replyAssumptionSchema = replyObject({
   literals: replyLiterals(assumptionSchema.shape.literals),
 });
 
+export const replyUnrepresentedSchema = replyObject(unrepresentedSchema.shape);
+
 export const replyPermissionSchema = replyObject({
   ...permissionSchema.shape,
   when: replyLiterals(permissionSchema.shape.when),
@@ -166,5 +175,6 @@ export type Conclusion = z.infer<typeof conclusionSchema>;
 export type Rule = z.infer<typeof ruleSchema>;
 export type Assumption = z.infer<typeof assumptionSchema>;
 export type Permission = z.infer<typeof permissionSchema>;
+export type Unrepresented = z.infer<typeof unrepresentedSchema>;
 export type Formalization = z.infer<typeof formalizationSchema>;
 export type FormalizationReply = z.infer<typeof formalizationReplySchema>;

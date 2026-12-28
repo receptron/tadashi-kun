@@ -45,7 +45,7 @@ const permissionLines = (log: string, state: string): string[] => [
   `    const count = fs.readFileSync(${log}, "utf8").split("\\n").filter((line) => line.includes('"permissions"')).length;`,
   '    if (mode === "fail-permissions" || (mode === "fail-second" && count >= 2)) process.exit(3);',
   `    if (mode === "touch-state") fs.appendFileSync(${state}, " ");`,
-  `    ${claudeReplyLine(`{ predicates: [], permissions: [${JSON.stringify(MAY_APPLY_ON_DAY_TRIPS)}] }`)}`,
+  `    ${claudeReplyLine(`{ predicates: [], permissions: [${JSON.stringify(MAY_APPLY_ON_DAY_TRIPS)}], unrepresented: [] }`)}`,
   "    return;",
   "  }",
 ];

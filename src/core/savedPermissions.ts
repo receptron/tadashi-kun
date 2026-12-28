@@ -2,10 +2,12 @@ import { z } from "zod";
 import {
   permissionSchema,
   plainPredicateSchema,
+  unrepresentedSchema,
   type Formalization,
   type Literal,
   type Permission,
   type Predicate,
+  type Unrepresented,
 } from "./schema.js";
 import { comparisonsOf } from "./quantities.js";
 import { roleProblemsOf, sentDescriptionCollisions } from "./sentDescriptions.js";
@@ -27,7 +29,15 @@ export const savedPermissionsSchema = z
     predicates: z
       .array(plainPredicateSchema)
       .describe("許可にだけ出てくる述語。ふだんの式（Lean・例の確かめ）には入れない"),
-    permissions: z.array(permissionSchema).describe("読み取った許可。空なら許可は無かった"),
+    permissions: z
+      .array(permissionSchema)
+      .describe(
+        "読み取った許可のうち、式に表せた許可。これと unrepresented の両方が空なら、許可は無かった",
+      ),
+    unrepresented: z
+      .array(unrepresentedSchema)
+      .optional()
+      .describe("条文にあったが式に表せなかった許可。ぶつかりは調べていない。無ければ書かない"),
   })
   .describe("読み取った許可（「してもよい」「しなくてもよい」）。警告にだけ使う");
 
@@ -55,7 +65,12 @@ export type PermissionsFound =
   | { kind: "absent" }
   | { kind: "stale" }
   | { kind: "invalid"; problems: string[] }
-  | { kind: "usable"; predicates: Predicate[]; permissions: Permission[] };
+  | {
+      kind: "usable";
+      predicates: Predicate[];
+      permissions: Permission[];
+      unrepresented: Unrepresented[];
+    };
 
 const literalsOf = (permission: Permission): Literal[] => [...permission.when, permission.permits];
 
@@ -90,38 +105,59 @@ const comparedActs = (formalization: Formalization, permissions: Permission[]): 
     .map((permission) => permission.id);
 };
 
-// Problems in the saved permissions themselves; they never fail the ordinary formalization.
+type PermissionWords = Pick<SavedPermissions, "predicates" | "permissions">;
+
 // Two names with one description are checked over both vocabularies together, because the search
 // tells properties apart by name and an alias would hide every clash on it.
-export const permissionProblems = (
-  formalization: Formalization,
-  saved: SavedPermissions,
-): string[] => {
+const vocabularyProblems = (formalization: Formalization, declared: Predicate[]): string[] => {
   const ordinary = new Set(formalization.predicates.map((predicate) => predicate.id));
-  const own = saved.predicates.map((predicate) => predicate.id);
-  const known = new Set([...ordinary, ...own]);
-  const vocabulary = {
-    ...formalization,
-    predicates: [...formalization.predicates, ...saved.predicates],
-  };
+  const own = declared.map((predicate) => predicate.id);
+  const vocabulary = { ...formalization, predicates: [...formalization.predicates, ...declared] };
   return [
     ...own.filter((id) => ordinary.has(id)).map((id) => `述語 ${id} は、ふだんの式にもあります`),
     ...findDuplicates(own).map((id) => `述語 ${id} が二つあります`),
     ...sameDescriptions(vocabulary),
-    ...sentDescriptionCollisions(formalization, saved.predicates),
-    ...roleProblemsOf(formalization, saved.predicates, saved.permissions),
-    ...findDuplicates(saved.permissions.map((permission) => permission.id)).map(
+    ...sentDescriptionCollisions(formalization, declared),
+  ];
+};
+
+const listProblems = (formalization: Formalization, words: PermissionWords): string[] => {
+  const known = new Set(
+    [...formalization.predicates, ...words.predicates].map((predicate) => predicate.id),
+  );
+  return [
+    ...findDuplicates(words.permissions.map((permission) => permission.id)).map(
       (id) => `許可 ${id} が二つあります`,
     ),
-    ...unknownPredicates(saved.permissions, known).map((id) => `述語 ${id} がどこにもありません`),
-    ...contradictoryConditions(saved.permissions).map(
+    ...unknownPredicates(words.permissions, known).map((id) => `述語 ${id} がどこにもありません`),
+    ...contradictoryConditions(words.permissions).map(
       (id) => `許可 ${id} の条件が食い違っています`,
     ),
-    ...comparedActs(formalization, saved.permissions).map(
+    ...comparedActs(formalization, words.permissions).map(
       (id) => `許可 ${id} の行いが量の比較になっています。してよい行いは比較にできません`,
     ),
   ];
 };
+
+// What makes a reading unusable as a whole: its words are ambiguous or its list is malformed.
+// A permission that only breaks a by-role rule is not among these; it can be set aside alone.
+export const wholeReadingProblems = (
+  formalization: Formalization,
+  words: PermissionWords,
+): string[] => [
+  ...vocabularyProblems(formalization, words.predicates),
+  ...listProblems(formalization, words),
+];
+
+// Problems in the saved permissions themselves; they never fail the ordinary formalization.
+export const permissionProblems = (
+  formalization: Formalization,
+  saved: PermissionWords,
+): string[] => [
+  ...vocabularyProblems(formalization, saved.predicates),
+  ...roleProblemsOf(formalization, saved.predicates, saved.permissions),
+  ...listProblems(formalization, saved),
+];
 
 // Far deeper than any saved permissions can be; a deeper value is replaced before it is kept,
 // because the answer file is written whole and an absurdly deep value would make that fail.
@@ -170,5 +206,6 @@ export const savedPermissions = (saved: unknown, basis: CurrentWork): Permission
     kind: "usable",
     predicates: [...basis.formalization.predicates, ...parsed.data.predicates],
     permissions: parsed.data.permissions,
+    unrepresented: parsed.data.unrepresented ?? [],
   };
 };

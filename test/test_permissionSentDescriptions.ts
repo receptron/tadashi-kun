@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { splitArticles } from "../src/core/articles.js";
-import { noReplyProblems, type PermissionReply } from "../src/core/permissionExtraction.js";
+import { noReplyProblems } from "../src/core/permissionExtraction.js";
 import { savedPermissions } from "../src/core/savedPermissions.js";
 import { sentDescriptionCollisions } from "../src/core/sentDescriptions.js";
 import type { Formalization, Literal } from "../src/core/schema.js";
@@ -9,6 +9,7 @@ import { analyze } from "../src/core/solve.js";
 import type { State } from "../src/core/state.js";
 import { extractPermissions, PERMISSIONS_SEND_QUESTION } from "../src/node/permissionsExtract.js";
 import { lit, rule } from "./helpers.js";
+import { type WrittenReply } from "./permissionReplies.js";
 import { mayWorkRemotely, notice, run, stateOf, withBlock } from "./permissionsStepFakes.js";
 import { comparedFormalization, compared } from "./quantityHelpers.js";
 
@@ -30,12 +31,12 @@ const withOrdinaryCopy = (label: string): Formalization => ({
   predicates: [...withRule.predicates, { id: "Copy", label }],
 });
 
-const reading = (when: Literal[], predicates: PermissionReply["predicates"] = []) => ({
+const reading = (when: Literal[], predicates: WrittenReply["predicates"] = []) => ({
   predicates,
   permissions: [{ ...mayWorkRemotely, when }],
 });
 
-const checkWith = async (state: State, reply: PermissionReply) => {
+const checkWith = async (state: State, reply: WrittenReply) => {
   const formalization = state.formalization ?? withRule;
   return run("check", state, { analysis: analyze(formalization) }, { replies: [reply] });
 };

@@ -7,16 +7,19 @@ import {
   replyObject,
   replyPermissionSchema,
   replyPlainPredicateSchema,
+  replyUnrepresentedSchema,
   type Formalization,
   type Permission,
   type Predicate,
+  type Unrepresented,
 } from "./schema.js";
 import { stateSchema, type Answer, type State } from "./state.js";
 import {
   permissionBasisDigest,
-  permissionProblems,
+  wholeReadingProblems,
   type SavedPermissions,
 } from "./savedPermissions.js";
+import { setAsideByRole } from "./unrepresentedPermissions.js";
 import { isRecord, parseSavedJson } from "./savedJson.js";
 
 const SYSTEM = [
@@ -28,13 +31,15 @@ const SYSTEM = [
   "性質は、predicates にあるものと意味が同じなら、その id をそのまま使ってください（否定で書くときも同じ id に negated: true）。どれにも当たらない新しい性質だけを、返す predicates に入れます。返す predicates に、入力の predicates の id を入れ直さないでください。",
   "permissions のそれぞれに、id（permission1 など、英字で始まる英数字と _）、article（もとの条文の label をそのまま）、source（もとの条文の文章を写したもの）、when、permits を書きます。この区切りの articles にある条文の許可だけを出してください。",
   "answers で書いた人が、してよい・しなくてよいと答えた条文は、その答えに従って許可を出し、答えに書かれた条件も when に入れます。",
-  "許可が一つもなければ、permissions を空にします。predicates と permissions は、空でも必ず返してください。",
+  "許可の条件や行いを、入力の predicates と、ここで作る真偽の性質では書けないとき（入力の predicates にない金額・日数・回数の比較が要るときなど）は、その許可を permissions に入れず、unrepresented に article（条文の label）、source（条文の文章を写したもの）、reason（書けない理由）を書いてください。比較を真偽の性質の説明に書き込んで代わりにしないでください。",
+  "許可が一つもなければ、permissions を空にします。predicates・permissions・unrepresented は、空でも必ず返してください。",
 ].join("\n");
 
 export const permissionReplySchema = gatedAnswer(
   replyObject({
     predicates: z.array(replyPlainPredicateSchema),
     permissions: z.array(replyPermissionSchema),
+    unrepresented: z.array(replyUnrepresentedSchema),
   }),
 );
 export type PermissionReply = z.infer<typeof permissionReplySchema>;
@@ -79,7 +84,12 @@ export const buildPermissionPrompt = (payload: PermissionPayload): Prompt => ({
   user: JSON.stringify(payload, null, 2),
 });
 
-export type PermissionBlock = { predicates: Predicate[]; permissions: Permission[] };
+// unrepresented is left out when empty, so a reading with nothing set aside saves as before.
+export type PermissionBlock = {
+  predicates: Predicate[];
+  permissions: Permission[];
+  unrepresented?: Unrepresented[];
+};
 
 export type MergedPermissions =
   { ok: true; block: PermissionBlock } | { ok: false; problems: string[] };
@@ -96,15 +106,24 @@ const outsideSection = (
   index: number,
 ): string[] => {
   const labels = new Set(articles.map((article) => article.label));
-  return reply.permissions
-    .filter((permission) => !labels.has(permission.article))
-    .map(
-      (permission) =>
-        `区切り ${index + 1} の許可 ${permission.id} は、この区切りにない条文（${permission.article}）を指しています`,
-    );
+  return [
+    ...reply.permissions
+      .filter((permission) => !labels.has(permission.article))
+      .map(
+        (permission) =>
+          `区切り ${index + 1} の許可 ${permission.id} は、この区切りにない条文（${permission.article}）を指しています`,
+      ),
+    ...reply.unrepresented
+      .filter((marked) => !labels.has(marked.article))
+      .map(
+        (marked) =>
+          `区切り ${index + 1} の表せなかった許可は、この区切りにない条文（${marked.article}）を指しています`,
+      ),
+  ];
 };
 
-// The same new predicate may be declared by several sections; only a disagreeing label is a problem.
+// A new predicate may be declared more than once, in one section or several; only a disagreeing
+// label is a problem.
 const declaredOnce = (replies: readonly PermissionReply[]): MergedPermissions => {
   const byId = new Map<string, Predicate>();
   const problems = replies
@@ -163,8 +182,27 @@ const sectionProblems = (
   ...replies.flatMap((reply, index) => undeclaredInSection(formalization, reply, index)),
 ];
 
-// Every section's reply together, checked as the one block that would be saved. Any problem
-// discards the whole extraction: a part of it must never pass for the whole.
+const markedBlock = (
+  formalization: Formalization,
+  replies: readonly PermissionReply[],
+  predicates: Predicate[],
+  permissions: Permission[],
+): PermissionBlock => {
+  const aside = setAsideByRole(formalization, predicates, permissions);
+  const unrepresented = [
+    ...replies.flatMap((reply) => reply.unrepresented),
+    ...aside.unrepresented,
+  ];
+  return {
+    predicates,
+    permissions: aside.kept,
+    ...(unrepresented.length > 0 ? { unrepresented } : {}),
+  };
+};
+
+// Every section's reply together, checked as the one block that would be saved. A problem with
+// the reading as a whole discards it: a part of it must never pass for the whole. A permission
+// that only breaks a by-role rule is kept out and saved as one that could not be represented.
 export const mergePermissionReplies = (
   formalization: Formalization,
   sections: readonly Article[][],
@@ -176,14 +214,13 @@ export const mergePermissionReplies = (
   const local = sectionProblems(formalization, sections, replies);
   if (!declared.ok || local.length > 0)
     return { ok: false, problems: [...local, ...(declared.ok ? [] : declared.problems)] };
-  const block: PermissionBlock = {
-    predicates: declared.block.predicates,
-    permissions: replies.flatMap((reply, index) =>
-      withPrefix(reply, sectionPrefix(index, replies.length)),
-    ),
-  };
-  const problems = permissionProblems(formalization, { version: 1, basisDigest: "", ...block });
-  return problems.length > 0 ? { ok: false, problems } : { ok: true, block };
+  const { predicates } = declared.block;
+  const permissions = replies.flatMap((reply, index) =>
+    withPrefix(reply, sectionPrefix(index, replies.length)),
+  );
+  const problems = wholeReadingProblems(formalization, { predicates, permissions });
+  if (problems.length > 0) return { ok: false, problems };
+  return { ok: true, block: markedBlock(formalization, replies, predicates, permissions) };
 };
 
 // The check every reading must pass, made with no reply at all: when even that fails, nothing the

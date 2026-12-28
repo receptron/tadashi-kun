@@ -27,7 +27,7 @@ const formula = (over: string, when: string): string =>
   `{"entity":"出張","quantities":[{"id":"Fare","label":"交通費","unit":"円"}],"predicates":[{"id":"Apply","label":"申請する","comparison":null},${over}],"rules":[{"id":"rule1","article":"第1条","source":"申請する。",${when},"then":{"kind":"all","literals":[{"predicate":"Apply","negated":false}]}}],"assumptions":[],"limitations":[]}`;
 
 const permissions = (when: string, permits: string): string =>
-  `{"predicates":[],"permissions":[{"id":"permission1","article":"第3条","source":"申請しなくてよい。",${when},"permits":${permits}}]}`;
+  `{"predicates":[],"permissions":[{"id":"permission1","article":"第3条","source":"申請しなくてよい。",${when},"permits":${permits}}],"unrepresented":[]}`;
 
 const PERMITS = '{"predicate":"Apply","negated":true}';
 const PERMITS_BOTH_WAYS = '{"predicate":"Apply","negated":true,"negated":false}';

@@ -1,6 +1,6 @@
 import { describeAssumption, describeLiteral, describeRule } from "./explain.js";
 import type { PermissionClashes } from "./permissionClashes.js";
-import type { Formalization } from "./schema.js";
+import type { Formalization, Unrepresented } from "./schema.js";
 
 export const PERMISSIONS_HEADING =
   "許可と禁止のぶつかり（--permissions。警告で、結果と終了値には数えません）:";
@@ -78,6 +78,7 @@ export const PERMISSION_NOTICES = {
   unusableBasis:
     "今の式の述語では、どんな許可を読み取っても使えないため、許可を読み取っていません。許可と禁止のぶつかりは確かめきれていません。",
   hint: "許可を読み取るには、元の文章を指定して check --permissions を実行してください。",
+  unrepresented: "式に表せなかった次の許可は、ぶつかりの検査の対象外です。",
 } as const;
 
 export type PermissionNotice = keyof typeof PERMISSION_NOTICES;
@@ -98,5 +99,29 @@ const COUNT_LINES = {
   read: (count: number) => `  許可を ${count} 個読み取りました。`,
 };
 
-export const extractedCountLine = (count: number, kind: keyof typeof COUNT_LINES): string =>
-  COUNT_LINES[kind](count);
+// With some set aside, the plain count would pass for every permission read, or say none was.
+const MARKED_COUNT_LINES: typeof COUNT_LINES = {
+  reused: (count: number) => `  保存した許可を、そのまま使えます（式に表せた許可は ${count} 個）。`,
+  saved: (count: number) =>
+    `  許可を読み取り、答えのファイルに保存しました（式に表せた許可は ${count} 個）。`,
+  read: (count: number) => `  許可を読み取りました（式に表せた許可は ${count} 個）。`,
+};
+
+export const extractedCountLine = (
+  count: number,
+  kind: keyof typeof COUNT_LINES,
+  marked = false,
+): string => (marked ? MARKED_COUNT_LINES : COUNT_LINES)[kind](count);
+
+// Said on every run that uses the reading, not only the one that made it: a check that looks clean
+// must not read as covering permissions it never searched.
+export const unrepresentedLines = (unrepresented: readonly Unrepresented[]): string[] =>
+  unrepresented.length === 0
+    ? []
+    : [
+        `  ${PERMISSION_NOTICES.unrepresented}`,
+        ...unrepresented.flatMap((marked) => [
+          `    ${marked.article}「${marked.source}」`,
+          `      ${marked.reason}`,
+        ]),
+      ];
