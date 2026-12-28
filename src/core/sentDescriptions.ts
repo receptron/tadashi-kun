@@ -44,18 +44,37 @@ export const sentDescriptionCollisions = (
         ],
   );
 
-// The sent formulas, and with them every declared quantity's name for a condition. With nothing
-// compared there is no interval a plain property could be confused with, so nothing is reserved.
-const sentFormulas = (formalization: Formalization): string[] =>
-  comparisonsOf(formalization).map((comparison) => comparisonFormula(formalization, comparison));
+// A sent formula is matched with every space removed, so a copy spaced differently is still a copy;
+// a quantity's name is matched as written.
+type Mark = { shown: string; kind: "formula" | "quantity" };
 
-const conditionMarks = (formalization: Formalization): string[] =>
-  sentFormulas(formalization).length === 0
-    ? []
-    : [
-        ...quantitiesOf(formalization).map((quantity) => quantity.label),
-        ...sentFormulas(formalization),
-      ];
+const squeezed = (text: string): string => text.replace(/\s/gu, "");
+
+const holds = (label: string, mark: Mark): boolean =>
+  mark.kind === "formula"
+    ? squeezed(label).includes(squeezed(mark.shown))
+    : label.includes(mark.shown);
+
+// With nothing compared there is no interval a plain property could be confused with, so nothing
+// is reserved.
+const marksOf = (formalization: Formalization) => {
+  const formulas = comparisonsOf(formalization).map((comparison): Mark => ({
+    shown: comparisonFormula(formalization, comparison).trim(),
+    kind: "formula",
+  }));
+  const quantities = quantitiesOf(formalization).map((quantity): Mark => ({
+    shown: quantity.label.trim(),
+    kind: "quantity",
+  }));
+  const usable = (marks: Mark[]) =>
+    formulas.length === 0 ? [] : marks.filter((mark) => squeezed(mark.shown).length > 0);
+  // A new act that copies a formula is told about the formula first.
+  return {
+    formulas: usable(formulas),
+    named: usable([...quantities, ...formulas]),
+    formulasFirst: usable([...formulas, ...quantities]),
+  };
+};
 
 type Use = { permission: Permission; predicate: string };
 
@@ -77,49 +96,79 @@ const firstUses = (
 
 type Role = {
   inRole: (permission: Permission) => Literal[];
-  marks: string[];
-  told: (use: Use, label: string, mark: string) => string;
+  // The marks a sent property may not carry in this role, and those a newly declared one may not.
+  sent: Mark[];
+  declared: Mark[];
+  told: (use: Use, label: string, mark: Mark) => string;
 };
 
-const roleProblems = (
+type Plain = { label: string; declared: boolean };
+
+const plainProperties = (
   formalization: Formalization,
   declared: readonly Predicate[],
+): Map<string, Plain> =>
+  new Map([
+    ...formalization.predicates
+      .filter((predicate) => predicate.comparison === undefined)
+      .map((predicate): [string, Plain] => [
+        predicate.id,
+        { label: predicate.label.trim(), declared: false },
+      ]),
+    ...declared
+      .filter((predicate) => predicate.comparison === undefined)
+      .map((predicate): [string, Plain] => [
+        predicate.id,
+        { label: predicate.label.trim(), declared: true },
+      ]),
+  ]);
+
+const roleProblems = (
+  plain: Map<string, Plain>,
   permissions: readonly Permission[],
   role: Role,
-): string[] => {
-  const marks = role.marks.map((mark) => mark.trim()).filter((mark) => mark.length > 0);
-  if (marks.length === 0) return [];
-  const plain = new Map(
-    [...formalization.predicates, ...declared]
-      .filter((predicate) => predicate.comparison === undefined)
-      .map((predicate) => [predicate.id, predicate.label.trim()]),
-  );
-  return firstUses(permissions, role.inRole).flatMap((use) => {
-    const label = plain.get(use.predicate);
-    const mark = label === undefined ? undefined : marks.find((each) => label.includes(each));
-    return label === undefined || mark === undefined ? [] : [role.told(use, label, mark)];
+): string[] =>
+  firstUses(permissions, role.inRole).flatMap((use) => {
+    const property = plain.get(use.predicate);
+    if (property === undefined) return [];
+    const marks = property.declared ? role.declared : role.sent;
+    const mark = marks.find((each) => holds(property.label, each));
+    return mark === undefined ? [] : [role.told(use, property.label, mark)];
   });
-};
+
+const conditionTold = ({ permission, predicate }: Use, label: string, mark: Mark): string =>
+  `許可 ${permission.id} の条件の述語 ${predicate}（「${label}」）は、量「${mark.shown}」に触れています。量の比較は、送った比較の述語かその否定で書いてください`;
+
+const actTold = ({ permission, predicate }: Use, label: string, mark: Mark): string =>
+  mark.kind === "formula"
+    ? `許可 ${permission.id} の行いの述語 ${predicate}（「${label}」）に、比較の式「${mark.shown}」が入っています。してよい行いは、式を含まない性質で書いてください`
+    : `許可 ${permission.id} の行いの述語 ${predicate}（「${label}」）は、新しく作った述語で、量「${mark.shown}」に触れています。量に触れる行いは、送った述語で書いてください`;
 
 // A true-or-false property cannot stand for a comparison: the search treats it as unrelated to the
 // quantity. So, once something is compared, a condition is a sent comparison (or its negation) or a
-// plain property naming no declared quantity and no sent formula, and an act carries no sent formula.
-// Safe words are refused too: which of them restate a comparison cannot be told from the words.
+// plain property naming no declared quantity and no sent formula; an act carries no sent formula,
+// and a newly declared act names no quantity either. Safe words are refused too: which of them
+// fold in a comparison cannot be told from the words.
 export const roleProblemsOf = (
   formalization: Formalization,
   declared: readonly Predicate[],
   permissions: readonly Permission[],
-): string[] => [
-  ...roleProblems(formalization, declared, permissions, {
-    inRole: (permission) => permission.when,
-    marks: conditionMarks(formalization),
-    told: ({ permission, predicate }, label, mark) =>
-      `許可 ${permission.id} の条件の述語 ${predicate}（「${label}」）は、量「${mark}」に触れています。量の比較は、送った比較の述語かその否定で書いてください`,
-  }),
-  ...roleProblems(formalization, declared, permissions, {
-    inRole: (permission) => [permission.permits],
-    marks: sentFormulas(formalization),
-    told: ({ permission, predicate }, label, mark) =>
-      `許可 ${permission.id} の行いの述語 ${predicate}（「${label}」）に、比較の式「${mark}」が入っています。してよい行いは、式を含まない性質で書いてください`,
-  }),
-];
+): string[] => {
+  const marks = marksOf(formalization);
+  if (marks.formulas.length === 0) return [];
+  const plain = plainProperties(formalization, declared);
+  return [
+    ...roleProblems(plain, permissions, {
+      inRole: (permission) => permission.when,
+      sent: marks.named,
+      declared: marks.named,
+      told: conditionTold,
+    }),
+    ...roleProblems(plain, permissions, {
+      inRole: (permission) => [permission.permits],
+      sent: marks.formulas,
+      declared: marks.formulasFirst,
+      told: actTold,
+    }),
+  ];
+};

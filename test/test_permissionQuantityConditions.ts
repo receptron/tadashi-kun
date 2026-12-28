@@ -99,11 +99,17 @@ describe("conditions and acts that a new property may still be", () => {
   it("accepts a new condition that names no quantity", () =>
     accepted(declaring("部長の承認がある")));
 
-  it("accepts a new act that names a quantity", () =>
+  it("accepts a new act that names no quantity", () =>
     accepted({
-      predicates: [{ id: "Claim", label: "交通費を精算する" }],
-      permissions: [{ ...mayWorkRemotely, when: [], permits: lit("Claim") }],
+      predicates: [{ id: "Travel", label: "出張する" }],
+      permissions: [{ ...mayWorkRemotely, when: [], permits: lit("Travel") }],
     }));
+
+  it("accepts a sent act that names a quantity", () =>
+    accepted(
+      { predicates: [], permissions: [{ ...mayWorkRemotely, when: [], permits: lit("Claim") }] },
+      withPlain(withRule, { id: "Claim", label: "交通費を精算する" }),
+    ));
 
   it("accepts the sent comparison and its negation", async () => {
     await accepted({ predicates: [], permissions: [{ ...mayWorkRemotely, when: [lit(OVER)] }] });
@@ -181,6 +187,7 @@ const actFixture: Formalization = {
 };
 const ACT_COPY = "在宅勤務する（交通費 > 30000円）";
 const COPIED_ACT = "に、比較の式「交通費 > 30000円」が入っています";
+const NEW_ACT_NAMES = "は、新しく作った述語で、量「交通費」に触れています";
 const actReply = (permits: Literal, predicates = [{ id: "New", label: ACT_COPY }]) => ({
   predicates,
   permissions: [{ ...mayWorkRemotely, when: [lit(OVER)], permits }],
@@ -201,6 +208,31 @@ describe("an act may not carry a sent formula", () => {
     const sent = withPlain(actFixture, { id: "Copied", label: ACT_COPY });
     const reused = await checkWith(actReply(lit("Copied"), []), sent);
     assert.ok(reused.output.includes(COPIED_ACT), reused.output);
+  });
+
+  it("refuses a copy spaced differently, and does not reuse it saved", async () => {
+    const tight = actReply(lit("New"), [{ id: "New", label: "在宅勤務する（交通費>30000円）" }]);
+    const result = await checkWith(tight, actFixture);
+    assert.deepEqual(result.saves, []);
+    assert.ok(result.output.includes(COPIED_ACT), result.output);
+    const found = loaded(actFixture, tight);
+    assert.ok(found.kind === "invalid" && found.problems.some((line) => line.includes(COPIED_ACT)));
+  });
+
+  it("refuses a new act that names the quantity, in a condition folded into it or not", async () => {
+    const folded = "在宅勤務する（交通費が3万円を超える場合）";
+    const result = await checkWith(
+      actReply(lit("New"), [{ id: "New", label: folded }]),
+      actFixture,
+    );
+    assert.deepEqual(result.saves, []);
+    assert.ok(result.output.includes(NEW_ACT_NAMES), result.output);
+    // Refused on purpose though safe: from the words alone a folded condition cannot be told from
+    // an act. A later change marks such a permission as one that could not be represented.
+    const claim = actReply(lit("Claim"), [{ id: "Claim", label: "交通費を精算する" }]);
+    const refusedClaim = await checkWith(claim, actFixture);
+    assert.deepEqual(refusedClaim.saves, []);
+    assert.ok(refusedClaim.output.includes(NEW_ACT_NAMES), refusedClaim.output);
   });
 
   it("still finds the clash for the act as sent", async () => {

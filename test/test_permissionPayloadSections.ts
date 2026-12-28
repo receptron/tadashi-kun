@@ -156,7 +156,12 @@ describe("two sections read through the permissions step", () => {
       { replies: [EMPTY, EMPTY] },
     );
     assert.equal(result.sent.length, 2);
-    assert.deepEqual(printedPredicates(result.lines), [SHOWN_PREDICATES, SHOWN_PREDICATES]);
+    const confirmed = result.events.findIndex((event) => event.startsWith("confirm:"));
+    const printedBefore = result.events
+      .slice(0, confirmed)
+      .flatMap((event) => (event.startsWith("print:") ? [event.slice("print:".length)] : []));
+    assert.ok(confirmed > 0);
+    assert.deepEqual(printedPredicates(printedBefore), [SHOWN_PREDICATES, SHOWN_PREDICATES]);
     assert.deepEqual(result.sent.map(sentPredicates), [SHOWN_PREDICATES, SHOWN_PREDICATES]);
   });
 });
