@@ -1,3 +1,4 @@
+import { carriesQuantities } from "../core/quantities.js";
 import { visibleText } from "../core/articleList.js";
 import type { Article } from "../core/articles.js";
 import { mergeFormalizations, rulesOutside, withKnownNames } from "../core/mergeFormalization.js";
@@ -25,6 +26,7 @@ import {
 import { leftOutReadings, readingSplits, type ArticleSplit } from "../core/readingSplits.js";
 import { redoCheck, redoCheckLines, writtenInLine, type ChosenSplit } from "../core/redoCheck.js";
 import { splitWhere, type SectionAt } from "../core/splitPlaces.js";
+import { savedFromReply } from "../core/replyShape.js";
 import { formalizationReplySchema, type Formalization } from "../core/schema.js";
 import type { Answer } from "../core/state.js";
 import {
@@ -72,7 +74,9 @@ const rereadRound = async (
   round: number,
 ): Promise<Formalization> => {
   if (round > MAX_REVISIONS) throw new Error(UNSETTLED_MESSAGE);
-  const reading = await task.generate(formalizationReplySchema, task.attempt.request(feedback));
+  const reading = savedFromReply(
+    await task.generate(formalizationReplySchema, task.attempt.request(feedback)),
+  );
   const labels = task.articles.map((article) => article.label);
   const problems = [...task.attempt.problems(reading), ...rulesOutside(labels, reading)];
   if (problems.length === 0) return reading;
@@ -221,6 +225,7 @@ export const createReadings = (deps: ReadingsDeps): Readings => {
       sections: task.later.count + 1,
       yes: deps.yes,
       chars: passChars(task),
+      carriesQuantities: task.known !== null && carriesQuantities(task.known),
     };
     readingsConsentLines(plan).forEach((line) => deps.io.print(line));
     const agreed = await deps.io.confirm(READINGS_SEND_QUESTION);

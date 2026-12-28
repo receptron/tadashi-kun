@@ -10,8 +10,14 @@ import {
   type ParseResult,
 } from "../core/claudeOutput.js";
 import type { Prompt } from "../core/prompts.js";
-import type { MessageCreateParamsNonStreaming } from "@anthropic-ai/sdk/resources/beta/messages/messages";
+import type {
+  BetaContentBlock,
+  BetaTextBlock,
+  MessageCreateParamsNonStreaming,
+} from "@anthropic-ai/sdk/resources/beta/messages/messages";
 import { apiFailureMessage, RETRY_ADVICE, UNREADABLE_ANSWER_MESSAGE } from "../core/apiFailure.js";
+import { isGatedAnswer } from "../core/answerText.js";
+import { answerTextProblem } from "../core/savedJson.js";
 import { sentences } from "../core/sentences.js";
 import { classifyApiError } from "./apiErrors.js";
 import { commandFailureText } from "../core/commandFailure.js";
@@ -62,16 +68,29 @@ const parseRequest = <Schema extends z.ZodType>(model: string, schema: Schema, p
     output_config: { effort: "high", format: betaZodOutputFormat(schema) },
   }) satisfies MessageCreateParamsNonStreaming;
 
-export const createApiGenerator = (model: string): GenerateJson => {
-  const client = new Anthropic({ timeout: API_TIMEOUT_MS, logger: sdkLoggerFor(process.env) });
+// The library reads the first text block; its text is judged too, as JSON.parse loses what it hides.
+const firstAnswerText = (content: readonly BetaContentBlock[]): string =>
+  content.find((block): block is BetaTextBlock => block.type === "text")?.text ?? "";
+
+export const createApiGenerator = (
+  model: string,
+  fetch?: typeof globalThis.fetch,
+): GenerateJson => {
+  const client = new Anthropic({
+    timeout: API_TIMEOUT_MS,
+    logger: sdkLoggerFor(process.env),
+    ...(fetch === undefined ? {} : { fetch }),
+  });
   return async (schema, prompt) => {
     const response = await explainingFailure(model, () =>
       client.beta.messages.parse(parseRequest(model, schema, prompt)),
     );
     if (response.stop_reason === "refusal") throw new Error(REFUSAL_MESSAGE);
-    if (response.parsed_output === null || response.parsed_output === undefined)
+    const answer = response.parsed_output;
+    if (answer === null || answer === undefined) throw new Error(UNREADABLE_ANSWER_MESSAGE);
+    if (isGatedAnswer(schema) && answerTextProblem(firstAnswerText(response.content)) !== undefined)
       throw new Error(UNREADABLE_ANSWER_MESSAGE);
-    return response.parsed_output;
+    return answer;
   };
 };
 

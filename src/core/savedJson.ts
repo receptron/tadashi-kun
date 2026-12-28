@@ -67,7 +67,7 @@ const comparisonValueSources = (tokens: Tokens, formalization: number | undefine
     return value === undefined ? [] : [tokens.text[value]];
   });
 
-const comparesIn = (formalization: unknown): boolean =>
+export const comparesIn = (formalization: unknown): boolean =>
   isRecord(formalization) &&
   Array.isArray(formalization.predicates) &&
   formalization.predicates.some(
@@ -78,19 +78,78 @@ const hasComparison = (state: Record<string, unknown>): boolean =>
   comparesIn(state.formalization) ||
   (isRecord(state.formalizing) && comparesIn(state.formalizing.formalization));
 
-// JSON.parse rounds 5.9999999999999999 to 6 before any schema sees it, so the compared values of the
-// formulas are judged by the text written in the file. Nothing else in the file is looked at: a
-// broken optional block (saved permissions) must still be read and set aside as before.
+const isInexactSource = (source: string): boolean =>
+  NUMBER_START.test(source) && !INTEGER_SOURCE.test(source);
+
+const memberAt = (tokens: Tokens, path: readonly string[]): number | undefined =>
+  path.reduce<number | undefined>(
+    (at, key) => (at === undefined ? undefined : membersOf(tokens, at).get(key)),
+    0,
+  );
+
+// JSON.parse rounds 5.9999999999999999 to 6 before any schema sees it, so the compared values of a
+// formula are judged by the text written. `formalizations` are member paths from the outer object.
+export const inexactComparisonValue = (
+  json: string,
+  formalizations: readonly (readonly string[])[],
+): string | undefined => {
+  const tokens = tokensOf(json);
+  return formalizations
+    .flatMap((path) => comparisonValueSources(tokens, memberAt(tokens, path)))
+    .find(isInexactSource);
+};
+
+const repeatedName = (tokens: Tokens, opener: number): string | undefined => {
+  const names = childIndices(tokens, opener)
+    .filter((index) => tokens.text[index + 1] === ":" && tokens.text[index].startsWith('"'))
+    .map((index) => decodedKey(tokens.text[index]));
+  return names.find((name, index) => names.indexOf(name) !== index);
+};
+
+// Every object from `opener` to where it closes, the opener included.
+const objectsWithin = (tokens: Tokens, opener: number): number[] => {
+  const close = tokens.closeAt.get(opener) ?? opener;
+  return Array.from({ length: close - opener + 1 }, (__, offset) => opener + offset).filter(
+    (index) => tokens.text[index] === "{",
+  );
+};
+
+const NOT_ONE_OBJECT = "答えの JSON が、オブジェクト一つ（か、それだけを入れた配列）ではありません";
+
+const answerRoot = (tokens: Tokens, at: number): number | string => {
+  const elements = tokens.text[at] === "[" ? elementsOf(tokens, at) : [at];
+  const [root] = elements;
+  return elements.length === 1 && root !== undefined && tokens.text[root] === "{"
+    ? root
+    : NOT_ONE_OBJECT;
+};
+
+// What a formula or permission reply may be, judged on its text before JSON.parse keeps the last of
+// repeated names and rounds fractions: one object (or an array holding just that object), no name
+// twice in any object (after escapes are decoded), compared values written as integers. `at` is
+// where the answer sits in `json`.
+export const answerTextProblem = (json: string, at: readonly string[] = []): string | undefined => {
+  const tokens = tokensOf(json);
+  const start = memberAt(tokens, at);
+  if (start === undefined) return undefined;
+  const root = answerRoot(tokens, start);
+  if (typeof root === "string") return root;
+  const repeated = objectsWithin(tokens, root)
+    .map((opener) => repeatedName(tokens, opener))
+    .find((name) => name !== undefined);
+  if (repeated !== undefined) return `一つの要素に「${repeated}」が二度あります`;
+  const inexact = comparisonValueSources(tokens, root).find(isInexactSource);
+  return inexact === undefined ? undefined : `比較の値「${inexact}」が整数ではありません`;
+};
+
+const SAVED_FORMALIZATIONS = [["formalization"], ["formalizing", "formalization"]] as const;
+
+// Nothing else in the file is looked at: a broken optional block (saved permissions) must still be
+// read and set aside as before.
 export const parseSavedJson = (text: string): unknown => {
   const parsed: unknown = JSON.parse(text);
   if (!isRecord(parsed) || !hasComparison(parsed)) return parsed;
-  const tokens = tokensOf(text);
-  const root = membersOf(tokens, 0);
-  const formalizing = membersOf(tokens, root.get("formalizing")).get("formalization");
-  const inexact = [
-    ...comparisonValueSources(tokens, root.get("formalization")),
-    ...comparisonValueSources(tokens, formalizing),
-  ].find((source) => NUMBER_START.test(source) && !INTEGER_SOURCE.test(source));
+  const inexact = inexactComparisonValue(text, SAVED_FORMALIZATIONS);
   if (inexact !== undefined) throw new Error(`保存した比較の値「${inexact}」は整数ではありません`);
   return parsed;
 };

@@ -1,9 +1,11 @@
 import { z } from "zod";
+import { gatedAnswer } from "./answerText.js";
 import { renderedLine, type Article } from "./articles.js";
 import type { Prompt, SectionPosition } from "./prompts.js";
 import {
-  permissionSchema,
-  plainPredicateSchema,
+  replyObject,
+  replyPermissionSchema,
+  replyPlainPredicateSchema,
   type Formalization,
   type Permission,
   type Predicate,
@@ -28,10 +30,12 @@ const SYSTEM = [
   "許可が一つもなければ、permissions を空にします。predicates と permissions は、空でも必ず返してください。",
 ].join("\n");
 
-export const permissionReplySchema = z.object({
-  predicates: z.array(plainPredicateSchema),
-  permissions: z.array(permissionSchema),
-});
+export const permissionReplySchema = gatedAnswer(
+  replyObject({
+    predicates: z.array(replyPlainPredicateSchema),
+    permissions: z.array(replyPermissionSchema),
+  }),
+);
 export type PermissionReply = z.infer<typeof permissionReplySchema>;
 
 export type PermissionPayload = {

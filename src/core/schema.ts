@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { gatedAnswer } from "./answerText.js";
 import { COMPARISON_OPERATORS, isComparableValue } from "./quantityIntervals.js";
 
 const IDENTIFIER_PATTERN = /^[A-Za-z][A-Za-z0-9_]*$/;
@@ -74,17 +75,78 @@ const formalizationFields = {
   assumptions: z.array(assumptionSchema),
   limitations: z
     .array(z.string())
-    .describe("論理式に表せなかったこと（数の比較、時間の前後、対象どうしの関係など）。なければ空"),
+    .describe(
+      "論理式に表せなかったこと（量どうしの比較や合計、日付の計算、時間の前後、対象どうしの関係など）。なければ空",
+    ),
 };
 
-// What a language model is asked to return: every field required, as strict structured output needs.
-export const formalizationReplySchema = z.object({
-  entity: formalizationFields.entity,
-  predicates: z.array(plainPredicateSchema),
-  rules: formalizationFields.rules,
-  assumptions: formalizationFields.assumptions,
-  limitations: formalizationFields.limitations,
+// Every object in a reply refuses keys it does not know (a comparison written beside a rule's
+// condition, say) rather than dropping them; each generated request form already closes its objects.
+export const replyObject = <Shape extends z.ZodRawShape>(shape: Shape) => z.strictObject(shape);
+
+const describedAs = <Schema extends z.ZodType>(schema: Schema, description?: string): Schema =>
+  description === undefined ? schema : schema.describe(description);
+
+const replyLiteralSchema = replyObject(literalSchema.shape);
+
+const replyLiterals = (field: z.ZodArray<typeof literalSchema>) =>
+  describedAs(z.array(replyLiteralSchema), field.description);
+
+// The value is checked after the reply arrives, so one out of range is sent back to be fixed
+// rather than failing the whole reply.
+const replyComparisonSchema = replyObject({
+  quantity: comparisonSchema.shape.quantity,
+  operator: comparisonSchema.shape.operator,
+  value: z.number().int(),
 });
+
+export const replyPlainPredicateSchema = replyObject(plainPredicateSchema.shape);
+
+const replyPredicateSchema = replyObject({
+  ...plainPredicateSchema.shape,
+  comparison: replyComparisonSchema
+    .nullable()
+    .describe(
+      "この性質が一つの量と整数の比較（例: 交通費が 30000 を超える）なら書く。そうでなければ null",
+    ),
+});
+
+const replyConclusionSchema = replyObject({
+  ...conclusionSchema.shape,
+  literals: replyLiterals(conclusionSchema.shape.literals),
+});
+
+const replyRuleSchema = replyObject({
+  ...ruleSchema.shape,
+  when: replyLiterals(ruleSchema.shape.when),
+  then: describedAs(replyConclusionSchema, ruleSchema.shape.then.description),
+});
+
+const replyAssumptionSchema = replyObject({
+  ...assumptionSchema.shape,
+  literals: replyLiterals(assumptionSchema.shape.literals),
+});
+
+export const replyPermissionSchema = replyObject({
+  ...permissionSchema.shape,
+  when: replyLiterals(permissionSchema.shape.when),
+  permits: describedAs(replyLiteralSchema, permissionSchema.shape.permits.description),
+});
+
+// What a language model is asked to return: every field required, as strict structured output
+// needs, so no quantity is an empty list and no comparison is null.
+export const formalizationReplySchema = gatedAnswer(
+  replyObject({
+    entity: formalizationFields.entity,
+    quantities: z
+      .array(replyObject(quantitySchema.shape))
+      .describe("比較に使う量。比較がなければ空"),
+    predicates: z.array(replyPredicateSchema),
+    rules: z.array(replyRuleSchema),
+    assumptions: z.array(replyAssumptionSchema),
+    limitations: formalizationFields.limitations,
+  }),
+);
 
 // What is saved; a formalization with no quantities has neither field, as before they existed.
 export const formalizationSchema = z.object({
@@ -105,3 +167,4 @@ export type Rule = z.infer<typeof ruleSchema>;
 export type Assumption = z.infer<typeof assumptionSchema>;
 export type Permission = z.infer<typeof permissionSchema>;
 export type Formalization = z.infer<typeof formalizationSchema>;
+export type FormalizationReply = z.infer<typeof formalizationReplySchema>;

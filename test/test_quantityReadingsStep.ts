@@ -96,6 +96,25 @@ describe("readings with an earlier section's quantities", () => {
     assert.match(io.lines.at(-1) ?? "", /読み方の分かれた条文はありませんでした/);
   });
 
+  it("keeps the comparison a reading read again wrote", async () => {
+    const io = fakeIo();
+    const atLeast: Formalization = {
+      ...INHERITING,
+      predicates: [
+        {
+          id: "AtLeast",
+          label: "交通費が30001円以上",
+          comparison: { quantity: "Fare", operator: ">=", value: 30001 },
+        },
+      ],
+      rules: INHERITING.rules.map((rule) => ({ ...rule, when: [lit("AtLeast")] })),
+    };
+    const task = taskWith(INHERITING, [atLeast], INHERITING);
+    await createReadings({ io, count: 2, yes: false }).compare(task);
+    assert.deepEqual(io.asked, []);
+    assert.match(io.lines.at(-1) ?? "", /読み方の分かれた条文はありませんでした/);
+  });
+
   it("checks a redone formula with the inherited quantities", async () => {
     const io = fakeIo();
     const task = taskWith(REDECLARING, [NOT_APPLYING], NOT_APPLYING);

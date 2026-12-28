@@ -4,6 +4,7 @@ import { unformalizedArticles } from "../core/coverage.js";
 import { rulesOutside, sectionProblems, withKnownNames } from "../core/mergeFormalization.js";
 import { buildFormalizePrompt, type Prompt } from "../core/prompts.js";
 import type { SectionTask } from "../core/sections.js";
+import { savedFromReply } from "../core/replyShape.js";
 import { formalizationReplySchema, type Formalization } from "../core/schema.js";
 import type { Answer } from "../core/state.js";
 import { sameDescriptions, validateFormalization } from "../core/validate.js";
@@ -46,7 +47,9 @@ const settleRound = async (
   corrections: string[] = [],
 ): Promise<Settled> => {
   if (round > MAX_REVISIONS) throw new Error(UNSETTLED_MESSAGE);
-  const formalization = await generate(formalizationReplySchema, attempt.request(feedback));
+  const formalization = savedFromReply(
+    await generate(formalizationReplySchema, attempt.request(feedback)),
+  );
   const problems = attempt.problems(formalization);
   if (problems.length > 0)
     return settleRound(attempt, deps, generate, [...feedback, ...problems], round + 1, corrections);

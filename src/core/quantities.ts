@@ -40,6 +40,10 @@ export const comparisonsAmong = (
   return comparisons.filter((comparison) => used.has(comparison.predicate));
 };
 
+// Whether a formula handed to a later request carries quantities or comparisons with it.
+export const carriesQuantities = (formalization: Formalization): boolean =>
+  comparisonsOf(formalization).length > 0 || quantitiesOf(formalization).length > 0;
+
 export const quantitiesOf = (formalization: Pick<Formalization, "quantities">): Quantity[] =>
   formalization.quantities ?? [];
 
