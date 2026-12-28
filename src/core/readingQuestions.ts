@@ -130,15 +130,31 @@ export const NOT_COMPARED_LINE =
 export const droppedLine = (dropped: number, reasons: readonly string[]): string =>
   `読み比べ: ${dropped} 回の読みは作れなかったので、比べていません（${[...new Set(reasons)].join(" / ")}）。`;
 
-export type ReadingsPlan = { count: number; sections: number; chars: number; yes: boolean };
+// carriesQuantities: what is already decided has quantities or comparisons, sent with every request.
+export type ReadingsPlan = {
+  count: number;
+  sections: number;
+  chars: number;
+  yes: boolean;
+  carriesQuantities: boolean;
+};
+
+const EARLIER_COMPARISONS_SENT =
+  "先の区切りで量の比較を決めたときは、量の名前と単位、比較の量・比べ方・値と、比較を条件に持つ規則の番号・条件・結論も送ります。";
+
+const LATER_ESTIMATE =
+  "あとの区切りの分は、今決まっている述語までで数えています（これから決まる述語と、あとで足される答えの分は入っていません）。";
+
+const sentExtras = (plan: ReadingsPlan): string =>
+  [
+    plan.sections > 1 || plan.carriesQuantities ? EARLIER_COMPARISONS_SENT : "",
+    plan.sections > 1 ? LATER_ESTIMATE : "",
+  ].join("");
 
 const splitOutcome = (yes: boolean): string =>
   yes
     ? "読み方が分かれた条文は、--yes のため質問にせず、一つ目の読みを使って警告として出します。"
     : "読み方が分かれた条文は質問にします。";
-
-const EARLIER_COMPARISONS_SENT =
-  "先の区切りで量の比較を決めたときは、量の名前と単位、比較の量・比べ方・値と、比較を条件に持つ規則の番号・条件・結論も送ります。";
 
 export const readingsConsentLines = (plan: ReadingsPlan): string[] => {
   const extra = plan.count - 1;
@@ -146,7 +162,7 @@ export const readingsConsentLines = (plan: ReadingsPlan): string[] => {
     "",
     `--readings ${plan.count}: 式に直すとき、区切りごとに同じ内容をあと ${extra} 回言語モデルに送って式に直させ、条文ごとに読み比べます。${splitOutcome(plan.yes)}`,
     `増える問い合わせは ${plan.sections * extra} 回の予定です（区切り ${plan.sections} つ × ${extra} 回。形が合わないときは聞き直すことがあり、一つ目と違う読みを選んだ区切りは、もう一度式に直します）。`,
-    `送る内容は、式に直すときと同じ条文と答え（と先の区切りで決めた述語、直しの指摘）で、決まった指示を除いて合計約 ${plan.chars * extra} 文字です。${plan.sections > 1 ? `${EARLIER_COMPARISONS_SENT}あとの区切りの分は、今決まっている述語までで数えています（これから決まる述語と、あとで足される答えの分は入っていません）。` : ""}`,
+    `送る内容は、式に直すときと同じ条文と答え（と先の区切りで決めた述語、直しの指摘）で、決まった指示を除いて合計約 ${plan.chars * extra} 文字です。${sentExtras(plan)}`,
   ];
 };
 

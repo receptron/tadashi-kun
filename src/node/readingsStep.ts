@@ -1,3 +1,4 @@
+import { carriesQuantities } from "../core/quantities.js";
 import { visibleText } from "../core/articleList.js";
 import type { Article } from "../core/articles.js";
 import { mergeFormalizations, rulesOutside, withKnownNames } from "../core/mergeFormalization.js";
@@ -224,6 +225,7 @@ export const createReadings = (deps: ReadingsDeps): Readings => {
       sections: task.later.count + 1,
       yes: deps.yes,
       chars: passChars(task),
+      carriesQuantities: task.known !== null && carriesQuantities(task.known),
     };
     readingsConsentLines(plan).forEach((line) => deps.io.print(line));
     const agreed = await deps.io.confirm(READINGS_SEND_QUESTION);

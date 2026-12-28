@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { describe, it } from "node:test";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { zodTextFormat } from "openai/helpers/zod";
@@ -218,5 +219,141 @@ describe("the fake claude answering a formula with comparisons and plain predica
       { quantities: read.value.quantities, predicates: read.value.predicates },
       expected,
     );
+  });
+});
+
+const LEAF_KINDS = [z.ZodString, z.ZodNumber, z.ZodBoolean, z.ZodEnum];
+
+// Every object a reply may contain, however reached; an unknown kind of schema counts as loose, so a
+// container added later is checked rather than skipped.
+const looseObjects = (schema: z.core.$ZodType, at: string): string[] => {
+  if (schema instanceof z.ZodObject) {
+    const own = schema.def.catchall instanceof z.ZodNever ? [] : [at];
+    const fields = Object.entries<unknown>(schema.shape).flatMap(([key, field]) =>
+      field instanceof z.core.$ZodType
+        ? looseObjects(field, `${at}.${key}`)
+        : [`${at}.${key} (not a schema)`],
+    );
+    return [...own, ...fields];
+  }
+  if (schema instanceof z.ZodArray) return looseObjects(schema.element, `${at}[]`);
+  if (schema instanceof z.ZodNullable || schema instanceof z.ZodOptional)
+    return looseObjects(schema.unwrap(), at);
+  if (schema instanceof z.ZodUnion)
+    return schema.options.flatMap((option, index) => looseObjects(option, `${at}|${index}`));
+  return LEAF_KINDS.some((kind) => schema instanceof kind) ? [] : [`${at} (unknown kind)`];
+};
+
+describe("every object in a reply", () => {
+  it("refuses keys it does not know, in the formula reply", () => {
+    assert.deepEqual(looseObjects(formalizationReplySchema, "formula"), []);
+  });
+
+  it("refuses keys it does not know, in the permission reply", () => {
+    assert.deepEqual(looseObjects(permissionReplySchema, "permission"), []);
+  });
+
+  it("is found by the walk when it is loose", () => {
+    const loose = z.object({ items: z.array(z.strictObject({ inner: z.object({}).nullable() })) });
+    assert.deepEqual(looseObjects(loose, "x"), ["x", "x.items[].inner"]);
+  });
+});
+
+const GUARD = '"comparison":{"quantity":"Fare","operator":">","value":30000}';
+
+const rawFormula = (beside: string): string =>
+  `{"entity":"出張","quantities":[{"id":"Fare","label":"交通費","unit":"円"}],"predicates":[{"id":"Apply","label":"申請する","comparison":null}],"rules":[{"id":"rule1","article":"第1条","source":"申請する。","when":[]${beside},"then":{"kind":"all","literals":[{"predicate":"Apply","negated":false}]}}],"assumptions":[],"limitations":[]}`;
+
+const rawPermissions = (beside: string): string =>
+  `{"predicates":[],"permissions":[{"id":"permission1","article":"第3条","source":"申請しなくてよい。","when":[]${beside},"permits":{"predicate":"Apply","negated":true}}]}`;
+
+const resultEnvelope = (raw: string): string => `{"result":${JSON.stringify(raw)}}`;
+
+describe("a comparison written beside a condition in a raw reply", () => {
+  it("is refused beside a rule's condition", () => {
+    assert.ok(parseClaudeOutput(formalizationReplySchema, resultEnvelope(rawFormula(""))).ok);
+    const read = parseClaudeOutput(
+      formalizationReplySchema,
+      resultEnvelope(rawFormula(`,${GUARD}`)),
+    );
+    assert.equal(read.ok, false);
+  });
+
+  it("is refused beside a permission's condition", () => {
+    assert.ok(parseClaudeOutput(permissionReplySchema, resultEnvelope(rawPermissions(""))).ok);
+    const read = parseClaudeOutput(
+      permissionReplySchema,
+      resultEnvelope(rawPermissions(`,${GUARD}`)),
+    );
+    assert.equal(read.ok, false);
+  });
+});
+
+// Recorded from the request forms before any reply object was closed; closing one must not move them.
+const FORMULA_WIRE_SHA256 = "6ce4733957cf4370cfc75763b5ec813c7a22a778b3b3c98f2276a38be00d0f98";
+const PERMISSION_WIRE_SHA256 = "b090b81b35979f59355b7d29081fe6b3fd0f6efdfb8bec706e19885e9495ed7e";
+
+const sha256 = (text: string): string => createHash("sha256").update(text).digest("hex");
+
+describe("the reply schemas as sent", () => {
+  it("keep the formula request forms byte for byte", () => {
+    assert.equal(sha256(wireForms(formalizationReplySchema)), FORMULA_WIRE_SHA256);
+  });
+
+  it("keep the permission request forms byte for byte", () => {
+    assert.equal(sha256(wireForms(permissionReplySchema)), PERMISSION_WIRE_SHA256);
+  });
+});
+
+type Path = (string | number)[];
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const objectPaths = (value: unknown, at: Path = []): Path[] => {
+  if (Array.isArray(value))
+    return value.flatMap((item, index) => objectPaths(item, [...at, index]));
+  if (!isPlainObject(value)) return [];
+  return [at, ...Object.entries(value).flatMap(([key, field]) => objectPaths(field, [...at, key]))];
+};
+
+const withExtraAt = (value: unknown, path: Path): unknown => {
+  if (path.length === 0) return isPlainObject(value) ? { ...value, extra: 1 } : value;
+  const [head, ...rest] = path;
+  if (Array.isArray(value))
+    return value.map((item: unknown, index) => (index === head ? withExtraAt(item, rest) : item));
+  return isPlainObject(value) && typeof head === "string"
+    ? { ...value, [head]: withExtraAt(value[head], rest) }
+    : value;
+};
+
+const FULL_FORMULA = replyOf(
+  comparedFormalization(
+    ["Apply", "Day"],
+    [compared("Over", ">", 30000)],
+    [rule("rule1", [lit("Over"), lit("Day", true)], "any", [lit("Apply")])],
+    [[lit("Over")]],
+  ),
+);
+
+const FULL_PERMISSIONS = {
+  predicates: [{ id: "Small", label: "少額である" }],
+  permissions: [{ ...PLAIN_PERMISSIONS.permissions[0], when: [lit("Small")] }],
+};
+
+describe("an unknown key on any object of a raw reply", () => {
+  (
+    [
+      ["formula", formalizationReplySchema, FULL_FORMULA],
+      ["permission", permissionReplySchema, FULL_PERMISSIONS],
+    ] as const
+  ).forEach(([name, schema, reply]) => {
+    it(`is refused wherever it is put in a ${name} reply`, () => {
+      assert.ok(parseClaudeOutput(schema, textEnvelope(reply)).ok);
+      const accepted = objectPaths(reply).filter(
+        (path) => parseClaudeOutput(schema, textEnvelope(withExtraAt(reply, path))).ok,
+      );
+      assert.deepEqual(accepted, []);
+    });
   });
 });

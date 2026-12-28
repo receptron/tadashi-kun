@@ -79,15 +79,30 @@ const formalizationFields = {
     ),
 };
 
+// Every object in a reply refuses keys it does not know (a comparison written beside a rule's
+// condition, say) rather than dropping them; each generated request form already closes its objects.
+export const replyObject = <Shape extends z.ZodRawShape>(shape: Shape) => z.strictObject(shape);
+
+const describedAs = <Schema extends z.ZodType>(schema: Schema, description?: string): Schema =>
+  description === undefined ? schema : schema.describe(description);
+
+const replyLiteralSchema = replyObject(literalSchema.shape);
+
+const replyLiterals = (field: z.ZodArray<typeof literalSchema>) =>
+  describedAs(z.array(replyLiteralSchema), field.description);
+
 // The value is checked after the reply arrives, so one out of range is sent back to be fixed
 // rather than failing the whole reply.
-const replyComparisonSchema = z.object({
+const replyComparisonSchema = replyObject({
   quantity: comparisonSchema.shape.quantity,
   operator: comparisonSchema.shape.operator,
   value: z.number().int(),
 });
 
-const replyPredicateSchema = plainPredicateSchema.extend({
+export const replyPlainPredicateSchema = replyObject(plainPredicateSchema.shape);
+
+const replyPredicateSchema = replyObject({
+  ...plainPredicateSchema.shape,
   comparison: replyComparisonSchema
     .nullable()
     .describe(
@@ -95,35 +110,33 @@ const replyPredicateSchema = plainPredicateSchema.extend({
     ),
 });
 
-// A reply's literals refuse extra keys (a comparison written inline) rather than drop them; the
-// request is the same, since every generated form already closes its objects.
-const replyLiteralSchema = literalSchema.strict();
-
-const describedAs = <Schema extends z.ZodType>(schema: Schema, description?: string): Schema =>
-  description === undefined ? schema : schema.describe(description);
-
-const replyLiterals = (field: z.ZodArray<typeof literalSchema>) =>
-  describedAs(z.array(replyLiteralSchema), field.description);
-
-const replyRuleSchema = ruleSchema.extend({
-  when: replyLiterals(ruleSchema.shape.when),
-  then: conclusionSchema.extend({ literals: replyLiterals(conclusionSchema.shape.literals) }),
+const replyConclusionSchema = replyObject({
+  ...conclusionSchema.shape,
+  literals: replyLiterals(conclusionSchema.shape.literals),
 });
 
-const replyAssumptionSchema = assumptionSchema.extend({
+const replyRuleSchema = replyObject({
+  ...ruleSchema.shape,
+  when: replyLiterals(ruleSchema.shape.when),
+  then: describedAs(replyConclusionSchema, ruleSchema.shape.then.description),
+});
+
+const replyAssumptionSchema = replyObject({
+  ...assumptionSchema.shape,
   literals: replyLiterals(assumptionSchema.shape.literals),
 });
 
-export const replyPermissionSchema = permissionSchema.extend({
+export const replyPermissionSchema = replyObject({
+  ...permissionSchema.shape,
   when: replyLiterals(permissionSchema.shape.when),
   permits: describedAs(replyLiteralSchema, permissionSchema.shape.permits.description),
 });
 
 // What a language model is asked to return: every field required, as strict structured output
 // needs, so no quantity is an empty list and no comparison is null.
-export const formalizationReplySchema = z.object({
+export const formalizationReplySchema = replyObject({
   entity: formalizationFields.entity,
-  quantities: z.array(quantitySchema).describe("比較に使う量。比較がなければ空"),
+  quantities: z.array(replyObject(quantitySchema.shape)).describe("比較に使う量。比較がなければ空"),
   predicates: z.array(replyPredicateSchema),
   rules: z.array(replyRuleSchema),
   assumptions: z.array(replyAssumptionSchema),
