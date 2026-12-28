@@ -30,6 +30,7 @@ const reading: Formalization = {
 const split: ArticleSplit = {
   article: "第3条",
   place: { kind: "line", index: 0 },
+  written: false,
   groups: [
     {
       members: [0, 2],

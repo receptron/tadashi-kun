@@ -3,6 +3,7 @@ import type { Article } from "../core/articles.js";
 import { mergeFormalizations, rulesOutside } from "../core/mergeFormalization.js";
 import { numberedAfter } from "../core/questions.js";
 import {
+  chosenIndex,
   chosenReading,
   choseFirst,
   droppedLine,
@@ -21,7 +22,8 @@ import {
   withoutReplaced,
   type SplitQuestion,
 } from "../core/readingQuestions.js";
-import { leftOutReadings, readingSplits } from "../core/readingSplits.js";
+import { leftOutReadings, readingSplits, type ArticleSplit } from "../core/readingSplits.js";
+import { redoCheck, redoCheckLines, writtenInLine, type ChosenSplit } from "../core/redoCheck.js";
 import { splitWhere, type SectionAt } from "../core/splitPlaces.js";
 import { formalizationSchema, type Formalization } from "../core/schema.js";
 import type { Answer } from "../core/state.js";
@@ -46,8 +48,9 @@ export type ReadingTask = {
   corrections: string[];
   attempt: Pick<Attempt, "request" | "problems">;
   generate: GenerateJson;
-  // Reads the section again with these answers, shown and confirmed as the first reading was.
-  redo: (answers: Answer[]) => Promise<Formalization>;
+  // Reads the section again with these answers, shown and confirmed as the first reading was;
+  // shown is called with each draft right after it is displayed.
+  redo: (answers: Answer[], shown: (draft: Formalization) => void) => Promise<Formalization>;
 };
 
 export type ReadingResult = { formalization: Formalization; answers: Answer[] };
@@ -107,39 +110,75 @@ const passChars = (task: ReadingTask): number => {
   return task.attempt.request(task.corrections).user.length + later;
 };
 
-type Chosen = { question: SplitQuestion; reading: string; first: boolean };
+type Asked = { question: SplitQuestion; split: ArticleSplit };
 
-const askSplit = async (question: SplitQuestion, io: Io): Promise<Chosen> => {
+type Chosen = Asked & { reading: string; first: boolean; index: number };
+
+const askSplit = async ({ question, split }: Asked, io: Io): Promise<Chosen> => {
   questionLines(question)
     .map(visibleText)
     .forEach((line) => io.print(line));
   const chosen = await io.choose(question.question, question.options);
   return {
     question,
+    split,
     reading: chosenReading(question, chosen),
     first: choseFirst(question, chosen),
+    index: chosenIndex(question, chosen),
   };
 };
 
-const askAll = (questions: readonly SplitQuestion[], io: Io): Promise<Chosen[]> =>
-  questions.reduce<Promise<Chosen[]>>(
-    async (asked, question) => [...(await asked), await askSplit(question, io)],
+const askAll = (asked: readonly Asked[], io: Io): Promise<Chosen[]> =>
+  asked.reduce<Promise<Chosen[]>>(
+    async (sofar, one) => [...(await sofar), await askSplit(one, io)],
     Promise.resolve([]),
   );
 
+// A written answer has no group, so it is left out of the check.
+const chosenSplit = (choice: Chosen): ChosenSplit[] => {
+  const members = choice.split.groups[choice.index]?.members;
+  return members === undefined
+    ? []
+    : [{ named: choice.question.named, split: choice.split, members }];
+};
+
+// Run on every draft as it is shown, before it is confirmed, so a slip can still be corrected;
+// a choice of the first reading is checked too, as the redo may change that line as well.
+const redoChecker = (
+  task: ReadingTask,
+  chosen: readonly Chosen[],
+  compared: readonly Formalization[],
+  io: Io,
+): ((draft: Formalization) => void) => {
+  const choices = chosen.flatMap(chosenSplit);
+  return (draft) =>
+    redoCheckLines(redoCheck(withKnown(task.known, draft), choices, compared, task.articles))
+      .map(visibleText)
+      .forEach((line) => io.print(line));
+};
+
+const printWrittenIn = (chosen: readonly Chosen[], io: Io): void => {
+  const writtenIn = chosen.filter((choice) => choice.index === -1);
+  if (writtenIn.length > 0)
+    io.print(visibleText(writtenInLine(writtenIn.map((choice) => choice.question.named))));
+};
+
 const answered = async (
   task: ReadingTask,
-  questions: readonly SplitQuestion[],
+  asked: readonly Asked[],
+  compared: readonly Formalization[],
   io: Io,
 ): Promise<ReadingResult> => {
-  const chosen = await askAll(questions, io);
+  const chosen = await askAll(asked, io);
   const fresh = chosen.map((choice) => splitAnswer(choice.question, choice.reading));
   const kept = withoutReplaced(task.answers.all, fresh);
   const numbered = numberedAfter(kept, fresh);
   const answers = [...kept, ...numbered];
   if (chosen.every((choice) => choice.first)) return { formalization: task.first, answers };
   const sectionAnswers = [...withoutReplaced(task.answers.section, fresh), ...numbered];
-  return { formalization: await task.redo(sectionAnswers), answers };
+  printWrittenIn(chosen, io);
+  const redone = await task.redo(sectionAnswers, redoChecker(task, chosen, compared, io));
+  return { formalization: redone, answers };
 };
 
 const compared = async (task: ReadingTask, deps: ReadingsDeps): Promise<ReadingResult> => {
@@ -157,9 +196,13 @@ const compared = async (task: ReadingTask, deps: ReadingsDeps): Promise<ReadingR
   const outside = splits.filter((split) => split.place.kind === "outside");
   if (outside.length > 0)
     deps.io.print(visibleText(outsideLine(outside.map((split) => split.article))));
-  const questions = splits
+  const asked = splits
     .filter((split) => split.place.kind !== "outside")
-    .map((split) => splitQuestion(split, all, splitWhere(split, task.section)));
+    .map((split) => ({
+      split,
+      question: splitQuestion(split, all, splitWhere(split, task.section)),
+    }));
+  const questions = asked.map((one) => one.question);
   if (splits.length === 0) {
     const whole = leftOut.length === 0 && failures.length === 0;
     deps.io.print(whole ? noSplitLine(all.length) : PARTLY_COMPARED_LINE);
@@ -172,7 +215,7 @@ const compared = async (task: ReadingTask, deps: ReadingsDeps): Promise<ReadingR
       .forEach((line) => deps.io.print(line));
     return kept;
   }
-  return answered(task, questions, deps.io);
+  return answered(task, asked, all, deps.io);
 };
 
 // Asked once, before the first extra request; declining turns the comparison off for the run.

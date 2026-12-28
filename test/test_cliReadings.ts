@@ -184,6 +184,8 @@ describe("--readings on the command line, answered", () => {
           ],
         ],
       );
+      // The fake model's third reply turns back to the first reading.
+      assert.match(result.stdout, /読み直した式は、第1条で選んだ読み方と合いません/);
       // First reading, the other reading, then the formula made again with the answer.
       assert.equal(readFileSync(path.join(dir, "count"), "utf8"), "3");
     });

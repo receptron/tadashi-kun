@@ -26,6 +26,7 @@ const PLACED = sectionsAt(SECTIONS);
 const split = (place: ArticleSplit["place"], article = "第1条"): ArticleSplit => ({
   article,
   place,
+  written: false,
   groups: [],
 });
 const answer = (question: string, articles: string[] = ["第1条"]): Answer => ({

@@ -269,3 +269,42 @@ describe("recheckStep with --readings and changed lines", () => {
     assert.ok(!io.confirmed.includes(READINGS_SEND_QUESTION));
   });
 });
+
+describe("--readings, the formula read again checked as it is shown", () => {
+  const CONFIRM = "この読み方で合っていますか？";
+  const NOTICE = /読み直した式は、第1条で選んだ読み方と合いません/;
+
+  it("puts the notice between each draft and its confirmation, the corrected one too", async () => {
+    const events: string[] = [];
+    const answers = [true, false, false, true];
+    const io = {
+      ...fakeIo(),
+      print: (line: string) => events.push(`print ${line}`),
+      choose: async (__q: string, options: string[]) => options[1] ?? "",
+      confirm: async (message: string) => {
+        events.push(`confirm ${message}`);
+        return message === CONFIRM ? (answers.shift() ?? true) : true;
+      },
+      input: async () => "選んだ読み方で書いてください",
+    };
+    const first = readingOf(1, false);
+    const chosen = readingOf(1, true);
+    const generate = fakeGenerate({ formalizations: [first, chosen, first, first, chosen] });
+    const readings = createReadings({ io, count: 2, yes: false });
+    await formalizeStep("第1条 甲とする。", emptyState("x"), deps({ io, generate, readings }));
+    const confirms = events.flatMap((event, index) =>
+      event === `confirm ${CONFIRM}` ? [index] : [],
+    );
+    const drafts = confirms.slice(1);
+    const before = (at: number | undefined) => events[(at ?? 0) - 1] ?? "";
+    assert.equal(drafts.length, 3);
+    assert.match(before(drafts[0]), NOTICE);
+    assert.match(before(drafts[1]), NOTICE);
+    assert.doesNotMatch(before(drafts[2]), NOTICE);
+    drafts.slice(0, 2).forEach((at) => {
+      assert.match(events[(at ?? 0) - 2] ?? "", /^print /);
+      assert.doesNotMatch(events[(at ?? 0) - 2] ?? "", NOTICE);
+    });
+    assert.equal(events.filter((event) => NOTICE.test(event)).length, 2);
+  });
+});
