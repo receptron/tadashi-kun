@@ -57,7 +57,7 @@ export const permissionPayload = (
 ): PermissionPayload => ({
   entity: formalization.entity,
   ...(position.total > 1 ? { section: { number: position.index + 1, total: position.total } } : {}),
-  // A compared property goes with its formula, so a condition at its threshold can reuse it.
+  // A compared property goes with its formula, so a condition that is it or its negation reuses it.
   predicates: formalization.predicates.map((predicate) => ({
     id: predicate.id,
     label: labelWithComparison(formalization, predicate),
