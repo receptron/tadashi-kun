@@ -308,3 +308,50 @@ describe("--readings, the formula read again checked as it is shown", () => {
     assert.equal(events.filter((event) => NOTICE.test(event)).length, 2);
   });
 });
+
+const threeArticles = (negated: boolean): Formalization => ({
+  ...readingOf(1, negated),
+  predicates: [1, 2, 3].map((n) => ({ id: `P${n}`, label: `性質${n}` })),
+  rules: [1, 2, 3].map((n) => ({
+    id: `rule${n}`,
+    article: `第${n}条`,
+    source: "s",
+    when: [],
+    then: { kind: "all" as const, literals: [lit(`P${n}`, negated)] },
+  })),
+});
+
+describe("--readings, written answers beside a chosen one, read again", () => {
+  const CONFIRM = "この読み方で合っていますか？";
+
+  it("says once that the written answers beside a choice were not compared, and checks the choice on every draft", async () => {
+    const lines: string[] = [];
+    const answers = [true, false, false, true];
+    const io = {
+      ...fakeIo(),
+      print: (line: string) => lines.push(line),
+      choose: async (question: string, options: string[]) =>
+        question.startsWith("第1条") ? (options[1] ?? "") : "書いた読み方",
+      confirm: async (message: string) => (message === CONFIRM ? (answers.shift() ?? true) : true),
+      input: async () => "選んだ読み方で書いてください",
+    };
+    const first = threeArticles(false);
+    const chosen = threeArticles(true);
+    const generate = fakeGenerate({ formalizations: [first, chosen, first, first, chosen] });
+    const readings = createReadings({ io, count: 2, yes: false });
+    const text = "第1条 甲とする。\n第2条 乙とする。\n第3条 丙とする。";
+    await formalizeStep(text, emptyState("x"), deps({ io, generate, readings }));
+    assert.deepEqual(
+      lines.filter((line) => line.includes("自分で書いた答え")),
+      ["読み比べ: 第2条・第3条は自分で書いた答えなので、読み直した式と比べていません。"],
+    );
+    assert.deepEqual(
+      lines.filter((line) => line.includes("読み直した式は、")),
+      Array.from(
+        { length: 2 },
+        () =>
+          "読み比べ: 読み直した式は、第1条で選んだ読み方と合いません。読み直した式をよく確かめてください。",
+      ),
+    );
+  });
+});

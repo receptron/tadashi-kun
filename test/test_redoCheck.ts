@@ -243,3 +243,25 @@ describe("redoCheck: compared the way the question was", () => {
     assert.deepEqual(redoCheck(anyOf, [choice], readings, ONE).differs, []);
   });
 });
+
+describe("redoCheck: several rules on one line", () => {
+  const ONE: Article[] = [{ label: "第1条", text: "申請し、届け出る。" }];
+  const LABELS3 = { P: "申請する", Q: "届け出る", R: "報告する" };
+  const holding = (...ids: string[]): Formalization =>
+    reading(
+      ids.map((id, index) => ruleOf(`r${index}`, "第1条", [], [lit(id)])),
+      LABELS3,
+    );
+  const readings = [holding("P"), holding("P", "Q")];
+  const choice = choiceOf(readings, ONE, "第1条");
+
+  it("takes every rule of the line together, in any order", () => {
+    assert.deepEqual(choice.members, [1]);
+    assert.deepEqual(redoCheck(holding("Q", "P"), [choice], readings, ONE).differs, []);
+  });
+
+  it("reports a redo that drops or replaces one of the line's rules", () => {
+    assert.deepEqual(redoCheck(holding("P", "R"), [choice], readings, ONE).differs, ["第1条"]);
+    assert.deepEqual(redoCheck(holding("P"), [choice], readings, ONE).differs, ["第1条"]);
+  });
+});
