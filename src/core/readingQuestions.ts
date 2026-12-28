@@ -1,6 +1,6 @@
 import { describeRule } from "./explain.js";
 import type { ArticleSplit, ReadingGroup } from "./readingSplits.js";
-import { isSplitAnswer, notesOf, SPLIT_ENDING, type SplitWhere } from "./splitPlaces.js";
+import { isSplitAnswer, notesOf, splitQuestionText, type SplitWhere } from "./splitPlaces.js";
 import type { Formalization } from "./schema.js";
 import type { Answer } from "./state.js";
 
@@ -14,12 +14,6 @@ const groupText = (readings: readonly Formalization[], group: ReadingGroup): str
 
 const share = (group: ReadingGroup, total: number): string =>
   `（${total} 回のうち ${group.members.length} 回）`;
-
-// Kept the same each time, so a later comparison of the same line replaces its earlier answer.
-export const splitQuestionText = (article: string, where: SplitWhere = NOWHERE): string =>
-  where.grouped
-    ? `${article}${where.note}は、どの行の式か決められないので、まとめて比べました。${SPLIT_ENDING}`
-    : `${article}${where.note}は、${SPLIT_ENDING}`;
 
 const NOWHERE: SplitWhere = { note: "", quoted: null, grouped: false };
 

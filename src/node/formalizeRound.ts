@@ -9,7 +9,7 @@ import type { Answer } from "../core/state.js";
 import { sameDescriptions, validateFormalization } from "../core/validate.js";
 import type { GenerateJson } from "./llm.js";
 import type { Deps, Io } from "./pipeline.js";
-import type { SectionAt } from "../core/splitPlaces.js";
+import { sentAnswers, type SectionAt } from "../core/splitPlaces.js";
 
 // The sections still to be read after this one, and what each would be sent knowing these predicates.
 export type LaterSections = { count: number; requests: (known: Formalization) => Prompt[] };
@@ -112,7 +112,12 @@ export const labelsOf = (section: SectionTask): string[] =>
   section.articles.map((article) => article.label);
 
 export const wholeAttempt = (articles: Article[], answers: Answer[], io: Io): Attempt => ({
-  request: (feedback) => buildFormalizePrompt(articles, answers, feedback),
+  request: (feedback) =>
+    buildFormalizePrompt(
+      articles,
+      sentAnswers({ articles, document: articles, offset: 0 }, answers),
+      feedback,
+    ),
   problems: (formalization) => [
     ...validateFormalization(formalization),
     ...sameDescriptions(formalization),
@@ -126,13 +131,19 @@ export const sectionAttempt = (
   answers: Answer[],
   known: Formalization | null,
   io: Io,
+  at: SectionAt | null = null,
 ): Attempt => ({
   request: (feedback) =>
-    buildFormalizePrompt(section.articles, answers, feedback, {
-      position: section.position,
-      kind: section.kind,
-      known,
-    }),
+    buildFormalizePrompt(
+      section.articles,
+      at === null ? answers : sentAnswers(at, answers),
+      feedback,
+      {
+        position: section.position,
+        kind: section.kind,
+        known,
+      },
+    ),
   problems: (formalization) => [
     ...sectionProblems(known, formalization),
     ...(section.position.changedOnly === true

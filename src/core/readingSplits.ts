@@ -8,84 +8,25 @@ export const MAX_READINGS = 4;
 // article is compared as written instead, which can only report more splits, never fewer.
 export const MAX_TABLE_VARIABLES = 12;
 
-const FULL_WIDTH = /[\uFF01-\uFF5E]/gu;
-const FULL_WIDTH_OFFSET = 0xfee0;
-const IDEOGRAPHIC_SPACE = /\u3000/gu;
-const WHITESPACE_RUN = /\s+/gu;
-const LATIN_OR_DIGIT = /^[A-Za-z0-9]$/u;
-// A point right after a Latin letter or digit can belong to a value (report.), so it stays.
-const SENTENCE_END = /(?:。|(?<![A-Za-z0-9Ａ-Ｚａ-ｚ０-９])[.．])$/u;
-const WRAPPING_BRACKETS = /^「([^「」]*)」$/u;
-const QUOTED = /(「[^「」]*」)/u;
+// Only the spaces around a description are ignored: any other difference, even one that means
+// nothing, is another property, which reports more splits rather than hiding one.
+export const comparedLabel = (label: string): string => label.trim();
 
-const halfWidth = (text: string): string =>
-  text.replace(FULL_WIDTH, (char) =>
-    String.fromCharCode((char.codePointAt(0) ?? 0) - FULL_WIDTH_OFFSET),
-  );
-
-// A space between Latin letters or digits can be part of a value (AB 12, 1 1/2), so one is kept.
-const spaceOrNothing = (run: string, offset: number, text: string): string =>
-  LATIN_OR_DIGIT.test(text.charAt(offset - 1)) &&
-  LATIN_OR_DIGIT.test(text.charAt(offset + run.length))
-    ? " "
-    : "";
-
-const loosened = (text: string): string =>
-  halfWidth(text).replace(IDEOGRAPHIC_SPACE, " ").replace(WHITESPACE_RUN, spaceOrNothing);
-
-// Only these differences are ignored; any other, however small, is a different property. What a
-// label quotes inside 「」 is a value and is compared exactly as written.
-export const normalizedLabel = (label: string): string =>
-  label
-    .trim()
-    .replace(SENTENCE_END, "")
-    .replace(WRAPPING_BRACKETS, "$1")
-    .split(QUOTED)
-    .map((part) => (QUOTED.test(part) ? part : loosened(part)))
-    .join("");
-
-// An atom is the first reading's name for a property, or the property's description when the
-// first reading has no such property, so two later readings that add the same one agree.
+// A property is its description when that is written once in its reading, so the same atom is
+// chosen whatever order the readings come in; otherwise it is told apart by its name.
 type Atoms = (predicateId: string) => string;
 
-type Described = { normalized: string; original: string };
-
-const describedOf = (reading: Formalization): Map<string, Described> =>
-  new Map(
-    reading.predicates.map((predicate) => [
-      predicate.id,
-      { normalized: normalizedLabel(predicate.label), original: predicate.label },
-    ]),
+const atomsFor = (reading: Formalization): Atoms => {
+  const labels = new Map(
+    reading.predicates.map((predicate) => [predicate.id, comparedLabel(predicate.label)]),
   );
-
-// A property is matched by its description, or, where two descriptions in a reading read alike,
-// by its exact description, as long as no other property of that reading is written that way.
-const keysOfDescribed = (all: ReadonlyMap<string, Described>, id: string): string[] => {
-  const own = all.get(id);
-  if (own === undefined) return [];
-  const alike = [...all.values()].filter((other) => other.normalized === own.normalized);
-  const exact = alike.filter((other) => other.original === own.original);
-  return [
-    ...(alike.length === 1 ? [JSON.stringify([own.normalized])] : []),
-    ...(exact.length === 1 ? [JSON.stringify([own.normalized, own.original])] : []),
-  ];
-};
-
-const atomsFor = (first: Formalization, reading: Formalization, position: number): Atoms => {
-  const firstDescribed = describedOf(first);
-  const firstIds = new Map(
-    [...firstDescribed.keys()].flatMap((id) =>
-      keysOfDescribed(firstDescribed, id).map((key) => [key, id] as const),
-    ),
-  );
-  const described = describedOf(reading);
+  const all = [...labels.values()];
   return (predicateId) => {
-    if (!described.has(predicateId)) return JSON.stringify(["undeclared", position, predicateId]);
-    const keys = keysOfDescribed(described, predicateId);
-    const [own] = keys;
-    if (own === undefined) return JSON.stringify(["ambiguous", position, predicateId]);
-    const matched = keys.map((key) => firstIds.get(key)).find((id) => id !== undefined);
-    return matched ?? JSON.stringify(["described", own]);
+    const label = labels.get(predicateId);
+    if (label === undefined) return JSON.stringify(["undeclared", predicateId]);
+    return all.indexOf(label) === all.lastIndexOf(label)
+      ? JSON.stringify(["described", label])
+      : JSON.stringify(["written twice", label, predicateId]);
   };
 };
 
@@ -254,11 +195,12 @@ const sameFor = ({ atomRules, entities }: ArticleReadings) => {
   };
 };
 
-// Each reading joins the first group whose first member it means the same as.
+// Each reading joins the first group every member of which it means the same as; one member
+// alone could be a reading with no rule, which agrees with readings that disagree with each other.
 const groupsFor = (readings: ArticleReadings): ReadingGroup[] => {
   const same = sameFor(readings);
   return readings.atomRules.reduce<ReadingGroup[]>((groups, __current, index) => {
-    const at = groups.findIndex((group) => same(group.members[0] ?? index, index));
+    const at = groups.findIndex((group) => group.members.every((member) => same(member, index)));
     return at === -1
       ? [...groups, { members: [index], rules: readings.rules[index] ?? [] }]
       : groups.map((group, position) =>
@@ -276,15 +218,15 @@ export const readingSplits = (
   if (first === undefined || readings.length < MIN_READINGS) return [];
   const placed = readings.map((reading) => placedRules(articles, reading));
   const grouped = groupedNumbers(placed);
-  const atoms = readings.map((reading, index) => atomsFor(first, reading, index));
-  const entities = readings.map((reading) => normalizedLabel(reading.entity));
+  const atoms = readings.map(atomsFor);
+  const entities = readings.map((reading) => comparedLabel(reading.entity));
   return placesInOrder(articles, readings, grouped).flatMap((place) => {
     const key = keyOf(place);
     const rules = placed.map((items) =>
       items.filter((item) => keyOf(scoped(item.place, grouped)) === key).map((item) => item.rule),
     );
     const atomRules = rules.map((list, index) => {
-      const atomOf = atoms[index] ?? atomsFor(first, first, 0);
+      const atomOf = atoms[index] ?? atomsFor(first);
       return list.map((rule) => atomRule(atomOf, rule));
     });
     const groups = groupsFor({ atomRules, rules, entities });

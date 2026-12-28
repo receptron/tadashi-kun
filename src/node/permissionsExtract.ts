@@ -13,7 +13,13 @@ import {
 import { permissionConsentLines } from "../core/permissionPreview.js";
 import type { Formalization } from "../core/schema.js";
 import { splitSections } from "../core/sections.js";
-import { sectionAnswers } from "../core/splitPlaces.js";
+import {
+  sectionAnswers,
+  sectionsAt,
+  sentAnswers,
+  unplacedAnswers,
+  unplacedLine,
+} from "../core/splitPlaces.js";
 import type { Answer } from "../core/state.js";
 import { withSentNotice } from "./articleShow.js";
 import type { GenerateJson } from "./llm.js";
@@ -45,11 +51,16 @@ const planned = (
   const routed = sectionAnswers(sections, answers);
   return {
     sections,
-    payloads: sections.map((section, index) =>
-      permissionPayload(formalization, section, routed[index] ?? [], {
-        index,
-        total: sections.length,
-      }),
+    payloads: sectionsAt(sections).map((section, index) =>
+      permissionPayload(
+        formalization,
+        section.articles,
+        sentAnswers(section, routed[index] ?? []),
+        {
+          index,
+          total: sections.length,
+        },
+      ),
     ),
   };
 };
@@ -99,6 +110,8 @@ export const extractPermissions = async (
   if (llm.permissionsGate.kind === "refuse")
     return { kind: "refused", message: llm.permissionsGate.message };
   const plan = planned(formalization, read.articles, read.answers);
+  const unplaced = unplacedAnswers(plan.sections, read.answers);
+  if (unplaced.length > 0) io.print(unplacedLine(unplaced));
   if (!(await consented(llm, plan.payloads, io))) return { kind: "declined" };
   try {
     const asked = await askFrom(formalization, plan, llm.generate, []);

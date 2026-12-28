@@ -2,7 +2,12 @@ import { describeCombinations } from "../core/combinationReport.js";
 import type { PermissionsRun } from "./permissionsStep.js";
 import type { Readings } from "./readingsStep.js";
 import { READINGS_RECHECK_LINE, resumedSectionsLine } from "../core/readingQuestions.js";
-import { sectionAnswers, type SectionAt } from "../core/splitPlaces.js";
+import {
+  sectionAnswers,
+  unplacedAnswers,
+  unplacedLine,
+  type SectionAt,
+} from "../core/splitPlaces.js";
 import { combinedClashes } from "../core/ruleCombinations.js";
 import { anchoredToAsked } from "../core/freshAnswers.js";
 import { splitArticles, type Article } from "../core/articles.js";
@@ -280,7 +285,13 @@ const laterSections = (
     sections
       .slice(index + 1)
       .map((task) =>
-        sectionAttempt(task, routed[task.position.index] ?? [], known, io).request([]),
+        sectionAttempt(
+          task,
+          routed[task.position.index] ?? [],
+          known,
+          io,
+          sectionAt(sections, task.position.index),
+        ).request([]),
       ),
 });
 
@@ -304,12 +315,13 @@ const formalizeSection = async (
   deps.io.print(`区切り ${index + 1}/${total} を式に直しています…`);
   const routed = route(state.answers);
   const answers = { section: routed[index] ?? [], all: state.answers };
+  const at = sectionAt(sections, index);
   const input: SectionReading = {
-    attemptWith: (given) => sectionAttempt(section, given, known, deps.io),
+    attemptWith: (given) => sectionAttempt(section, given, known, deps.io, at),
     articles: section.articles,
     known,
     answers,
-    section: sectionAt(sections, index),
+    section: at,
     later: laterSections(sections, index, routed, deps.io),
   };
   const read = await stopsIn(section, "式に直す", deps.save !== undefined, () =>
@@ -370,6 +382,11 @@ const readingOf = (
 ): Promise<Reading> => {
   const articles = splitArticles(text);
   const sections = sectionTasks(articles, [], guessDocumentKind(articles));
+  const unplaced = unplacedAnswers(
+    sections.map((task) => task.articles),
+    state.answers,
+  );
+  if (unplaced.length > 0) deps.io.print(unplacedLine(unplaced));
   const partial = state.formalizing;
   if (
     partial !== undefined &&
