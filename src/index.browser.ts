@@ -1,3 +1,4 @@
+// Takes plain JSON-representable data only: a getter or any value that changes between reads is not supported.
 export { splitArticles, splitSentences, type Article } from "./core/articles.js";
 export {
   chooseBackend,

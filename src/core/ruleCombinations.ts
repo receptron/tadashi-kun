@@ -11,6 +11,7 @@ import {
   type Numbering,
   type SceneCache,
 } from "./scenes.js";
+import { comparisonsOf } from "./quantities.js";
 import type { Assumption, Formalization, Rule } from "./schema.js";
 import type { Analysis } from "./solve.js";
 
@@ -91,7 +92,7 @@ const searchFor = (
         sceneKey(numbering, distinct(numbering, assumption.literals)),
       ),
     ),
-    scenes: sceneCache(formalization.rules, limits.scenes),
+    scenes: sceneCache(formalization.rules, limits.scenes, comparisonsOf(formalization)),
     clashes: [],
     examined: 0,
   };

@@ -1,12 +1,38 @@
-import type { Assumption, Formalization, Literal, Rule } from "./schema.js";
+import { comparisonsOf, quantitiesOf } from "./quantities.js";
+import { quantityValues, type ComparisonOperator } from "./quantityIntervals.js";
+import type { Assumption, Comparison, Formalization, Literal, Rule } from "./schema.js";
 import type { Assignment } from "./search.js";
 import type { Analysis, Conflict } from "./solve.js";
 
-const labelOf = (formalization: Formalization, predicateId: string): string =>
-  formalization.predicates.find((predicate) => predicate.id === predicateId)?.label ?? predicateId;
+const SHOWN_OPERATORS: Record<ComparisonOperator, string> = {
+  "<": "<",
+  "<=": "≤",
+  ">": ">",
+  ">=": "≥",
+  "=": "=",
+  "!=": "≠",
+};
+
+const quantityLabel = (formalization: Formalization, quantityId: string): string =>
+  quantitiesOf(formalization).find((quantity) => quantity.id === quantityId)?.label ?? quantityId;
+
+const quantityUnit = (formalization: Formalization, quantityId: string): string =>
+  quantitiesOf(formalization).find((quantity) => quantity.id === quantityId)?.unit ?? "";
+
+// The formula beside the words, so a label that misstates its number can be seen.
+const comparisonText = (formalization: Formalization, comparison: Comparison): string =>
+  `（${quantityLabel(formalization, comparison.quantity)} ${SHOWN_OPERATORS[comparison.operator]} ${comparison.value}${quantityUnit(formalization, comparison.quantity)}）`;
+
+const labelOf = (formalization: Formalization, predicateId: string): string => {
+  const predicate = formalization.predicates.find((candidate) => candidate.id === predicateId);
+  if (predicate === undefined) return `「${predicateId}」`;
+  return predicate.comparison === undefined
+    ? `「${predicate.label}」`
+    : `「${predicate.label}」${comparisonText(formalization, predicate.comparison)}`;
+};
 
 export const describeLiteral = (formalization: Formalization, literal: Literal): string => {
-  const label = `「${labelOf(formalization, literal.predicate)}」`;
+  const label = labelOf(formalization, literal.predicate);
   return literal.negated ? `${label}が成り立たない` : `${label}が成り立つ`;
 };
 
@@ -41,6 +67,14 @@ export const describeFormalization = (formalization: Formalization): string[] =>
   ),
 ];
 
+const describeValues = (formalization: Formalization, assignment: Assignment): string[] => {
+  const values = quantityValues(comparisonsOf(formalization), assignment) ?? {};
+  return Object.entries(values).map(
+    ([quantity, value]) =>
+      `${quantityLabel(formalization, quantity)}は ${value}${quantityUnit(formalization, quantity)}`,
+  );
+};
+
 const describeAssignment = (formalization: Formalization, assignment: Assignment): string =>
   formalization.predicates
     .map((predicate) =>
@@ -49,6 +83,7 @@ const describeAssignment = (formalization: Formalization, assignment: Assignment
         negated: !assignment[predicate.id],
       }),
     )
+    .concat(describeValues(formalization, assignment))
     .join("、");
 
 // Up to this many, the rules this set did not need are named; past it, only counted, so the set

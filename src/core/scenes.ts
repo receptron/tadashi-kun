@@ -1,3 +1,4 @@
+import type { QuantityComparison } from "./quantityIntervals.js";
 import type { Assumption, Literal, Rule } from "./schema.js";
 import { SearchLimit } from "./search.js";
 import { findWitness, minimizeConflict, type Analysis } from "./solve.js";
@@ -42,10 +43,14 @@ export const together = (numbering: Numbering, literals: Literal[]): Literal[] |
   return contradictory ? null : once;
 };
 
-const searchScene = (rules: Rule[], assumption: Assumption): SceneResult => {
+const searchScene = (cache: SceneCache, assumption: Assumption): SceneResult => {
+  const { rules, comparisons } = cache;
   try {
-    if (findWitness(rules, assumption) !== null) return { kind: "holds" };
-    return { kind: "fails", ruleIds: minimizeConflict(rules, assumption).map((rule) => rule.id) };
+    if (findWitness(rules, assumption, comparisons) !== null) return { kind: "holds" };
+    return {
+      kind: "fails",
+      ruleIds: minimizeConflict(rules, assumption, comparisons).map((rule) => rule.id),
+    };
   } catch (error) {
     // A search past the solver's own limits must not end the run of an optional check.
     if (error instanceof SearchLimit) return { kind: "tooLarge" };
@@ -56,13 +61,20 @@ const searchScene = (rules: Rule[], assumption: Assumption): SceneResult => {
 // Each distinct scene is searched once; past the limit, scenes are only counted.
 export type SceneCache = {
   rules: Rule[];
+  // Scenes that mention compared quantities are searched with the interval rule.
+  comparisons: QuantityComparison[];
   limit: number;
   results: Map<string, SceneResult>;
   unsearched: Set<string>;
 };
 
-export const sceneCache = (rules: Rule[], limit: number): SceneCache => ({
+export const sceneCache = (
+  rules: Rule[],
+  limit: number,
+  comparisons: QuantityComparison[] = [],
+): SceneCache => ({
   rules,
+  comparisons,
   limit,
   results: new Map(),
   unsearched: new Set(),
@@ -79,7 +91,7 @@ export const sceneResult = (
     cache.unsearched.add(key);
     return null;
   }
-  const result = searchScene(cache.rules, assumption);
+  const result = searchScene(cache, assumption);
   cache.results.set(key, result);
   return result;
 };

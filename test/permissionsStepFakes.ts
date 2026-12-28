@@ -19,6 +19,7 @@ import {
   type PermissionsRun,
 } from "../src/node/permissionsStep.js";
 import { formalizationOf, lit, rule } from "./helpers.js";
+import { strictReply } from "./strictReply.js";
 
 export const formalization: Formalization = formalizationOf(
   ["Remote", "Training"],
@@ -54,6 +55,8 @@ export type Fake = {
   saved?: PermissionsSaved | Error;
   // The print call (counted from 1) that throws.
   printFailsAt?: number;
+  // The answer file as written, when it is not simply the state.
+  text?: string;
 };
 
 // Everything shown, asked and sent, in the order it happened.
@@ -73,7 +76,7 @@ const fakeGenerate = (replies: (PermissionReply | Error)[], recorded: Recorded):
     recorded.events.push(`send:${prompt.user}`);
     const next = queue.shift() ?? new Error("答えがありません");
     if (next instanceof Error) throw next;
-    return schema.parse(next);
+    return strictReply(schema, next);
   };
 };
 
@@ -125,7 +128,7 @@ export const run = async (
         ? null
         : { generate, permissionsGate: fake.gate ?? { kind: "none" } };
     },
-    savedText: () => (state === null ? null : textOf(state)),
+    savedText: () => fake.text ?? (state === null ? null : textOf(state)),
     save: async (expected, block) => {
       saves.push({ expected, block });
       if (fake.saved instanceof Error) throw fake.saved;

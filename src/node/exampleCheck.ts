@@ -9,6 +9,7 @@ import {
   parseExamples,
   type ExampleSource,
 } from "../core/examples.js";
+import { comparisonsOf } from "../core/quantities.js";
 import type { Formalization } from "../core/schema.js";
 import { prepareExamples, type ExampleDeps } from "./exampleStep.js";
 
@@ -65,7 +66,7 @@ export const runExamples = async (
     source,
     line: source.line,
     formula,
-    result: checkExample(formalization.rules, formula),
+    result: checkExample(formalization.rules, formula, comparisonsOf(formalization)),
   }));
   return { kind: "completed", checked, fresh: prepared.fresh };
 };

@@ -63,9 +63,12 @@ const ruleSize = (rule: Rule): number => {
   return isTautology(clause) ? 0 : clause.length;
 };
 
-export const fitsClauseForm = (rules: Rule[], assumption: Assumption): boolean =>
-  rules.reduce((total, rule) => total + ruleSize(rule), distinct(assumption.literals).length) <=
-  MAX_CLAUSE_LITERALS;
+// The literals of other clauses searched with these (the quantities' background) count too.
+export const fitsClauseForm = (rules: Rule[], assumption: Assumption, otherLiterals = 0): boolean =>
+  rules.reduce(
+    (total, rule) => total + ruleSize(rule),
+    distinct(assumption.literals).length + otherLiterals,
+  ) <= MAX_CLAUSE_LITERALS;
 
 // Numbers stand in for predicate names in the keys, so a long name is not copied once per clause.
 const keysByCode = () => {

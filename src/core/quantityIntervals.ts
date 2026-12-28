@@ -188,6 +188,51 @@ export const quantityClauses = (comparisons: readonly QuantityComparison[]): Cla
     ];
   });
 
+const PAIR_CLAUSE_LITERALS = 2;
+
+const placementSize = (bounds: Bounds): number => {
+  const limits = ascending(bounds.atMost.keys());
+  return ascending(bounds.equals.keys()).reduce(
+    (total, value) =>
+      total +
+      (limits.some((limit) => limit >= value) ? PAIR_CLAUSE_LITERALS : 0) +
+      (limits.some((limit) => limit < value) ? PAIR_CLAUSE_LITERALS : 0),
+    0,
+  );
+};
+
+const gapSize = (bounds: Bounds): number => {
+  const limits = ascending(bounds.atMost.keys());
+  const named = ascending(bounds.equals.keys());
+  return limits.slice(1).reduce((total, upper, index) => {
+    const lower = limits[index];
+    const inside = named.filter((value) => value > lower && value <= upper).length;
+    return inside === upper - lower ? total + PAIR_CLAUSE_LITERALS + inside : total;
+  }, 0);
+};
+
+const groupSize = (group: readonly QuantityComparison[]): number => {
+  const speakers = speakersOf(group);
+  const bounds = boundsOf(speakers);
+  const tied = group.filter(
+    (comparison) =>
+      speakers.get(boundKey(boundOf(comparison)))?.literal.predicate !== comparison.predicate,
+  ).length;
+  const limits = bounds.atMost.size;
+  const equals = bounds.equals.size;
+  return (
+    2 * PAIR_CLAUSE_LITERALS * tied +
+    PAIR_CLAUSE_LITERALS * Math.max(0, limits - 1) +
+    placementSize(bounds) +
+    equals * (equals - 1) +
+    gapSize(bounds)
+  );
+};
+
+// The number of literals quantityClauses would emit, without building a clause.
+export const quantityClauseSize = (comparisons: readonly QuantityComparison[]): number =>
+  byQuantity(comparisons).reduce((total, group) => total + groupSize(group), 0);
+
 type Constraints = {
   lowest: number | null;
   highest: number | null;

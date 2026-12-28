@@ -5,6 +5,7 @@ import type { Formalization } from "../src/core/schema.js";
 import { questionListSchema, type QuestionList, type State } from "../src/core/state.js";
 import type { GenerateJson } from "../src/node/llm.js";
 import type { Deps, Io } from "../src/node/pipeline.js";
+import { strictReply } from "./strictReply.js";
 
 export type Script = { confirms: boolean[]; inputs: string[] };
 
@@ -48,7 +49,7 @@ export const fakeGenerate = (
       ? (answers.questionLists?.shift() ?? answers.questions)
       : answers.formalizations?.shift();
     if (value === undefined) throw new Error("偽の言語モデルに答えが用意されていません");
-    return schema.parse(value);
+    return strictReply(schema, value);
   }) satisfies GenerateJson;
 
 export const deps = (overrides: Partial<Deps>): Deps => ({

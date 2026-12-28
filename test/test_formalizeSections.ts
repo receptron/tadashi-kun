@@ -21,6 +21,7 @@ import {
   recorder,
   sectionGenerate,
 } from "./pipelineFakes.js";
+import { strictReply } from "./strictReply.js";
 
 // The formalize request main sent for 出張規程.txt with its saved answers; a short document must
 // still send exactly this.
@@ -67,7 +68,7 @@ const formalizeGenerate = (prompts: Prompt[], fake: Fake = {}): GenerateJson =>
     if (number === fake.failIn) throw new Error("長すぎます");
     const wrong = fake.entityOnce?.section === number && !prompt.user.includes("前回の式");
     const reading = readingFor(number, wrong ? fake.entityOnce?.entity : undefined);
-    return schema.parse(fake.inherit === true ? inherited(reading, number) : reading);
+    return strictReply(schema, fake.inherit === true ? inherited(reading, number) : reading);
   }) satisfies GenerateJson;
 
 const longState = (overrides: Partial<State> = {}): State => ({

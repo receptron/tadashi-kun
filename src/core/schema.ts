@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { COMPARISON_OPERATORS, isComparableValue } from "./quantityIntervals.js";
 
 const IDENTIFIER_PATTERN = /^[A-Za-z][A-Za-z0-9_]*$/;
 
@@ -11,9 +12,31 @@ export const literalSchema = z.object({
   negated: z.boolean().describe("true なら「〜でない」"),
 });
 
-export const predicateSchema = z.object({
+// The shape a reply may take: language models are asked for this, and permissions keep to it.
+export const plainPredicateSchema = z.object({
   id: identifierSchema.describe("Lean の識別子として使う英語の名前（例: DayTrip）"),
   label: z.string().min(1).describe("対象一つについての日本語の性質（例: 日帰りである）"),
+});
+
+export const quantitySchema = z.object({
+  id: identifierSchema.describe("Lean の識別子として使う英語の名前（例: Fare）"),
+  label: z.string().min(1).describe("量の日本語の名前（例: 交通費）"),
+  unit: z.string().describe("単位（例: 円・日・回）。説明に出すだけ"),
+});
+
+export const comparisonSchema = z.object({
+  quantity: identifierSchema.describe("quantities[].id のどれか"),
+  operator: z.enum(COMPARISON_OPERATORS),
+  value: z
+    .number()
+    .int()
+    .refine(isComparableValue, "比べる値は、正確に扱える範囲の整数にしてください"),
+});
+
+export const predicateSchema = plainPredicateSchema.extend({
+  comparison: comparisonSchema
+    .optional()
+    .describe("あれば、この性質は量と整数の比較（例: 交通費が 30000 を超える）"),
 });
 
 export const conclusionSchema = z.object({
@@ -45,18 +68,38 @@ export const assumptionSchema = z.object({
   literals: z.array(literalSchema).describe("その対象が満たす性質。空なら「対象が一つはある」"),
 });
 
-export const formalizationSchema = z.object({
+const formalizationFields = {
   entity: z.string().min(1).describe("条文が語っている対象（例: 出張）"),
-  predicates: z.array(predicateSchema),
   rules: z.array(ruleSchema),
   assumptions: z.array(assumptionSchema),
   limitations: z
     .array(z.string())
     .describe("論理式に表せなかったこと（数の比較、時間の前後、対象どうしの関係など）。なければ空"),
+};
+
+// What a language model is asked to return: every field required, as strict structured output needs.
+export const formalizationReplySchema = z.object({
+  entity: formalizationFields.entity,
+  predicates: z.array(plainPredicateSchema),
+  rules: formalizationFields.rules,
+  assumptions: formalizationFields.assumptions,
+  limitations: formalizationFields.limitations,
+});
+
+// What is saved; a formalization with no quantities has neither field, as before they existed.
+export const formalizationSchema = z.object({
+  entity: formalizationFields.entity,
+  predicates: z.array(predicateSchema),
+  quantities: z.array(quantitySchema).optional(),
+  rules: formalizationFields.rules,
+  assumptions: formalizationFields.assumptions,
+  limitations: formalizationFields.limitations,
 });
 
 export type Literal = z.infer<typeof literalSchema>;
 export type Predicate = z.infer<typeof predicateSchema>;
+export type Quantity = z.infer<typeof quantitySchema>;
+export type Comparison = z.infer<typeof comparisonSchema>;
 export type Conclusion = z.infer<typeof conclusionSchema>;
 export type Rule = z.infer<typeof ruleSchema>;
 export type Assumption = z.infer<typeof assumptionSchema>;

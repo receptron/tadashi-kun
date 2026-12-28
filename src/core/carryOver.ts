@@ -12,6 +12,7 @@ import { noCounts, settleChecks, type CarryCounts, type Check, type Reads } from
 import { lineCounter, type LineCounter } from "./lineCounter.js";
 import type { Span } from "./lineDependencies.js";
 import { lineDigest, lineMarks } from "./lineMarks.js";
+import { quantitiesFor } from "./quantities.js";
 import type { Formalization, Rule } from "./schema.js";
 import type { Answer, LineMark } from "./state.js";
 
@@ -568,9 +569,11 @@ const keptFormalization = (
   rules: Rule[],
 ): Formalization => {
   const used = predicatesOf({ rules, assumptions: saved.assumptions });
+  const predicates = saved.predicates.filter((predicate) => used.has(predicate.id));
   return {
     entity: saved.entity,
-    predicates: saved.predicates.filter((predicate) => used.has(predicate.id)),
+    predicates,
+    ...quantitiesFor(saved, predicates),
     rules,
     assumptions: saved.assumptions,
     limitations: saved.limitations.flatMap((line) => keptLimitation(pairing, line) ?? []),

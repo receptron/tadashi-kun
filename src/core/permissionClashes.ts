@@ -9,6 +9,7 @@ import {
   type Numbering,
   type SceneCache,
 } from "./scenes.js";
+import { comparisonsOf } from "./quantities.js";
 import type { Assumption, Formalization, Literal, Permission, Rule } from "./schema.js";
 import type { Analysis } from "./solve.js";
 
@@ -118,7 +119,7 @@ export const permissionClashes = (
   ];
   const search: Search = {
     numbering: numberingOf(formalization.rules, literals),
-    scenes: sceneCache(formalization.rules, limits.scenes),
+    scenes: sceneCache(formalization.rules, limits.scenes, comparisonsOf(formalization)),
     clashes: [],
     reported: new Map(),
     visits: { made: 0, limit: limits.visits },
