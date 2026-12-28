@@ -333,6 +333,13 @@ describe("quantity intervals, edges, inheritance and separate quantities", () =>
     assert.equal(quantityValue(upTo, inheritsFalse), 2);
   });
 
+  test("an own key holding no boolean constrains nothing", () => {
+    const apart = [compare("Over5", ">", 5), compare("Under3", "<", 3)];
+    const assignment: Assignment = { Under3: true };
+    Object.defineProperty(assignment, "Over5", { value: undefined, enumerable: true });
+    assert.equal(quantityValue(apart, assignment), 2);
+  });
+
   test("quantities do not constrain each other", () => {
     const two = [compare("FareOver", ">", 100, "Fare"), compare("DaysUnder", "<", 100, "Days")];
     assert.deepEqual(quantityClauses(two), []);
