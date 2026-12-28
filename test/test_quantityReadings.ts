@@ -1,12 +1,16 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Article } from "../src/core/articles.js";
+import { describeAnalysis } from "../src/core/explain.js";
 import { readBackPlan } from "../src/core/readBack.js";
 import { readBackPayload, readBackPreview } from "../src/core/readBackPrompt.js";
+import { chosenReading, splitQuestion } from "../src/core/readingQuestions.js";
 import { MAX_TABLE_VARIABLES, readingSplits } from "../src/core/readingSplits.js";
 import { redoCheck } from "../src/core/redoCheck.js";
 import { comparisonHolds, type ComparisonOperator } from "../src/core/quantityIntervals.js";
+import { valueWithUnit } from "../src/core/quantityText.js";
 import type { Formalization, Literal, Quantity, Rule } from "../src/core/schema.js";
+import { analyze } from "../src/core/solve.js";
 import { lit } from "./helpers.js";
 
 const ARTICLES: Article[] = [
@@ -258,5 +262,59 @@ describe("reading comparisons: equality, conclusions and quantity names", () => 
       predicates: outOfRange.predicates.map(({ id, label }) => ({ id, label })),
     };
     assert.deepEqual(splitsOf([outOfRange, described]), []);
+  });
+});
+
+describe("reading comparisons: a unit that begins with a digit", () => {
+  const hundredYen = fareReading(
+    [{ id: "AtMost", operator: "<=", value: 3 }],
+    [{ ...first([lit("AtMost")]), source: ARTICLES[0]?.text ?? "" }],
+    [{ ...FARE, unit: "100円" }],
+  );
+  const yen = fareReading(
+    [{ id: "AtMost", operator: "<=", value: 3100 }],
+    [{ ...first([lit("AtMost")]), source: ARTICLES[0]?.text ?? "" }],
+  );
+  const APART = "（交通費 ≤ 3（単位「100円」））";
+  const JOINED = "（交通費 ≤ 3100円）";
+
+  it("keeps the number and the unit apart in what is sent and shown", () => {
+    const labels = [hundredYen, yen].map((formalization) => {
+      const plan = readBackPlan(formalization, ARTICLES);
+      return readBackPayload(formalization, plan.items).predicates.at(-1)?.label;
+    });
+    assert.deepEqual(labels, [`AtMost の比較${APART}`, `AtMost の比較${JOINED}`]);
+  });
+
+  it("keeps them apart in the split's options and the saved choice", () => {
+    const readings = [hundredYen, yen];
+    const [split] = splitsOf(readings);
+    assert.ok(split !== undefined);
+    const question = splitQuestion(split, readings);
+    assert.ok(question.options[0]?.includes(APART));
+    assert.ok(question.options[1]?.includes(JOINED));
+    assert.ok(chosenReading(question, question.options[0] ?? "").includes(APART));
+  });
+
+  it("keeps them apart in the values of a scene", () => {
+    const shown = describeAnalysis(hundredYen, analyze(hundredYen)).join("\n");
+    assert.match(shown, /交通費は -?\d+（単位「100円」）/);
+  });
+});
+
+describe("a value written with its unit", () => {
+  it("joins a unit that begins with anything but a digit, and sets one that does apart", () => {
+    assert.deepEqual(
+      ["円", "", "日", "万円", "100円", "１００円", " 100円"].map((unit) => valueWithUnit(3, unit)),
+      [
+        "3円",
+        "3",
+        "3日",
+        "3万円",
+        "3（単位「100円」）",
+        "3（単位「１００円」）",
+        "3（単位「 100円」）",
+      ],
+    );
   });
 });
