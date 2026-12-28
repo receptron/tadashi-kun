@@ -8,7 +8,14 @@ import type { Formalization, Literal, Quantity } from "../src/core/schema.js";
 import { analyze } from "../src/core/solve.js";
 import { lit, rule } from "./helpers.js";
 import { fullReply, writtenBlock, type WrittenReply } from "./permissionReplies.js";
-import { mayWorkRemotely, run, stateOf, TEXT, withBlock } from "./permissionsStepFakes.js";
+import {
+  formalization as plainFormulas,
+  mayWorkRemotely,
+  run,
+  stateOf,
+  TEXT,
+  withBlock,
+} from "./permissionsStepFakes.js";
 import { splitArticles } from "../src/core/articles.js";
 import {
   compared,
@@ -91,6 +98,10 @@ describe("a comparison the permission reading declares is searched as a comparis
     const reply = declaring([smallFare("<=", 7, "Days")], [lit("Small")], [DAYS]);
     const { report, saves, output } = await reportOf(banned, reply);
     assert.ok(clashed(report), output);
+    assert.ok(
+      report.some((line) => line.includes("出発までの日数 ≤ 7日")),
+      output,
+    );
     assert.deepEqual(saves[0]?.block.quantities, [DAYS]);
   });
 
@@ -225,6 +236,21 @@ describe("the role rules count what the reading declared", () => {
     assert.ok(merged.ok, JSON.stringify(merged));
     assert.deepEqual(merged.block.permissions, []);
     assert.equal(merged.block.unrepresented?.length, 1);
+  });
+
+  it("checks conditions by role when the only comparison is one the reading declared", () => {
+    const receipt = { id: "Receipt", label: "出発までの日数を申告した" };
+    const reply = declaring([smallFare("<=", 7, "Days"), receipt], [lit("Receipt")], [DAYS]);
+    const merged = mergePermissionReplies(plainFormulas, [ARTICLES], [fullReply(reply)]);
+    assert.ok(merged.ok, JSON.stringify(merged));
+    assert.deepEqual(merged.block.permissions, []);
+    assert.equal(merged.block.unrepresented?.length, 1);
+  });
+
+  it("refuses to load a saved condition naming a quantity only the reading added", () => {
+    const named = { id: "LongLead", label: "出発までの日数が長い" };
+    const reply = declaring([smallFare("<=", 7, "Days"), named], [lit("LongLead")], [DAYS]);
+    refusedOnLoad(reply, "LongLead");
   });
 
   it("refuses a permission whose permitted act is a comparison it declared", () => {
