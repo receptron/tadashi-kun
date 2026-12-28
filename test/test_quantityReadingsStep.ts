@@ -112,6 +112,7 @@ describe("readings with an earlier section's quantities", () => {
     const task = taskWith(INHERITING, [atLeast], INHERITING);
     await createReadings({ io, count: 2, yes: false }).compare(task);
     assert.deepEqual(io.asked, []);
+    assert.match(io.lines.at(-1) ?? "", /読み方の分かれた条文はありませんでした/);
   });
 
   it("checks a redone formula with the inherited quantities", async () => {

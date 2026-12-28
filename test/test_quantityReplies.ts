@@ -4,6 +4,7 @@ import type { z } from "zod";
 import type { Article } from "../src/core/articles.js";
 import { buildFormalizePrompt, type Prompt } from "../src/core/prompts.js";
 import { savedFromReply } from "../src/core/replyShape.js";
+import { analyze } from "../src/core/solve.js";
 import {
   formalizationReplySchema,
   type Formalization,
@@ -24,6 +25,7 @@ const eachGenerated = (
   check: (formalization: Formalization, where: string) => void,
 ): void => {
   const seed = seedFromEnv();
+  console.log(`TADASHI_TEST_SEED=${seed}`);
   const random = createRandom(seed);
   Array.from({ length: GENERATED }, () => make(random)).forEach((formalization, index) =>
     check(formalization, `seed ${seed}, case ${index}`),
@@ -124,6 +126,10 @@ describe("the formalize request and comparisons", () => {
     assert.match(system, /「3万円」は 30000/);
     assert.match(system, /合計（「交通費と宿泊費の合計が」）.*limitations に書きます/);
     assert.match(system, /比較の述語は、rules と assumptions にだけ使います/);
+    assert.match(
+      system,
+      /両方の条件を同時に満たす値があるとき（「3万円以上」と「3万円以下」のように、境目の一つの値だけで重なるときも含みます）は、例外がなくても、両方の決まりの条件を全部満たす対象を assumptions に足してください。両方の条件を同時に満たす値がないとき（「3万円を超える」と「3万円以下」）は足しません。/,
+    );
   });
 
   it("hands a later section the quantities and comparisons decided before it", () => {
@@ -149,5 +155,38 @@ describe("the formalize request and comparisons", () => {
       },
     });
     assert.doesNotMatch(user, /^量（/m);
+  });
+});
+
+// Each assumption is searched on its own, so a conflict where two comparisons overlap is found only
+// when one assumption meets both conditions: why the request asks for that assumption.
+describe("overlapping comparisons need an assumption that meets both", () => {
+  const overlapping = (from: number, to: number, quantity: string) => {
+    const atLeast = compared("AtLeast", ">=", from, quantity);
+    const atMost = compared("AtMost", "<=", to, quantity);
+    const rules = [
+      rule("rule1", [lit("AtLeast")], "all", [lit("Approve")]),
+      rule("rule2", [lit("AtMost")], "all", [lit("Approve", true)]),
+    ];
+    const separate = [[lit("AtLeast")], [lit("AtMost")]];
+    return {
+      separate: comparedFormalization(["Approve"], [atLeast, atMost], rules, separate),
+      joint: comparedFormalization(["Approve"], [atLeast, atMost], rules, [
+        ...separate,
+        [lit("AtLeast"), lit("AtMost")],
+      ]),
+    };
+  };
+
+  it("misses the conflict at one shared amount until both conditions share an assumption", () => {
+    const { separate, joint } = overlapping(30000, 30000, "Fare");
+    assert.equal(analyze(separate).conflicts.length, 0);
+    assert.equal(analyze(joint).conflicts.length, 1);
+  });
+
+  it("misses the conflict over a range of days until both conditions share an assumption", () => {
+    const { separate, joint } = overlapping(7, 10, "Days");
+    assert.equal(analyze(separate).conflicts.length, 0);
+    assert.equal(analyze(joint).conflicts.length, 1);
   });
 });
