@@ -4,6 +4,7 @@ import type { Assignment, Clause } from "./search.js";
 export const COMPARISON_OPERATORS = ["<", "<=", ">", ">=", "=", "!="] as const;
 export type ComparisonOperator = (typeof COMPARISON_OPERATORS)[number];
 
+// Validated input: value passes isComparableValue and each predicate id has one comparison.
 // One predicate that is true exactly when its quantity compares to the value as the operator says.
 export type QuantityComparison = {
   predicate: string;
@@ -173,8 +174,7 @@ const gapClauses = (bounds: Bounds): Clause[] => {
   });
 };
 
-// Clauses over the comparison predicates whose models are exactly the truth values some integers
-// give them, one integer per quantity.
+// Models are exactly what some integer per quantity gives; expects validated QuantityComparison.
 export const quantityClauses = (comparisons: readonly QuantityComparison[]): Clause[] =>
   byQuantity(comparisons).flatMap((group) => {
     const speakers = speakersOf(group);
@@ -217,7 +217,11 @@ const assigned = (
   comparisons: readonly QuantityComparison[],
   assignment: Assignment,
 ): QuantityComparison[] =>
-  comparisons.filter((comparison) => typeof assignment[comparison.predicate] === "boolean");
+  comparisons.filter(
+    (comparison) =>
+      Object.hasOwn(assignment, comparison.predicate) &&
+      typeof assignment[comparison.predicate] === "boolean",
+  );
 
 const constraintsOf = (
   comparisons: readonly QuantityComparison[],
@@ -245,8 +249,7 @@ const candidateOf = (constraints: Constraints): number => {
   return stepPast(UNBOUNDED_START, excluded, 1);
 };
 
-// An integer satisfying every assigned comparison of one quantity, or null when none does.
-// Unassigned predicates constrain nothing.
+// Unassigned or inherited predicates constrain nothing; expects validated QuantityComparison.
 export const quantityValue = (
   comparisons: readonly QuantityComparison[],
   assignment: Assignment,
@@ -259,7 +262,7 @@ export const quantityValue = (
   return fits ? candidate : null;
 };
 
-// One value per quantity, or null when some quantity has none.
+// One value per quantity, or null if some quantity has none; expects validated QuantityComparison.
 export const quantityValues = (
   comparisons: readonly QuantityComparison[],
   assignment: Assignment,

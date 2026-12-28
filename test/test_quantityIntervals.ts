@@ -3,7 +3,6 @@ import { describe, test } from "node:test";
 import {
   canonicalComparison,
   COMPARISON_OPERATORS,
-  comparisonHolds,
   isComparableValue,
   quantityClauses,
   quantityValue,
@@ -21,9 +20,34 @@ const compare = (
   quantity = "Fare",
 ): QuantityComparison => ({ predicate, quantity, operator, value });
 
+// The oracle's own reading of each operator, so a wrong production table cannot agree with itself.
+const ORACLE: Record<ComparisonOperator, (x: number, value: number) => boolean> = {
+  "<": (x, value) => x < value,
+  "<=": (x, value) => x <= value,
+  ">": (x, value) => x > value,
+  ">=": (x, value) => x >= value,
+  "=": (x, value) => x === value,
+  "!=": (x, value) => x !== value,
+};
+const ORACLE_OPERATORS: ComparisonOperator[] = ["<", "<=", ">", ">=", "=", "!="];
+
+const oracleHolds = (comparison: QuantityComparison, x: number): boolean =>
+  ORACLE[comparison.operator](x, comparison.value);
+
+const ownTruth = (assignment: Assignment, predicate: string): boolean | undefined =>
+  Object.hasOwn(assignment, predicate) && typeof assignment[predicate] === "boolean"
+    ? assignment[predicate]
+    : undefined;
+
+const withInherited = (inherited: Assignment, own: Assignment): Assignment => {
+  const assignment: Assignment = { ...own };
+  Object.setPrototypeOf(assignment, inherited);
+  return assignment;
+};
+
 const satisfies = (clauses: readonly Clause[], assignment: Assignment): boolean =>
   clauses.every((clause) =>
-    clause.some((literal) => assignment[literal.predicate] === !literal.negated),
+    clause.some((literal) => ownTruth(assignment, literal.predicate) === !literal.negated),
   );
 
 const assignmentsOf = (predicates: readonly string[]): Assignment[] =>
@@ -49,11 +73,10 @@ const integerGives = (
   assignment: Assignment,
   x: number,
 ): boolean =>
-  comparisons.every(
-    (comparison) =>
-      !(comparison.predicate in assignment) ||
-      comparisonHolds(comparison, x) === assignment[comparison.predicate],
-  );
+  comparisons.every((comparison) => {
+    const truth = ownTruth(assignment, comparison.predicate);
+    return truth === undefined || oracleHolds(comparison, x) === truth;
+  });
 
 const quantitiesOf = (comparisons: readonly QuantityComparison[]): string[] => [
   ...new Set(comparisons.map((comparison) => comparison.quantity)),
@@ -77,7 +100,7 @@ const randomComparisons = (random: () => number): QuantityComparison[] => {
   return Array.from({ length: count }, (__, index) =>
     compare(
       `P${index}`,
-      COMPARISON_OPERATORS[Math.floor(random() * COMPARISON_OPERATORS.length)],
+      ORACLE_OPERATORS[Math.floor(random() * ORACLE_OPERATORS.length)],
       Math.floor(random() * (2 * GENERATED_VALUE_REACH + 1)) - GENERATED_VALUE_REACH,
       quantities[Math.floor(random() * quantities.length)],
     ),
@@ -125,6 +148,7 @@ describe("quantity intervals against brute force", () => {
         assert.equal(values !== null, realizable(comparisons, assignment), where);
         if (values === null) return;
         comparisons.forEach((comparison) => {
+          assert.ok(Number.isSafeInteger(values[comparison.quantity]), where);
           assert.ok(integerGives([comparison], assignment, values[comparison.quantity]), where);
         });
       });
@@ -142,6 +166,10 @@ describe("quantity intervals against brute force", () => {
 });
 
 describe("canonical comparisons", () => {
+  test("the exported operators are exactly the six the oracle knows", () => {
+    assert.deepEqual([...COMPARISON_OPERATORS].sort(), [...ORACLE_OPERATORS].sort());
+  });
+
   test("each operator becomes x <= c or x = c, negated or not", () => {
     assert.deepEqual(canonicalComparison("<=", 5), {
       bound: { kind: "atMost", value: 5 },
@@ -170,11 +198,11 @@ describe("canonical comparisons", () => {
   });
 
   test("the canonical form agrees with the operator on every nearby integer", () => {
-    COMPARISON_OPERATORS.forEach((operator) => {
+    ORACLE_OPERATORS.forEach((operator) => {
       const { bound, negated } = canonicalComparison(operator, 0);
       witnessRange.forEach((x) => {
         const boundHolds = bound.kind === "atMost" ? x <= bound.value : x === bound.value;
-        assert.equal(boundHolds !== negated, comparisonHolds(compare("P", operator, 0), x));
+        assert.equal(boundHolds !== negated, oracleHolds(compare("P", operator, 0), x));
       });
     });
   });
@@ -242,7 +270,7 @@ describe("quantity intervals, chosen cases", () => {
   });
 });
 
-describe("quantity intervals, gaps, edges and separate quantities", () => {
+describe("quantity intervals, aliases and gaps", () => {
   test("two ways of writing one bound are tied together", () => {
     const same = [compare("Over", ">", 30000), compare("From", ">=", 30001)];
     assert.ok(!satisfies(quantityClauses(same), { Over: true, From: false }));
@@ -268,14 +296,36 @@ describe("quantity intervals, gaps, edges and separate quantities", () => {
   test("an upper bound alone counts down past excluded values", () => {
     const below = [compare("Under", "<", 10), compare("Not9", "!=", 9)];
     assert.equal(quantityValue(below, { Under: true, Not9: true }), 8);
+    const twice = [compare("Under", "<", 10), compare("Not8", "!=", 8), compare("Not9", "!=", 9)];
+    assert.equal(quantityValue(twice, { Under: true, Not8: true, Not9: true }), 7);
   });
+});
 
+describe("quantity intervals, edges, inheritance and separate quantities", () => {
   test("values at the edge of the comparable range stay exact", () => {
     const top = Number.MAX_SAFE_INTEGER - 1;
     const high = [compare("Over", ">", top - 1)];
     assert.equal(quantityValue(high, { Over: true }), top);
     const low = [compare("Under", "<", -top + 1)];
     assert.equal(quantityValue(low, { Under: true }), -top);
+    const beyondTop = quantityValue([compare("Over", ">", top)], { Over: true });
+    assert.equal(beyondTop, Number.MAX_SAFE_INTEGER);
+    assert.ok(Number.isSafeInteger(beyondTop));
+    const beyondBottom = quantityValue([compare("Under", "<", -top)], { Under: true });
+    assert.equal(beyondBottom, Number.MIN_SAFE_INTEGER);
+    assert.ok(Number.isSafeInteger(beyondBottom));
+    assert.equal(quantityValue([compare("Under", "<", top)], { Under: true }), top - 1);
+    assert.equal(quantityValue([compare("Over", ">", -top)], { Over: true }), -top + 1);
+  });
+
+  test("inherited truth values constrain nothing", () => {
+    const apart = [compare("Over5", ">", 5), compare("Under3", "<", 3)];
+    const inheritsTrue = withInherited({ Over5: true }, { Under3: true });
+    assert.equal(quantityValue(apart, inheritsTrue), 2);
+    assert.deepEqual(quantityValues(apart, inheritsTrue), { Fare: 2 });
+    const upTo = [compare("AtMost5", "<=", 5), compare("Under3", "<", 3)];
+    const inheritsFalse = withInherited({ AtMost5: false }, { Under3: true });
+    assert.equal(quantityValue(upTo, inheritsFalse), 2);
   });
 
   test("quantities do not constrain each other", () => {
