@@ -8,6 +8,7 @@ import {
   type Predicate,
 } from "./schema.js";
 import { comparisonsOf } from "./quantities.js";
+import { roleProblemsOf, sentDescriptionCollisions } from "./sentDescriptions.js";
 import { isRecord } from "./savedJson.js";
 import { shortDigest } from "./sourceChange.js";
 import type { Answer } from "./state.js";
@@ -107,6 +108,8 @@ export const permissionProblems = (
     ...own.filter((id) => ordinary.has(id)).map((id) => `述語 ${id} は、ふだんの式にもあります`),
     ...findDuplicates(own).map((id) => `述語 ${id} が二つあります`),
     ...sameDescriptions(vocabulary),
+    ...sentDescriptionCollisions(formalization, saved.predicates),
+    ...roleProblemsOf(formalization, saved.predicates, saved.permissions),
     ...findDuplicates(saved.permissions.map((permission) => permission.id)).map(
       (id) => `許可 ${id} が二つあります`,
     ),

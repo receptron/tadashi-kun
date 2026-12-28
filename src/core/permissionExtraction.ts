@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { gatedAnswer } from "./answerText.js";
 import { renderedLine, type Article } from "./articles.js";
+import { labelWithComparison } from "./explain.js";
 import type { Prompt, SectionPosition } from "./prompts.js";
 import {
   replyObject,
@@ -56,7 +57,11 @@ export const permissionPayload = (
 ): PermissionPayload => ({
   entity: formalization.entity,
   ...(position.total > 1 ? { section: { number: position.index + 1, total: position.total } } : {}),
-  predicates: formalization.predicates.map(({ id, label }) => ({ id, label })),
+  // A compared property goes with its formula, so a condition that is it or its negation reuses it.
+  predicates: formalization.predicates.map((predicate) => ({
+    id: predicate.id,
+    label: labelWithComparison(formalization, predicate),
+  })),
   articles: articles.map((article, index) => ({
     number: index + 1,
     label: article.label,
@@ -179,6 +184,13 @@ export const mergePermissionReplies = (
   };
   const problems = permissionProblems(formalization, { version: 1, basisDigest: "", ...block });
   return problems.length > 0 ? { ok: false, problems } : { ok: true, block };
+};
+
+// The check every reading must pass, made with no reply at all: when even that fails, nothing the
+// model returns could be saved, so nothing is asked or sent.
+export const noReplyProblems = (formalization: Formalization): string[] => {
+  const merged = mergePermissionReplies(formalization, [], []);
+  return merged.ok ? [] : merged.problems;
 };
 
 // Stamped with the state exactly as it reads back from the file (parsed by stateSchema), so the

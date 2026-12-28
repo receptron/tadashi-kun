@@ -4,6 +4,7 @@ import type { Article } from "../core/articles.js";
 import {
   buildPermissionPrompt,
   mergePermissionReplies,
+  noReplyProblems,
   permissionPayload,
   permissionReplySchema,
   type PermissionBlock,
@@ -112,6 +113,8 @@ export const extractPermissions = async (
 ): Promise<Extracted> => {
   if (llm.permissionsGate.kind === "refuse")
     return { kind: "refused", message: llm.permissionsGate.message };
+  const blocked = noReplyProblems(formalization);
+  if (blocked.length > 0) return { kind: "failed", problems: blocked };
   const plan = planned(formalization, read.articles, read.answers);
   const unplaced = unplacedAnswers(plan.placed, read.answers);
   if (unplaced.length > 0) io.print(unplacedLine(unplaced));

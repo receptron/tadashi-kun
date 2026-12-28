@@ -2,7 +2,7 @@ import { visibleText } from "../core/articleList.js";
 import type { Article } from "../core/articles.js";
 import { permissionClashes } from "../core/permissionClashes.js";
 import {
-  mergePermissionReplies,
+  noReplyProblems,
   permissionsToSave,
   type PermissionBlock,
 } from "../core/permissionExtraction.js";
@@ -147,13 +147,6 @@ const savedReport = async (
   return [...usableLines(formalization, found, run.analysis, count), ...unsavedLines(result)];
 };
 
-// The check every reading must pass, made with no reply at all: when even that fails, nothing the
-// model returns could be saved, so nothing is asked or sent.
-const noReplyFits = (formalization: Formalization): string[] => {
-  const merged = mergePermissionReplies(formalization, [], []);
-  return merged.ok ? [] : merged.problems;
-};
-
 type Previous = { notice: PermissionNotice; details: string[] };
 
 const extractedLines = async (
@@ -207,7 +200,7 @@ const missingLines = async (
   const skipped = (notices: PermissionNotice[]): string[] =>
     permissionNoticeLines([previous.notice, ...notices], previous.details);
   if (!isRecognizedDigest(saved.state.sourceDigest)) return redoFirst(previous, "noDigest", deps);
-  const blocked = noReplyFits(formalization);
+  const blocked = noReplyProblems(formalization);
   if (blocked.length > 0)
     return redoFirst(previous, "unusableBasis", deps, blocked.map(visibleText));
   if (deps.command === "verify") return skipped(["hint"]);
