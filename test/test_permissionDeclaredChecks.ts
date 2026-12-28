@@ -11,7 +11,6 @@ import {
   ARTICLES,
   BAN_FROM_YEN,
   banned,
-  clashed,
   DAYS,
   declaring,
   FARE,
@@ -21,6 +20,7 @@ import {
   refusedOnLoad,
   reportOf,
   savedState,
+  searched,
   SECTIONS,
 } from "./declaredComparisons.js";
 
@@ -144,7 +144,7 @@ describe("comparisons the reading made on a quantity of its own", () => {
     const reply = declaring([short, long], [lit("Short"), lit("Long")], [DAYS]);
     const { report, saves, output } = await reportOf(banned, reply);
     assert.equal(saves.length, 1, output);
-    assert.ok(!clashed(report), output);
+    assert.equal(searched(report), "none", output);
     assert.ok(
       report.some((line) => line.includes("見つかりませんでした")),
       output,

@@ -1,23 +1,27 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { comparisonFormula } from "../src/core/explain.js";
+import { quantitiesNamedIn } from "../src/core/labelSpans.js";
 import { mergePermissionReplies } from "../src/core/permissionExtraction.js";
 import type { ComparisonOperator } from "../src/core/quantityIntervals.js";
 import type { Formalization, Quantity } from "../src/core/schema.js";
 import { lit, rule } from "./helpers.js";
-import { fullReply, type WrittenReply } from "./permissionReplies.js";
-import { mayWorkRemotely } from "./permissionsStepFakes.js";
+import { fullReply, type WrittenReply, writtenBlock } from "./permissionReplies.js";
+import { mayWorkRemotely, stateOf, withBlock } from "./permissionsStepFakes.js";
 import { compared, comparedFormalization } from "./quantityHelpers.js";
 import {
   ARTICLES,
   banned,
-  clashed,
   DAYS,
   declaring,
   FARE,
+  loadedFrom,
   refusedAtMerge,
   refusedOnLoad,
   reportOf,
+  searched,
   SECTIONS,
+  smallFare,
 } from "./declaredComparisons.js";
 
 const comparing = (
@@ -57,7 +61,7 @@ describe("a new comparison whose description names a quantity", () => {
     );
     const { report, saves, output } = await reportOf(banned, reply);
     assert.equal(saves.length, 1, output);
-    assert.ok(!clashed(report), output);
+    assert.equal(searched(report), "none", output);
   });
 
   it("is accepted when it names no quantity, or its own beside another", () => {
@@ -146,5 +150,64 @@ describe("a quantity told differently", () => {
       ok: false,
       problems: ["量 Days の名前か単位が区切りによって違います"],
     });
+  });
+});
+
+describe("one property declared twice in one reply", () => {
+  it("is refused whole when the comparisons differ, and told it was within one reply", () => {
+    const twice = (value: number) => ({ ...smallFare("<", value), label: "交通費が少ない" });
+    const reply = declaring([twice(1), twice(2)], [lit("Small")]);
+    const merged = mergePermissionReplies(banned, [ARTICLES], [fullReply(reply)]);
+    assert.deepEqual(merged, { ok: false, problems: ["述語 Small に、違う比較が二つあります"] });
+  });
+});
+
+describe("a sent act whose description holds a formula only the reading declared", () => {
+  const declared = smallFare("<", 1);
+  const formula = comparisonFormula(banned, declared.comparison);
+  const actHolding: Formalization = {
+    ...banned,
+    predicates: banned.predicates.map((predicate) =>
+      predicate.id === "Remote"
+        ? { ...predicate, label: `在宅勤務（${formula}の出張）` }
+        : predicate,
+    ),
+  };
+  const reply = declaring([declared], [lit("Small")]);
+  const says = `比較の式「${formula}」が入っています`;
+
+  it("is set aside with a marker at merge", () => {
+    const merged = mergePermissionReplies(actHolding, [ARTICLES], [fullReply(reply)]);
+    assert.ok(merged.ok, JSON.stringify(merged));
+    assert.deepEqual(merged.block.permissions, []);
+    assert.ok(merged.block.unrepresented?.some(({ reason }) => reason.includes(says)));
+  });
+
+  it("is invalid when loaded from a save", () => {
+    const found = loadedFrom(
+      withBlock(stateOf({ formalization: actHolding }), writtenBlock(reply)),
+    );
+    assert.ok(
+      found.kind === "invalid" && found.problems.some((problem) => problem.includes(says)),
+      JSON.stringify(found),
+    );
+  });
+
+  it("is kept when the reading declared no comparison", () => {
+    const merged = mergePermissionReplies(actHolding, [ARTICLES], [fullReply(declaring([], []))]);
+    assert.ok(merged.ok && merged.block.permissions.length === 1, JSON.stringify(merged));
+  });
+});
+
+describe("quantity names in a long label", () => {
+  it("finds each name once however often it repeats, inner names inside longer ones left out", () => {
+    const repeats = 20000;
+    const label = "往復交通費と日".repeat(repeats);
+    const quantities: Quantity[] = [
+      { id: "Day", label: "日", unit: "回" },
+      FARE,
+      { id: "RoundFare", label: "往復交通費", unit: "円" },
+    ];
+    assert.deepEqual([...quantitiesNamedIn(label, quantities)].sort(), ["Day", "RoundFare"]);
   });
 });

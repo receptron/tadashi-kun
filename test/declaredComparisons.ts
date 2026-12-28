@@ -45,8 +45,15 @@ export const reportOf = async (formalization: Formalization, reply: WrittenReply
   return { ...result, report: result.lines.slice(result.lines.indexOf(PERMISSIONS_HEADING)) };
 };
 
-export const clashed = (report: readonly string[]): boolean =>
-  report.some((line) => line.includes("（permission1）"));
+const NONE_FOUND = "  調べた場面では、規則とぶつかる許可は見つかりませんでした。";
+
+// "none" only for a finished search of every permission: a set-aside or undecided one is neither.
+export const searched = (report: readonly string[]): "clash" | "none" | "unsettled" => {
+  if (report.some((line) => line.includes("（permission1）"))) return "clash";
+  const finished =
+    report.includes(NONE_FOUND) && !report.some((line) => line.includes("式に表せなかった"));
+  return finished ? "none" : "unsettled";
+};
 
 export const ARTICLES = splitArticles(TEXT);
 export const SECTIONS = [ARTICLES.slice(0, 1), ARTICLES.slice(1)];

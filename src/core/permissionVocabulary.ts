@@ -2,7 +2,7 @@ import { comparisonFormula } from "./explain.js";
 import { comparisonProblems, comparisonsOf, quantitiesOf, quantityKey } from "./quantities.js";
 import type { QuantityComparison } from "./quantityIntervals.js";
 import type { Formalization, Predicate, Quantity } from "./schema.js";
-import { occurrences, quantitiesNamedIn, within } from "./labelSpans.js";
+import { insideAnyOf, occurrences, quantitiesNamedIn } from "./labelSpans.js";
 import { squeezed } from "./sentDescriptions.js";
 import { findDuplicates } from "./validate.js";
 
@@ -73,12 +73,11 @@ const repeatedComparisons = (vocabulary: Formalization, declared: readonly Predi
 type Formula = { predicate: string; formula: string };
 
 // A copy that lies inside the comparison's own formula (点数≥5 in 点数≥50) is that formula, not a copy.
-const copiesOther = (label: string, own: Formula | undefined, other: Formula): boolean => {
+const copiesOf = (label: string, own: Formula | undefined): ((other: Formula) => boolean) => {
   const text = squeezed(label);
   const ownSpans = own === undefined ? [] : occurrences(text, squeezed(own.formula));
-  return occurrences(text, squeezed(other.formula)).some(
-    (span) => !ownSpans.some((ownSpan) => within(span, ownSpan)),
-  );
+  const insideOwn = insideAnyOf(ownSpans, text.length);
+  return (other) => occurrences(text, squeezed(other.formula)).some((span) => !insideOwn(span));
 };
 
 // The model tells comparisons apart by their descriptions, so a new comparison described with
@@ -94,10 +93,11 @@ const borrowedFormulas = (vocabulary: Formalization, declared: readonly Predicat
     .filter((predicate) => own.has(predicate.id))
     .flatMap((predicate) => {
       const label = predicate.label.trim();
-      const itself = formulas.find((each) => each.predicate === predicate.id);
-      const other = formulas.find(
-        (each) => each.predicate !== predicate.id && copiesOther(label, itself, each),
+      const copies = copiesOf(
+        label,
+        formulas.find((each) => each.predicate === predicate.id),
       );
+      const other = formulas.find((each) => each.predicate !== predicate.id && copies(each));
       return other === undefined
         ? []
         : [

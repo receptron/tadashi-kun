@@ -11,7 +11,6 @@ import {
   ARTICLES,
   BAN_FROM_YEN,
   banned,
-  clashed,
   DAYS,
   declaring,
   FARE,
@@ -21,6 +20,7 @@ import {
   refusedOnLoad,
   reportOf,
   savedState,
+  searched,
   SECTIONS,
   smallFare,
 } from "./declaredComparisons.js";
@@ -49,20 +49,22 @@ describe("a comparison the permission reading declares is searched as a comparis
         const { report, output, saves } = await reportOf(banned, reply);
         assert.ok(!output.includes("式に表せなかった"), output);
         assert.equal(saves.length, 1, output);
-        return clashed(report);
+        return searched(report);
       }),
     );
     assert.deepEqual(
       found,
-      cases.map(({ operator, value, negated }) => meetsBan(operator, value, negated)),
+      cases.map(({ operator, value, negated }) =>
+        meetsBan(operator, value, negated) ? "clash" : "none",
+      ),
     );
-    assert.ok(found.includes(true) && found.includes(false));
+    assert.ok(found.includes("clash") && found.includes("none"));
   });
 
   it("finds the clash for a quantity the reading added, which the ban does not limit", async () => {
     const reply = declaring([smallFare("<=", 7, "Days")], [lit("Small")], [DAYS]);
     const { report, saves, output } = await reportOf(banned, reply);
-    assert.ok(clashed(report), output);
+    assert.equal(searched(report), "clash", output);
     assert.ok(
       report.some((line) => line.includes("出発までの日数 ≤ 7日")),
       output,
@@ -73,7 +75,7 @@ describe("a comparison the permission reading declares is searched as a comparis
   it("does not save a sent quantity the reading repeats as it was sent", async () => {
     const reply = declaring([smallFare("<", BAN_FROM_YEN)], [lit("Small")], [FARE]);
     const { report, saves, output } = await reportOf(banned, reply);
-    assert.ok(!clashed(report), output);
+    assert.equal(searched(report), "none", output);
     assert.equal(saves[0]?.block.quantities, undefined);
     assert.deepEqual(saves[0]?.block.predicates, [
       {
@@ -108,7 +110,7 @@ const REFUSED: { name: string; reply: WrittenReply; says: string; loadSays?: str
       [lit("Small")],
       [DAYS, { ...DAYS, unit: "時間" }],
     ),
-    says: "量 Days の名前か単位が区切りによって違います",
+    says: "量 Days に、違う名前か単位が二つあります",
     loadSays: "量 Days が二つあります",
   },
   {
