@@ -50,16 +50,42 @@ const checkWith = (reply: WrittenReply, formalization = withRule) =>
   );
 
 describe("a property declared twice", () => {
-  it("in one reply refuses the whole reading, with only that problem told", async () => {
+  it("with one label in one reply is one property, and its permission is set aside", async () => {
     const result = await checkWith({
       predicates: [receipt, receipt],
-      permissions: [permitting([lit("Receipt")])],
+      permissions: [
+        { ...permitting([lit("Receipt")]), source: "領収書があれば在宅勤務をしてもよい。" },
+      ],
+    });
+    assert.deepEqual(result.saves, [
+      {
+        expected: result.saves[0]?.expected ?? "",
+        block: {
+          predicates: [receipt],
+          permissions: [],
+          unrepresented: [
+            {
+              article: "第2条",
+              source: "領収書があれば在宅勤務をしてもよい。",
+              reason:
+                "許可 permission1 の条件の述語 Receipt（「交通費の領収書がある」）は、量「交通費」に触れています。量の比較は、送った比較の述語かその否定で書いてください",
+            },
+          ],
+        },
+      },
+    ]);
+  });
+
+  it("with two labels in one reply refuses the whole reading", async () => {
+    const result = await checkWith({
+      predicates: [receipt, { ...receipt, label: "領収書がある" }],
+      permissions: [permitting([lit(OVER)])],
     });
     assert.deepEqual(result.saves, []);
     assert.deepEqual(reportOf(result.lines), [
       PERMISSIONS_HEADING,
       `  ${notice("failed")}`,
-      "    区切り 1 で、述語 Receipt が二つあります",
+      "    述語 Receipt の説明が区切りによって違います（「交通費の領収書がある」と「領収書がある」）",
     ]);
   });
 
