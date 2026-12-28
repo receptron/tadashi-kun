@@ -11,6 +11,10 @@ const payloadLines = (payload: PermissionPayload): string[] => [
   ),
   "  述語:",
   ...payload.predicates.map((predicate) => `    ${predicate.id}: ${predicate.label}`),
+  ...(payload.quantities === undefined ? [] : ["  量:"]),
+  ...(payload.quantities ?? []).map(
+    (quantity) => `    ${quantity.id}: ${quantity.label}（単位「${quantity.unit}」）`,
+  ),
 ];
 
 export const permissionChars = (payloads: readonly PermissionPayload[]): number =>

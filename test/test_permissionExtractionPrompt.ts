@@ -5,11 +5,11 @@ import {
   buildPermissionPrompt,
   mergePermissionReplies,
   permissionPayload,
-  type PermissionReply,
 } from "../src/core/permissionExtraction.js";
 import { permissionChars, permissionConsentLines } from "../src/core/permissionPreview.js";
 import type { Literal, Permission } from "../src/core/schema.js";
 import { formalizationOf, lit, rule } from "./helpers.js";
+import { fullReply, type WrittenReply } from "./permissionReplies.js";
 
 const formalization = {
   ...formalizationOf(
@@ -74,26 +74,29 @@ describe("mergePermissionReplies with new properties", () => {
   it("keeps two different new properties from two sections, as one whole block", () => {
     const childcare = { id: "Childcare", label: "育児中である" };
     const nursing = { id: "Nursing", label: "介護中である" };
-    const first: PermissionReply = {
+    const first: WrittenReply = {
       predicates: [childcare],
       permissions: [permission("permission1", "第1条", [lit("Childcare")], lit("Remote"))],
       unrepresented: [],
     };
-    const second: PermissionReply = {
+    const second: WrittenReply = {
       predicates: [nursing],
       permissions: [permission("permission1", "第2条", [lit("Nursing")], lit("Remote"))],
       unrepresented: [],
     };
-    assert.deepEqual(mergePermissionReplies(formalization, sections, [first, second]), {
-      ok: true,
-      block: {
-        predicates: [childcare, nursing],
-        permissions: [
-          permission("s1_permission1", "第1条", [lit("Childcare")], lit("Remote")),
-          permission("s2_permission1", "第2条", [lit("Nursing")], lit("Remote")),
-        ],
+    assert.deepEqual(
+      mergePermissionReplies(formalization, sections, [first, second].map(fullReply)),
+      {
+        ok: true,
+        block: {
+          predicates: [childcare, nursing],
+          permissions: [
+            permission("s1_permission1", "第1条", [lit("Childcare")], lit("Remote")),
+            permission("s2_permission1", "第2条", [lit("Nursing")], lit("Remote")),
+          ],
+        },
       },
-    });
+    );
   });
 });
 

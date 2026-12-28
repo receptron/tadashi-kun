@@ -226,8 +226,9 @@ const generatedReading = (random: () => number, formalization: Formalization): W
 describe("setting aside, over generated readings", () => {
   it("keeps or sets aside every permission, and writes the list only when it is not empty", () => {
     const seed = seedFromEnv();
+    console.log(`TADASHI_TEST_SEED=${seed}`);
     const random = createRandom(seed);
-    Array.from({ length: GENERATED_READINGS }).forEach(() => {
+    const merges = Array.from({ length: GENERATED_READINGS }).map(() => {
       const formalization = randomComparedFormalization(random);
       const reply = generatedReading(random, formalization);
       const merged = mergePermissionReplies(
@@ -235,7 +236,7 @@ describe("setting aside, over generated readings", () => {
         [splitArticles(TEXT)],
         [fullReply(reply)],
       );
-      if (!merged.ok) return;
+      if (!merged.ok) return false;
       const { permissions, unrepresented, predicates } = merged.block;
       const context = `seed ${seed}: ${JSON.stringify([formalization, reply])}`;
       assert.equal(
@@ -245,6 +246,8 @@ describe("setting aside, over generated readings", () => {
       );
       assert.notDeepEqual(unrepresented, [], context);
       assert.deepEqual(roleProblemsOf(formalization, predicates, permissions), [], context);
+      return true;
     });
+    assert.ok(merges.includes(true), `seed ${seed}: no generated reading was merged`);
   });
 });

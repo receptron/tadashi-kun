@@ -150,6 +150,23 @@ describe("the count and the marker on every path", () => {
     ]);
   });
 
+  it("tells the represented count, the neutral marker and the unsaved file, word for word", async () => {
+    const result = await run(
+      "formalize",
+      stateOf({ formalization: withRule }),
+      {},
+      { replies: [{ ...withMarker, unrepresented: [smallFare] }], saved: "changed" },
+    );
+    assert.deepEqual(reportOf(result.lines), [
+      "許可と禁止のぶつかり（--permissions。警告で、結果と終了値には数えません）:",
+      "  許可を読み取りました（式に表せた許可は 1 個）。",
+      "  式に表せなかった次の許可は、ぶつかりの検査の対象外です。",
+      "    第2条「交通費が1万円以下なら、在宅勤務をしてもよい。」",
+      "      1万円以下という比較が、送られた述語にありません",
+      "  調べている間に答えのファイルが書き換えられたため、読み取った許可は保存していません（この手順ではファイルを入れ替えていません）。",
+    ]);
+  });
+
   it("says only the marker, never none found, when nothing was represented", async () => {
     const markerOnly = { predicates: [], permissions: [], unrepresented: [smallFare] };
     const checked = await checkWith(markerOnly);

@@ -5,12 +5,12 @@ import {
   buildPermissionPrompt,
   mergePermissionReplies,
   permissionPayload,
-  type PermissionReply,
 } from "../src/core/permissionExtraction.js";
 import { PERMISSIONS_HEADING } from "../src/core/permissionReport.js";
 import type { Formalization, Literal } from "../src/core/schema.js";
 import { analyze } from "../src/core/solve.js";
 import { createRandom, lit, randomFormalization, rule, seedFromEnv } from "./helpers.js";
+import { fullReply, type WrittenReply } from "./permissionReplies.js";
 import { mayWorkRemotely, run, stateOf } from "./permissionsStepFakes.js";
 import { comparedFormalization, compared } from "./quantityHelpers.js";
 
@@ -66,13 +66,10 @@ describe("permissionPayload sends a compared property with its formula", () => {
   });
 });
 
-const readingWith = (when: Literal[], predicates: PermissionReply["predicates"] = []) => ({
-  predicates,
-  permissions: [{ ...mayWorkRemotely, when }],
-  unrepresented: [],
-});
+const readingWith = (when: Literal[], predicates: WrittenReply["predicates"] = []) =>
+  fullReply({ predicates, permissions: [{ ...mayWorkRemotely, when }] });
 
-const checkWith = async (formalization: Formalization, reply: PermissionReply) => {
+const checkWith = async (formalization: Formalization, reply: WrittenReply) => {
   const state = stateOf({ formalization });
   const result = await run(
     "check",

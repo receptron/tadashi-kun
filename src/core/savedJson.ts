@@ -143,13 +143,21 @@ export const answerTextProblem = (json: string, at: readonly string[] = []): str
 };
 
 const SAVED_FORMALIZATIONS = [["formalization"], ["formalizing", "formalization"]] as const;
+const SAVED_PERMISSIONS = [["permissions"]] as const;
 
-// Nothing else in the file is looked at: a broken optional block (saved permissions) must still be
-// read and set aside as before.
+// Saved permissions are optional: one whose threshold was rounded on reading is set aside as
+// unreadable, as a broken block is, and the rest of the file is read as usual.
+const withExactPermissions = (text: string, parsed: Record<string, unknown>): unknown =>
+  comparesIn(parsed.permissions) && inexactComparisonValue(text, SAVED_PERMISSIONS) !== undefined
+    ? { ...parsed, permissions: null }
+    : parsed;
+
 export const parseSavedJson = (text: string): unknown => {
   const parsed: unknown = JSON.parse(text);
-  if (!isRecord(parsed) || !hasComparison(parsed)) return parsed;
-  const inexact = inexactComparisonValue(text, SAVED_FORMALIZATIONS);
+  if (!isRecord(parsed)) return parsed;
+  const inexact = hasComparison(parsed)
+    ? inexactComparisonValue(text, SAVED_FORMALIZATIONS)
+    : undefined;
   if (inexact !== undefined) throw new Error(`保存した比較の値「${inexact}」は整数ではありません`);
-  return parsed;
+  return withExactPermissions(text, parsed);
 };

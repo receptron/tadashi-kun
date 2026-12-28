@@ -73,10 +73,15 @@ const clashLines = (
       : ["", PERMISSIONS_HEADING];
   if (analysis.assumptions.length > 0 && quietAssumptions(analysis).length === 0)
     return permissionNoticeLines(["allConflicting"]);
-  const vocabulary = { ...formalization, predicates: found.predicates };
+  // Comparisons the reading declared are searched with the formulas' own, on the same quantities.
+  const vocabulary = {
+    ...formalization,
+    predicates: found.predicates,
+    ...(found.quantities.length > 0 ? { quantities: found.quantities } : {}),
+  };
   return describePermissionClashes(
     vocabulary,
-    permissionClashes(formalization, analysis, found.permissions),
+    permissionClashes(vocabulary, analysis, found.permissions),
   );
 };
 
