@@ -55,6 +55,8 @@ export type Fake = {
   saved?: PermissionsSaved | Error;
   // The print call (counted from 1) that throws.
   printFailsAt?: number;
+  // The answer file as written, when it is not simply the state.
+  text?: string;
 };
 
 // Everything shown, asked and sent, in the order it happened.
@@ -126,7 +128,7 @@ export const run = async (
         ? null
         : { generate, permissionsGate: fake.gate ?? { kind: "none" } };
     },
-    savedText: () => (state === null ? null : textOf(state)),
+    savedText: () => fake.text ?? (state === null ? null : textOf(state)),
     save: async (expected, block) => {
       saves.push({ expected, block });
       if (fake.saved instanceof Error) throw fake.saved;

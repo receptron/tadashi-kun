@@ -14,6 +14,7 @@ import {
   permissionProblems,
   type SavedPermissions,
 } from "./savedPermissions.js";
+import { isRecord, parseSavedJson } from "./savedJson.js";
 
 const SYSTEM = [
   "あなたは、日本語の条文から「してもよい」「しなくてもよい」という許可だけを読み取り、決まった形の JSON にする係です。規則（しなければならない・してはならない）は別に式にしてあるので、ここでは作りません。",
@@ -191,12 +192,9 @@ export const permissionsToSave = (saved: State, block: PermissionBlock): SavedPe
         ...block,
       };
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
 const parsedJson = (text: string): unknown => {
   try {
-    return JSON.parse(text);
+    return parseSavedJson(text);
   } catch {
     return null;
   }

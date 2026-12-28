@@ -207,18 +207,30 @@ const INSTANCES_PER_LITERAL = 3;
 const INSTANCES_PER_CLAUSE = 3;
 const LEAN_DEFAULT_INSTANCE_SIZE = 128;
 
-const literalCounts = (rules: Rule[], existentials: Literal[][]): number[] => [
-  ...rules.map((rule) => rule.when.length + rule.then.literals.length),
-  ...existentials.map((literals) => literals.length),
-];
+// A negated inequality is a double negation, one more instance than the other literals build.
+const EXTRA_INSTANCES_PER_NEGATED_INEQUALITY = 1;
 
-const instanceSizeOption = (rules: Rule[], existentials: Literal[][]): string => {
-  const widest = literalCounts(rules, existentials).reduce(
-    (most, count) => Math.max(most, count),
-    0,
-  );
-  const needed = INSTANCES_PER_LITERAL * widest + INSTANCES_PER_CLAUSE;
-  const size = Math.max(LEAN_DEFAULT_INSTANCE_SIZE, needed);
+const literalInstances =
+  (comparisons: Comparisons) =>
+  (literal: Literal): number =>
+    INSTANCES_PER_LITERAL +
+    (literal.negated && comparisons.get(literal.predicate)?.operator === "!="
+      ? EXTRA_INSTANCES_PER_NEGATED_INEQUALITY
+      : 0);
+
+const clauseInstances = (literals: Literal[], comparisons: Comparisons): number =>
+  literals.map(literalInstances(comparisons)).reduce((sum, count) => sum + count, 0);
+
+const instanceSizeOption = (
+  rules: Rule[],
+  existentials: Literal[][],
+  comparisons: Comparisons,
+): string => {
+  const widest = [
+    ...rules.map((rule) => [...rule.when, ...rule.then.literals]),
+    ...existentials,
+  ].reduce((most, literals) => Math.max(most, clauseInstances(literals, comparisons)), 0);
+  const size = Math.max(LEAN_DEFAULT_INSTANCE_SIZE, widest + INSTANCES_PER_CLAUSE);
   return `set_option synthInstance.maxSize ${size} in`;
 };
 
@@ -227,10 +239,11 @@ type ModelClaim = {
   rules: Rule[];
   existentials: Literal[][];
   size: number;
-  nameOf: Naming;
+  comparisons: Comparisons;
 };
 
-const modelTheorem = ({ name, rules, existentials, size, nameOf }: ModelClaim): string[] => {
+const modelTheorem = ({ name, rules, existentials, size, comparisons }: ModelClaim): string[] => {
+  const nameOf = naming(modelOf, comparisons);
   const ruleClauses = rules.map(
     (rule) => `(∀ t : Fin ${size}, ${leanRuleBody(rule, "t", nameOf)})`,
   );
@@ -239,7 +252,7 @@ const modelTheorem = ({ name, rules, existentials, size, nameOf }: ModelClaim): 
   );
   const conjuncts = [...ruleClauses, ...assumptionClauses];
   return [
-    instanceSizeOption(rules, existentials),
+    instanceSizeOption(rules, existentials, comparisons),
     `theorem ${name} :`,
     `    ${balanced(conjuncts, (left, right) => `(${left} ∧\n    ${right})`)} := by`,
     proveEachConjunct(conjuncts.length),
@@ -262,7 +275,7 @@ export const modelProof = (
     rules: formalization.rules,
     existentials,
     size: model.length,
-    nameOf: naming(modelOf, comparisonTable(comparisonsOf(formalization))),
+    comparisons: comparisonTable(comparisonsOf(formalization)),
   }),
 ];
 

@@ -8,6 +8,7 @@ import {
   type Predicate,
 } from "./schema.js";
 import { comparisonsOf } from "./quantities.js";
+import { isRecord } from "./savedJson.js";
 import { shortDigest } from "./sourceChange.js";
 import type { Answer } from "./state.js";
 import { findDuplicates, sameDescriptions } from "./validate.js";
@@ -135,6 +136,17 @@ export const keptPermissions = (raw: unknown): unknown =>
 
 export const UNREADABLE_PERMISSIONS = "保存した許可の形が読めません";
 
+// The saved shape drops a comparison on a permission's own predicate, which would leave a plain
+// true-or-false act where the file meant a quantity; it is refused before that happens.
+const comparedOwnPredicates = (saved: unknown): string[] => {
+  if (!isRecord(saved) || !Array.isArray(saved.predicates)) return [];
+  return saved.predicates
+    .flatMap((predicate: unknown) =>
+      isRecord(predicate) && predicate.comparison !== undefined ? [String(predicate.id)] : [],
+    )
+    .map((id) => `述語 ${id} に量の比較が付いています。許可にだけ出てくる述語は比較にできません`);
+};
+
 // Saved permissions are used only with exactly what they were read from, so nothing has to clear
 // them when the text, the answers or the formulas change; without a text to compare, never. They
 // are parsed here rather than with the answer file, so a broken one never stops an ordinary run.
@@ -146,7 +158,10 @@ export const savedPermissions = (saved: unknown, basis: CurrentWork): Permission
   if (sourceDigest === undefined) return { kind: "stale" };
   if (parsed.data.basisDigest !== permissionBasisDigest({ ...basis, sourceDigest }))
     return { kind: "stale" };
-  const problems = permissionProblems(basis.formalization, parsed.data);
+  const problems = [
+    ...comparedOwnPredicates(saved),
+    ...permissionProblems(basis.formalization, parsed.data),
+  ];
   if (problems.length > 0) return { kind: "invalid", problems };
   return {
     kind: "usable",

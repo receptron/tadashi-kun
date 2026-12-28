@@ -23,6 +23,7 @@ import { stateSchema, type State } from "../core/state.js";
 import type { Io } from "./pipeline.js";
 import type { PermissionsSaved } from "./permissionsSave.js";
 import { extractPermissions, type PermissionsLlm } from "./permissionsExtract.js";
+import { parseSavedJson } from "../core/savedJson.js";
 
 export type PermissionsCommand = "check" | "formalize" | "verify";
 
@@ -93,7 +94,7 @@ const errorText = (error: unknown): string =>
 
 const parsedJson = (text: string): unknown => {
   try {
-    return JSON.parse(text);
+    return parseSavedJson(text);
   } catch {
     return null;
   }

@@ -2,6 +2,7 @@ import type { Assumption, Formalization, Literal, Rule } from "./schema.js";
 import { fitsClauseForm, toClauses } from "./clauses.js";
 import {
   comparisonProblems,
+  copiedComparison,
   comparisonsAmong,
   comparisonsOf,
   comparisonTable,
@@ -133,26 +134,35 @@ export const findWitnessWithin = (
   throw new SearchLimit(TOO_LARGE);
 };
 
-// Comparisons may come from outside (the browser entry), so they are checked once here.
+// Comparisons may come from outside (the browser entry), so they are checked and copied once here.
+const checkedComparisons = (
+  comparisons: readonly QuantityComparison[],
+): readonly QuantityComparison[] => {
+  const problems = comparisonProblems(comparisons);
+  if (problems.length > 0) throw new Error(problems.join("\n"));
+  return comparisons.map(copiedComparison);
+};
+
 export const findWitness = (
   rules: Rule[],
   assumption: Assumption,
   comparisons: readonly QuantityComparison[] = [],
-): Assignment | null => {
-  const problems = comparisonProblems(comparisons);
-  if (problems.length > 0) throw new Error(problems.join("\n"));
-  return findWitnessWithin(rules, assumption, stepLimit, comparisons);
-};
+): Assignment | null =>
+  findWitnessWithin(rules, assumption, stepLimit, checkedComparisons(comparisons));
 
 export const minimizeConflict = (
   rules: Rule[],
   assumption: Assumption,
   comparisons: readonly QuantityComparison[] = [],
-): Rule[] =>
-  rules.reduce<Rule[]>((kept, rule) => {
+): Rule[] => {
+  const checked = checkedComparisons(comparisons);
+  return rules.reduce<Rule[]>((kept, rule) => {
     const withoutRule = kept.filter((candidate) => candidate !== rule);
-    return findWitness(withoutRule, assumption, comparisons) === null ? withoutRule : kept;
+    return findWitnessWithin(withoutRule, assumption, stepLimit, checked) === null
+      ? withoutRule
+      : kept;
   }, rules);
+};
 
 const assignedTrue = (assignment: Assignment, predicateId: string): boolean =>
   Object.hasOwn(assignment, predicateId) && assignment[predicateId] === true;

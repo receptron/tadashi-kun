@@ -10,6 +10,7 @@ import {
   withKnownNames,
 } from "../src/core/mergeFormalization.js";
 import { quantitiesFor } from "../src/core/quantities.js";
+import type { QuantityComparison } from "../src/core/quantityIntervals.js";
 import { permissionProblems } from "../src/core/savedPermissions.js";
 import { formalizationSchema, type Formalization } from "../src/core/schema.js";
 import { analyze } from "../src/core/solve.js";
@@ -232,5 +233,42 @@ describe("carrying quantities over to an edited document", () => {
   it("adds no quantities to a formalization saved before them", () => {
     const plain = formalizationOf(["Approved", "Over5", "Within7"], formalization.rules);
     assert.ok(!("quantities" in carried(plain)));
+  });
+});
+
+describe("merging sections, one field at a time", () => {
+  const first = fare(formalizationOf([], []));
+  const changedComparison = (field: Partial<QuantityComparison>) => {
+    const moved = comparedFormalization([], [{ ...over5, ...field }], []);
+    return {
+      ...moved,
+      quantities: [...(first.quantities ?? []), ...(moved.quantities ?? [])],
+      predicates: moved.predicates.map((predicate) => ({ ...predicate, label: "Fare > 5" })),
+    };
+  };
+
+  it("asks to rename a comparison whose operator alone changed", () => {
+    const problems = sectionProblems(first, changedComparison({ operator: ">=" }));
+    assert.ok(problems.some((line) => line.includes("比べ方が違います")));
+  });
+
+  it("asks to rename a comparison whose quantity alone changed", () => {
+    const problems = sectionProblems(first, changedComparison({ quantity: "Days" }));
+    assert.ok(problems.some((line) => line.includes("比べ方が違います")));
+  });
+
+  it("asks to rename a quantity whose unit alone changed", () => {
+    const later = { ...first, quantities: [{ id: "Fare", label: "交通費", unit: "万円" }] };
+    assert.ok(
+      sectionProblems(first, later).some((line) => line.startsWith("量「Fare」は先の区切りで")),
+    );
+  });
+
+  it("keeps a quantity a later section introduces first", () => {
+    const plain = formalizationOf(["Approved"], []);
+    const merged = mergeFormalizations(plain, first);
+    assert.deepEqual(merged.quantities, first.quantities);
+    assert.deepEqual(withKnownNames(plain, first).quantities, first.quantities);
+    assert.deepEqual(sectionProblems(plain, first), []);
   });
 });

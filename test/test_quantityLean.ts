@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { rememberTranslations } from "../src/core/exampleCache.js";
 import { generateExampleLean } from "../src/core/exampleLean.js";
 import { checkExample } from "../src/core/examples.js";
 import { generateLean, MAX_LEAN_CASE_SPLITS, type LeanTheorem } from "../src/core/lean.js";
@@ -7,8 +8,11 @@ import { judgeLeanRun } from "../src/core/leanOutput.js";
 import { comparisonsOf } from "../src/core/quantities.js";
 import type { Formalization } from "../src/core/schema.js";
 import { analyze } from "../src/core/solve.js";
+import { runExamples } from "../src/node/exampleCheck.js";
+import type { ExampleDeps } from "../src/node/exampleStep.js";
 import { findLean, runLean } from "../src/node/lean.js";
 import { createRandom, lit, rule, seedFromEnv } from "./helpers.js";
+import { fakeIo } from "./pipelineFakes.js";
 import { compared, comparedFormalization, randomComparedFormalization } from "./quantityHelpers.js";
 
 const leanPath = findLean(undefined, process.env);
@@ -30,6 +34,22 @@ const thresholds = (assumptions: Parameters<typeof comparedFormalization>[3]): F
     ],
     assumptions,
   );
+
+const WIDE = 40;
+
+// Each ¬(x ≠ c) is a double negation, the widest literal Lean has to decide in a model.
+const negatedOnManyQuantities = (): Formalization => {
+  const wide = Array.from({ length: WIDE }, (__, index) =>
+    compared(`N${index}`, "!=", -1, `F${index}`),
+  );
+  return comparedFormalization([], wide, [], [wide.map((c) => lit(c.predicate, true))]);
+};
+
+const negatedOnOneQuantity = (): Formalization => {
+  const wide = Array.from({ length: WIDE }, (__, index) => compared(`N${index}`, "!=", index));
+  const conditions = wide.map((comparison) => lit(comparison.predicate, true));
+  return comparedFormalization([], wide, [rule("r1", conditions, "all", [lit("N0")])]);
+};
 
 const conflicting = thresholds([[lit("From50000"), lit("Int")]]);
 const consistent = thresholds([[lit("Over30000")], [lit("Over30000", true), lit("NotMinus40000")]]);
@@ -75,9 +95,56 @@ describe("Lean with comparisons", () => {
   });
 });
 
+describe("examples with comparisons", () => {
+  const over5 = compared("Over5", ">", 5);
+  const atMost5 = compared("AtMost5", "<=", 5);
+  const withUnrelated = comparedFormalization(
+    ["A", "B"],
+    [over5, atMost5],
+    [rule("unrelated", [lit("A")], "all", [lit("B")])],
+  );
+  const impossible = { premise: [lit("Over5"), lit("AtMost5")], expected: [lit("B")] };
+
+  it("proves an impossible scene from the comparisons alone, naming no unrelated rule", () => {
+    const result = checkExample(withUnrelated.rules, impossible, comparisonsOf(withUnrelated));
+    const document = generateExampleLean(withUnrelated, [{ line: 1, formula: impossible, result }]);
+    assert.equal(result.kind, "impossible");
+    assert.doesNotMatch(document.source, /«unrelated»/);
+  });
+
+  it("judges a saved translation with comparisons when the check runs", async () => {
+    const source = { line: 1, premise: "5 を超え、5 以下", expected: ["B"] };
+    const cache = rememberTranslations(undefined, withUnrelated, [{ source, formula: impossible }]);
+    const deps: ExampleDeps = {
+      io: fakeIo(),
+      offline: true,
+      getGenerator: () => {
+        throw new Error("覚えた式だけで確かめるはずです");
+      },
+      confirmSend: async () => false,
+      fileLabel: "例.txt",
+    };
+    const outcome = await runExamples(withUnrelated, cache, { sources: [source], deps });
+    assert.equal(outcome.kind, "completed");
+    assert.deepEqual(
+      outcome.kind === "completed" ? outcome.checked.map((line) => line.result.kind) : [],
+      ["impossible"],
+    );
+  });
+});
+
 describe("Lean with comparisons passes the real checker", { skip: skipWithoutLean }, () => {
   const check = async (source: string, theorems: LeanTheorem[]) =>
     judgeLeanRun(await runLean(leanPath ?? "lean", source, undefined), theorems);
+
+  // One Lean at a time: the checks are heavy and the machine running the suite is shared.
+  const checkEach = (formalizations: Formalization[], context: string): Promise<void> =>
+    formalizations.reduce<Promise<void>>(async (previous, formalization) => {
+      await previous;
+      const document = generateLean(formalization, analyze(formalization));
+      const verdict = await check(document.source, document.theorems);
+      assert.equal(verdict.ok, true, `${context}${document.source}\n${JSON.stringify(verdict)}`);
+    }, Promise.resolve());
 
   it("for a conflict, a model, and a conflict of comparisons alone", async () => {
     const alone = comparedFormalization(
@@ -86,28 +153,21 @@ describe("Lean with comparisons passes the real checker", { skip: skipWithoutLea
       [rule("r1", [lit("Approved")], "all", [lit("Over30000", true)])],
       [[lit("Approved"), lit("Over30000")]],
     );
-    for (const formalization of [conflicting, consistent, alone]) {
-      const document = generateLean(formalization, analyze(formalization));
-      const verdict = await check(document.source, document.theorems);
-      assert.equal(verdict.ok, true, `${document.source}\n${JSON.stringify(verdict)}`);
-    }
+    await checkEach([conflicting, consistent, alone], "");
+  });
+
+  it("for models with many negated inequalities", async () => {
+    await checkEach([negatedOnManyQuantities(), negatedOnOneQuantity()], "");
   });
 
   it("for generated formulas with comparisons", async () => {
     const seed = seedFromEnv();
     console.log(`TADASHI_TEST_SEED=${seed}`);
     const random = createRandom(seed);
-    for (const formalization of Array.from({ length: RANDOM_LEAN_CASES }, () =>
+    const generated = Array.from({ length: RANDOM_LEAN_CASES }, () =>
       randomComparedFormalization(random),
-    )) {
-      const document = generateLean(formalization, analyze(formalization));
-      const verdict = await check(document.source, document.theorems);
-      assert.equal(
-        verdict.ok,
-        true,
-        `seed ${seed}\n${document.source}\n${JSON.stringify(verdict)}`,
-      );
-    }
+    );
+    await checkEach(generated, `seed ${seed}\n`);
   });
 
   it("for examples that happen, are ruled out, and are impossible", async () => {

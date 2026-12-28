@@ -76,6 +76,7 @@ import { READINGS_UNUSED_LINE } from "../core/readingQuestions.js";
 import { countingChoices } from "./choiceCount.js";
 import { DOCTOR_USAGE, USAGE } from "./usage.js";
 import { createLlm, gatedLlm, type Llm } from "./llmChoice.js";
+import { parseSavedJson } from "../core/savedJson.js";
 
 const STATE_SUFFIX = ".tadashi.json";
 // A check that was cancelled has verified nothing, so it must not report 0 (no conflict).
@@ -131,7 +132,7 @@ const readStateText = async (paths: Paths): Promise<string | null> => {
 };
 
 const parseState = (paths: Paths, raw: string | null): State =>
-  raw === null ? emptyState(path.basename(paths.source)) : stateSchema.parse(JSON.parse(raw));
+  raw === null ? emptyState(path.basename(paths.source)) : stateSchema.parse(parseSavedJson(raw));
 
 // A folder or a dangling link in the old name is not the document the answers were made for.
 const isDocument = (file: string): boolean => {

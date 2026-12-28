@@ -7,6 +7,7 @@ import { analyze } from "../core/solve.js";
 import { compareSource } from "../core/sourceChange.js";
 import { stateSchema, type State } from "../core/state.js";
 import { MAX_DOCUMENT_BYTES } from "./readDocument.js";
+import { parseSavedJson } from "../core/savedJson.js";
 
 const codeOf = (error: unknown): unknown =>
   error instanceof Error && "code" in error ? error.code : undefined;
@@ -45,7 +46,7 @@ export const unreadableDraft = (text: string): string | null => {
 
 const parsedState = (raw: string): State | null => {
   try {
-    const parsed = stateSchema.safeParse(JSON.parse(raw));
+    const parsed = stateSchema.safeParse(parseSavedJson(raw));
     return parsed.success ? parsed.data : null;
   } catch {
     return null;

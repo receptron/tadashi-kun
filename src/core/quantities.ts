@@ -7,8 +7,18 @@ import type { Formalization, Predicate, Quantity } from "./schema.js";
 
 type Vocabulary = Pick<Formalization, "predicates">;
 
+// Field by field, so an extra key in a hand-made object cannot move the comparison to another
+// predicate, and a getter is read once.
+const comparisonFor = (
+  predicateId: string,
+  { quantity, operator, value }: Omit<QuantityComparison, "predicate">,
+): QuantityComparison => ({ predicate: predicateId, quantity, operator, value });
+
+export const copiedComparison = (comparison: QuantityComparison): QuantityComparison =>
+  comparisonFor(comparison.predicate, comparison);
+
 export const comparisonOf = (predicate: Predicate): QuantityComparison | null =>
-  predicate.comparison === undefined ? null : { predicate: predicate.id, ...predicate.comparison };
+  predicate.comparison === undefined ? null : comparisonFor(predicate.id, predicate.comparison);
 
 // Every predicate that compares a quantity with a constant, in the order they are declared.
 export const comparisonsOf = (formalization: Vocabulary): QuantityComparison[] =>
