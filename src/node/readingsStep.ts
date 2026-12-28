@@ -161,7 +161,8 @@ const compared = async (task: ReadingTask, deps: ReadingsDeps): Promise<ReadingR
     .filter((split) => split.place.kind !== "outside")
     .map((split) => splitQuestion(split, all, splitWhere(split, task.section)));
   if (splits.length === 0) {
-    deps.io.print(leftOut.length === 0 ? noSplitLine(all.length) : PARTLY_COMPARED_LINE);
+    const whole = leftOut.length === 0 && failures.length === 0;
+    deps.io.print(whole ? noSplitLine(all.length) : PARTLY_COMPARED_LINE);
     return kept;
   }
   if (questions.length === 0) return kept;

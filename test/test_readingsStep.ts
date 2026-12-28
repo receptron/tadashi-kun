@@ -5,6 +5,7 @@ import type { Article } from "../src/core/articles.js";
 import { buildFormalizePrompt, type Prompt } from "../src/core/prompts.js";
 import {
   NOT_COMPARED_LINE,
+  PARTLY_COMPARED_LINE,
   READINGS_DECLINED_LINE,
   READINGS_SEND_QUESTION,
   SPLITS_WARNING_HEADING,
@@ -314,6 +315,14 @@ describe("readings: readings that cannot be made", () => {
     await createReadings({ io: pickFirst(io), count: 3, yes: false }).compare(made.task);
     assert.ok(io.lines.some((line) => /1 回の読みは作れなかった.*通信が切れました/.test(line)));
     assert.deepEqual(io.asked, [splitQuestionText("第2条")]);
+  });
+
+  it("does not say nothing split when a reading timed out and the rest agree", async () => {
+    const io = fakeIo();
+    const made = taskWith([new Error("時間切れです"), FIRST]);
+    await createReadings({ io, count: 3, yes: false }).compare(made.task);
+    assert.ok(!io.lines.some((line) => line.includes("分かれた条文はありませんでした")));
+    assert.ok(io.lines.includes(PARTLY_COMPARED_LINE));
   });
 
   it("sends a shape problem back, and gives up on a reading after the same tries", async () => {
