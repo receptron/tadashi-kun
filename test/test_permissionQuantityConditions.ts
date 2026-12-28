@@ -235,6 +235,16 @@ describe("an act may not carry a sent formula", () => {
     assert.ok(refusedClaim.output.includes(NEW_ACT_NAMES), refusedClaim.output);
   });
 
+  it("refuses a sent act negated whose formula is spaced differently, and the save", async () => {
+    const sent = withPlain(actFixture, { id: "Copied", label: "在宅勤務する（交通費>30000円）" });
+    const reply = actReply(lit("Copied", true), []);
+    const result = await checkWith(reply, sent);
+    assert.deepEqual(result.saves, []);
+    assert.ok(result.output.includes(COPIED_ACT), result.output);
+    const found = loaded(sent, reply);
+    assert.ok(found.kind === "invalid" && found.problems.some((line) => line.includes(COPIED_ACT)));
+  });
+
   it("still finds the clash for the act as sent", async () => {
     const result = await checkWith(actReply(lit("Remote"), []), actFixture);
     assert.equal(result.saves.length, 1, result.output);

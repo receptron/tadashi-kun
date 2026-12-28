@@ -161,6 +161,8 @@ describe("two sections read through the permissions step", () => {
       .slice(0, confirmed)
       .flatMap((event) => (event.startsWith("print:") ? [event.slice("print:".length)] : []));
     assert.ok(confirmed > 0);
+    const firstSend = result.events.findIndex((event) => event.startsWith("send:"));
+    assert.ok(firstSend > confirmed, `${firstSend} ${confirmed}`);
     assert.deepEqual(printedPredicates(printedBefore), [SHOWN_PREDICATES, SHOWN_PREDICATES]);
     assert.deepEqual(result.sent.map(sentPredicates), [SHOWN_PREDICATES, SHOWN_PREDICATES]);
   });
