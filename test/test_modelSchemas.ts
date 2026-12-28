@@ -37,20 +37,28 @@ const propertiesOf = (schema: unknown, path: string[]): string[] => {
   return typeof found === "object" && found !== null ? Object.keys(found) : [];
 };
 
-// The saved shape gained optional fields; the replies keep the old shape until a model is taught them.
+// A formula reply always carries quantities and a comparison per predicate, as strict output
+// needs; permissions keep plain predicates.
 describe("the reply shapes stay apart from the saved shape", () => {
-  it("formalizationReplySchema asks for neither quantities nor comparisons", () => {
+  it("formalizationReplySchema asks for quantities and a comparison on every predicate", () => {
     const { schema } = zodTextFormat(formalizationReplySchema, "answer");
     assert.deepEqual(propertiesOf(schema, ["properties"]).sort(), [
       "assumptions",
       "entity",
       "limitations",
       "predicates",
+      "quantities",
       "rules",
     ]);
     assert.deepEqual(propertiesOf(schema, ["properties", "predicates", "items", "properties"]), [
       "id",
       "label",
+      "comparison",
+    ]);
+    assert.deepEqual(propertiesOf(schema, ["properties", "quantities", "items", "properties"]), [
+      "id",
+      "label",
+      "unit",
     ]);
   });
 

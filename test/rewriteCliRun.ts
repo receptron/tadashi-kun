@@ -9,6 +9,7 @@ import { sourceDigest } from "../src/core/sourceChange.js";
 import { stateSchema, type State } from "../src/core/state.js";
 import { childEnv, cli } from "./cliRun.js";
 import { examplePath } from "./helpers.js";
+import { asReply } from "./strictReply.js";
 
 const CHILD_TIMEOUT_MS = 120_000;
 export const SOURCE = readFileSync(examplePath("出張規程.txt"), "utf8");
@@ -50,7 +51,7 @@ const message = (reply: unknown) => ({
 
 const replyFor = (body: string, replies: Replies): unknown => {
   if (body.includes("書き直しを手伝う校閲者")) return replies.rewrite;
-  if (body.includes("論理式のデータに直す担当者")) return replies.formalization;
+  if (body.includes("論理式のデータに直す担当者")) return asReply(replies.formalization);
   return replies.questions;
 };
 
