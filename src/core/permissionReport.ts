@@ -1,6 +1,6 @@
 import { describeAssumption, describeLiteral, describeRule } from "./explain.js";
 import type { PermissionClashes } from "./permissionClashes.js";
-import type { Formalization } from "./schema.js";
+import type { Formalization, Unrepresented } from "./schema.js";
 
 export const PERMISSIONS_HEADING =
   "許可と禁止のぶつかり（--permissions。警告で、結果と終了値には数えません）:";
@@ -78,6 +78,8 @@ export const PERMISSION_NOTICES = {
   unusableBasis:
     "今の式の述語では、どんな許可を読み取っても使えないため、許可を読み取っていません。許可と禁止のぶつかりは確かめきれていません。",
   hint: "許可を読み取るには、元の文章を指定して check --permissions を実行してください。",
+  unrepresented:
+    "一部の許可は、式に表せなかったため調べていません。ぶつかりは、表せた許可の分だけを調べています。表せなかった許可:",
 } as const;
 
 export type PermissionNotice = keyof typeof PERMISSION_NOTICES;
@@ -100,3 +102,16 @@ const COUNT_LINES = {
 
 export const extractedCountLine = (count: number, kind: keyof typeof COUNT_LINES): string =>
   COUNT_LINES[kind](count);
+
+// Said on every run that uses the reading, not only the one that made it: a check that looks clean
+// must not read as covering permissions it never searched.
+export const unrepresentedLines = (unrepresented: readonly Unrepresented[]): string[] =>
+  unrepresented.length === 0
+    ? []
+    : [
+        `  ${PERMISSION_NOTICES.unrepresented}`,
+        ...unrepresented.flatMap((marked) => [
+          `    ${marked.article}「${marked.source}」`,
+          `      ${marked.reason}`,
+        ]),
+      ];

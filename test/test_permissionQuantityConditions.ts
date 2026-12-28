@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { splitArticles } from "../src/core/articles.js";
-import { mergePermissionReplies, type PermissionReply } from "../src/core/permissionExtraction.js";
-import { PERMISSIONS_HEADING } from "../src/core/permissionReport.js";
+import { mergePermissionReplies } from "../src/core/permissionExtraction.js";
+import { PERMISSION_NOTICES, PERMISSIONS_HEADING } from "../src/core/permissionReport.js";
 import { savedPermissions } from "../src/core/savedPermissions.js";
 import type { Formalization, Literal } from "../src/core/schema.js";
 import { analyze } from "../src/core/solve.js";
 import { formalizationOf, lit, rule } from "./helpers.js";
+import { fullReply, type WrittenReply } from "./permissionReplies.js";
 import { mayWorkRemotely, run, stateOf, withBlock } from "./permissionsStepFakes.js";
 import { comparedFormalization, compared } from "./quantityHelpers.js";
 
@@ -20,7 +21,7 @@ const withRule: Formalization = comparedFormalization(
   [{ ...rule("rule1", [lit("FareFrom")], "all", [lit("Remote", true)]), article: "第1条" }],
 );
 
-const declaring = (label: string, when: Literal[] = [lit("New", true)]): PermissionReply => ({
+const declaring = (label: string, when: Literal[] = [lit("New", true)]): WrittenReply => ({
   predicates: [{ id: "New", label }],
   permissions: [{ ...mayWorkRemotely, when }],
 });
@@ -30,7 +31,7 @@ const withPlain = (base: Formalization, ...plain: { id: string; label: string }[
   predicates: [...base.predicates, ...plain],
 });
 
-const checkWith = (reply: PermissionReply, formalization: Formalization) =>
+const checkWith = (reply: WrittenReply, formalization: Formalization) =>
   run(
     "check",
     stateOf({ formalization }),
@@ -40,24 +41,40 @@ const checkWith = (reply: PermissionReply, formalization: Formalization) =>
     },
   );
 
-const refused = async (reply: PermissionReply, formalization = withRule): Promise<void> => {
+// The one permission is saved as one that could not be represented, and said so with its rule.
+const setAside = async (
+  reply: WrittenReply,
+  formalization = withRule,
+  says = TOUCHES,
+): Promise<void> => {
   const result = await checkWith(reply, formalization);
-  assert.deepEqual(result.saves, []);
-  assert.ok(result.output.includes(TOUCHES), result.output);
+  const block = result.saves[0]?.block;
+  assert.equal(result.saves.length, 1, result.output);
+  assert.deepEqual(block?.permissions, [], result.output);
+  assert.ok(
+    block?.unrepresented?.some((marked) => marked.reason.includes(says)),
+    JSON.stringify(block),
+  );
+  assert.ok(result.output.includes(PERMISSION_NOTICES.unrepresented), result.output);
+  assert.ok(result.output.includes(says), result.output);
 };
 
-const accepted = async (reply: PermissionReply, formalization = withRule): Promise<void> => {
+const mergedAlone = (formalization: Formalization, reply: WrittenReply) =>
+  mergePermissionReplies(formalization, [splitArticles("第2条 乙。")], [fullReply(reply)]);
+
+const accepted = async (reply: WrittenReply, formalization = withRule): Promise<void> => {
   const result = await checkWith(reply, formalization);
   assert.equal(result.saves.length, 1, result.output);
   assert.ok(!result.output.includes(TOUCHES), result.output);
+  assert.equal(result.saves[0]?.block.unrepresented, undefined, result.output);
 };
 
-const using = (when: Literal[]): PermissionReply => ({
+const using = (when: Literal[]): WrittenReply => ({
   predicates: [],
   permissions: [{ ...mayWorkRemotely, when }],
 });
 
-const loaded = (formalization: Formalization, reply: PermissionReply) => {
+const loaded = (formalization: Formalization, reply: WrittenReply) => {
   const state = withBlock(stateOf({ formalization }), reply);
   return savedPermissions(state.permissions, {
     sourceDigest: state.sourceDigest,
@@ -66,30 +83,27 @@ const loaded = (formalization: Formalization, reply: PermissionReply) => {
   });
 };
 
-describe("a new condition that names a compared quantity is refused", () => {
+describe("a new condition that names a compared quantity is set aside", () => {
   ["交通費 > 30000円", "（交通費 > 30000円）", "高額 （交通費 > 30000円）"].forEach((label) => {
-    it(`refuses a copy of the formula: ${label}`, () => refused(declaring(label)));
+    it(`refuses a copy of the formula: ${label}`, () => setAside(declaring(label)));
   });
 
-  it("refuses a paraphrase that names the quantity", () =>
-    refused(declaring("交通費が3万円を超える")));
+  it("sets aside a paraphrase that names the quantity", () =>
+    setAside(declaring("交通費が3万円を超える")));
 
-  it("refuses, on purpose, a condition that only mentions the quantity", () =>
+  it("sets aside, on purpose, a condition that only mentions the quantity", () =>
     // Safe here, but whether a new property restates a comparison cannot be told from its words.
-    refused(declaring("交通費の領収書がある")));
+    setAside(declaring("交通費の領収書がある")));
 
-  it("refuses one used as it is, not only negated", () =>
-    refused(declaring("交通費が3万円を超える", [lit("New")])));
+  it("sets aside one used as it is, not only negated", () =>
+    setAside(declaring("交通費が3万円を超える", [lit("New")])));
 
-  it("refuses one whose formula names a quantity that has no declared name", () => {
+  it("sets aside one whose formula names a quantity that has no declared name", () => {
     const unnamed = { ...withRule, quantities: [] };
-    const merged = mergePermissionReplies(
-      unnamed,
-      [splitArticles("第2条 乙。")],
-      [declaring("Fare > 30000 の出張")],
-    );
+    const merged = mergedAlone(unnamed, declaring("Fare > 30000 の出張"));
     assert.ok(
-      !merged.ok && merged.problems.some((line) => line.includes("量「Fare > 30000」")),
+      merged.ok &&
+        merged.block.unrepresented?.some((marked) => marked.reason.includes("量「Fare > 30000」")),
       JSON.stringify(merged),
     );
   });
@@ -120,22 +134,22 @@ describe("conditions and acts that a new property may still be", () => {
   });
 });
 
-describe("a sent plain property that names a quantity is refused in a condition too", () => {
+describe("a sent plain property that names a quantity is set aside in a condition too", () => {
   const copy = withPlain(withRule, { id: "Copy", label: "交通費 > 30000円" });
 
-  it("refuses the formula written as a sent plain property, and does not reuse it saved", async () => {
-    await refused(using([lit("Copy", true)]), copy);
+  it("sets aside the formula written as a sent plain property, and does not reuse it saved", async () => {
+    await setAside(using([lit("Copy", true)]), copy);
     const found = loaded(copy, using([lit("Copy", true)]));
     assert.ok(found.kind === "invalid" && found.problems.some((line) => line.includes(TOUCHES)));
   });
 
-  it("refuses a quantity no comparison uses yet", async () => {
+  it("sets aside a quantity no comparison uses yet", async () => {
     const days = {
       ...withPlain(withRule, { id: "Long", label: "日数 ≥ 7日" }),
       quantities: [...(withRule.quantities ?? []), { id: "Days", label: "日数", unit: "日" }],
     };
-    await refused(declaring("日数 ≤ 5日", [lit("New")]), days);
-    await refused(using([lit("Long")]), days);
+    await setAside(declaring("日数 ≤ 5日", [lit("New")]), days);
+    await setAside(using([lit("Long")]), days);
   });
 
   it("accepts a sent plain property that names no quantity", () =>
@@ -161,11 +175,12 @@ describe("a sent plain property that names a quantity is refused in a condition 
         { ...mayWorkRemotely, id: "permission2", when: [lit("New", true)] },
       ],
     };
-    const merged = mergePermissionReplies(withRule, [splitArticles("第2条 乙。")], [repeated]);
-    assert.ok(!merged.ok);
-    const told = merged.problems.filter((line) => line.includes(TOUCHES));
-    assert.equal(told.length, 1);
-    assert.ok(told[0]?.startsWith("許可 permission1 の条件"), told[0]);
+    const merged = mergedAlone(withRule, repeated);
+    assert.ok(merged.ok, JSON.stringify(merged));
+    const reasons = (merged.block.unrepresented ?? []).map((marked) => marked.reason);
+    assert.equal(reasons.length, 2);
+    assert.equal(reasons[0]?.split(TOUCHES).length, 2, reasons[0]);
+    assert.ok(reasons[0]?.startsWith("許可 permission1 の条件"), reasons[0]);
   });
 });
 
@@ -194,53 +209,38 @@ const actReply = (permits: Literal, predicates = [{ id: "New", label: ACT_COPY }
 });
 
 describe("an act may not carry a sent formula", () => {
-  it("refuses a new act that copies the formula, and does not reuse it saved", async () => {
-    const result = await checkWith(actReply(lit("New")), actFixture);
-    assert.deepEqual(result.saves, []);
-    assert.ok(result.output.includes(COPIED_ACT), result.output);
+  it("sets aside a new act that copies the formula, and does not reuse it saved", async () => {
+    await setAside(actReply(lit("New")), actFixture, COPIED_ACT);
     const found = loaded(actFixture, actReply(lit("New")));
     assert.ok(found.kind === "invalid" && found.problems.some((line) => line.includes(COPIED_ACT)));
   });
 
-  it("refuses it negated, and as a sent plain property", async () => {
-    const negated = await checkWith(actReply(lit("New", true)), actFixture);
-    assert.ok(negated.output.includes(COPIED_ACT), negated.output);
+  it("sets aside it negated, and as a sent plain property", async () => {
+    await setAside(actReply(lit("New", true)), actFixture, COPIED_ACT);
     const sent = withPlain(actFixture, { id: "Copied", label: ACT_COPY });
-    const reused = await checkWith(actReply(lit("Copied"), []), sent);
-    assert.ok(reused.output.includes(COPIED_ACT), reused.output);
+    await setAside(actReply(lit("Copied"), []), sent, COPIED_ACT);
   });
 
-  it("refuses a copy spaced differently, and does not reuse it saved", async () => {
+  it("sets aside a copy spaced differently, and does not reuse it saved", async () => {
     const tight = actReply(lit("New"), [{ id: "New", label: "在宅勤務する（交通費>30000円）" }]);
-    const result = await checkWith(tight, actFixture);
-    assert.deepEqual(result.saves, []);
-    assert.ok(result.output.includes(COPIED_ACT), result.output);
+    await setAside(tight, actFixture, COPIED_ACT);
     const found = loaded(actFixture, tight);
     assert.ok(found.kind === "invalid" && found.problems.some((line) => line.includes(COPIED_ACT)));
   });
 
-  it("refuses a new act that names the quantity, in a condition folded into it or not", async () => {
+  it("sets aside a new act that names the quantity, in a condition folded into it or not", async () => {
     const folded = "在宅勤務する（交通費が3万円を超える場合）";
-    const result = await checkWith(
-      actReply(lit("New"), [{ id: "New", label: folded }]),
-      actFixture,
-    );
-    assert.deepEqual(result.saves, []);
-    assert.ok(result.output.includes(NEW_ACT_NAMES), result.output);
-    // Refused on purpose though safe: from the words alone a folded condition cannot be told from
-    // an act. A later change marks such a permission as one that could not be represented.
+    await setAside(actReply(lit("New"), [{ id: "New", label: folded }]), actFixture, NEW_ACT_NAMES);
+    // Set aside on purpose though safe: from the words alone a folded condition cannot be told
+    // from an act.
     const claim = actReply(lit("Claim"), [{ id: "Claim", label: "交通費を精算する" }]);
-    const refusedClaim = await checkWith(claim, actFixture);
-    assert.deepEqual(refusedClaim.saves, []);
-    assert.ok(refusedClaim.output.includes(NEW_ACT_NAMES), refusedClaim.output);
+    await setAside(claim, actFixture, NEW_ACT_NAMES);
   });
 
-  it("refuses a sent act negated whose formula is spaced differently, and the save", async () => {
+  it("sets aside a sent act negated whose formula is spaced differently", async () => {
     const sent = withPlain(actFixture, { id: "Copied", label: "在宅勤務する（交通費>30000円）" });
     const reply = actReply(lit("Copied", true), []);
-    const result = await checkWith(reply, sent);
-    assert.deepEqual(result.saves, []);
-    assert.ok(result.output.includes(COPIED_ACT), result.output);
+    await setAside(reply, sent, COPIED_ACT);
     const found = loaded(sent, reply);
     assert.ok(found.kind === "invalid" && found.problems.some((line) => line.includes(COPIED_ACT)));
   });

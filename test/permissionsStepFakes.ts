@@ -1,10 +1,6 @@
 import type { AgentGate } from "../src/core/agentGate.js";
 import { splitArticles } from "../src/core/articles.js";
-import {
-  permissionsToSave,
-  type PermissionBlock,
-  type PermissionReply,
-} from "../src/core/permissionExtraction.js";
+import { permissionsToSave, type PermissionBlock } from "../src/core/permissionExtraction.js";
 import { PERMISSION_NOTICES } from "../src/core/permissionReport.js";
 import type { Formalization, Permission } from "../src/core/schema.js";
 import { analyze } from "../src/core/solve.js";
@@ -19,6 +15,7 @@ import {
   type PermissionsRun,
 } from "../src/node/permissionsStep.js";
 import { formalizationOf, lit, rule } from "./helpers.js";
+import { fullReply, type WrittenReply } from "./permissionReplies.js";
 import { strictReply } from "./strictReply.js";
 
 export const formalization: Formalization = formalizationOf(
@@ -48,7 +45,7 @@ export const withBlock = (state: State, block: PermissionBlock): State => ({
 });
 
 export type Fake = {
-  replies?: (PermissionReply | Error)[];
+  replies?: (WrittenReply | Error)[];
   gate?: AgentGate;
   agrees?: boolean;
   noModel?: boolean;
@@ -69,14 +66,14 @@ export type Recorded = {
   selections: number;
 };
 
-const fakeGenerate = (replies: (PermissionReply | Error)[], recorded: Recorded): GenerateJson => {
+const fakeGenerate = (replies: (WrittenReply | Error)[], recorded: Recorded): GenerateJson => {
   const queue = [...replies];
   return async (schema, prompt) => {
     recorded.sent.push(prompt.user);
     recorded.events.push(`send:${prompt.user}`);
     const next = queue.shift() ?? new Error("答えがありません");
     if (next instanceof Error) throw next;
-    return strictReply(schema, next);
+    return strictReply(schema, fullReply(next));
   };
 };
 

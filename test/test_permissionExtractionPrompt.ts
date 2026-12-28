@@ -77,10 +77,12 @@ describe("mergePermissionReplies with new properties", () => {
     const first: PermissionReply = {
       predicates: [childcare],
       permissions: [permission("permission1", "第1条", [lit("Childcare")], lit("Remote"))],
+      unrepresented: [],
     };
     const second: PermissionReply = {
       predicates: [nursing],
       permissions: [permission("permission1", "第2条", [lit("Nursing")], lit("Remote"))],
+      unrepresented: [],
     };
     assert.deepEqual(mergePermissionReplies(formalization, sections, [first, second]), {
       ok: true,
