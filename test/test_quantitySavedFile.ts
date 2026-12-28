@@ -93,3 +93,22 @@ describe("only the formulas' compared values are judged by their text", () => {
     assert.throws(() => parseSavedJson(reversed), /整数ではありません/);
   });
 });
+
+describe("the token pass behind the compared values", () => {
+  it("reads an escaped key as JSON.parse does", () => {
+    const escaped = comparedFormula(FRACTION).replace('"value":', '"val\\u0075e":');
+    assert.match(escaped, /val\\u0075e/);
+    assert.throws(
+      () => parseSavedJson(savedText({ formalization: escaped })),
+      /整数ではありません/,
+    );
+  });
+
+  it("walks deep saved permissions beside a compared formula without running out of stack", () => {
+    const deep = `${"[".repeat(DEEP)}${"]".repeat(DEEP)}`;
+    const exact = verify(savedText({ formalization: comparedFormula("6"), permissions: deep }));
+    assert.equal(exact.status, 0, exact.stderr);
+    const fraction = savedText({ formalization: comparedFormula(FRACTION), permissions: deep });
+    assert.throws(() => parseSavedJson(fraction), /整数ではありません/);
+  });
+});

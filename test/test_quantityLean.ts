@@ -273,3 +273,26 @@ describe("example Lean with comparisons passes the real checker", { skip: skipWi
     assert.equal(verdict.ok, true, `${document.source}\n${JSON.stringify(verdict)}`);
   });
 });
+
+const distinctEqualities = (entities: number): Formalization => {
+  const equalities = Array.from({ length: entities }, (__, index) =>
+    compared(`E${index}`, "=", index),
+  );
+  return comparedFormalization(
+    [],
+    equalities,
+    [],
+    equalities.map((equality) => [lit(equality.predicate)]),
+  );
+};
+const MANY_ENTITIES = [120, 150];
+
+describe("Lean models with many entities and quantities", { skip: skipWithoutLean }, () => {
+  it("allow the recursion their integer lists need", async () => {
+    const models = MANY_ENTITIES.map(distinctEqualities);
+    models.forEach((model, index) =>
+      assert.equal(analyze(model).model?.length, MANY_ENTITIES[index]),
+    );
+    await checkEach(models, "");
+  });
+});

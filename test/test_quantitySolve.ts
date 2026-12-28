@@ -182,6 +182,14 @@ describe("solving with comparisons, chosen cases", () => {
     assert.deepEqual(analyze(apart).conflicts, []);
   });
 
+  it("refuses a partial assignment whose comparisons no value meets", () => {
+    const formalization = comparedFormalization(["A"], [over5, atMost5], [], []);
+    assert.throws(
+      () => completeAssignment({ Over5: true, AtMost5: true }, formalization),
+      /比較の述語の真偽に合う量の値がありません/,
+    );
+  });
+
   it("decides comparisons the search never looked at by the chosen value", () => {
     const formalization = comparedFormalization(["A"], [over5, atMost5], [], []);
     assert.deepEqual(completeAssignment({ A: true, Over5: true }, formalization), {

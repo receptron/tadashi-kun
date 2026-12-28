@@ -243,6 +243,18 @@ const instanceSizeOption = (
   return `set_option synthInstance.maxSize ${size} in`;
 };
 
+// Deciding a model with quantities walks each entity's integer list, so the recursion Lean needs
+// grows with the entities; the allowance per entity leaves room over what was measured.
+const LEAN_DEFAULT_RECURSION_DEPTH = 512;
+const RECURSION_DEPTH_PER_ENTITY = 9;
+
+const recursionDepthOption = (entities: number, comparisons: Comparisons): string[] =>
+  comparisons.size === 0
+    ? []
+    : [
+        `set_option maxRecDepth ${Math.max(LEAN_DEFAULT_RECURSION_DEPTH, RECURSION_DEPTH_PER_ENTITY * entities)} in`,
+      ];
+
 type ModelClaim = {
   name: string;
   rules: Rule[];
@@ -261,6 +273,7 @@ const modelTheorem = ({ name, rules, existentials, size, comparisons }: ModelCla
   );
   const conjuncts = [...ruleClauses, ...assumptionClauses];
   return [
+    ...recursionDepthOption(size, comparisons),
     instanceSizeOption(rules, existentials, comparisons),
     `theorem ${name} :`,
     `    ${balanced(conjuncts, (left, right) => `(${left} ∧\n    ${right})`)} := by`,

@@ -16,7 +16,7 @@ import { formalizationSchema, type Formalization } from "../src/core/schema.js";
 import { analyze } from "../src/core/solve.js";
 import { validateFormalization } from "../src/core/validate.js";
 import { formalizationOf, lit, loadExample, rule } from "./helpers.js";
-import { compared, comparedFormalization } from "./quantityHelpers.js";
+import { compared, comparedFormalization, ORACLE_OPERATORS } from "./quantityHelpers.js";
 
 const over5 = compared("Over5", ">", 5);
 const atMost5 = compared("AtMost5", "<=", 5);
@@ -314,5 +314,22 @@ describe("quantities told apart by name and unit", () => {
     const merged = mergeFormalizations(first, later);
     assert.equal(merged.quantities?.length, 2);
     assert.ok(validateFormalization(merged).includes("名前「Fare」が重複しています"));
+  });
+});
+
+describe("how each comparison is shown", () => {
+  it("writes the six operators as mathematical signs", () => {
+    const shown = ORACLE_OPERATORS.map((operator) => {
+      const formalization = comparedFormalization(
+        [],
+        [compared("Q", operator, 5)],
+        [rule("r1", [lit("Q")], "all", [])],
+      );
+      return describeRule(formalization, formalization.rules[0]);
+    });
+    assert.deepEqual(
+      shown.map((line) => /（交通費 (\S+) 5円）/.exec(line)?.[1]),
+      ["<", "≤", ">", "≥", "=", "≠"],
+    );
   });
 });
