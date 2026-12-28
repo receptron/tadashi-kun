@@ -149,26 +149,33 @@ const actTold = ({ permission, predicate }: Use, label: string, mark: Mark): str
 // plain property naming no declared quantity and no sent formula; an act carries no sent formula,
 // and a newly declared act names no quantity either. Safe words are refused too: which of them
 // fold in a comparison cannot be told from the words.
+export const roleCheckOf = (
+  formalization: Formalization,
+  declared: readonly Predicate[],
+): ((permissions: readonly Permission[]) => string[]) => {
+  const marks = marksOf(formalization);
+  if (marks.formulas.length === 0) return () => [];
+  const plain = plainProperties(formalization, declared);
+  const conditions: Role = {
+    inRole: (permission) => permission.when,
+    sent: marks.named,
+    declared: marks.named,
+    told: conditionTold,
+  };
+  const acts: Role = {
+    inRole: (permission) => [permission.permits],
+    sent: marks.formulas,
+    declared: marks.formulasFirst,
+    told: actTold,
+  };
+  return (permissions) => [
+    ...roleProblems(plain, permissions, conditions),
+    ...roleProblems(plain, permissions, acts),
+  ];
+};
+
 export const roleProblemsOf = (
   formalization: Formalization,
   declared: readonly Predicate[],
   permissions: readonly Permission[],
-): string[] => {
-  const marks = marksOf(formalization);
-  if (marks.formulas.length === 0) return [];
-  const plain = plainProperties(formalization, declared);
-  return [
-    ...roleProblems(plain, permissions, {
-      inRole: (permission) => permission.when,
-      sent: marks.named,
-      declared: marks.named,
-      told: conditionTold,
-    }),
-    ...roleProblems(plain, permissions, {
-      inRole: (permission) => [permission.permits],
-      sent: marks.formulas,
-      declared: marks.formulasFirst,
-      told: actTold,
-    }),
-  ];
-};
+): string[] => roleCheckOf(formalization, declared)(permissions);

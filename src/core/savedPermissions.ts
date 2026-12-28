@@ -29,7 +29,11 @@ export const savedPermissionsSchema = z
     predicates: z
       .array(plainPredicateSchema)
       .describe("許可にだけ出てくる述語。ふだんの式（Lean・例の確かめ）には入れない"),
-    permissions: z.array(permissionSchema).describe("読み取った許可。空なら許可は無かった"),
+    permissions: z
+      .array(permissionSchema)
+      .describe(
+        "読み取った許可のうち、式に表せた許可。これと unrepresented の両方が空なら、許可は無かった",
+      ),
     unrepresented: z
       .array(unrepresentedSchema)
       .optional()

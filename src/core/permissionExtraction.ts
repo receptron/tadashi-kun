@@ -20,6 +20,7 @@ import {
   type SavedPermissions,
 } from "./savedPermissions.js";
 import { setAsideByRole } from "./unrepresentedPermissions.js";
+import { findDuplicates } from "./validate.js";
 import { isRecord, parseSavedJson } from "./savedJson.js";
 
 const SYSTEM = [
@@ -172,11 +173,18 @@ const repliesInOrder = (
   return replies.length === sections.length && present.length === sections.length ? present : null;
 };
 
+// Checked before declarations are merged across sections, where identical copies collapse into one.
+const declaredTwiceInSection = (reply: PermissionReply, index: number): string[] =>
+  findDuplicates(reply.predicates.map((predicate) => predicate.id)).map(
+    (id) => `区切り ${index + 1} で、述語 ${id} が二つあります`,
+  );
+
 const sectionProblems = (
   formalization: Formalization,
   sections: readonly Article[][],
   replies: readonly PermissionReply[],
 ): string[] => [
+  ...replies.flatMap(declaredTwiceInSection),
   ...replies.flatMap((reply, index) => outsideSection(reply, sections[index] ?? [], index)),
   ...replies.flatMap((reply, index) => undeclaredInSection(formalization, reply, index)),
 ];

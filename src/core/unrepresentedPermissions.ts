@@ -1,4 +1,4 @@
-import { roleProblemsOf } from "./sentDescriptions.js";
+import { roleCheckOf } from "./sentDescriptions.js";
 import type { Formalization, Permission, Predicate, Unrepresented } from "./schema.js";
 
 export type SetAside = { kept: Permission[]; unrepresented: Unrepresented[] };
@@ -9,17 +9,19 @@ export const setAsideByRole = (
   formalization: Formalization,
   declared: readonly Predicate[],
   permissions: readonly Permission[],
-): SetAside =>
-  permissions.reduce<SetAside>(
-    (aside, permission) => {
-      const problems = roleProblemsOf(formalization, declared, [permission]);
-      if (problems.length === 0) return { ...aside, kept: [...aside.kept, permission] };
-      const marked = {
+): SetAside => {
+  const roleProblems = roleCheckOf(formalization, declared);
+  const kept: Permission[] = [];
+  const unrepresented: Unrepresented[] = [];
+  permissions.forEach((permission) => {
+    const problems = roleProblems([permission]);
+    if (problems.length === 0) kept.push(permission);
+    else
+      unrepresented.push({
         article: permission.article,
         source: permission.source,
         reason: problems.join("。"),
-      };
-      return { ...aside, unrepresented: [...aside.unrepresented, marked] };
-    },
-    { kept: [], unrepresented: [] },
-  );
+      });
+  });
+  return { kept, unrepresented };
+};

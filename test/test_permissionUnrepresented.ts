@@ -45,7 +45,14 @@ const checkWith = (formalization: Formalization, reply: WrittenReply, state?: St
     { replies: [reply] },
   );
 
+const ESCAPE = String.fromCodePoint(0x1b);
+
 const reportOf = (lines: string[]): string[] => lines.slice(lines.indexOf(PERMISSIONS_HEADING));
+
+const markerLines = (...items: Unrepresented[]): string[] => [
+  `  ${UNREPRESENTED}`,
+  ...items.flatMap((item) => [`    ${item.article}「${item.source}」`, `      ${item.reason}`]),
+];
 
 const savedWith = (formalization: Formalization, block: PermissionBlock): State =>
   withBlock(stateOf({ formalization }), block);
@@ -162,11 +169,13 @@ describe("a saved reading with permissions set aside", () => {
     );
   });
 
-  it("is told after the count when formalize reads or reuses it", async () => {
+  it("is told after the count of what was represented when formalize reuses it", async () => {
     const result = await run("formalize", savedWith(withRule, marked));
-    const report = reportOf(result.lines);
-    assert.ok(report[1]?.includes("1 個"), result.output);
-    assert.ok(report[2]?.includes(UNREPRESENTED), result.output);
+    assert.deepEqual(reportOf(result.lines), [
+      PERMISSIONS_HEADING,
+      "  保存した許可を、そのまま使えます（式に表せた許可は 1 個）。",
+      ...markerLines(smallFare),
+    ]);
   });
 
   it("loads as usable, and an older save without the list as an empty one", () => {
@@ -184,12 +193,15 @@ describe("a saved reading with permissions set aside", () => {
     assert.ok(plain.kind === "usable" && plain.unrepresented.length === 0);
   });
 
-  it("shows a line break the model wrote as a code, not as a new line", async () => {
-    const broken = { ...smallFare, reason: "一行目\n許可 偽物" };
+  it("shows the control characters the model wrote as codes", async () => {
+    const broken = { ...smallFare, source: "\u001b[2J条文\r", reason: "一行目\n許可 偽物" };
     const state = savedWith(withRule, { ...marked, unrepresented: [broken] });
     const result = await run("check", state, { analysis: analyze(withRule) });
-    assert.ok(!result.lines.some((line) => line.startsWith("許可 偽物")), result.output);
-    assert.ok(result.lines.some((line) => line.includes("一行目") && line.includes("許可 偽物")));
+    result.lines.forEach((line) =>
+      assert.ok(!/[\n\r]/u.test(line) && !line.includes(ESCAPE), JSON.stringify(line)),
+    );
+    assert.ok(result.lines.includes("      一行目<U+000A>許可 偽物"), result.output);
+    assert.ok(result.lines.includes("    第2条「<U+001B>[2J条文<U+000D>」"), result.output);
   });
 });
 

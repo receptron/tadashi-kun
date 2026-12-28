@@ -62,7 +62,11 @@ const clashLines = (
   count: CountKind,
 ): string[] => {
   if (analysis === null)
-    return ["", PERMISSIONS_HEADING, extractedCountLine(found.permissions.length, count)];
+    return [
+      "",
+      PERMISSIONS_HEADING,
+      extractedCountLine(found.permissions.length, count, found.unrepresented.length > 0),
+    ];
   if (found.permissions.length === 0)
     return found.unrepresented.length === 0
       ? permissionNoticeLines(["empty"])
