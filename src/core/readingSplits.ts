@@ -31,9 +31,8 @@ type Atoms = (predicateId: string) => Atom;
 
 const quantityOf = (reading: Formalization, quantityId: string): string => {
   const quantity = quantitiesOf(reading).find((candidate) => candidate.id === quantityId);
-  return quantity === undefined
-    ? JSON.stringify(["undeclared quantity", quantityId])
-    : quantityKey(quantity);
+  // One element, so no declared name and unit (always two) can read the same.
+  return quantity === undefined ? JSON.stringify([quantityId]) : quantityKey(quantity);
 };
 
 const comparedAtom = (reading: Formalization, comparison: QuantityComparison): Atom => {

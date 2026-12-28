@@ -5,7 +5,7 @@ import { readBackPlan } from "../src/core/readBack.js";
 import { readBackPayload, readBackPreview } from "../src/core/readBackPrompt.js";
 import { MAX_TABLE_VARIABLES, readingSplits } from "../src/core/readingSplits.js";
 import { redoCheck } from "../src/core/redoCheck.js";
-import type { ComparisonOperator } from "../src/core/quantityIntervals.js";
+import { comparisonHolds, type ComparisonOperator } from "../src/core/quantityIntervals.js";
 import type { Formalization, Literal, Quantity, Rule } from "../src/core/schema.js";
 import { lit } from "./helpers.js";
 
@@ -197,5 +197,66 @@ describe("reading back comparisons", () => {
       ["事前に申請する", "Over の比較（交通費 > 30000円）"],
     );
     assert.ok(readBackPreview(payload).includes("  述語 Over: Over の比較（交通費 > 30000円）"));
+  });
+});
+
+const alwaysOver3 = (quantities: Quantity[]): Formalization =>
+  fareReading([{ id: "Over", operator: ">", value: 3 }], [first([], [lit("Over")])], quantities);
+
+describe("reading comparisons: equality, conclusions and quantity names", () => {
+  it("splits an equality from the limit at the same value", () => {
+    const equal = fareReading([{ id: "Is5", operator: "=", value: 5 }], [first([lit("Is5")])]);
+    const atMost = fareReading(
+      [{ id: "AtMost5", operator: "<=", value: 5 }],
+      [first([lit("AtMost5")])],
+    );
+    const WITNESS = 4;
+    const at = (operator: ComparisonOperator) =>
+      comparisonHolds({ predicate: "x", quantity: "Fare", operator, value: 5 }, WITNESS);
+    assert.notEqual(at("="), at("<="));
+    assert.deepEqual(
+      splitsOf([equal, atMost]).map((split) => split.article),
+      ["第1条"],
+    );
+  });
+
+  it("applies the interval rule to comparisons in conclusions", () => {
+    const compared: Compared[] = [
+      { id: "Over10", operator: ">", value: 10 },
+      { id: "Over5", operator: ">", value: 5 },
+    ];
+    const alone = fareReading(compared, [first([], [lit("Over10")])]);
+    const both = fareReading(compared, [first([], [lit("Over10"), lit("Over5")])]);
+    assert.deepEqual(splitsOf([alone, both]), []);
+  });
+
+  it("splits quantities that share id, unit and threshold but not their name", () => {
+    const fare = alwaysOver3([FARE]);
+    const lodging = alwaysOver3([{ ...FARE, label: "宿泊費" }]);
+    assert.deepEqual(
+      splitsOf([fare, lodging]).map((split) => split.article),
+      ["第1条"],
+    );
+  });
+
+  it("keeps an undeclared quantity apart from any declared name and unit", () => {
+    const undeclared = alwaysOver3([]);
+    const lookalike = alwaysOver3([{ id: "Fare", label: "undeclared quantity", unit: "Fare" }]);
+    assert.deepEqual(
+      splitsOf([undeclared, lookalike]).map((split) => split.article),
+      ["第1条"],
+    );
+  });
+
+  it("reads a comparison outside the exact range as its description", () => {
+    const outOfRange = fareReading(
+      [{ id: "Over", operator: ">", value: Number.MAX_SAFE_INTEGER }],
+      [first([lit("Over")])],
+    );
+    const described: Formalization = {
+      ...outOfRange,
+      predicates: outOfRange.predicates.map(({ id, label }) => ({ id, label })),
+    };
+    assert.deepEqual(splitsOf([outOfRange, described]), []);
   });
 });
