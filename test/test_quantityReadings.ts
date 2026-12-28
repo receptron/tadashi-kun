@@ -1,0 +1,201 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import type { Article } from "../src/core/articles.js";
+import { readBackPlan } from "../src/core/readBack.js";
+import { readBackPayload, readBackPreview } from "../src/core/readBackPrompt.js";
+import { MAX_TABLE_VARIABLES, readingSplits } from "../src/core/readingSplits.js";
+import { redoCheck } from "../src/core/redoCheck.js";
+import type { ComparisonOperator } from "../src/core/quantityIntervals.js";
+import type { Formalization, Literal, Quantity, Rule } from "../src/core/schema.js";
+import { lit } from "./helpers.js";
+
+const ARTICLES: Article[] = [
+  { label: "第1条", text: "交通費が3万円を超える出張は、事前に申請する。" },
+  { label: "第2条", text: "日帰りの出張は、申請を要しない。" },
+];
+
+const FARE: Quantity = { id: "Fare", label: "交通費", unit: "円" };
+
+type Compared = { id: string; operator: ComparisonOperator; value: number; quantity?: string };
+
+const fareReading = (
+  compared: Compared[],
+  rules: Rule[],
+  quantities: Quantity[] = [FARE],
+): Formalization => ({
+  entity: "出張",
+  quantities,
+  predicates: [
+    { id: "Apply", label: "事前に申請する" },
+    ...compared.map(({ id, operator, value, quantity = "Fare" }) => ({
+      id,
+      label: `${id} の比較`,
+      comparison: { quantity, operator, value },
+    })),
+  ],
+  rules,
+  assumptions: [],
+  limitations: [],
+});
+
+const first = (when: Literal[], then: Literal[] = [lit("Apply")]): Rule => ({
+  id: "rule1",
+  article: "第1条",
+  source: "s",
+  when,
+  then: { kind: "all", literals: then },
+});
+
+const splitsOf = (readings: Formalization[]) => readingSplits(readings, ARTICLES);
+
+describe("reading comparisons: the atom of a compared property", () => {
+  it("does not split one comparison written two ways", () => {
+    const over = fareReading([{ id: "Over", operator: ">", value: 30000 }], [first([lit("Over")])]);
+    const atLeast = fareReading(
+      [{ id: "AtLeast", operator: ">=", value: 30001 }],
+      [first([lit("AtLeast")])],
+    );
+    assert.deepEqual(splitsOf([over, atLeast]), []);
+  });
+
+  it("does not split a comparison and the negation of its opposite", () => {
+    const over = fareReading([{ id: "Over", operator: ">", value: 30000 }], [first([lit("Over")])]);
+    const notAtMost = fareReading(
+      [{ id: "AtMost", operator: "<=", value: 30000 }],
+      [first([lit("AtMost", true)])],
+    );
+    assert.deepEqual(splitsOf([over, notAtMost]), []);
+  });
+
+  it("splits comparisons with different thresholds", () => {
+    const at30000 = fareReading(
+      [{ id: "Over", operator: ">", value: 30000 }],
+      [first([lit("Over")])],
+    );
+    const at50000 = fareReading(
+      [{ id: "Over", operator: ">", value: 50000 }],
+      [first([lit("Over")])],
+    );
+    assert.deepEqual(
+      splitsOf([at30000, at50000]).map((split) => split.article),
+      ["第1条"],
+    );
+  });
+
+  it("splits comparisons whose quantities differ only in their unit", () => {
+    const yen = fareReading([{ id: "Over", operator: ">", value: 3 }], [first([lit("Over")])]);
+    const manYen = fareReading(
+      [{ id: "Over", operator: ">", value: 3 }],
+      [first([lit("Over")])],
+      [{ ...FARE, unit: "万円" }],
+    );
+    assert.deepEqual(
+      splitsOf([yen, manYen]).map((split) => split.article),
+      ["第1条"],
+    );
+  });
+});
+
+describe("reading comparisons: which quantity, and many properties", () => {
+  it("tells a quantity by its name and unit, not by its id", () => {
+    const fare = fareReading([{ id: "Over", operator: ">", value: 3 }], [first([lit("Over")])]);
+    const cost = fareReading(
+      [{ id: "Over", operator: ">", value: 3, quantity: "Cost" }],
+      [first([lit("Over")])],
+      [{ ...FARE, id: "Cost", label: " 交通費 " }],
+    );
+    assert.deepEqual(splitsOf([fare, cost]), []);
+  });
+
+  it("compares a property as written by the same atom when there are many", () => {
+    const plain = Array.from({ length: MAX_TABLE_VARIABLES }, (__, index) => lit(`P${index}`));
+    const many = (compared: Compared): Formalization => {
+      const made = fareReading([compared], [first([...plain, lit(compared.id)])]);
+      return {
+        ...made,
+        predicates: [
+          ...made.predicates,
+          ...plain.map((literal) => ({ id: literal.predicate, label: literal.predicate })),
+        ],
+      };
+    };
+    const over = many({ id: "Over", operator: ">", value: 30000 });
+    const atLeast = many({ id: "AtLeast", operator: ">=", value: 30001 });
+    const higher = many({ id: "Over", operator: ">", value: 50000 });
+    assert.deepEqual(splitsOf([over, atLeast]), []);
+    const [split] = splitsOf([over, higher]);
+    assert.equal(split?.written, true);
+  });
+});
+
+describe("reading comparisons: rows no integer can give", () => {
+  it("does not split readings that mean the same once the interval rule is applied", () => {
+    const compared: Compared[] = [
+      { id: "Over10", operator: ">", value: 10 },
+      { id: "Over5", operator: ">", value: 5 },
+    ];
+    const alone = fareReading(compared, [first([lit("Over10")])]);
+    const both = fareReading(compared, [first([lit("Over10"), lit("Over5")])]);
+    assert.deepEqual(splitsOf([alone, both]), []);
+  });
+
+  it("knows a value equal to a limit lies within it", () => {
+    const compared: Compared[] = [
+      { id: "Is5", operator: "=", value: 5 },
+      { id: "Over5", operator: ">", value: 5 },
+    ];
+    const equal = fareReading(compared, [first([lit("Is5")])]);
+    const equalWithin = fareReading(compared, [first([lit("Is5"), lit("Over5", true)])]);
+    assert.deepEqual(splitsOf([equal, equalWithin]), []);
+  });
+
+  it("still splits readings that differ on a value some integer has", () => {
+    const compared: Compared[] = [
+      { id: "Over10", operator: ">", value: 10 },
+      { id: "Over5", operator: ">", value: 5 },
+    ];
+    const ten = fareReading(compared, [first([lit("Over10")])]);
+    const five = fareReading(compared, [first([lit("Over5")])]);
+    assert.deepEqual(
+      splitsOf([ten, five]).map((split) => split.article),
+      ["第1条"],
+    );
+  });
+
+  it("finds a redone formula the same when it says the chosen comparison another way", () => {
+    const chosen = fareReading(
+      [{ id: "Over", operator: ">", value: 30000 }],
+      [first([lit("Over")])],
+    );
+    const other = fareReading(
+      [{ id: "Over", operator: ">", value: 50000 }],
+      [first([lit("Over")])],
+    );
+    const readings = [other, chosen];
+    const [split] = splitsOf(readings);
+    assert.ok(split !== undefined);
+    const choices = [{ named: "第1条", split, members: split.groups[1]?.members ?? [] }];
+    const redone = fareReading(
+      [{ id: "AtLeast", operator: ">=", value: 30001 }],
+      [first([lit("AtLeast")])],
+    );
+    assert.deepEqual(redoCheck(redone, choices, readings, ARTICLES).differs, []);
+    assert.deepEqual(redoCheck(other, choices, readings, ARTICLES).differs, ["第1条"]);
+  });
+});
+
+describe("reading back comparisons", () => {
+  it("sends and shows each compared description with its formula", () => {
+    const formalization = fareReading(
+      [{ id: "Over", operator: ">", value: 30000 }],
+      [{ ...first([lit("Over")]), source: ARTICLES[0]?.text ?? "" }],
+    );
+    const plan = readBackPlan(formalization, ARTICLES);
+    const payload = readBackPayload(formalization, plan.items);
+    assert.deepEqual(
+      payload.predicates.map((predicate) => predicate.label),
+      ["事前に申請する", "Over の比較（交通費 > 30000円）"],
+    );
+    assert.ok(readBackPreview(payload).includes("  述語 Over: Over の比較（交通費 > 30000円）"));
+  });
+});
