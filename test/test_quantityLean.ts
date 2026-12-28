@@ -6,6 +6,7 @@ import { checkExample } from "../src/core/examples.js";
 import { generateLean, MAX_LEAN_CASE_SPLITS, type LeanTheorem } from "../src/core/lean.js";
 import { judgeLeanRun } from "../src/core/leanOutput.js";
 import { comparisonsOf } from "../src/core/quantities.js";
+import type { QuantityComparison } from "../src/core/quantityIntervals.js";
 import type { Formalization } from "../src/core/schema.js";
 import { analyze } from "../src/core/solve.js";
 import { runExamples } from "../src/node/exampleCheck.js";
@@ -51,6 +52,18 @@ const negatedOnOneQuantity = (): Formalization => {
   return comparedFormalization([], wide, [rule("r1", conditions, "all", [lit("N0")])]);
 };
 
+// Xᵢ ≠ i on separate quantities, each implying the next: the splits alone outrun Lean's heartbeats.
+const inequalityChain = (length: number): Formalization => {
+  const links = Array.from({ length }, (__, index) =>
+    compared(`Q${index}`, "!=", index, `X${index}`),
+  );
+  const rules = links
+    .slice(1)
+    .map((next, index) => rule(`r${index}`, [lit(`Q${index}`)], "all", [lit(next.predicate)]));
+  return comparedFormalization([], links, rules, [[lit("Q0"), lit(`Q${length - 1}`, true)]]);
+};
+const CHAIN_LENGTHS = [10, 12];
+
 const conflicting = thresholds([[lit("From50000"), lit("Int")]]);
 const consistent = thresholds([[lit("Over30000")], [lit("Over30000", true), lit("NotMinus40000")]]);
 
@@ -59,7 +72,10 @@ describe("Lean with comparisons", () => {
     const { source } = generateLean(conflicting, analyze(conflicting));
     assert.match(source, /\(«Fare» : Entity → _root_\.Int\)/);
     assert.match(source, /by_cases p\d' : \(«Fare» witness ≥ 50000\)/);
-    assert.match(source, /<;> first \| omega \| simp_all$/m);
+    assert.match(
+      source,
+      /^ {2}first\n {2}\| grind \(splits := \d+\)\n {2}\| \(by_cases .* <;> first \| omega \| simp_all\)$/m,
+    );
     assert.doesNotMatch(source, /Over30000/);
   });
 
@@ -95,41 +111,21 @@ describe("Lean with comparisons", () => {
   });
 });
 
-describe("examples with comparisons", () => {
-  const over5 = compared("Over5", ">", 5);
-  const atMost5 = compared("AtMost5", "<=", 5);
-  const withUnrelated = comparedFormalization(
-    ["A", "B"],
-    [over5, atMost5],
-    [rule("unrelated", [lit("A")], "all", [lit("B")])],
-  );
-  const impossible = { premise: [lit("Over5"), lit("AtMost5")], expected: [lit("B")] };
+const over5 = compared("Over5", ">", 5);
+const atMost5 = compared("AtMost5", "<=", 5);
+const withUnrelated = comparedFormalization(
+  ["A", "B"],
+  [over5, atMost5],
+  [rule("unrelated", [lit("A")], "all", [lit("B")])],
+);
+const impossible = { premise: [lit("Over5"), lit("AtMost5")], expected: [lit("B")] };
 
+describe("examples with comparisons", () => {
   it("proves an impossible scene from the comparisons alone, naming no unrelated rule", () => {
     const result = checkExample(withUnrelated.rules, impossible, comparisonsOf(withUnrelated));
     const document = generateExampleLean(withUnrelated, [{ line: 1, formula: impossible, result }]);
     assert.equal(result.kind, "impossible");
     assert.doesNotMatch(document.source, /«unrelated»/);
-  });
-
-  it("forgets a saved translation once a threshold or a unit changes under the same label", () => {
-    const source = { line: 1, premise: "5 を超え、5 以下", expected: ["B"] };
-    const cache = rememberTranslations(undefined, withUnrelated, [{ source, formula: impossible }]);
-    const moved = {
-      ...withUnrelated,
-      predicates: withUnrelated.predicates.map((predicate) =>
-        predicate.comparison === undefined
-          ? predicate
-          : { ...predicate, comparison: { ...predicate.comparison, value: 6 } },
-      ),
-    };
-    const otherUnit = {
-      ...withUnrelated,
-      quantities: (withUnrelated.quantities ?? []).map((q) => ({ ...q, unit: "万円" })),
-    };
-    assert.deepEqual(cachedFormula(cache, withUnrelated, source), impossible);
-    assert.equal(cachedFormula(cache, moved, source), null);
-    assert.equal(cachedFormula(cache, otherUnit, source), null);
   });
 
   it("judges a saved translation with comparisons when the check runs", async () => {
@@ -153,19 +149,69 @@ describe("examples with comparisons", () => {
   });
 });
 
+describe("remembered example translations and comparisons", () => {
+  it("forgets a saved translation once a threshold or a unit changes under the same label", () => {
+    const source = { line: 1, premise: "5 を超え、5 以下", expected: ["B"] };
+    const cache = rememberTranslations(undefined, withUnrelated, [{ source, formula: impossible }]);
+    const moved = {
+      ...withUnrelated,
+      predicates: withUnrelated.predicates.map((predicate) =>
+        predicate.comparison === undefined
+          ? predicate
+          : { ...predicate, comparison: { ...predicate.comparison, value: 6 } },
+      ),
+    };
+    const otherUnit = {
+      ...withUnrelated,
+      quantities: (withUnrelated.quantities ?? []).map((q) => ({ ...q, unit: "万円" })),
+    };
+    assert.deepEqual(cachedFormula(cache, withUnrelated, source), impossible);
+    assert.equal(cachedFormula(cache, moved, source), null);
+    assert.equal(cachedFormula(cache, otherUnit, source), null);
+  });
+
+  it("forgets a saved translation when any one part of a comparison changes", () => {
+    const source = { line: 1, premise: "5 を超え、5 以下", expected: ["B"] };
+    const twoNames = {
+      ...withUnrelated,
+      quantities: [
+        { id: "Fare", label: "交通費", unit: "円" },
+        { id: "Cost", label: "交通費", unit: "円" },
+      ],
+    };
+    const cache = rememberTranslations(undefined, twoNames, [{ source, formula: impossible }]);
+    const changed = (change: Partial<QuantityComparison>) => ({
+      ...twoNames,
+      predicates: twoNames.predicates.map((predicate) =>
+        predicate.id === "Over5" && predicate.comparison !== undefined
+          ? { ...predicate, comparison: { ...predicate.comparison, ...change } }
+          : predicate,
+      ),
+    });
+    const relabeled = {
+      ...twoNames,
+      quantities: twoNames.quantities.map((q) => (q.id === "Fare" ? { ...q, label: "宿泊費" } : q)),
+    };
+    assert.deepEqual(cachedFormula(cache, twoNames, source), impossible);
+    assert.equal(cachedFormula(cache, changed({ operator: ">=" }), source), null);
+    assert.equal(cachedFormula(cache, changed({ quantity: "Cost" }), source), null);
+    assert.equal(cachedFormula(cache, relabeled, source), null);
+  });
+});
+
+const check = async (source: string, theorems: LeanTheorem[]) =>
+  judgeLeanRun(await runLean(leanPath ?? "lean", source, undefined), theorems);
+
+// One Lean at a time: the checks are heavy and the machine running the suite is shared.
+const checkEach = (formalizations: Formalization[], context: string): Promise<void> =>
+  formalizations.reduce<Promise<void>>(async (previous, formalization) => {
+    await previous;
+    const document = generateLean(formalization, analyze(formalization));
+    const verdict = await check(document.source, document.theorems);
+    assert.equal(verdict.ok, true, `${context}${document.source}\n${JSON.stringify(verdict)}`);
+  }, Promise.resolve());
+
 describe("Lean with comparisons passes the real checker", { skip: skipWithoutLean }, () => {
-  const check = async (source: string, theorems: LeanTheorem[]) =>
-    judgeLeanRun(await runLean(leanPath ?? "lean", source, undefined), theorems);
-
-  // One Lean at a time: the checks are heavy and the machine running the suite is shared.
-  const checkEach = (formalizations: Formalization[], context: string): Promise<void> =>
-    formalizations.reduce<Promise<void>>(async (previous, formalization) => {
-      await previous;
-      const document = generateLean(formalization, analyze(formalization));
-      const verdict = await check(document.source, document.theorems);
-      assert.equal(verdict.ok, true, `${context}${document.source}\n${JSON.stringify(verdict)}`);
-    }, Promise.resolve());
-
   it("for a conflict, a model, and a conflict of comparisons alone", async () => {
     const alone = comparedFormalization(
       ["Approved"],
@@ -174,6 +220,20 @@ describe("Lean with comparisons passes the real checker", { skip: skipWithoutLea
       [[lit("Approved"), lit("Over30000")]],
     );
     await checkEach([conflicting, consistent, alone], "");
+  });
+
+  it("falls back to the exhaustive splits when grind gives up", async () => {
+    const document = generateLean(conflicting, analyze(conflicting));
+    const grindFails = document.source.replace(/\| grind \(splits := \d+\)/g, "| fail");
+    assert.notEqual(grindFails, document.source);
+    const verdict = await check(grindFails, document.theorems);
+    assert.equal(verdict.ok, true, `${grindFails}\n${JSON.stringify(verdict)}`);
+  });
+
+  it("for conflicts along long chains of inequalities", async () => {
+    const chains = CHAIN_LENGTHS.map(inequalityChain);
+    chains.forEach((chain) => assert.equal(analyze(chain).conflicts.length, 1));
+    await checkEach(chains, "");
   });
 
   it("for models with many negated inequalities", async () => {
@@ -189,7 +249,9 @@ describe("Lean with comparisons passes the real checker", { skip: skipWithoutLea
     );
     await checkEach(generated, `seed ${seed}\n`);
   });
+});
 
+describe("example Lean with comparisons passes the real checker", { skip: skipWithoutLean }, () => {
   it("for examples that happen, are ruled out, and are impossible", async () => {
     const comparisons = comparisonsOf(consistent);
     const formulas = [

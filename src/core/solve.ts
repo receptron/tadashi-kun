@@ -134,13 +134,15 @@ export const findWitnessWithin = (
   throw new SearchLimit(TOO_LARGE);
 };
 
-// Comparisons may come from outside (the browser entry), so they are checked and copied once here.
+// Comparisons may come from outside (the browser entry): copied once, and only the copy is checked
+// and searched, so a getter cannot answer the check and the search differently.
 const checkedComparisons = (
   comparisons: readonly QuantityComparison[],
 ): readonly QuantityComparison[] => {
-  const problems = comparisonProblems(comparisons);
+  const copied = comparisons.map(copiedComparison);
+  const problems = comparisonProblems(copied);
   if (problems.length > 0) throw new Error(problems.join("\n"));
-  return comparisons.map(copiedComparison);
+  return copied;
 };
 
 export const findWitness = (

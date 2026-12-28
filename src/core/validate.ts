@@ -1,5 +1,5 @@
-import { comparisonsOf, quantitiesOf } from "./quantities.js";
-import { isComparableValue, quantityValues } from "./quantityIntervals.js";
+import { comparisonProblems, comparisonsOf, quantitiesOf } from "./quantities.js";
+import { quantityValues } from "./quantityIntervals.js";
 import type { Assumption, Formalization, Literal, Quantity } from "./schema.js";
 
 const RESERVED_NAMES = new Set([
@@ -87,7 +87,8 @@ const assignmentOf = (assumption: Assumption) =>
 // would read as a conflict no article caused; it is the assumption that is wrong.
 const impossibleQuantities = (formalization: Formalization, contradictory: string[]): string[] => {
   const comparisons = comparisonsOf(formalization);
-  if (comparisons.length === 0) return [];
+  // The interval rule assumes well-formed comparisons; a malformed one is reported on its own.
+  if (comparisons.length === 0 || comparisonProblems(comparisons).length > 0) return [];
   return formalization.assumptions
     .filter((assumption) => !contradictory.includes(assumption.id))
     .filter((assumption) => quantityValues(comparisons, assignmentOf(assumption)) === null)
@@ -117,12 +118,7 @@ const quantityProblems = (formalization: Formalization): string[] => {
     ...[...new Set(comparisons.map((comparison) => comparison.quantity))]
       .filter((id) => !declared.has(id))
       .map((id) => `量「${id}」が quantities にありません`),
-    ...comparisons
-      .filter((comparison) => !isComparableValue(comparison.value))
-      .map(
-        (comparison) =>
-          `述語「${comparison.predicate}」の比べる値が、正確に扱える範囲の整数ではありません`,
-      ),
+    ...comparisonProblems(comparisons),
     ...sameQuantities(formalization),
   ];
 };

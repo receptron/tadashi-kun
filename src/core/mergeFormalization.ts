@@ -1,5 +1,6 @@
 import type { Comparison, Formalization, Predicate, Quantity } from "./schema.js";
-import { sameDescriptions, validateFormalization } from "./validate.js";
+import { quantitiesOf } from "./quantities.js";
+import { findDuplicates, sameDescriptions, validateFormalization } from "./validate.js";
 
 const sameComparison = (left?: Comparison, right?: Comparison): boolean =>
   left?.quantity === right?.quantity &&
@@ -123,12 +124,19 @@ const otherEntity = (known: Formalization, next: Formalization): string[] =>
         `対象は先の区切りと同じ「${known.entity}」にしてください（「${next.entity}」になっています）`,
       ];
 
+// Checked before merging, which would keep a quantity repeated within the section only once.
+const repeatedQuantities = (next: Formalization): string[] =>
+  findDuplicates(quantitiesOf(next).map((quantity) => quantity.id)).map(
+    (id) => `量「${id}」がこの区切りの中で二つあります。一つにしてください`,
+  );
+
 // What a section's reading must fix before it is added to the sections read before it.
 export const sectionProblems = (known: Formalization | null, next: Formalization): string[] =>
   known === null
     ? [...validateFormalization(next), ...sameDescriptions(next)]
     : [
         ...sameDescriptions(next),
+        ...repeatedQuantities(next),
         ...otherEntity(known, next),
         ...relabeled(known, next),
         ...recompared(known, next),

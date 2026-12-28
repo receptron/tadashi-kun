@@ -128,17 +128,26 @@ const conflictHeader = (name: string, statement: Statement, comparisons: Compari
   ];
 };
 
+const comparesAny = (predicateIds: string[], comparisons: Comparisons): boolean =>
+  predicateIds.some((id) => comparisons.has(id));
+
 // Once every predicate and comparison is split on, a case left open contradicts either a rule
 // (simp_all) or the arithmetic of the comparisons it fixed (omega).
 const caseFinisher = (predicateIds: string[], comparisons: Comparisons): string =>
-  predicateIds.some((id) => comparisons.has(id)) ? "first | omega | simp_all" : "simp_all";
+  comparesAny(predicateIds, comparisons) ? "first | omega | simp_all" : "simp_all";
+
+// grind gives up within these splits, so a failure falls through to the exhaustive splits; those
+// alone run out of Lean's heartbeats once a few inequalities each double the cases.
+const GRIND_SPLITS = 9;
 
 // The hypotheses named here end in ', which no identifier the schema accepts can, so they never
 // shadow a predicate or a rule.
-const caseSplit = (predicateIds: string[], comparisons: Comparisons): string => {
+const caseSplit = (predicateIds: string[], comparisons: Comparisons): string[] => {
   const nameOf = naming(quoted, comparisons);
   const splits = predicateIds.map((id, index) => `by_cases p${index}' : ${nameOf(id, "witness")}`);
-  return `  ${[...splits, caseFinisher(predicateIds, comparisons)].join(" <;> ")}`;
+  const exhaustive = [...splits, caseFinisher(predicateIds, comparisons)].join(" <;> ");
+  if (!comparesAny(predicateIds, comparisons)) return [`  ${exhaustive}`];
+  return ["  first", `  | grind (splits := ${GRIND_SPLITS})`, `  | (${exhaustive})`];
 };
 
 // A theorem that the rules and the assumption cannot hold together for any one entity.
@@ -154,7 +163,7 @@ export const refutationTheorem = (
     `-- ${commentText(assumption.description)}`,
     ...conflictHeader(name, { predicateIds, rules, assumption }, table),
     ...rules.map((rule) => `  have h_${rule.id}' := ${quoted(rule.id)} witness`),
-    caseSplit(predicateIds, table),
+    ...caseSplit(predicateIds, table),
     "",
   ];
 };

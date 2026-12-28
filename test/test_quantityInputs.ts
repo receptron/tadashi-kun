@@ -6,7 +6,7 @@ import { describe, it } from "node:test";
 import { generateLean } from "../src/core/lean.js";
 import { textWithPermissions } from "../src/core/permissionExtraction.js";
 import { PERMISSIONS_HEADING } from "../src/core/permissionReport.js";
-import { comparisonsOf } from "../src/core/quantities.js";
+import { comparisonOf, comparisonsOf } from "../src/core/quantities.js";
 import { parseSavedJson } from "../src/core/savedJson.js";
 import {
   permissionBasisDigest,
@@ -231,5 +231,55 @@ describe("the other readers of a saved file judge the value by its text", () => 
       { text: exactly(textOf(state), FRACTION_SOURCE) },
     );
     assert.ok(!fraction.lines.includes(PERMISSIONS_HEADING));
+  });
+});
+
+describe("each field of a comparison is read once", () => {
+  it("the solver checks and searches the same values", () => {
+    const reads = { count: 0 };
+    const shifting = {
+      predicate: "P",
+      quantity: "X",
+      operator: "=" as const,
+      get value(): number {
+        reads.count += 1;
+        return reads.count === 1 ? 1 : 1.5;
+      },
+    };
+    const assumption = { id: "a", description: "", literals: [lit("P"), lit("Q")] };
+    assert.equal(findWitness([], assumption, [shifting, compared("Q", ">", 1, "X")]), null);
+    assert.equal(reads.count, 1);
+  });
+
+  it("a predicate's comparison is taken once", () => {
+    const reads = { count: 0 };
+    const predicate = {
+      id: "P",
+      label: "p",
+      get comparison() {
+        reads.count += 1;
+        return reads.count === 1 ? { quantity: "X", operator: ">" as const, value: 1 } : undefined;
+      },
+    };
+    assert.deepEqual(comparisonOf(predicate), {
+      predicate: "P",
+      quantity: "X",
+      operator: ">",
+      value: 1,
+    });
+  });
+});
+
+describe("validation reports a malformed operator instead of using it", () => {
+  const withOperator = (assumptions: Parameters<typeof comparedFormalization>[3]) => {
+    const malformed = compared("Q", ">", 1);
+    Reflect.set(malformed, "operator", "=>");
+    return comparedFormalization([], [malformed], [], assumptions);
+  };
+
+  it("with no assumption and with one that uses it", () => {
+    const message = "述語「Q」の比べ方「=>」は使えません";
+    assert.deepEqual(validateFormalization(withOperator([])), [message]);
+    assert.deepEqual(validateFormalization(withOperator([[lit("Q")]])), [message]);
   });
 });

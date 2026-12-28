@@ -17,8 +17,10 @@ const comparisonFor = (
 export const copiedComparison = (comparison: QuantityComparison): QuantityComparison =>
   comparisonFor(comparison.predicate, comparison);
 
-export const comparisonOf = (predicate: Predicate): QuantityComparison | null =>
-  predicate.comparison === undefined ? null : comparisonFor(predicate.id, predicate.comparison);
+export const comparisonOf = (predicate: Predicate): QuantityComparison | null => {
+  const { comparison } = predicate;
+  return comparison === undefined ? null : comparisonFor(predicate.id, comparison);
+};
 
 // Every predicate that compares a quantity with a constant, in the order they are declared.
 export const comparisonsOf = (formalization: Vocabulary): QuantityComparison[] =>

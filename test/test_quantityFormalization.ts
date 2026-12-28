@@ -272,3 +272,47 @@ describe("merging sections, one field at a time", () => {
     assert.deepEqual(sectionProblems(plain, first), []);
   });
 });
+
+describe("a later section repeating a quantity", () => {
+  const first = fare(formalizationOf([], []));
+  const redeclaring = (copies: number) => ({
+    ...formalizationOf([], []),
+    quantities: Array.from({ length: copies }, () => ({ id: "Fare", label: "交通費", unit: "円" })),
+  });
+
+  it("may declare an inherited quantity again once, but not twice", () => {
+    assert.deepEqual(sectionProblems(first, redeclaring(1)), []);
+    assert.deepEqual(sectionProblems(first, redeclaring(2)), [
+      "量「Fare」がこの区切りの中で二つあります。一つにしてください",
+    ]);
+  });
+});
+
+describe("quantities told apart by name and unit", () => {
+  const declared = (quantities: { id: string; label: string; unit: string }[]) => ({
+    ...fare(formalizationOf([], [])),
+    quantities,
+  });
+
+  it("ignores spaces around the name or the unit when looking for one quantity twice", () => {
+    const paddedLabel = declared([
+      { id: "Fare", label: "交通費", unit: "円" },
+      { id: "Cost", label: " 交通費 ", unit: "円" },
+    ]);
+    const paddedUnit = declared([
+      { id: "Fare", label: "交通費", unit: "円" },
+      { id: "Cost", label: "交通費", unit: " 円" },
+    ]);
+    [paddedLabel, paddedUnit].forEach((formalization) =>
+      assert.match(validateFormalization(formalization).join("\n"), /二つの名前に付いています/),
+    );
+  });
+
+  it("keeps both declarations of one id with different units, so the merge is refused", () => {
+    const first = fare(formalizationOf([], []));
+    const later = { ...first, quantities: [{ id: "Fare", label: "交通費", unit: "万円" }] };
+    const merged = mergeFormalizations(first, later);
+    assert.equal(merged.quantities?.length, 2);
+    assert.ok(validateFormalization(merged).includes("名前「Fare」が重複しています"));
+  });
+});
