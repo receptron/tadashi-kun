@@ -5,6 +5,106 @@ nav_order: 7
 
 # ChangeLog
 
+## 1.3.0 (2026-12-29)
+
+npm: [`tadashi-kun@1.3.0`](https://www.npmjs.com/package/tadashi-kun/v/1.3.0)
+
+### Highlights
+
+- **Quantities and comparisons** (#214, #216, #217, #218, closes #194): a predicate can now compare a quantity with a constant, such as `交通費 > 30000円`. Formulas carry `quantities` and per-predicate `comparison`; the solver, Lean (via `omega`) and the explanations reason over integer intervals, so thresholds that never overlap no longer read as contradictions. Readings and read-back handle comparisons too, and the language model is asked to write them.
+- **Permissions checked against rules** (#197, #199, #203, #205, #207): `check`, `formalize` and `verify` take `--permissions` to read what the document permits and report permissions that a rule forbids. Permissions are saved in the answer file and reused until the document, answers or formulas change.
+- **Permissions with comparisons** (#223, #225, #226, closes #215): permission reading sees each comparison's formula, may declare comparisons and quantities that only permissions use, and the clash search uses them. Permissions that cannot be written safely are saved with a marker and reported on every run instead of failing the reading. Label-based checks are lexical; the reference lists their limits.
+- **Several readings** (#210, #212, #213, closes #145): `--readings` formalizes the text more than once and turns clauses that were read differently into questions.
+- **Read-back** (#198): `--read-back` asks the language model to read the formulas back into prose and checks they mean the same as the clauses.
+- **Your own examples** (#157, #168, #170, #172, #174, #176): `check --examples` judges the cases you write under the rules and backs each verdict with Lean.
+- **Rule pairs** (#195, #196): `--pairs` also searches scenes that combine two rules.
+- **Evaluation** (#129): `yarn eval` runs the real language model over cases with known answers and compares the result.
+- **Documentation site** (#113): a GitHub Pages guide written for people who do not program.
+
+### All changes since 1.2.0
+
+#### Features
+- #129 `yarn eval` with labelled cases measuring how well contradictions are found.
+- #139 Defined terms are offered as answer choices.
+- #141 The scope of 「及び」「又は」 is looked up in the clauses by the language model.
+- #146 Only explicitly stated exceptions are folded into the conditions of the rule they qualify.
+- #157 Pure function that checks user-written examples under the rules.
+- #164 Places where you answered "write it in" are listed at the end of the result.
+- #166 Results from saved formulas also show clauses that were not formalized.
+- #168 Verdicts on user examples are backed by Lean.
+- #170 User examples are restated with the current predicates and remembered.
+- #172 Reading that keeps words that cannot be expressed, ready for re-asking.
+- #174 `check --examples` checks user examples.
+- #178 The answer shape is passed to the `claude` command with `--json-schema`.
+- #182 Reference targets are decided by one reading that uses only confirmed line breaks.
+- #195 `--pairs` searches scenes combining two rules.
+- #197 Permissions overridden by rules are detected, with warning text.
+- #198 `--read-back` checks that formulas mean the same as the clauses.
+- #199 Saved format for permissions and the rule for when they can be reused (part of #193).
+- #203 Request shape for reading permissions and saving only permissions (part of #193).
+- #205 `--permissions` on `check`, `formalize` and `verify` (closes #193).
+- #210 `--readings` formalizes several times and asks about clauses read differently (closes #145).
+- #214 Interval theory for comparisons between a quantity and a constant (part of #194).
+- #216 Comparison predicates in the saved format, solver, Lean and explanations (part of #194).
+- #217 Comparisons in readings and read-back (part of #194).
+- #218 The language model writes quantities and comparisons (closes #194).
+- #223 Comparison predicates are sent to permission reading with their formulas (part of #215).
+- #225 Permissions that cannot be represented are saved with a marker and reported every run (part of #215).
+- #226 Permission reading declares comparisons and quantities used only by permissions (closes #215).
+
+#### Fixes
+- #116 PDF page numbers and the joining of 号 and 項.
+- #118 On timeout, processes started by `claude` and `codex` are stopped too.
+- #119 A contradiction between one formula and the assumptions is reported separately from contradictions between formulas.
+- #120 Automatically choosing a local agent is announced, and stops under `--yes`.
+- #121 Organisation and project ids passed in another env are not erased by `process.env` headings.
+- #122 Query values with an invalid `%` and other keys the SDK reads are masked.
+- #124 `codex` runs as the same binary that `doctor` checked.
+- #131 The first choice is "read as written", and `--yes` does not resolve contradictions.
+- #136 Ruby (furigana) is removed from PDF text.
+- #137 Overlapping secret candidates are masked together; no candidate made of `=` alone.
+- #155 "What was not put in the formulas" is always shown under the result.
+- #158 Answers for documents differing only in extension are not overwritten.
+- #159 Terms of use and terms and conditions are read as contracts.
+- #160 Choices for "who does this?" come from the people the document mentions.
+- #161 Dictionary phrases できる限り・ものとする・ことがある.
+- #162 Command typos are reported in Japanese and extra files stop the run.
+- #165 When a referenced word or line disappears, the referring lines are rechecked.
+- #171 Names passed to Lean are wrapped in «» so reserved words pass.
+- #179 Misread article headings no longer drop reference targets when rechecking.
+- #181 Four missed or over-matched dictionary phrases.
+- #187 The extent of each article is decided once per reading, speeding up documents with many references to one article.
+- #189 Rechecking only changed clauses keeps reference targets for branch-numbered articles.
+- #190 前条・次条 are narrowed in parts with branch-numbered articles.
+- #201 Re-asking does not include part of the previous answer.
+- #204 Judgement phrases, 差し支えない and provisos, tuned on public documents (#163).
+- #212 Re-formalized formulas are checked against the chosen reading.
+- #220 The leading `$schema` is removed from the answer shape passed to `claude` (closes #219).
+
+#### Performance
+- #191 Reread lines are spread once each.
+- #192 Headings are looked up in a table when reading references.
+- #202 前各条・前N条 are counted within their own part.
+- #208 Same-number headings, long sentences and deep brackets no longer slow reference reading (part of #183).
+- #209 Carry-over rechecks only the changed answers and rules (closes #183).
+
+#### Refactoring and tests
+- #123 Reading answer JSON in one place.
+- #128 A missing fake `codex` runs a decoy that fails at once instead of the real one.
+- #135 Deferred tests and notes from review.
+- #177 A wrapped answer is re-asked only once.
+- #186 Item-number rollback and the next item's referring words are tested directly.
+- #196 Scene search moved to `scenes.ts`.
+- #207 `--permissions` output shows line breaks visibly (#206).
+- #213 Gaps in the re-formalization checks.
+
+#### Docs
+- #109 ChangeLog for 1.2.0.
+- #113 GitHub Pages site for people who do not program.
+- #127 Explanations and plans deferred in review (#119, #120, #124).
+- #176 Checking with examples.
+- #222 `--llm api` reads the first text block of the reply.
+
 ## 1.2.0 (2026-12-21)
 
 npm: [`tadashi-kun@1.2.0`](https://www.npmjs.com/package/tadashi-kun/v/1.2.0)
