@@ -74,13 +74,33 @@ const formalizationFields = {
   assumptions: z.array(assumptionSchema),
   limitations: z
     .array(z.string())
-    .describe("論理式に表せなかったこと（数の比較、時間の前後、対象どうしの関係など）。なければ空"),
+    .describe(
+      "論理式に表せなかったこと（量どうしの比較や合計、日付の計算、時間の前後、対象どうしの関係など）。なければ空",
+    ),
 };
 
-// What a language model is asked to return: every field required, as strict structured output needs.
+// The value is checked after the reply arrives, so one out of range is sent back to be fixed
+// rather than failing the whole reply.
+const replyComparisonSchema = z.object({
+  quantity: comparisonSchema.shape.quantity,
+  operator: comparisonSchema.shape.operator,
+  value: z.number().int(),
+});
+
+const replyPredicateSchema = plainPredicateSchema.extend({
+  comparison: replyComparisonSchema
+    .nullable()
+    .describe(
+      "この性質が一つの量と整数の比較（例: 交通費が 30000 を超える）なら書く。そうでなければ null",
+    ),
+});
+
+// What a language model is asked to return: every field required, as strict structured output
+// needs, so no quantity is an empty list and no comparison is null.
 export const formalizationReplySchema = z.object({
   entity: formalizationFields.entity,
-  predicates: z.array(plainPredicateSchema),
+  quantities: z.array(quantitySchema).describe("比較に使う量。比較がなければ空"),
+  predicates: z.array(replyPredicateSchema),
   rules: formalizationFields.rules,
   assumptions: formalizationFields.assumptions,
   limitations: formalizationFields.limitations,
@@ -105,3 +125,4 @@ export type Rule = z.infer<typeof ruleSchema>;
 export type Assumption = z.infer<typeof assumptionSchema>;
 export type Permission = z.infer<typeof permissionSchema>;
 export type Formalization = z.infer<typeof formalizationSchema>;
+export type FormalizationReply = z.infer<typeof formalizationReplySchema>;

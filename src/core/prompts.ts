@@ -6,7 +6,8 @@ import {
   guessDocumentKind,
   type DocumentKind,
 } from "./documentKind.js";
-import type { Formalization } from "./schema.js";
+import { quantitiesOf } from "./quantities.js";
+import type { Formalization, Predicate } from "./schema.js";
 import type { Answer } from "./state.js";
 
 export const MAX_QUESTIONS = 8;
@@ -34,15 +35,18 @@ const FORMALIZE_SYSTEM = [
   "データの意味:",
   "- entity: 条文が語っている対象（例: 出張）。対象は一種類だけです。",
   "- predicates: 対象一つについての性質。id は英字で始まる英語（例: DayTrip）、label は日本語の文（例: 日帰りである）。",
+  "  comparison: その性質が一つの量と整数の比較なら、quantity（quantities の id）、operator（< <= > >= = != のどれか）、value（整数）を書きます（例:「交通費が3万円を超える」は quantity: Fare、operator: >、value: 30000）。比較でない性質は null にします。",
+  "- quantities: 比較に使う量（金額・日数・回数など）。id は英字で始まる英語（例: Fare）、label は日本語の名前（例: 交通費）、unit は単位（例: 円）。比較がなければ空にします。",
   "- rules: 条文ごとの式。「すべての対象 t について、when のリテラルを全部満たすなら、then のリテラルを all なら全部、any なら一つ以上満たす」。",
   "  when が空なら常に効きます。禁止（〜しない）は then に negated: true のリテラルを置きます。",
   "  一つの条文が二つの式になるときは rule3a, rule3b のように id を分けます。article には条文の一覧の行頭の番号（例: 第3条、1.（4行目）、2行目）を一字も変えずに入れ、source には番号を除いた条文の文章をそのまま入れます。",
   "- assumptions: 「このような対象が少なくとも一つある」という前提。条文が特別扱いしている場合（例: 日帰りの出張）と、その反対の場合（例: 泊まりの出張）について、それぞれ足してください。",
-  "- limitations: 式に表せなかったこと（数や日付の比較、時間の前後、対象どうしの関係、義務と許可の区別など）。",
+  "- limitations: 式に表せなかったこと（量どうしの比較や合計、小数、日付の計算、時間の前後、対象どうしの関係、義務と許可の区別など）。",
   "",
   "直し方の決まり:",
   "- 書いた人の答えがあれば、答えに合う読み方を必ず選びます。",
   "- 「してもよい」「しなくてよい」（許可）は条件を足さないので、式にしないで limitations に書きます。ただし、明記された例外として、ほかの決まりの義務や禁止を外す許可（「前条の規定にかかわらず、日帰りの出張は申請しなくてよい」）は、許可そのものは式にせず、その条件を外される決まりに例外として入れます。",
+  "- 比較の書き方: 数は整数に直します（「3万円」は 30000）。「超える」は >、「以上」は >=、「未満」は <、「以下」は <= です。比較にできるのは、一つの量と一つの整数の定数を比べるものだけです。「7日以内に申請する」のように、一つの量（何日で申請したか）と整数で書けるものは比較にします。合計（「交通費と宿泊費の合計が」）、量どうしの比較、割合や小数、日付の計算は比較にせず、limitations に書きます。同じ量の比較には、どれも同じ quantities の id を使います。比較の述語は、rules と assumptions にだけ使います。",
   "- 条文の文面にない条件を足さないでください。矛盾があっても直さず、そのまま式にしてください。矛盾を見つけるのは後の段階の仕事です。",
   "- 例外は、条文に明記されているとき（「ただし、〜の場合は、この限りでない」「〜を除き」「前条の規定にかかわらず」「〜には、適用しない」など）か、書いた人の答えや読み直しの指摘で例外だと決まったときだけ式に入れます。答えのない読み方では、明記されていない優先（狭い決まりが広い決まりに勝つ、後の条文が前の条文に勝つ、など）を足さないでください。",
   "- 例外の入れ方: 例外を受ける決まりが「W なら C」で、例外の条件が E なら、「W かつ E でない なら C」にします。「E でない」は、E のリテラルそれぞれの negated を反転して作ります（「承認を受けていない場合は、この限りでない」なら、when に「承認を受けている」を足します）。E が「AかつB」なら、W に「Aでない」を足した式と「Bでない」を足した式の二つに分け、どちらにも W と C をそのまま持たせます。E が「AかB」なら、「Aでない」「Bでない」の両方を足します。「前条の規定にかかわらず」のように条文を指す例外では、E は例外として書かれた決まり（「前条の規定にかかわらず」と書いた側）の条件全体で、指された側の決まりに入れます。E を式にできないときは、例外を受ける決まりを式にせず、limitations に書きます。",
@@ -50,7 +54,7 @@ const FORMALIZE_SYSTEM = [
   "- 例外どうしが重なっても直さず、そのまま式にしてください。例外を入れたときは、次の対象のうち、あり得るもの（同じ述語が成り立つとも成り立たないとも言う、自分と食い違う対象でないもの）を assumptions に足してください: 例外を入れた決まりが効く対象（元の条件を満たし、どの例外にも当たらない）、それぞれの例外に当たる対象、これらの決まりとほかの決まり（例外どうしも含む）が同時に効く対象。例外が元の条件を全部覆うときは、例外を入れた決まりが効く対象はないので足しません。解く段は前提ごとに場面を一つ探すだけなので、同時に効く対象を足さないと、そこでのぶつかりが見えません。",
   "- 見出し、あいさつ、説明だけの文など、決まりを述べていない条文は式にせず、limitations に条文の番号と理由を書いてください。",
   "- 式にしなかった決まりや、式にしなかった部分は、どれも limitations に、条文の一覧の行頭の番号と、式にしなかった理由を書いてください。",
-  "- 一つの条文に、式にできる決まりと式にできない部分（二者の関係、数の比較など）が混ざっているときは、それぞれ単独で求められている決まりのうち、式にできるものは式にし、式にできない部分だけを limitations に書きます。「AするかBする」のような選び方の一方が式にできないときは、式にできる側だけを残すと義務が強くなりすぎるので、その決まり全体を式にせず limitations に書いてください。ただし、式にできない部分が決まりの効く場合を変える条件（例:「金額が1万円以上なら承認を要する」の金額の比較）なら、その決まりは条件を外して式にせず、式にしなかったことと理由を limitations に書いてください。条件を外すと、決まりが広く効きすぎるためです。",
+  "- 一つの条文に、式にできる決まりと式にできない部分（二者の関係、量どうしの比較や合計など）が混ざっているときは、それぞれ単独で求められている決まりのうち、式にできるものは式にし、式にできない部分だけを limitations に書きます。「AするかBする」のような選び方の一方が式にできないときは、式にできる側だけを残すと義務が強くなりすぎるので、その決まり全体を式にせず limitations に書いてください。決まりの効く場合を変える条件が一つの量と整数の比較（例:「金額が1万円以上なら承認を要する」）なら、比較の述語にして when に入れます。式にできない条件（合計など）が決まりの効く場合を変えるときは、その決まりは条件を外して式にせず、式にしなかったことと理由を limitations に書いてください。条件を外すと、決まりが広く効きすぎるためです。",
   "- 答えが「書き足す」「決めない（目安でよい）」のような直し方の選択なら、選んだ向き（例:「挙げたもの以外も入る」）は守り、まだ書かれていない中身（例: 何が入るか、何日以内か）だけを決まっていないこととして limitations に書いてください。中身を推測して足さないでください。",
 ].join("\n");
 
@@ -157,10 +161,28 @@ const formalizeSectionLines = ({ index, total, changedOnly }: SectionPosition): 
       ]),
 ];
 
+const knownPredicateLine = ({ id, label, comparison }: Predicate): string =>
+  comparison === undefined
+    ? `- ${id}: ${label}`
+    : `- ${id}: ${label}（${comparison.quantity} ${comparison.operator} ${comparison.value}）`;
+
 const knownPredicateLines = (known: Formalization): string =>
   known.predicates.length === 0
     ? "（まだありません）"
-    : known.predicates.map((predicate) => `- ${predicate.id}: ${predicate.label}`).join("\n");
+    : known.predicates.map(knownPredicateLine).join("\n");
+
+// Only when an earlier section declared some, so a formula without quantities asks as before.
+const knownQuantityLines = (known: Formalization): string[] => {
+  const quantities = quantitiesOf(known);
+  return quantities.length === 0
+    ? []
+    : [
+        "量（同じ量には同じ id を使ってください。ここにある量は quantities に入れ直さなくてかまいません）:",
+        ...quantities.map(
+          (quantity) => `- ${quantity.id}: ${quantity.label}（単位: ${quantity.unit}）`,
+        ),
+      ];
+};
 
 const knownLines = (known: Formalization | null): string[] => {
   if (known === null) return [];
@@ -171,6 +193,7 @@ const knownLines = (known: Formalization | null): string[] => {
       `対象: ${known.entity}（entity はこれと同じにしてください）`,
       "述語（同じ性質には同じ id を使ってください。ここにある述語は predicates に入れ直さなくてかまいません。literals の predicate には、この区切りの predicates の id と、ここにある id のどちらも使えます）:",
       knownPredicateLines(known),
+      ...knownQuantityLines(known),
       `使った名前（rules と assumptions の id には、これと違う名前を使ってください）: ${used.join("、") || "（まだありません）"}`,
     ].join("\n"),
   ];
