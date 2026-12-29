@@ -301,6 +301,7 @@ describe("scorePermissions on a search it could not finish", () => {
     );
     const state = saving(stateOf({ formalization: contradicted }));
     assert.equal(undecidedOf(state), true);
-    assert.equal(undecidedOf(saving(stateOf({ formalization: banning }))), false);
+    const examinable = formalizationOf(["Remote", "Training"], banning.rules, [[lit("Training")]]);
+    assert.equal(undecidedOf(saving(stateOf({ formalization: examinable }))), false);
   });
 });
