@@ -22,6 +22,7 @@ import {
 const CHECK = ["--llm", "claude", "--yes", "--no-lean"];
 const CLASH = "許可 1: 第3条（permission1）";
 const NONE_FOUND = "  調べた場面では、規則とぶつかる許可は見つかりませんでした。";
+const UNEXAMINED = "  次の許可は、調べられる場面がなかったため、ぶつかりを調べていません。";
 
 type Twin = {
   status: number | null;
@@ -109,7 +110,11 @@ describe("check --permissions keeps the ordinary result", SHEBANG_SKIP, () => {
     assert.equal(pair.on.status, 1);
     assert.equal(pair.on.permissions, 1);
     const report = reportOf(pair.on);
-    assert.ok(report.includes(CLASH) || report.includes(NONE_FOUND), report);
+    const searchedLines = [CLASH, NONE_FOUND, UNEXAMINED];
+    assert.ok(
+      searchedLines.some((line) => report.includes(line)),
+      report,
+    );
     assert.ok(!report.includes(PERMISSION_NOTICES.unfinished));
     assertOnlyPermissionsAdded(pair);
   });
