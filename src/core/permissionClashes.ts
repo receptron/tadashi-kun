@@ -25,6 +25,9 @@ export type PermissionClashes = {
   unsearched: number;
   tooLarge: number;
   unvisited: number;
+  // Permissions with no scene the rules allow, so nothing could be searched for them.
+  unexamined: Permission[];
+  examinedCount: number;
 };
 
 type Search = {
@@ -33,6 +36,7 @@ type Search = {
   clashes: PermissionClash[];
   // The rule sets already reported for each permission, so a new hit is compared within its own.
   reported: Map<Permission, string[][]>;
+  examined: Set<Permission>;
   visits: { made: number; limit: number };
 };
 
@@ -71,6 +75,8 @@ const examine = (search: Search, base: Assumption, permission: Permission, scene
   const acting = together(search.numbering, [...scene, permission.permits]);
   if (literals === null || acting === null) return;
   const allowed = searchLiterals(search.scenes, search.numbering, base, literals);
+  // A scene past a limit is counted as unsearched, so only a failing one leaves it unexamined.
+  if (allowed?.kind !== "fails") search.examined.add(permission);
   if (allowed?.kind !== "holds") return;
   const result = searchLiterals(search.scenes, search.numbering, base, acting);
   if (result?.kind !== "fails") return;
@@ -122,6 +128,7 @@ export const permissionClashes = (
     scenes: sceneCache(formalization.rules, limits.scenes, comparisonsOf(formalization)),
     clashes: [],
     reported: new Map(),
+    examined: new Set(),
     visits: { made: 0, limit: limits.visits },
   };
   const bases = quietAssumptions(analysis);
@@ -136,5 +143,7 @@ export const permissionClashes = (
     unsearched: search.scenes.unsearched.size,
     tooLarge: tooLargeCount(search.scenes),
     unvisited: candidates - search.visits.made,
+    unexamined: permissions.filter((permission) => !search.examined.has(permission)),
+    examinedCount: search.examined.size,
   };
 };

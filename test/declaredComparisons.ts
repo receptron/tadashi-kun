@@ -46,10 +46,15 @@ export const reportOf = async (formalization: Formalization, reply: WrittenReply
 };
 
 const NONE_FOUND = "  調べた場面では、規則とぶつかる許可は見つかりませんでした。";
+const UNEXAMINED_START = "  次の許可は、調べられる場面がなかったため";
 
-// "none" only for a finished search of every permission: a set-aside or undecided one is neither.
-export const searched = (report: readonly string[]): "clash" | "none" | "unsettled" => {
-  if (report.some((line) => line.includes("（permission1）"))) return "clash";
+// "none" only for a finished search of every permission: a set-aside, undecided or unexamined one
+// is neither.
+export const searched = (
+  report: readonly string[],
+): "clash" | "none" | "unexamined" | "unsettled" => {
+  if (report.some((line) => /^ {2}許可 \d+: .*（permission1）/u.test(line))) return "clash";
+  if (report.some((line) => line.startsWith(UNEXAMINED_START))) return "unexamined";
   const finished =
     report.includes(NONE_FOUND) && !report.some((line) => line.includes("式に表せなかった"));
   return finished ? "none" : "unsettled";

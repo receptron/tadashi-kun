@@ -137,7 +137,8 @@ export const tallyPermissions = (
     NO_PERMISSION_VERDICTS,
   );
 
-// undecided: check could not search everything, so a clash may be missing from found.
+// undecided: check could not search everything, or some permission at all, so a clash may be
+// missing from found.
 export type ScoredPermissions =
   | {
       verdict: PermissionVerdict;
@@ -149,6 +150,7 @@ export type ScoredPermissions =
 
 const undecidedSearch = (analysis: Analysis, result: PermissionClashes): boolean =>
   !isCompleteSearch(result) ||
+  result.unexamined.length > 0 ||
   (analysis.assumptions.length > 0 && quietAssumptions(analysis).length === 0);
 
 // The saved permissions are loaded and searched with the same functions check uses.

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { PERMISSION_LIMITS, permissionClashes } from "../src/core/permissionClashes.js";
 import type { Formalization, Literal, Permission, Rule } from "../src/core/schema.js";
+import { quietAssumptions } from "../src/core/scenes.js";
 import { analyze } from "../src/core/solve.js";
 import { createRandom, lit, randomFormalization, rule, seedFromEnv } from "./helpers.js";
 
@@ -51,6 +52,29 @@ describe("permissionClashes over generated rules and permissions", () => {
         },
       );
     });
+  });
+
+  it("leaves unexamined exactly the permissions with no scene the rules allow and the act fits", () => {
+    const seed = seedFromEnv();
+    const seen = { examined: 0, unexamined: 0 };
+    generated(seed).forEach(({ formalization, permissions }) => {
+      const analysis = analyze(formalization);
+      const examinable = (permission: Permission): boolean =>
+        quietAssumptions(analysis).some((base) => {
+          const scene = [...base.literals, ...permission.when];
+          const acting = [...scene, permission.permits];
+          return (
+            conflictsIn({ ...formalization, rules: [] }, acting) === 0 &&
+            conflictsIn(formalization, scene) === 0
+          );
+        });
+      const result = permissionClashes(formalization, analysis, permissions);
+      const expected = permissions.filter((permission) => !examinable(permission));
+      assert.deepEqual(result.unexamined, expected, `seed ${seed}`);
+      seen.unexamined += expected.length;
+      seen.examined += permissions.length - expected.length;
+    });
+    assert.ok(seen.unexamined > 0 && seen.examined > 0, `seed ${seed}`);
   });
 
   it("finds with a smaller visit limit the first of the same clashes, and counts the rest", () => {

@@ -12,6 +12,9 @@ const NONE_FOUND = [
   "  許可の条件と、許可された行いを直接妨げる規則の条件から場面を作って調べました。規則をたどった先の条件を加えて初めて許可が打ち消される場合は、見つからないことがあります。",
 ];
 const UNDECIDED = "  調べきれなかったため、ぶつかりの有無は判断できません。";
+// A permission with no scene the rules allow was never searched, so "none found" must not cover it.
+const UNEXAMINED =
+  "  次の許可は、調べられる場面がなかったため、ぶつかりを調べていません。許可が当てはまる場面で規則どうしがすでにぶつかっている、許可が当てはまる場面が前提にない、許可の条件や前提が許可された行いと両立しない、のどれかです。";
 
 export const isCompleteSearch = (result: PermissionClashes): boolean =>
   result.unsearched === 0 && result.tooLarge === 0 && result.unvisited === 0;
@@ -37,6 +40,17 @@ const countLines = (result: PermissionClashes): string[] => [
     : [`  場面の候補が多いため、残りの延べ ${result.unvisited} 個の候補は見ていません。`]),
 ];
 
+// Past the visit limit, permissions never reached would be listed too; the unvisited count covers them.
+const unexaminedLines = (result: PermissionClashes): string[] =>
+  result.unexamined.length === 0 || result.unvisited > 0
+    ? []
+    : [
+        UNEXAMINED,
+        ...result.unexamined.map(
+          (permission) => `    ${permission.article}（${permission.id}）「${permission.source}」`,
+        ),
+      ];
+
 export const describePermissionClashes = (
   formalization: Formalization,
   result: PermissionClashes,
@@ -46,8 +60,11 @@ export const describePermissionClashes = (
   ...(result.clashes.length > 0
     ? clashLines(formalization, result)
     : isCompleteSearch(result)
-      ? NONE_FOUND
+      ? result.examinedCount === 0 && result.unexamined.length > 0
+        ? []
+        : NONE_FOUND
       : [UNDECIDED]),
+  ...unexaminedLines(result),
   ...countLines(result),
 ];
 
