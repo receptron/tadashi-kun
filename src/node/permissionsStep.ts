@@ -15,6 +15,7 @@ import {
   unrepresentedLines,
   type PermissionNotice,
 } from "../core/permissionReport.js";
+import { permissionSearchVocabulary, type UsablePermissions } from "../core/permissionSearch.js";
 import { savedPermissions, type PermissionsFound } from "../core/savedPermissions.js";
 import { quietAssumptions } from "../core/scenes.js";
 import type { Formalization } from "../core/schema.js";
@@ -51,7 +52,7 @@ const UNFINISHED_EXIT_CODE = 2;
 
 const NO_MODEL = "許可を読み取るには言語モデルが要ります";
 
-type Usable = Extract<PermissionsFound, { kind: "usable" }>;
+type Usable = UsablePermissions;
 
 type CountKind = "reused" | "saved" | "read";
 
@@ -73,12 +74,7 @@ const clashLines = (
       : ["", PERMISSIONS_HEADING];
   if (analysis.assumptions.length > 0 && quietAssumptions(analysis).length === 0)
     return permissionNoticeLines(["allConflicting"]);
-  // Comparisons the reading declared are searched with the formulas' own, on the same quantities.
-  const vocabulary = {
-    ...formalization,
-    predicates: found.predicates,
-    ...(found.quantities.length > 0 ? { quantities: found.quantities } : {}),
-  };
+  const vocabulary = permissionSearchVocabulary(formalization, found);
   return describePermissionClashes(
     vocabulary,
     permissionClashes(vocabulary, analysis, found.permissions),
