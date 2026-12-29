@@ -268,6 +268,10 @@ describe("an act that only names a quantity in brackets", () => {
       name: "a symbol outside the basic plane beside the name",
       vocabulary: payingFare("交通費💰", "交通費", "支給する（交通費💰）"),
     },
+    {
+      name: "a comparison inside a quantity name that opens with a bracket",
+      vocabulary: payingFare("交通費", "（交通費", "支給する（交通費の精算）"),
+    },
   ];
   cases.forEach(({ name, vocabulary: formalization }) => {
     it(`keeps its permission searched and saved, with no warning: ${name}`, async () => {

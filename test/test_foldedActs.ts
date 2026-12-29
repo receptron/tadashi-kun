@@ -359,3 +359,43 @@ describe("foldedActPairs, characters outside the basic plane", () => {
     assert.deepEqual(foldedActPairs(formalization), [{ folded: "Folded", base: "Pay" }]);
   });
 });
+
+const withQuantity = (
+  quantity: string,
+  predicates: Formalization["predicates"],
+): Formalization => ({
+  ...vocabulary(predicates),
+  quantities: [{ id: "Fare", label: quantity, unit: "円" }],
+});
+
+describe("foldedActPairs, where the comparison and the condition stand", () => {
+  it("leaves a comparison inside a quantity name that opens with a bracket", () => {
+    const formalization = withQuantity("（交通費", [
+      { id: "Pay", label: "支給する" },
+      { id: "Folded", label: "支給する（交通費の精算）" },
+      { ...OVER, label: "交通費" },
+    ]);
+    assert.deepEqual(foldedActPairs(formalization), []);
+  });
+
+  it("finds a leading comparison with the comma outside its description", () => {
+    assert.deepEqual(pairsFor(REMOTE, `交通費が3万円を超える、${REMOTE}`), [
+      { folded: "Folded", base: "Base" },
+    ]);
+  });
+
+  it("leaves a leading comparison that ends a sentence", () => {
+    assert.deepEqual(pairsFor(REMOTE, `交通費が3万円を超える。${REMOTE}`), []);
+  });
+
+  it("takes a bracketed condition only when it is not a quantity's name", () => {
+    const predicates = [
+      { id: "Pay", label: "支給する" },
+      { id: "Folded", label: "支給する（特別な場合）" },
+    ];
+    assert.deepEqual(foldedActPairs(withQuantity("特別な場合", predicates)), []);
+    assert.deepEqual(foldedActPairs(withQuantity("交通費", predicates)), [
+      { folded: "Folded", base: "Pay" },
+    ]);
+  });
+});

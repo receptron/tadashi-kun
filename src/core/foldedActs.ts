@@ -52,16 +52,12 @@ const comparisonsIn = (text: string, { labels, names }: Evidence): Span[] => {
 };
 
 // The comparison's whole description, with nothing around it but commas and white space.
-const isComparisonWithSeparators = (extra: string, evidence: Evidence): boolean =>
-  comparisonsIn(extra, evidence).some(
+const isComparisonWithSeparators = (extra: string, found: readonly Span[]): boolean =>
+  found.some(
     ({ start, end }) =>
       SEPARATORS_ONLY.test(extra.slice(0, start)) && SEPARATORS_ONLY.test(extra.slice(end)),
   );
 
-// Something besides quantity names and framing must be written: a remark made only of those
-// (支給する（交通費）) may just name what the act is about, so it is never taken for a condition,
-// whatever a comparison is called. Framing is skipped wherever it stands, so the edges need no
-// separate stripping.
 // Spans are in UTF-16 units, like the name spans, but one per code point: a surrogate half is no
 // symbol, so 💰 must be tested whole.
 const codePointSpans = (text: string): Span[] =>
@@ -71,6 +67,10 @@ const codePointSpans = (text: string): Span[] =>
     return spans;
   }, []);
 
+// Something besides quantity names and framing must be written: a remark made only of those
+// (支給する（交通費）) may just name what the act is about, so it is never taken for a condition,
+// whatever a comparison is called. Framing is skipped wherever it stands, so the edges need no
+// separate stripping.
 const saysMoreThanQuantities = (extra: string, names: readonly string[]): boolean => {
   const insideName = insideNameIn(extra, names);
   return codePointSpans(extra).some(
@@ -81,10 +81,16 @@ const saysMoreThanQuantities = (extra: string, names: readonly string[]): boolea
 // Only the text beside the shorter description counts: words the act already has are no evidence.
 const foldsCondition = (extra: string, leading: boolean, evidence: Evidence): boolean => {
   if (!saysMoreThanQuantities(extra, evidence.names)) return false;
-  if (isComparisonWithSeparators(extra, evidence)) return true;
+  // Names are matched in the remainder as written: stripping the brackets first could cut a name
+  // that begins with one and expose the comparison inside it.
+  const found = comparisonsIn(extra, evidence);
+  if (isComparisonWithSeparators(extra, found)) return true;
   const inner = enclosed(extra);
   if (inner !== null)
-    return endsInCondition(inner, CONDITION_TAIL) || comparisonsIn(inner, evidence).length > 0;
+    return (
+      endsInCondition(inner, CONDITION_TAIL) ||
+      found.some(({ start, end }) => start >= 1 && end <= extra.length - 1)
+    );
   return leading && endsInCondition(extra, LEADING_TAIL);
 };
 
