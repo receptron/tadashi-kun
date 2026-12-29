@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import type { Formalization } from "../src/core/schema.js";
+import { PERMISSION_LIMITS } from "../src/core/permissionClashes.js";
+import type { Formalization, Permission } from "../src/core/schema.js";
 import type { State } from "../src/core/state.js";
 import {
   caseNames,
@@ -21,7 +22,7 @@ import {
   tallyPermissions,
   type PermissionsExpectation,
 } from "../eval/score.js";
-import { lit, rule } from "./helpers.js";
+import { formalizationOf, lit, rule } from "./helpers.js";
 import { formalization, mayWorkRemotely, stateOf, withBlock } from "./permissionsStepFakes.js";
 
 const CASES = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "eval", "cases");
@@ -265,5 +266,41 @@ describe("the printed permission verdicts", () => {
       "許可の合計: 当たり 1、見逃し 0、誤検出 0、別のぶつかり 0、表せなかった 1、あいまい 1、失敗 1",
     ]);
     assert.equal(summaryOf([outcome()]).split("\n").length, 1);
+  });
+});
+
+const dayIds = (count: number): string[] =>
+  Array.from({ length: count }, (__, index) => `Day${index}`);
+const onEachDay = (ids: readonly string[]): Permission[] =>
+  ids.map((id, index) => ({ ...mayWorkRemotely, id: `permission${index + 2}`, when: [lit(id)] }));
+const undecidedOf = (state: State): boolean | string => {
+  const scored = scorePermissions(clash, state);
+  return "verdict" in scored ? scored.undecided : scored.failure;
+};
+
+describe("scorePermissions on a search it could not finish", () => {
+  it("warns once the permissions pass the scene limit, and still scores what it found", () => {
+    const ids = dayIds(PERMISSION_LIMITS.scenes + 1);
+    const wide = formalizationOf(["Remote", "Training", ...ids], banning.rules);
+    const state = withBlock(stateOf({ formalization: wide }), {
+      predicates: [],
+      permissions: onEachDay(ids),
+    });
+    const scored = scorePermissions(clash, state);
+    assert.ok("verdict" in scored);
+    assert.equal(scored.undecided, true);
+    assert.equal(scored.verdict, "当たり");
+  });
+
+  it("warns when the rules already contradict every assumption, so no scene could be examined", () => {
+    const alwaysIn = rule("rule2", [lit("Training")], "all", [lit("Remote")]);
+    const contradicted = formalizationOf(
+      ["Remote", "Training"],
+      [...banning.rules, { ...alwaysIn, article: "第3条" }],
+      [[lit("Training")]],
+    );
+    const state = saving(stateOf({ formalization: contradicted }));
+    assert.equal(undecidedOf(state), true);
+    assert.equal(undecidedOf(saving(stateOf({ formalization: banning }))), false);
   });
 });
