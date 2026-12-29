@@ -349,3 +349,25 @@ describe("permissionClashes report", () => {
     ]);
   });
 });
+
+// 「第1条 出張は、日帰りのものも含め、事前に申請しなければならない。」「第2条 日帰りの出張は、申請しなくてよい。」
+describe("a permission written as a rule hides its own clash", () => {
+  const applyAlways = rule("rule1", [], "all", [lit("Apply")]);
+  const mayNotApplyOnDayTrips = permission("permission1", [lit("Day")], lit("Apply", true));
+  const dayAndNot = [[lit("Day")], [lit("Day", true)]];
+
+  it("finds the clash when only the duty is a rule", () => {
+    assert.deepEqual(found(check([applyAlways], [mayNotApplyOnDayTrips], dayAndNot)), [
+      { permission: "permission1", scene: ["Day"], ruleIds: ["rule1"] },
+    ]);
+  });
+
+  it("finds none when the permission is a rule too: day trips already conflict, and are skipped", () => {
+    const noApplyOnDayTrips = rule("rule2", [lit("Day")], "all", [lit("Apply", true)]);
+    const rules = [applyAlways, noApplyOnDayTrips];
+    assert.equal(analyze(formalizationOf(PREDICATES, rules, dayAndNot)).conflicts.length, 1);
+    const result = check(rules, [mayNotApplyOnDayTrips], dayAndNot);
+    assert.deepEqual(found(result), []);
+    assert.deepEqual([result.unsearched, result.tooLarge, result.unvisited], [0, 0, 0]);
+  });
+});
