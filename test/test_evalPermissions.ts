@@ -308,4 +308,20 @@ describe("scorePermissions on a search it could not finish", () => {
     ]);
     assert.equal(undecidedOf(saving(stateOf({ formalization: examinable }))), false);
   });
+
+  it("warns when a permission applies only where the rules already contradict each other", () => {
+    const alwaysIn = rule("rule2", [lit("Training")], "all", [lit("Remote")]);
+    const rules = [...banning.rules, { ...alwaysIn, article: "第3条" }];
+    const split = formalizationOf(["Remote", "Training"], rules, [
+      [lit("Training")],
+      [lit("Training", true)],
+    ]);
+    const inTraining = { ...mayWorkRemotely, when: [lit("Training")] };
+    const state = withBlock(stateOf({ formalization: split }), {
+      predicates: [],
+      permissions: [inTraining],
+    });
+    assert.equal(undecidedOf(state), true);
+    assert.equal(undecidedOf(saving(stateOf({ formalization: split }))), false);
+  });
 });
