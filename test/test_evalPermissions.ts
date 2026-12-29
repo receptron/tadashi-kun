@@ -290,6 +290,7 @@ describe("scorePermissions on a search it could not finish", () => {
     assert.ok("verdict" in scored);
     assert.equal(scored.undecided, true);
     assert.equal(scored.verdict, "当たり");
+    assert.equal(verdictOf(noClash, state), "誤検出");
   });
 
   it("warns when the rules already contradict every assumption, so no scene could be examined", () => {
@@ -301,7 +302,10 @@ describe("scorePermissions on a search it could not finish", () => {
     );
     const state = saving(stateOf({ formalization: contradicted }));
     assert.equal(undecidedOf(state), true);
-    const examinable = formalizationOf(["Remote", "Training"], banning.rules, [[lit("Training")]]);
+    const examinable = formalizationOf(["Remote", "Training"], contradicted.rules, [
+      [lit("Training")],
+      [lit("Training", true)],
+    ]);
     assert.equal(undecidedOf(saving(stateOf({ formalization: examinable }))), false);
   });
 });
