@@ -62,10 +62,19 @@ const isComparisonWithSeparators = (extra: string, evidence: Evidence): boolean 
 // (支給する（交通費）) may just name what the act is about, so it is never taken for a condition,
 // whatever a comparison is called. Framing is skipped wherever it stands, so the edges need no
 // separate stripping.
+// Spans are in UTF-16 units, like the name spans, but one per code point: a surrogate half is no
+// symbol, so 💰 must be tested whole.
+const codePointSpans = (text: string): Span[] =>
+  Array.from(text).reduce<Span[]>((spans, character) => {
+    const start = spans.at(-1)?.end ?? 0;
+    spans.push({ start, end: start + character.length });
+    return spans;
+  }, []);
+
 const saysMoreThanQuantities = (extra: string, names: readonly string[]): boolean => {
   const insideName = insideNameIn(extra, names);
-  return Array.from({ length: extra.length }, (_unused, start) => start).some(
-    (start) => !FRAMING.test(extra.charAt(start)) && !insideName({ start, end: start + 1 }),
+  return codePointSpans(extra).some(
+    (span) => !FRAMING.test(extra.slice(span.start, span.end)) && !insideName(span),
   );
 };
 

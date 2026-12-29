@@ -49,6 +49,15 @@ const FOLDED: { name: string; folded: string; withComparison?: boolean }[] = [
   { name: "a comparison's whole label in brackets", folded: `${REMOTE}（交通費が3万円を超える）` },
   { name: "a comparison's whole label after a comma", folded: `${REMOTE}、交通費が3万円を超える` },
   { name: "a bracketed condition in front", folded: `（日帰りの場合）${REMOTE}` },
+  { name: "a bracketed 場合は", folded: `${REMOTE}（日帰りの場合は）`, withComparison: false },
+  { name: "a bracketed ときに", folded: `${REMOTE}（日帰りのときに）`, withComparison: false },
+  { name: "a bracketed 場合には", folded: `${REMOTE}（日帰りの場合には）`, withComparison: false },
+  { name: "a leading ときに clause", folded: `日帰りのときに${REMOTE}`, withComparison: false },
+  {
+    name: "a leading clause and an ASCII comma",
+    folded: `日帰りの場合,${REMOTE}`,
+    withComparison: false,
+  },
   {
     name: "a condition without any comparison",
     folded: `${REMOTE}（日帰りの場合）`,
@@ -98,6 +107,10 @@ const KEPT: { name: string; base: string; folded: string }[] = [
     base: REMOTE,
     folded: `${REMOTE}（ときには）`,
   },
+  { name: "a leading 場合のみ", base: REMOTE, folded: `日帰りの場合のみ${REMOTE}` },
+  { name: "a leading ときだけ", base: REMOTE, folded: `日帰りのときだけ${REMOTE}` },
+  { name: "a bare leading 場合", base: REMOTE, folded: `場合${REMOTE}` },
+  { name: "a bare leading とき", base: REMOTE, folded: `とき${REMOTE}` },
   {
     name: "a comparison after a sentence ends",
     base: "支給する",
@@ -292,6 +305,7 @@ describe("foldedActPairs, the price of the quantity rule", () => {
     "支給する（交通費・交通費）",
     "支給する（交通費。）",
     "支給する＜交通費＞",
+    "支給する（交通費💰）",
   ];
   const DESCRIBED_AS = [
     "交通費",
@@ -308,6 +322,8 @@ describe("foldedActPairs, the price of the quantity rule", () => {
     "（交通費・交通費）",
     "（交通費。）",
     "＜交通費＞",
+    "交通費💰",
+    "（交通費💰）",
   ];
 
   QUANTITY_ONLY.forEach((folded) => {
@@ -327,5 +343,19 @@ describe("foldedActPairs, the price of the quantity rule", () => {
         assert.deepEqual(foldedActPairs(formalization), [], label);
       });
     });
+  });
+});
+
+describe("foldedActPairs, characters outside the basic plane", () => {
+  it("still counts a letter that is not a symbol beside a quantity name", () => {
+    const formalization: Formalization = {
+      ...vocabulary([
+        { id: "Pay", label: "支給する" },
+        { id: "Folded", label: "支給する（交通費𠮷）" },
+        { ...OVER, label: "交通費𠮷" },
+      ]),
+      quantities: [{ id: "Fare", label: "交通費", unit: "円" }],
+    };
+    assert.deepEqual(foldedActPairs(formalization), [{ folded: "Folded", base: "Pay" }]);
   });
 });
