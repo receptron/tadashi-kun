@@ -1,5 +1,6 @@
 import type { Formalization } from "./schema.js";
 import { isSingleRuleConflict } from "./explain.js";
+import { foldedActPairs } from "./foldedActs.js";
 import type { Analysis } from "./solve.js";
 
 // skippedConflicts holds the 1-based numbers of the conflicts Lean was not asked to confirm.
@@ -55,6 +56,16 @@ const leanWentWrong = (lean: LeanOutcome): boolean =>
 const showsLeanLine = (formalization: Formalization, lean: LeanOutcome): boolean =>
   formalization.rules.length > 0 || leanWentWrong(lean);
 
+const labelOf = (formalization: Formalization, id: string): string =>
+  formalization.predicates.find((predicate) => predicate.id === id)?.label.trim() ?? "";
+
+// Only a warning: the words alone cannot prove the two are one act, so nothing is refused.
+const foldedActWarnings = (formalization: Formalization): string[] =>
+  foldedActPairs(formalization).map(
+    ({ folded, base }) =>
+      `注意: 述語 ${folded}「${labelOf(formalization, folded)}」は、述語 ${base}「${labelOf(formalization, base)}」に条件を付けた説明に見えます。別の述語として調べるため、ぶつかりを見落とすことがあります。`,
+  );
+
 export const resultSummary = (
   formalization: Formalization,
   analysis: Analysis,
@@ -62,4 +73,5 @@ export const resultSummary = (
 ): string[] => [
   headline(formalization, analysis),
   ...(showsLeanLine(formalization, lean) ? [leanLine(analysis, lean)] : []),
+  ...foldedActWarnings(formalization),
 ];
