@@ -1,4 +1,5 @@
 import { comparisonFormula, labelWithComparison } from "./explain.js";
+import { type FoldedAct, foldedActPairs } from "./foldedActs.js";
 import { comparisonsOf, quantitiesOf } from "./quantities.js";
 import type { Formalization, Literal, Permission, Predicate } from "./schema.js";
 
@@ -101,6 +102,8 @@ type Role = {
   sent: Mark[];
   declared: Mark[];
   told: (use: Use, label: string, mark: Mark) => string;
+  // A problem that does not come from a mark, told only when no mark is held.
+  otherwise?: (use: Use, property: Plain) => string | null;
 };
 
 type Plain = { label: string; declared: boolean };
@@ -134,7 +137,9 @@ const roleProblems = (
     if (property === undefined) return [];
     const marks = property.declared ? role.declared : role.sent;
     const mark = marks.find((each) => holds(property.label, each));
-    return mark === undefined ? [] : [role.told(use, property.label, mark)];
+    if (mark !== undefined) return [role.told(use, property.label, mark)];
+    const otherwise = role.otherwise?.(use, property) ?? null;
+    return otherwise === null ? [] : [otherwise];
   });
 
 const conditionTold = ({ permission, predicate }: Use, label: string, mark: Mark): string =>
@@ -153,21 +158,39 @@ const actTold = ({ permission, predicate }: Use, label: string, mark: Mark): str
     ? `許可 ${permission.id} の行いの述語 ${predicate}（「${label}」）に、比較の式「${mark.shown}」が入っています。してよい行いは、式を含まない性質で書いてください`
     : `許可 ${permission.id} の行いの述語 ${predicate}（「${label}」）は、新しく作った述語で、量「${mark.shown}」に触れています。量に触れる行いは、送った述語で書いてください`;
 
+// The search tells acts apart by id, so an act that is another act with a condition folded into its
+// description would never meet the rules that stop that other act.
+const foldedActTold = (formalization: Formalization, pairs: readonly FoldedAct[]) => {
+  const bases = new Map(pairs.map(({ folded, base }) => [folded, base]));
+  return ({ permission, predicate }: Use, property: Plain): string | null => {
+    const base = property.declared ? undefined : bases.get(predicate);
+    if (base === undefined) return null;
+    const baseLabel = formalization.predicates.find(({ id }) => id === base)?.label.trim() ?? "";
+    return `許可 ${permission.id} の行いの述語 ${predicate}（「${property.label}」）は、述語 ${base}（「${baseLabel}」）に条件を付けた説明に見えます。行いと条件を別の述語に分けてください`;
+  };
+};
+
 // A true-or-false property cannot stand for a comparison: the search treats it as unrelated to the
 // quantity. So, once something is compared, a condition is a sent comparison (or its negation) or a
 // plain property naming no declared quantity and no sent formula; an act carries no sent formula,
-// and a newly declared act names no quantity either. Safe words are refused too: which of them
+// and a newly declared act names no quantity either. With or without comparisons, an act is not a
+// sent act with a condition folded into its description. Safe words are refused too: which of them
 // fold in a comparison cannot be told from the words.
+// `formulas` is the vocabulary the formalize step made: folded acts are found in it alone, so
+// quantities a reading added cannot change which sent acts are folded.
 export const roleCheckOf = (
   formalization: Formalization,
   declared: readonly Predicate[],
+  formulas: Formalization,
 ): ((permissions: readonly Permission[]) => string[]) => {
   // A comparison the reading declared is a comparison too: its formula and quantity are reserved.
   const marks = marksOf({
     ...formalization,
     predicates: [...formalization.predicates, ...declared],
   });
-  if (marks.formulas.length === 0) return () => [];
+  const pairs = foldedActPairs(formulas);
+  if (marks.formulas.length === 0 && pairs.length === 0) return () => [];
+  const folded = foldedActTold(formulas, pairs);
   const plain = plainProperties(formalization, declared);
   const conditions: Role = {
     inRole: (permission) => permission.when,
@@ -182,6 +205,7 @@ export const roleCheckOf = (
     sent: marks.formulas,
     declared: marks.formulasFirst,
     told: actTold,
+    otherwise: folded,
   };
   return (permissions) => [
     ...roleProblems(plain, permissions, conditions),
@@ -193,4 +217,5 @@ export const roleProblemsOf = (
   formalization: Formalization,
   declared: readonly Predicate[],
   permissions: readonly Permission[],
-): string[] => roleCheckOf(formalization, declared)(permissions);
+  formulas: Formalization,
+): string[] => roleCheckOf(formalization, declared, formulas)(permissions);

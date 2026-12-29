@@ -170,6 +170,7 @@ export const permissionProblems = (
     withDeclaredQuantities(formalization, saved.quantities),
     saved.predicates,
     saved.permissions,
+    formalization,
   ),
   ...listProblems(formalization, saved),
 ];

@@ -208,7 +208,7 @@ const markedBlock = (
 ): PermissionBlock => {
   const { predicates, quantities } = declared;
   const sent = withDeclaredQuantities(formalization, quantities);
-  const aside = setAsideByRole(sent, predicates, permissions);
+  const aside = setAsideByRole(sent, predicates, permissions, formalization);
   const unrepresented = [
     ...replies.flatMap((reply) => reply.unrepresented),
     ...aside.unrepresented,

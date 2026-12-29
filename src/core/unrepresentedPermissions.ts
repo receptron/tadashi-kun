@@ -9,8 +9,9 @@ export const setAsideByRole = (
   formalization: Formalization,
   declared: readonly Predicate[],
   permissions: readonly Permission[],
+  formulas: Formalization,
 ): SetAside => {
-  const roleProblems = roleCheckOf(formalization, declared);
+  const roleProblems = roleCheckOf(formalization, declared, formulas);
   const kept: Permission[] = [];
   const unrepresented: Unrepresented[] = [];
   permissions.forEach((permission) => {
