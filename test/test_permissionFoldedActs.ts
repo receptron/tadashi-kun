@@ -58,10 +58,13 @@ describe("a permitted act that is a sent act with a condition folded in", () => 
       const result = await checkWith(issue224, [permitting("Folded", negated)]);
       const block = result.saves[0]?.block;
       assert.deepEqual(block?.permissions, [], result.output);
-      assert.deepEqual(
-        block?.unrepresented?.map(({ reason }) => reason),
-        [FOLDED_TOLD("permission1")],
-      );
+      assert.deepEqual(block?.unrepresented, [
+        {
+          article: mayWorkRemotely.article,
+          source: mayWorkRemotely.source,
+          reason: FOLDED_TOLD("permission1"),
+        },
+      ]);
     });
   });
 
@@ -235,5 +238,51 @@ describe("rules that split one act in two", () => {
     const lines = await printedBy(one);
     assert.ok(!lines.some((line) => line.startsWith("注意: 述語")), lines.join("\n"));
     assert.ok(lines.some((line) => line.startsWith("結果: 式にした範囲で、矛盾が 1 件")));
+  });
+});
+
+// 第1条 forbids paying the fare on a costly trip; 第2条 allows it. The bracket names the quantity only.
+const payingFare = (comparisonLabel: string, quantity: string, act: string): Formalization => ({
+  ...vocabulary(
+    [
+      { id: "Pay", label: "支給する" },
+      { id: "PayFare", label: act },
+      { ...OVER, label: comparisonLabel },
+    ],
+    [{ ...rule("rule1", [lit("Over")], "all", [lit("PayFare", true)]), article: "第1条" }],
+  ),
+  quantities: [{ id: "Fare", label: quantity, unit: "円" }],
+});
+
+describe("an act that only names a quantity in brackets", () => {
+  const cases = [
+    {
+      name: "a comparison described as the bracketed name",
+      vocabulary: payingFare("（交通費）", "交通費", "支給する（交通費）"),
+    },
+    {
+      name: "a comparison inside a longer quantity name",
+      vocabulary: payingFare("交通費", "海外交通費", "支給する（海外交通費）"),
+    },
+  ];
+  cases.forEach(({ name, vocabulary: formalization }) => {
+    it(`keeps its permission searched and saved, with no warning: ${name}`, async () => {
+      const result = await checkWith(formalization, [permitting("PayFare")]);
+      assert.ok(clashed(result.lines), result.output);
+      const block = result.saves[0]?.block;
+      assert.equal(block?.permissions.length, 1, result.output);
+      const state = withBlock(stateOf({ formalization }), {
+        predicates: [],
+        permissions: [permitting("PayFare")],
+      });
+      const found = savedPermissions(state.permissions, {
+        sourceDigest: state.sourceDigest,
+        formalization,
+        answers: state.answers,
+      });
+      assert.equal(found.kind, "usable", JSON.stringify(found));
+      const lines = await printedBy(formalization);
+      assert.ok(!lines.some((line) => line.startsWith("注意: 述語")), lines.join("\n"));
+    });
   });
 });

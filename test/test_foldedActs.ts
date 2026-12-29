@@ -31,6 +31,9 @@ const pairsFor = (base: string, folded: string, withComparison = true) =>
 const FOLDED: { name: string; folded: string; withComparison?: boolean }[] = [
   { name: "a condition after it, in brackets", folded: `${REMOTE}（交通費が3万円を超える場合）` },
   { name: "half-width brackets", folded: `${REMOTE}(日帰りのとき)`, withComparison: false },
+  { name: "a bracketed 場合のみ", folded: `${REMOTE}（日帰りの場合のみ）`, withComparison: false },
+  { name: "a bracketed ときだけ", folded: `${REMOTE}（日帰りのときだけ）`, withComparison: false },
+  { name: "a comparison after an ASCII comma", folded: `${REMOTE},交通費が3万円を超える` },
   { name: "a condition across a line break", folded: `${REMOTE}（日帰りの\n場合）` },
   { name: "a leading clause across a line break", folded: `日帰りの\nとき${REMOTE}` },
   {
@@ -54,6 +57,12 @@ const FOLDED: { name: string; folded: string; withComparison?: boolean }[] = [
 ];
 
 const KEPT: { name: string; base: string; folded: string }[] = [
+  { name: "a comparison after a colon", base: REMOTE, folded: `${REMOTE}：交通費が3万円を超える` },
+  {
+    name: "a comparison after an ASCII colon",
+    base: REMOTE,
+    folded: `${REMOTE}:交通費が3万円を超える`,
+  },
   { name: "a quantity as the object", base: "支給する", folded: "交通費を支給する" },
   {
     name: "a quantity naming what is approved",
@@ -133,6 +142,54 @@ describe("foldedActPairs, at the edges and with comparisons", () => {
       { folded: "Folded", base: "Pay" },
     ]);
   });
+});
+
+describe("foldedActPairs and quantity names", () => {
+  it("never counts a quantity's name in brackets, even when a comparison carries the brackets", () => {
+    const pairs = foldedActPairs(
+      vocabulary([
+        { id: "Pay", label: "支給する" },
+        { id: "PayFare", label: "支給する（交通費）" },
+        { ...OVER, label: "（交通費）" },
+      ]),
+    );
+    assert.deepEqual(pairs, []);
+  });
+
+  it("never counts a comparison found only inside a longer quantity name", () => {
+    const abroad: Formalization = {
+      ...vocabulary([
+        { id: "Pay", label: "支給する" },
+        { id: "PayAbroad", label: "支給する（海外交通費）" },
+        { id: "PayNote", label: "支給する（海外交通費の精算）" },
+        { ...OVER, label: "交通費" },
+      ]),
+      quantities: [{ id: "Fare", label: "海外交通費", unit: "円" }],
+    };
+    assert.deepEqual(foldedActPairs(abroad), []);
+  });
+
+  it("never counts a quantity's name with only commas around it", () => {
+    const pairs = foldedActPairs(
+      vocabulary([
+        { id: "Pay", label: "支給する" },
+        { id: "PayFare", label: "支給する交通費、" },
+        { ...OVER, label: "交通費、" },
+      ]),
+    );
+    assert.deepEqual(pairs, []);
+  });
+
+  it("still counts a bracketed comparison beside a quantity's name", () => {
+    const pairs = foldedActPairs(
+      vocabulary([
+        { id: "Pay", label: "支給する" },
+        { id: "Folded", label: "支給する（交通費（往復）が高い）" },
+        { ...OVER, label: "（往復）が高い" },
+      ]),
+    );
+    assert.deepEqual(pairs, [{ folded: "Folded", base: "Pay" }]);
+  });
 
   it("never counts a quantity's bare name, even when a comparison is described by it", () => {
     const named = (folded: string) =>
@@ -146,7 +203,9 @@ describe("foldedActPairs, at the edges and with comparisons", () => {
     assert.deepEqual(named("支給する（交通費）"), []);
     assert.deepEqual(named("支給する、交通費"), []);
   });
+});
 
+describe("foldedActPairs, trimming", () => {
   it("trims the descriptions on both sides and the comparison's", () => {
     const padded = vocabulary([
       { id: "Base", label: ` ${REMOTE} ` },
@@ -164,6 +223,33 @@ describe("foldedActPairs, whatever the order and the other predicates", () => {
     const pair = [{ folded: "Folded", base: "Remote" }];
     assert.deepEqual(foldedActPairs(vocabulary([folded, base, OVER])), pair);
     assert.deepEqual(foldedActPairs(vocabulary([OVER, base, folded])), pair);
+  });
+
+  it("does not take a comparison as the longer act beside a plain one", () => {
+    const remote = { id: "Remote", label: REMOTE };
+    const longer: Predicate = { ...OVER, id: "Longer", label: `${REMOTE}（日帰りの場合）` };
+    assert.deepEqual(foldedActPairs(vocabulary([remote, longer, OVER])), []);
+  });
+
+  it("gives one pair when both edges hold the shorter description", () => {
+    const alone = "（日帰りの場合）";
+    const pairs = foldedActPairs(
+      vocabulary([
+        { id: "Alone", label: alone },
+        { id: "Twice", label: `${alone}${alone}` },
+      ]),
+    );
+    assert.deepEqual(pairs, [{ folded: "Twice", base: "Alone" }]);
+  });
+
+  it("does not take a blank description as the shorter act", () => {
+    const pairs = foldedActPairs(
+      vocabulary([
+        { id: "Blank", label: "  " },
+        { id: "Alone", label: "（日帰りの場合）" },
+      ]),
+    );
+    assert.deepEqual(pairs, []);
   });
 
   it("does not take a comparison as either act", () => {

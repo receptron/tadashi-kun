@@ -72,6 +72,19 @@ describe("the folded-act warning in the result", () => {
     assert.ok(!raw.some((control) => warningLines[0]?.includes(control)));
   });
 
+  it("is shown beside a conflict of its own, which still sets the exit code", async () => {
+    const formalization = withLabels(
+      { A: "出張する", B: "在宅勤務する", C: "在宅勤務する（出張の場合）", D: "承認を受ける" },
+      [rule("r1", [lit("A")], "all", [lit("D")]), rule("r2", [lit("A")], "all", [lit("D", true)])],
+    );
+    const [, b, c] = formalization.predicates;
+    assert.ok(b !== undefined && c !== undefined);
+    const { lines, exitCode } = await verified(formalization);
+    assert.ok(lines.includes(warningFor(c, b)), lines.join("\n"));
+    assert.ok(lines.some((line) => line.startsWith("結果: 式にした範囲で、矛盾が 1 件")));
+    assert.equal(exitCode, 1);
+  });
+
   it("leaves the exit code to the conflicts alone", async () => {
     const split = withLabels(
       { A: "出張する", B: "在宅勤務する", C: "在宅勤務する（出張の場合）" },

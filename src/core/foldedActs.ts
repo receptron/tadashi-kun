@@ -1,3 +1,4 @@
+import { insideAnyOf, occurrences, type Span } from "./labelSpans.js";
 import { quantitiesOf } from "./quantities.js";
 import type { Formalization, Predicate } from "./schema.js";
 
@@ -32,42 +33,59 @@ const enclosed = (text: string): string | null => {
   return depths.indexOf(0) === characters.length - 1 ? characters.slice(1, -1).join("") : null;
 };
 
+type Evidence = { labels: readonly string[]; names: readonly string[] };
+
+const SEPARATOR_EDGES = /^[\s、,]+|[\s、,]+$/gu;
+
+// Comparison descriptions found in the text, except those lying inside a quantity's name: a name
+// alone (海外交通費 holding 交通費) says no more than a bare quantity would.
+const comparisonsIn = (text: string, { labels, names }: Evidence): Span[] => {
+  const insideName = insideAnyOf(
+    names.flatMap((name) => occurrences(text, name)),
+    text.length,
+  );
+  return labels.flatMap((label) => occurrences(text, label)).filter((span) => !insideName(span));
+};
+
 // The comparison's whole description, with nothing around it but commas and white space.
-const isComparisonWithSeparators = (extra: string, labels: readonly string[]): boolean =>
-  labels.some((label) => {
-    const at = extra.indexOf(label);
-    return (
-      at >= 0 &&
-      SEPARATORS_ONLY.test(extra.slice(0, at)) &&
-      SEPARATORS_ONLY.test(extra.slice(at + label.length))
-    );
-  });
+const isComparisonWithSeparators = (extra: string, evidence: Evidence): boolean =>
+  comparisonsIn(extra, evidence).some(
+    ({ start, end }) =>
+      SEPARATORS_ONLY.test(extra.slice(0, start)) && SEPARATORS_ONLY.test(extra.slice(end)),
+  );
+
+// A quantity's name, bare or in brackets, is never a condition, whatever a comparison is called.
+const isBareQuantity = (extra: string, inner: string | null, names: readonly string[]): boolean =>
+  names.includes(extra.replace(SEPARATOR_EDGES, "")) ||
+  (inner !== null && names.includes(inner.trim()));
 
 // Only the text beside the shorter description counts: words the act already has are no evidence.
-const foldsCondition = (extra: string, leading: boolean, labels: readonly string[]): boolean => {
+const foldsCondition = (extra: string, leading: boolean, evidence: Evidence): boolean => {
   if (extra.length === 0) return false;
-  if (isComparisonWithSeparators(extra, labels)) return true;
   const inner = enclosed(extra);
+  if (isBareQuantity(extra, inner, evidence.names)) return false;
+  if (isComparisonWithSeparators(extra, evidence)) return true;
   if (inner !== null)
-    return endsInCondition(inner, CONDITION_TAIL) || labels.some((label) => inner.includes(label));
+    return endsInCondition(inner, CONDITION_TAIL) || comparisonsIn(inner, evidence).length > 0;
   return leading && endsInCondition(extra, LEADING_TAIL);
 };
 
 // Either edge may hold the shorter description; each remainder is judged on its own.
-const foldsInto = (folded: string, base: string, labels: readonly string[]): boolean =>
+const foldsInto = (folded: string, base: string, evidence: Evidence): boolean =>
   folded.length > base.length &&
-  ((folded.startsWith(base) && foldsCondition(folded.slice(base.length).trim(), false, labels)) ||
+  ((folded.startsWith(base) && foldsCondition(folded.slice(base.length).trim(), false, evidence)) ||
     (folded.endsWith(base) &&
-      foldsCondition(folded.slice(0, folded.length - base.length).trim(), true, labels)));
+      foldsCondition(folded.slice(0, folded.length - base.length).trim(), true, evidence)));
 
-// A comparison described only by a quantity's name says no more than a bare quantity would.
-const comparisonEvidence = (formalization: Formalization): string[] => {
-  const names = new Set(quantitiesOf(formalization).map(({ label }) => label.trim()));
-  return formalization.predicates
+const evidenceOf = (formalization: Formalization): Evidence => ({
+  labels: formalization.predicates
     .filter((predicate) => predicate.comparison !== undefined)
     .map((predicate) => predicate.label.trim())
-    .filter((label) => label.length > 0 && !names.has(label));
-};
+    .filter((label) => label.length > 0),
+  names: quantitiesOf(formalization)
+    .map(({ label }) => label.trim())
+    .filter((name) => name.length > 0),
+});
 
 // A plain predicate whose description is another plain predicate's whole description with a
 // condition written beside it: the search would take it for a different act. Matched as written,
@@ -75,10 +93,10 @@ const comparisonEvidence = (formalization: Formalization): string[] => {
 // as the formalize step made them, so nothing a later reading adds changes the pairs.
 export const foldedActPairs = (formalization: Formalization): FoldedAct[] => {
   const plain = formalization.predicates.filter(isPlain);
-  const labels = comparisonEvidence(formalization);
+  const evidence = evidenceOf(formalization);
   return plain.flatMap((folded) =>
     plain
-      .filter((base) => foldsInto(folded.label.trim(), base.label.trim(), labels))
+      .filter((base) => foldsInto(folded.label.trim(), base.label.trim(), evidence))
       .map((base) => ({ folded: folded.id, base: base.id })),
   );
 };
