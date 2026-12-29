@@ -13,7 +13,7 @@ const NONE_FOUND = [
 ];
 const UNDECIDED = "  調べきれなかったため、ぶつかりの有無は判断できません。";
 
-const isComplete = (result: PermissionClashes): boolean =>
+export const isCompleteSearch = (result: PermissionClashes): boolean =>
   result.unsearched === 0 && result.tooLarge === 0 && result.unvisited === 0;
 
 const clashLines = (formalization: Formalization, result: PermissionClashes): string[] =>
@@ -45,7 +45,7 @@ export const describePermissionClashes = (
   PERMISSIONS_HEADING,
   ...(result.clashes.length > 0
     ? clashLines(formalization, result)
-    : isComplete(result)
+    : isCompleteSearch(result)
       ? NONE_FOUND
       : [UNDECIDED]),
   ...countLines(result),

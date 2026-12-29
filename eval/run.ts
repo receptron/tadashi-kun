@@ -11,8 +11,17 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { stateSchema } from "../src/core/state.js";
-import { expectationSchema, scoreState, tally, type Expectation, type Verdict } from "./score.js";
+import { stateSchema, type State } from "../src/core/state.js";
+import {
+  expectationSchema,
+  scorePermissions,
+  scoreState,
+  tally,
+  tallyPermissions,
+  type Expectation,
+  type PermissionVerdict,
+  type Verdict,
+} from "./score.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CASES = path.join(HERE, "cases");
@@ -22,14 +31,23 @@ const RESULT_EXIT_CODES = new Set([0, 1]);
 const MAX_RUNS = 100;
 const RUNS_PATTERN = /^[0-9]+$/;
 
-type Case = { name: string; document: string; expectation: Expectation };
-type Outcome = {
+export type Case = { name: string; document: string; expectation: Expectation };
+export type PermissionOutcome = {
+  verdict: PermissionVerdict | "失敗";
+  found: string[][];
+  setAside: string[];
+  // check could not search every scene, so a clash may be missing: shown, but not counted.
+  undecided: boolean;
+  detail: string;
+};
+export type Outcome = {
   name: string;
   run: number;
   verdict: Verdict | "失敗";
   found: string[][];
   rules: number;
   detail: string;
+  permissions?: PermissionOutcome;
 };
 
 const options = {
@@ -70,8 +88,9 @@ export const parseRuns = (text: string): number => {
   return runs;
 };
 
-const checkArgs = (
-  document: string,
+// Permissions are read only where the case expects them, so the other cases run as before.
+export const checkArgs = (
+  item: Case,
   llm: string | undefined,
   model: string | undefined,
 ): string[] => [
@@ -79,12 +98,18 @@ const checkArgs = (
   import.meta.resolve("tsx"),
   CLI,
   "check",
-  path.basename(document),
+  path.basename(item.document),
   "--yes",
   "--no-lean",
+  ...(item.expectation.permissions === undefined ? [] : ["--permissions"]),
   ...(llm === undefined ? [] : ["--llm", llm]),
   ...(model === undefined ? [] : ["--model", model]),
 ];
+
+const failedPermissions = (item: Case, detail: string): Pick<Outcome, "permissions"> =>
+  item.expectation.permissions === undefined
+    ? {}
+    : { permissions: { verdict: "失敗", found: [], setAside: [], undecided: false, detail } };
 
 const failed = (item: Case, run: number, detail: string): Outcome => ({
   name: item.name,
@@ -93,7 +118,17 @@ const failed = (item: Case, run: number, detail: string): Outcome => ({
   found: [],
   rules: 0,
   detail,
+  ...failedPermissions(item, detail),
 });
+
+const permissionsOf = (item: Case, state: State): Pick<Outcome, "permissions"> => {
+  const expected = item.expectation.permissions;
+  if (expected === undefined) return {};
+  const scored = scorePermissions(expected, state);
+  return "failure" in scored
+    ? failedPermissions(item, scored.failure)
+    : { permissions: { ...scored, detail: "" } };
+};
 
 // A spawn error (a timeout among them) comes first: the child may still have exited 0 or 1.
 export const childFailure = (child: SpawnSyncReturns<string>): string | null => {
@@ -105,13 +140,13 @@ export const childFailure = (child: SpawnSyncReturns<string>): string | null => 
     .join("、");
 };
 
-const scoreFolder = (item: Case, run: number, folder: string): Outcome => {
+export const scoreFolder = (item: Case, run: number, folder: string): Outcome => {
   const stateFile = path.join(folder, `${item.name}.tadashi.json`);
   const state = stateSchema.parse(JSON.parse(readFileSync(stateFile, "utf8")));
   const scored = scoreState(item.expectation, state);
   return scored === null
     ? failed(item, run, "論理式が保存されていません")
-    : { name: item.name, run, ...scored, detail: "" };
+    : { name: item.name, run, ...scored, detail: "", ...permissionsOf(item, state) };
 };
 
 const checkInFolder = (
@@ -123,7 +158,7 @@ const checkInFolder = (
   const folder = mkdtempSync(path.join(os.tmpdir(), "tadashi-eval-"));
   try {
     copyFileSync(item.document, path.join(folder, path.basename(item.document)));
-    const child = spawnSync(process.execPath, checkArgs(item.document, llm, model), {
+    const child = spawnSync(process.execPath, checkArgs(item, llm, model), {
       cwd: folder,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
@@ -150,19 +185,52 @@ const runCase = (
   }
 };
 
-const describe = (outcome: Outcome): string => {
-  const found = outcome.found.map((lines) => `[${lines.join("・")}]`).join(" ");
-  const extra = outcome.detail === "" ? `式 ${outcome.rules} 個 ${found}` : outcome.detail;
-  return `${outcome.name}（${outcome.run} 回目）: ${outcome.verdict}: ${extra}`;
+const UNDECIDED_WARNING = "（注意: 調べきれなかった場面があります）";
+
+const bracketed = (found: readonly string[][]): string =>
+  found.map((lines) => `[${lines.join("・")}]`).join(" ");
+
+const describePermissions = (permissions: PermissionOutcome): string => {
+  const setAside =
+    permissions.setAside.length === 0 ? "" : `表せなかった許可 ${permissions.setAside.join("・")}`;
+  const parts = [
+    `ぶつかり ${permissions.found.length} 件`,
+    bracketed(permissions.found),
+    setAside,
+    permissions.undecided ? UNDECIDED_WARNING : "",
+  ];
+  const extra =
+    permissions.detail === "" ? parts.filter((part) => part !== "").join(" ") : permissions.detail;
+  return `  許可: ${permissions.verdict}: ${extra}`;
 };
 
-const summary = (outcomes: readonly Outcome[]): string => {
+export const describeOutcome = (outcome: Outcome): string => {
+  const extra =
+    outcome.detail === "" ? `式 ${outcome.rules} 個 ${bracketed(outcome.found)}` : outcome.detail;
+  const line = `${outcome.name}（${outcome.run} 回目）: ${outcome.verdict}: ${extra}`;
+  return outcome.permissions === undefined
+    ? line
+    : `${line}\n${describePermissions(outcome.permissions)}`;
+};
+
+const totalLine = (label: string, counts: Record<string, number>, failures: number): string =>
+  `${label}: ${[...Object.entries(counts).map(([verdict, count]) => `${verdict} ${count}`), `失敗 ${failures}`].join("、")}`;
+
+const permissionsSummary = (outcomes: readonly Outcome[]): string[] => {
+  const scored = outcomes.flatMap((outcome) =>
+    outcome.permissions === undefined ? [] : [outcome.permissions.verdict],
+  );
+  if (scored.length === 0) return [];
+  const verdicts = scored.flatMap((verdict) => (verdict === "失敗" ? [] : [verdict]));
+  return [totalLine("許可の合計", tallyPermissions(verdicts), scored.length - verdicts.length)];
+};
+
+export const summaryOf = (outcomes: readonly Outcome[]): string => {
   const verdicts = outcomes.flatMap((outcome) =>
     outcome.verdict === "失敗" ? [] : [outcome.verdict],
   );
   const failures = outcomes.length - verdicts.length;
-  const parts = Object.entries(tally(verdicts)).map(([verdict, count]) => `${verdict} ${count}`);
-  return `合計: ${[...parts, `失敗 ${failures}`].join("、")}`;
+  return [totalLine("合計", tally(verdicts), failures), ...permissionsSummary(outcomes)].join("\n");
 };
 
 const main = (): void => {
@@ -171,11 +239,11 @@ const main = (): void => {
   const outcomes = chosenCases(positionals).flatMap((item) =>
     Array.from({ length: runs }, (_, index) => {
       const outcome = runCase(item, index + 1, values.llm, values.model);
-      console.log(describe(outcome));
+      console.log(describeOutcome(outcome));
       return outcome;
     }),
   );
-  console.log(summary(outcomes));
+  console.log(summaryOf(outcomes));
   if (values.out === undefined) return;
   const report = {
     date: new Date().toISOString(),
