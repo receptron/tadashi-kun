@@ -399,3 +399,38 @@ describe("foldedActPairs, where the comparison and the condition stand", () => {
     ]);
   });
 });
+
+describe("foldedActPairs, the bounds of a bracketed comparison", () => {
+  const pay = { id: "Pay", label: "支給する" };
+  const pairsWith = (comparisonLabel: string, folded: string, quantity = "交通費") =>
+    foldedActPairs(
+      withQuantity(quantity, [
+        pay,
+        { id: "Folded", label: folded },
+        { ...OVER, label: comparisonLabel },
+      ]),
+    );
+
+  it("takes a comparison only when it lies wholly inside the brackets", () => {
+    const folded = "支給する（交通費が高い）";
+    assert.deepEqual(pairsWith("（交通費が高い", folded), []);
+    assert.deepEqual(pairsWith("交通費が高い）", folded), []);
+    assert.deepEqual(pairsWith("交通費が高い", folded), [{ folded: "Folded", base: "Pay" }]);
+    assert.deepEqual(pairsWith("（交通費が高い）", folded), [{ folded: "Folded", base: "Pay" }]);
+  });
+
+  it("takes a comparison after a comma and a space", () => {
+    assert.deepEqual(pairsWith("交通費が高い", "支給する、 交通費が高い"), [
+      { folded: "Folded", base: "Pay" },
+    ]);
+  });
+
+  it("does not read なら or 際 in brackets as a condition", () => {
+    assert.deepEqual(pairsFor(REMOTE, `${REMOTE}（日帰りなら）`, false), []);
+    assert.deepEqual(pairsFor(REMOTE, `${REMOTE}（日帰りの際）`, false), []);
+  });
+
+  it("trims a quantity's name before setting it aside", () => {
+    assert.deepEqual(pairsWith("（交通費）", "支給する（交通費）", " 交通費 "), []);
+  });
+});
