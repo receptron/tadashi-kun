@@ -25,6 +25,23 @@ describe("buildRefinePrompt", () => {
     assert.match(system, /許可は許可のまま読んでください/);
   });
 
+  it("does not ask whether rules clash only because a duty and a permission overlap", () => {
+    const { system } = buildRefinePrompt(contract, []);
+    assert.match(
+      system,
+      /義務や禁止と許可（「〜してもよい」「〜しなくてよい」）が同じ場合に重なることだけを理由に、規則どうしがぶつかるかを質問しないでください/,
+    );
+    assert.match(system, /許可は規則どうしのぶつかりにはならず/);
+    assert.match(
+      system,
+      /許可がほかの決まりの例外かどうかなど、読み方が実際に分かれるときは質問してかまいません/,
+    );
+    assert.match(
+      system,
+      /一つ目の答えでは、明記されていない例外を足さず、義務や禁止と許可をそれぞれ書いてあるとおりに残して/,
+    );
+  });
+
   it("looks for connectors itself, and asks about them and defined terms only when the logic changes", () => {
     const { system } = buildRefinePrompt(contract, []);
     assert.match(system, /「若しくは」が混ざる箇所は候補に出ないので、条文から自分で探して/);
@@ -87,5 +104,36 @@ describe("buildFormalizePrompt", () => {
     };
     const prompt = buildFormalizePrompt(articles, [answer]);
     assert.match(prompt.user, /- \[1\.（2行目）・第9条\] いつ？ → 3日/);
+  });
+});
+
+describe("buildFormalizePrompt on permissions and the author's answer", () => {
+  const { system } = buildFormalizePrompt([], []);
+
+  it("does not turn a permission into a rule because the answer says the articles clash", () => {
+    assert.match(
+      system,
+      /答えが「二つの条文はぶつかっている」「一方では必要、他方では不要」と言うだけなら、それだけで許可を規則に変えないでください/,
+    );
+    assert.match(
+      system,
+      /許可が義務や禁止とぶつかるという答えには、許可を limitations に書いたままで合っています/,
+    );
+  });
+
+  it("keeps every way of saying a negative permission out of the rules", () => {
+    assert.match(
+      system,
+      /「しなくてよい」「する必要はない」「を要しない」が許可を表すときは、「しない」という規則にも、「必要である」のような述語を否定する規則にもせず、limitations に書きます/,
+    );
+  });
+
+  it("still writes non-performance when the answer settles that nobody does it", () => {
+    assert.match(
+      system,
+      /答えが、その手続きや行いそのものがなく誰もしないとはっきり決めたときは、許可ではないので、その答えどおりに「しない」という規則で式にします/,
+    );
+    assert.match(system, /書いた人の答えがあれば、答えに合う読み方を必ず選びます/);
+    assert.match(system, /明記された例外として、ほかの決まりの義務や禁止を外す許可/);
   });
 });
