@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { comparisonFormula } from "../src/core/explain.js";
 import { PERMISSIONS_HEADING } from "../src/core/permissionReport.js";
 import { savedPermissions } from "../src/core/savedPermissions.js";
 import type { Formalization, Permission, Predicate } from "../src/core/schema.js";
@@ -116,6 +117,89 @@ describe("a saved reading that permits a folded act", () => {
       JSON.stringify(found),
     );
     assert.deepEqual(validateFormalization(issue224), []);
+  });
+});
+
+describe("the folded-act rule beside the other role rules", () => {
+  it("tells only the formula when a folded act's description also copies a formula", async () => {
+    const formula = comparisonFormula(issue224, { quantity: "Fare", operator: ">", value: 30000 });
+    const copying = { id: "Folded", label: `在宅勤務する（${formula}の場合）` };
+    const result = await checkWith(vocabulary([REMOTE, copying, OVER]), [permitting("Folded")]);
+    assert.deepEqual(
+      result.saves[0]?.block.unrepresented?.map(({ reason }) => reason),
+      [
+        `許可 permission1 の行いの述語 Folded（「${copying.label}」）に、比較の式「${formula}」が入っています。してよい行いは、式を含まない性質で書いてください`,
+      ],
+      result.output,
+    );
+  });
+
+  it("does not let a shorter act the reading made set aside a sent act", async () => {
+    const dayTrip = { id: "Folded", label: "在宅勤務する（日帰りの場合）" };
+    const sent = vocabulary([dayTrip, OVER]);
+    const reading = [{ id: "Remote", label: "在宅勤務する" }];
+    const result = await run(
+      "check",
+      stateOf({ formalization: sent }),
+      { analysis: analyze(sent) },
+      { replies: [{ predicates: reading, permissions: [permitting("Folded")] }] },
+    );
+    const block = result.saves[0]?.block;
+    assert.equal(block?.permissions.length, 1, result.output);
+    assert.equal(block?.unrepresented, undefined);
+    const state = withBlock(stateOf({ formalization: sent }), {
+      predicates: reading,
+      permissions: [permitting("Folded")],
+    });
+    const found = savedPermissions(state.permissions, {
+      sourceDigest: state.sourceDigest,
+      formalization: sent,
+      answers: state.answers,
+    });
+    assert.equal(found.kind, "usable", JSON.stringify(found));
+  });
+});
+
+describe("the folded-act rule and what it reads", () => {
+  it("does not look at conditions, even when nothing is compared", async () => {
+    const dayTrip = { id: "Folded", label: "在宅勤務する（日帰りの場合）" };
+    const plain: Formalization = {
+      ...vocabulary([REMOTE, dayTrip, { id: "Over", label: "高額な出張" }]),
+      quantities: [],
+    };
+    const inWhen = { ...permitting("Remote"), when: [lit("Folded")] };
+    const result = await checkWith(plain, [inWhen]);
+    assert.equal(result.saves[0]?.block.permissions.length, 1, result.output);
+  });
+
+  it("finds folded acts in the formulas alone, whatever quantities the reading adds", async () => {
+    const high: Predicate = { ...OVER, label: "交通費が高い" };
+    const pay = { id: "Remote", label: "支給する" };
+    const folded = { id: "Folded", label: "支給する（交通費が高い）" };
+    const sent = vocabulary([pay, folded, high]);
+    const addsName = { id: "High", label: "交通費が高い", unit: "円" };
+    const result = await run(
+      "check",
+      stateOf({ formalization: sent }),
+      { analysis: analyze(sent) },
+      {
+        replies: [{ predicates: [], quantities: [addsName], permissions: [permitting("Folded")] }],
+      },
+    );
+    const block = result.saves[0]?.block;
+    assert.deepEqual(block?.permissions, [], result.output);
+    assert.equal(block?.unrepresented?.length, 1);
+    const state = withBlock(stateOf({ formalization: sent }), {
+      predicates: [],
+      quantities: [addsName],
+      permissions: [permitting("Folded")],
+    });
+    const found = savedPermissions(state.permissions, {
+      sourceDigest: state.sourceDigest,
+      formalization: sent,
+      answers: state.answers,
+    });
+    assert.equal(found.kind, "invalid", JSON.stringify(found));
   });
 });
 

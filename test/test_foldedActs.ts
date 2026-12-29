@@ -30,7 +30,14 @@ const pairsFor = (base: string, folded: string, withComparison = true) =>
 
 const FOLDED: { name: string; folded: string; withComparison?: boolean }[] = [
   { name: "a condition after it, in brackets", folded: `${REMOTE}（交通費が3万円を超える場合）` },
-  { name: "half-width brackets", folded: `${REMOTE}(交通費が3万円を超えるとき)` },
+  { name: "half-width brackets", folded: `${REMOTE}(日帰りのとき)`, withComparison: false },
+  { name: "a condition across a line break", folded: `${REMOTE}（日帰りの\n場合）` },
+  { name: "a leading clause across a line break", folded: `日帰りの\nとき${REMOTE}` },
+  {
+    name: "a comparison inside longer bracket text",
+    folded: `${REMOTE}（交通費が3万円を超える出張）`,
+  },
+  { name: "nested brackets", folded: `${REMOTE}（交通費（往復）が3万円を超える場合）` },
   { name: "a leading とき clause", folded: `交通費が3万円を超えるとき${REMOTE}` },
   {
     name: "a leading 場合には clause and comma",
@@ -70,6 +77,23 @@ const KEPT: { name: string; base: string; folded: string }[] = [
   { name: "brackets after other words", base: REMOTE, folded: `${REMOTE}社員（日帰りの場合）` },
   { name: "words on both sides", base: REMOTE, folded: `研修中に${REMOTE}（日帰りの場合）` },
   { name: "an unrelated act", base: REMOTE, folded: "出張する（日帰りの場合）" },
+  {
+    name: "two remarks around another act",
+    base: "支給する",
+    folded: "支給する（交通費）か否かを通知する（日帰りの場合）",
+  },
+  { name: "a trailing 場合 without brackets", base: REMOTE, folded: `${REMOTE}日帰りの場合` },
+  { name: "a bracket holding only 場合", base: REMOTE, folded: `${REMOTE}（場合）` },
+  {
+    name: "a bracket holding only とき and a particle",
+    base: REMOTE,
+    folded: `${REMOTE}（ときには）`,
+  },
+  {
+    name: "a comparison after a sentence ends",
+    base: "支給する",
+    folded: "支給する。交通費が3万円を超える",
+  },
 ];
 
 describe("foldedActPairs", () => {
@@ -86,7 +110,54 @@ describe("foldedActPairs", () => {
       assert.deepEqual(pairsFor(base, folded), []);
     });
   });
+});
 
+describe("foldedActPairs, at the edges and with comparisons", () => {
+  it("tries the other edge when the first does not hold, and gives the pair once", () => {
+    const attend = { id: "Attend", label: "出勤する" };
+    const folded = { id: "Folded", label: "出勤する社員がいる場合は出勤する" };
+    assert.deepEqual(foldedActPairs(vocabulary([attend, folded])), [
+      { folded: "Folded", base: "Attend" },
+    ]);
+  });
+
+  it("matches a comparison whose own description has brackets or a trailing comma", () => {
+    const high = (label: string): Predicate => ({ ...OVER, label });
+    const pay = { id: "Pay", label: "支給する" };
+    const withLabel = (label: string, folded: string) =>
+      foldedActPairs(vocabulary([pay, { id: "Folded", label: folded }, high(label)]));
+    assert.deepEqual(withLabel("（交通費が高い）", "支給する（交通費が高い）"), [
+      { folded: "Folded", base: "Pay" },
+    ]);
+    assert.deepEqual(withLabel("交通費が高い、", "支給する交通費が高い、"), [
+      { folded: "Folded", base: "Pay" },
+    ]);
+  });
+
+  it("never counts a quantity's bare name, even when a comparison is described by it", () => {
+    const named = (folded: string) =>
+      foldedActPairs(
+        vocabulary([
+          { id: "Pay", label: "支給する" },
+          { id: "Folded", label: folded },
+          { ...OVER, label: "交通費" },
+        ]),
+      );
+    assert.deepEqual(named("支給する（交通費）"), []);
+    assert.deepEqual(named("支給する、交通費"), []);
+  });
+
+  it("trims the descriptions on both sides and the comparison's", () => {
+    const padded = vocabulary([
+      { id: "Base", label: ` ${REMOTE} ` },
+      { id: "Folded", label: ` ${REMOTE}（交通費が3万円を超える） ` },
+      { ...OVER, label: ` ${OVER.label} ` },
+    ]);
+    assert.deepEqual(foldedActPairs(padded), [{ folded: "Folded", base: "Base" }]);
+  });
+});
+
+describe("foldedActPairs, whatever the order and the other predicates", () => {
   it("gives the same pair whichever is declared first", () => {
     const folded = { id: "Folded", label: `${REMOTE}（交通費が3万円を超える場合）` };
     const base = { id: "Remote", label: REMOTE };

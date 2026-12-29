@@ -245,7 +245,11 @@ describe("setting aside, over generated readings", () => {
         context,
       );
       assert.notDeepEqual(unrepresented, [], context);
-      assert.deepEqual(roleProblemsOf(formalization, predicates, permissions), [], context);
+      assert.deepEqual(
+        roleProblemsOf(formalization, predicates, permissions, formalization),
+        [],
+        context,
+      );
       return true;
     });
     assert.ok(merges.includes(true), `seed ${seed}: no generated reading was merged`);

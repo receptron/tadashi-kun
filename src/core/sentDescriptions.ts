@@ -176,18 +176,21 @@ const foldedActTold = (formalization: Formalization, pairs: readonly FoldedAct[]
 // and a newly declared act names no quantity either. With or without comparisons, an act is not a
 // sent act with a condition folded into its description. Safe words are refused too: which of them
 // fold in a comparison cannot be told from the words.
+// `formulas` is the vocabulary the formalize step made: folded acts are found in it alone, so
+// quantities a reading added cannot change which sent acts are folded.
 export const roleCheckOf = (
   formalization: Formalization,
   declared: readonly Predicate[],
+  formulas: Formalization,
 ): ((permissions: readonly Permission[]) => string[]) => {
   // A comparison the reading declared is a comparison too: its formula and quantity are reserved.
   const marks = marksOf({
     ...formalization,
     predicates: [...formalization.predicates, ...declared],
   });
-  const pairs = foldedActPairs(formalization);
+  const pairs = foldedActPairs(formulas);
   if (marks.formulas.length === 0 && pairs.length === 0) return () => [];
-  const folded = foldedActTold(formalization, pairs);
+  const folded = foldedActTold(formulas, pairs);
   const plain = plainProperties(formalization, declared);
   const conditions: Role = {
     inRole: (permission) => permission.when,
@@ -214,4 +217,5 @@ export const roleProblemsOf = (
   formalization: Formalization,
   declared: readonly Predicate[],
   permissions: readonly Permission[],
-): string[] => roleCheckOf(formalization, declared)(permissions);
+  formulas: Formalization,
+): string[] => roleCheckOf(formalization, declared, formulas)(permissions);

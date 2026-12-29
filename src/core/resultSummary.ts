@@ -1,4 +1,5 @@
 import type { Formalization } from "./schema.js";
+import { visibleText } from "./articleList.js";
 import { isSingleRuleConflict } from "./explain.js";
 import { foldedActPairs } from "./foldedActs.js";
 import type { Analysis } from "./solve.js";
@@ -59,11 +60,13 @@ const showsLeanLine = (formalization: Formalization, lean: LeanOutcome): boolean
 const labelOf = (formalization: Formalization, id: string): string =>
   formalization.predicates.find((predicate) => predicate.id === id)?.label.trim() ?? "";
 
-// Only a warning: the words alone cannot prove the two are one act, so nothing is refused.
+// Only a warning: the words alone cannot prove the two are one act, so nothing is refused. The
+// terminal keeps line breaks, so the model's words are escaped here to keep each warning one line.
 const foldedActWarnings = (formalization: Formalization): string[] =>
-  foldedActPairs(formalization).map(
-    ({ folded, base }) =>
+  foldedActPairs(formalization).map(({ folded, base }) =>
+    visibleText(
       `注意: 述語 ${folded}「${labelOf(formalization, folded)}」は、述語 ${base}「${labelOf(formalization, base)}」に条件を付けた説明に見えます。別の述語として調べるため、ぶつかりを見落とすことがあります。`,
+    ),
   );
 
 export const resultSummary = (
