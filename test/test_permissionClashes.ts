@@ -308,7 +308,13 @@ describe("permissionClashes report", () => {
   it("does not say nothing was found when the look was cut short", () => {
     const formalization = formalizationOf(PREDICATES, [trainingStaysIn], []);
     const lines = (unsearched: number, tooLarge: number, unvisited: number) =>
-      describePermissionClashes(formalization, { clashes: [], unsearched, tooLarge, unvisited });
+      describePermissionClashes(formalization, {
+        clashes: [],
+        unsearched,
+        tooLarge,
+        unvisited,
+        unexamined: [],
+      });
     const undecided = "  調べきれなかったため、ぶつかりの有無は判断できません。";
     assert.deepEqual(lines(0, 0, 0).slice(2), [
       "  調べた場面では、規則とぶつかる許可は見つかりませんでした。",
@@ -360,6 +366,7 @@ describe("a permission written as a rule hides its own clash", () => {
     assert.deepEqual(found(check([applyAlways], [mayNotApplyOnDayTrips], dayAndNot)), [
       { permission: "permission1", scene: ["Day"], ruleIds: ["rule1"] },
     ]);
+    assert.deepEqual(check([applyAlways], [mayNotApplyOnDayTrips], dayAndNot).unexamined, []);
   });
 
   it("finds none when the permission is a rule too: day trips already conflict, and are skipped", () => {
@@ -369,5 +376,26 @@ describe("a permission written as a rule hides its own clash", () => {
     const result = check(rules, [mayNotApplyOnDayTrips], dayAndNot);
     assert.deepEqual(found(result), []);
     assert.deepEqual([result.unsearched, result.tooLarge, result.unvisited], [0, 0, 0]);
+    assert.deepEqual(result.unexamined, [mayNotApplyOnDayTrips]);
+  });
+
+  it("says the permission could not be searched, instead of only that nothing was found", () => {
+    const noApplyOnDayTrips = rule("rule2", [lit("Day")], "all", [lit("Apply", true)]);
+    const formalization = formalizationOf(PREDICATES, [applyAlways, noApplyOnDayTrips], dayAndNot);
+    const result = check([applyAlways, noApplyOnDayTrips], [mayNotApplyOnDayTrips], dayAndNot);
+    assert.deepEqual(describePermissionClashes(formalization, result).slice(4), [
+      "  次の許可は、調べられる場面がなかったため、ぶつかりを調べていません。許可が当てはまる場面で規則どうしがすでにぶつかっているか、許可が当てはまる場面が前提にありません。",
+      "    第1条（permission1）「在宅勤務してもよい。」",
+    ]);
+    const cut = { ...result, unvisited: 1 };
+    assert.equal(
+      describePermissionClashes(formalization, cut).some((line) => line.includes("調べられる場面")),
+      false,
+    );
+  });
+
+  it("does not count a permission whose own condition rules the act out as searched", () => {
+    const selfDenying = permission("permission2", [lit("Apply")], lit("Apply", true));
+    assert.deepEqual(check([applyAlways], [selfDenying], dayAndNot).unexamined, [selfDenying]);
   });
 });
