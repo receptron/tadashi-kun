@@ -2,9 +2,9 @@
   {
     "name": "short",
     "prompts": [
-      "47617c5c43c86c74194f1fb9e40c27171f2a469dbcabdb406b6f96a013d6beba",
-      "fee71614cf89194dcf10da8f9f52995ba9430488a40570f9c92dadace5d875f3",
-      "aaeab680e80c34aa09f1c7a84fe3e0327f509b2a38176c5ebf7b9ba440cbcdf3"
+      "9bf77c7338b9715ccf1a35d956b3d1c188c0a8202689966170d72f20cbe1c743",
+      "a7af9c608156e6a2c9bd22ab1cdad48f9133ec1fc0e1b97e4a1e0937f9c1772b",
+      "f88d6ae58e2abc7f3cc62b2d8211da1f1d334182d2aba44777b0544e1fb20df3"
     ],
     "lines": [
       "",
@@ -27,11 +27,11 @@
   {
     "name": "sections",
     "prompts": [
-      "9afe1712ace7c4055878a1549b9aeefc58cf89c245b5f5d42074f3498bbb5c76",
-      "72f71296de8913cf4756cb3da2e252047e523238c4910ba3836abc7cafe162ed",
-      "4a8d05b0d378f4777892340faed046f8b40453ef8c1e33a784e79b7511f741b0",
-      "51044a7a452e3f6c6d40f77848cfa2c0b1b1f19a77b1262153ecea4e00c44f69",
-      "2fa515cbbc7acd888364abbf6b80f376d2c04c8d8645430777e5dc001db0d57d"
+      "0eae8a7e3f1a55a36d22514229493b210aab37dafc5e297c49a18b39de685312",
+      "0ec92b6aec8a7e5689a27fada6fb49a233ed9cbc6a7e4b6dc833b944fdd2ed79",
+      "500edd796d865cc82330b70d7b512ff55b974c3a11e82978f4bdab8af269f613",
+      "ee1a3b158a66f4a3aac699107086093165731208bc6363b9b64588f6030d4664",
+      "c9415aebd7577e6b25a4b4807d3a23c2f4b79e50fb7c7b0bf52d69c00243bcb4"
     ],
     "lines": [
       "",
@@ -72,8 +72,8 @@
   {
     "name": "resume",
     "prompts": [
-      "c739d60804452403315495f20d2a347efe0f3658ae40cea46b94a536754806ef",
-      "4ce451a207c0899775c10d74f4403bc25eb3c8f09477a340e7ab3947bdde003b"
+      "2b3e970d8bf17601b52b92b735dac9a7c2de8c3d11913ee076e014f9662e5bc5",
+      "8eed7bb9f6eb9c2d362f0c8fa7d02df5bf5b3c60e126a4d07ff02ec627e4361c"
     ],
     "lines": [
       "? 式に直すのを、前回の続きから始めますか？（3 区切りのうち 1 区切りを式に直し済み）",

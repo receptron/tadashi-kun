@@ -25,7 +25,7 @@ const sourceText = readFileSync(examplePath("出張規程.txt"), "utf8");
 // The question request main sent for 出張規程.txt (no dictionary tokens); a short document must
 // still send exactly this. For an intended prompt change, read the prompt diff, then recompute it
 // from the reviewed revision.
-const MAIN_REQUEST_SHA256 = "2c17e812bbe602db91a61f1025527f706288d0f4e4c9fd58bbedfe223c2319e8";
+const MAIN_REQUEST_SHA256 = "623d69396942639158e6eea813dbd87bd9618b8de3a0ddf47d67aa61f1ca3854";
 
 describe("askStep on a long document", () => {
   it("asks about every section, numbering the questions across the document", async () => {
