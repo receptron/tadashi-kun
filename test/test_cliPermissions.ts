@@ -110,11 +110,9 @@ describe("check --permissions keeps the ordinary result", SHEBANG_SKIP, () => {
     assert.equal(pair.on.status, 1);
     assert.equal(pair.on.permissions, 1);
     const report = reportOf(pair.on);
-    const searchedLines = [CLASH, NONE_FOUND, UNEXAMINED];
-    assert.ok(
-      searchedLines.some((line) => report.includes(line)),
-      report,
-    );
+    // The day-trip permission only applies where the rules already conflict.
+    assert.ok(report.includes(UNEXAMINED), report);
+    assert.ok(!report.includes(NONE_FOUND), report);
     assert.ok(!report.includes(PERMISSION_NOTICES.unfinished));
     assertOnlyPermissionsAdded(pair);
   });

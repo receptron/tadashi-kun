@@ -40,7 +40,7 @@ const countLines = (result: PermissionClashes): string[] => [
     : [`  場面の候補が多いため、残りの延べ ${result.unvisited} 個の候補は見ていません。`]),
 ];
 
-// Past the visit limit, permissions never reached would be listed too; the undecided line covers them.
+// Past the visit limit, permissions never reached would be listed too; the unvisited count covers them.
 const unexaminedLines = (result: PermissionClashes): string[] =>
   result.unexamined.length === 0 || result.unvisited > 0
     ? []
