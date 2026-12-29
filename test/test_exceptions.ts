@@ -57,6 +57,26 @@ describe("the formalize prompt on exceptions", () => {
   });
 });
 
+describe("the formalize prompt on parenthetical inclusions", () => {
+  const { system } = buildFormalizePrompt([], []);
+
+  it("reads a parenthetical inclusion as adding to what the bracket qualifies", () => {
+    assert.match(
+      system,
+      /括弧書きの「（…を含む。）」「（…の場合を含む。）」は、括弧が補う語句の範囲にその場合を入れる書き方です/,
+    );
+    assert.match(
+      system,
+      /決まりの条件を補う括弧なら、含むと書かれた場合も決まりの条件に当てはまるものとして式にし、その場合を外す条件にしないでください/,
+    );
+    assert.match(system, /例外の条件を補う括弧なら、その場合を例外の範囲に入れます/);
+    assert.match(
+      system,
+      /一つの括弧に「Aを除き、Bを含む」と両方あるときは、Aを除く対象（決まり全体か、Bだけか）を文脈から判断し、Bを除外条件にしないでください/,
+    );
+  });
+});
+
 const CASE_PREDICATES = ["A", "B"];
 
 // Every assignment of A and B, as assumptions assume1..assume4.
