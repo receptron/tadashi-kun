@@ -53,7 +53,7 @@ const UNEXAMINED_START = "  次の許可は、調べられる場面がなかっ�
 export const searched = (
   report: readonly string[],
 ): "clash" | "none" | "unexamined" | "unsettled" => {
-  if (report.some((line) => /^  許可 \d+: .*（permission1）/u.test(line))) return "clash";
+  if (report.some((line) => /^ {2}許可 \d+: .*（permission1）/u.test(line))) return "clash";
   if (report.some((line) => line.startsWith(UNEXAMINED_START))) return "unexamined";
   const finished =
     report.includes(NONE_FOUND) && !report.some((line) => line.includes("式に表せなかった"));
