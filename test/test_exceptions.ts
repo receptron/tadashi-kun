@@ -37,6 +37,19 @@ describe("the formalize prompt on exceptions", () => {
     );
   });
 
+  it("reads a parenthetical inclusion as widening the rule, not as an exception", () => {
+    assert.match(
+      system,
+      /括弧書きの「（…の場合を含む。）」は、決まりが効く範囲を広げる書き方で、例外ではありません/,
+    );
+    assert.match(system, /その場合を外す条件にしないでください/);
+    assert.match(
+      system,
+      /一つの括弧に「…を除き、…を含む」と両方あるときは、「除き」は直後の「含む」の対象だけを狭めます/,
+    );
+    assert.match(system, /「含む」の対象を、決まり全体の例外にしないでください/);
+  });
+
   it("keeps added duties, partial exceptions and overlaps apart", () => {
     assert.match(system, /外れる結論だけを別の式に分けて条件を足し、残りの結論はそのまま/);
     assert.match(system, /義務を足すだけの文は例外ではない/);
