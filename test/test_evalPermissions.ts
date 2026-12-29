@@ -12,6 +12,7 @@ import {
   summaryOf,
   type Case,
   type Outcome,
+  type PermissionOutcome,
 } from "../eval/run.js";
 import {
   expectationSchema,
@@ -24,7 +25,8 @@ import { lit, rule } from "./helpers.js";
 import { formalization, mayWorkRemotely, stateOf, withBlock } from "./permissionsStepFakes.js";
 
 const CASES = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "eval", "cases");
-const clash = { clash: true, lines: ["第1条", "第2条"] };
+// The permission's article comes first: only a marker on it can explain a miss.
+const clash = { clash: true, lines: ["第2条", "第1条"] };
 const noClash = { clash: false, lines: [] };
 const plain = { conflict: false, lines: [] };
 
@@ -62,28 +64,56 @@ describe("the permissions expectation", () => {
     assert.ok(loaded.some((expectation) => expectation.permissions?.clash === true));
     assert.ok(loaded.some((expectation) => expectation.permissions?.clash === false));
   });
+
+  it("puts the permission's article first in every bundled clash", () => {
+    caseNames().forEach((name) => {
+      const expected = expectationSchema.parse(
+        JSON.parse(readFileSync(path.join(CASES, `${name}.expect.json`), "utf8")),
+      ).permissions;
+      if (expected?.clash !== true) return;
+      const text = readFileSync(path.join(CASES, `${name}.txt`), "utf8");
+      const first = text.split("\n").find((line) => line.startsWith(`${expected.lines[0]} `));
+      assert.match(first ?? "", /(?:てもよい|なくてよい)。$/u, name);
+    });
+  });
 });
 
+const none = { kept: [], setAside: [] };
+const read = (kept: string[], setAside: string[]) => ({ kept, setAside });
+
 describe("permissionVerdictFor", () => {
-  it("counts a clash holding every expected line as found", () => {
-    assert.equal(permissionVerdictFor(clash, [["第2条", "第1条", "第3条"]], []), "当たり");
-    assert.equal(permissionVerdictFor(clash, [["第3条"], ["第1条", "第2条"]], ["第2条"]), "当たり");
+  it("counts a clash holding every expected line as found, in any order", () => {
+    assert.equal(permissionVerdictFor(clash, [["第1条", "第3条", "第2条"]], none), "当たり");
+    const marked = read([], ["第2条"]);
+    assert.equal(permissionVerdictFor(clash, [["第3条"], ["第1条", "第2条"]], marked), "当たり");
   });
 
   it("tells a missed clash from a different one", () => {
-    assert.equal(permissionVerdictFor(clash, [], []), "見逃し");
-    assert.equal(permissionVerdictFor(clash, [["第2条", "第3条"]], []), "別のぶつかり");
+    assert.equal(permissionVerdictFor(clash, [], none), "見逃し");
+    assert.equal(permissionVerdictFor(clash, [["第2条", "第3条"]], none), "別のぶつかり");
   });
 
-  it("says when an expected permission was set aside, so it was never searched", () => {
-    assert.equal(permissionVerdictFor(clash, [], ["第2条"]), "表せなかった");
-    assert.equal(permissionVerdictFor(clash, [["第2条", "第3条"]], ["第1条"]), "表せなかった");
-    assert.equal(permissionVerdictFor(clash, [], ["第5条"]), "見逃し");
+  it("says when the expected permission was set aside, so it was never searched", () => {
+    assert.equal(permissionVerdictFor(clash, [], read([], ["第2条"])), "表せなかった");
+    const other = read(["第3条"], ["第2条"]);
+    assert.equal(permissionVerdictFor(clash, [["第2条", "第3条"]], other), "表せなかった");
+  });
+
+  it("does not let a marker on the rule's article or on another permission explain a miss", () => {
+    assert.equal(permissionVerdictFor(clash, [], read(["第2条"], ["第1条"])), "見逃し");
+    assert.equal(permissionVerdictFor(clash, [], read(["第2条"], ["第3条"])), "見逃し");
+    const otherHit = read(["第2条", "第3条"], ["第1条"]);
+    assert.equal(permissionVerdictFor(clash, [["第3条", "第1条"]], otherHit), "別のぶつかり");
+  });
+
+  it("calls a marker ambiguous when the expected article holds another permission too", () => {
+    assert.equal(permissionVerdictFor(clash, [], read(["第2条"], ["第2条"])), "あいまい");
+    assert.equal(permissionVerdictFor(clash, [], read([], ["第2条", "第2条"])), "あいまい");
   });
 
   it("counts any clash where none is expected as a false alarm, set aside or not", () => {
-    assert.equal(permissionVerdictFor(noClash, [], ["第2条"]), "当たり");
-    assert.equal(permissionVerdictFor(noClash, [["第1条", "第2条"]], []), "誤検出");
+    assert.equal(permissionVerdictFor(noClash, [], read([], ["第2条"])), "当たり");
+    assert.equal(permissionVerdictFor(noClash, [["第1条", "第2条"]], none), "誤検出");
   });
 
   it("tallies every verdict, including those that never came up", () => {
@@ -93,6 +123,7 @@ describe("permissionVerdictFor", () => {
       誤検出: 0,
       別のぶつかり: 0,
       表せなかった: 1,
+      あいまい: 0,
     });
   });
 });
@@ -116,6 +147,7 @@ describe("scorePermissions", () => {
       verdict: "当たり",
       found: [["第2条", "第1条"]],
       setAside: [],
+      undecided: false,
     });
     assert.equal(verdictOf(noClash, state), "誤検出");
   });
@@ -126,6 +158,7 @@ describe("scorePermissions", () => {
       verdict: "当たり",
       found: [],
       setAside: [],
+      undecided: false,
     });
     assert.equal(verdictOf(clash, state), "見逃し");
   });
@@ -141,6 +174,7 @@ describe("scorePermissions", () => {
       verdict: "表せなかった",
       found: [],
       setAside: ["第2条"],
+      undecided: false,
     });
   });
 
@@ -186,39 +220,49 @@ const outcome = (permissions?: Outcome["permissions"]): Outcome => ({
   ...(permissions === undefined ? {} : { permissions }),
 });
 
+const permissionOutcome = (
+  verdict: PermissionOutcome["verdict"],
+  more: Partial<PermissionOutcome> = {},
+): PermissionOutcome => ({
+  verdict,
+  found: [],
+  setAside: [],
+  undecided: false,
+  detail: "",
+  ...more,
+});
+
 describe("the printed permission verdicts", () => {
   it("adds a permission line under a case that expects permissions", () => {
-    const found = outcome({
-      verdict: "当たり",
-      found: [["第3条", "第2条"]],
-      setAside: [],
-      detail: "",
-    });
+    const found = outcome(permissionOutcome("当たり", { found: [["第3条", "第2条"]] }));
     assert.equal(
       describeOutcome(found),
       "許可-比較（1 回目）: 当たり: 式 3 個 \n  許可: 当たり: ぶつかり 1 件 [第3条・第2条]",
     );
-    const setAside = outcome({
-      verdict: "表せなかった",
-      found: [],
-      setAside: ["第3条"],
-      detail: "",
-    });
+    const setAside = outcome(permissionOutcome("表せなかった", { setAside: ["第3条"] }));
     assert.equal(
       describeOutcome(setAside).split("\n")[1],
       "  許可: 表せなかった: ぶつかり 0 件 表せなかった許可 第3条",
     );
-    const failed = outcome({ verdict: "失敗", found: [], setAside: [], detail: "使えません" });
+    const failed = outcome(permissionOutcome("失敗", { detail: "使えません" }));
     assert.equal(describeOutcome(failed).split("\n")[1], "  許可: 失敗: 使えません");
   });
 
+  it("warns when check could not search every scene, without changing the verdict", () => {
+    const undecided = outcome(permissionOutcome("当たり", { undecided: true }));
+    assert.equal(
+      describeOutcome(undecided).split("\n")[1],
+      "  許可: 当たり: ぶつかり 0 件 （注意: 調べきれなかった場面があります）",
+    );
+    assert.equal(summaryOf([undecided]).split("\n")[1]?.startsWith("許可の合計: 当たり 1"), true);
+  });
+
   it("totals the permission verdicts on their own line, only when some case had them", () => {
-    const scored = (verdict: "当たり" | "表せなかった" | "失敗") =>
-      outcome({ verdict, found: [], setAside: [], detail: "" });
-    const lines = summaryOf([scored("当たり"), scored("表せなかった"), scored("失敗"), outcome()]);
-    assert.deepEqual(lines.split("\n"), [
-      "合計: 当たり 4、質問で当たり 0、見逃し 0、別の矛盾 0、誤検出 0、失敗 0",
-      "許可の合計: 当たり 1、見逃し 0、誤検出 0、別のぶつかり 0、表せなかった 1、失敗 1",
+    const scored = (verdict: PermissionOutcome["verdict"]) => outcome(permissionOutcome(verdict));
+    const outcomes = [scored("当たり"), scored("表せなかった"), scored("あいまい"), scored("失敗")];
+    assert.deepEqual(summaryOf([...outcomes, outcome()]).split("\n"), [
+      "合計: 当たり 5、質問で当たり 0、見逃し 0、別の矛盾 0、誤検出 0、失敗 0",
+      "許可の合計: 当たり 1、見逃し 0、誤検出 0、別のぶつかり 0、表せなかった 1、あいまい 1、失敗 1",
     ]);
     assert.equal(summaryOf([outcome()]).split("\n").length, 1);
   });

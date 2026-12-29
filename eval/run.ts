@@ -36,6 +36,8 @@ export type PermissionOutcome = {
   verdict: PermissionVerdict | "失敗";
   found: string[][];
   setAside: string[];
+  // check could not search every scene, so a clash may be missing: shown, but not counted.
+  undecided: boolean;
   detail: string;
 };
 export type Outcome = {
@@ -107,7 +109,7 @@ export const checkArgs = (
 const failedPermissions = (item: Case, detail: string): Pick<Outcome, "permissions"> =>
   item.expectation.permissions === undefined
     ? {}
-    : { permissions: { verdict: "失敗", found: [], setAside: [], detail } };
+    : { permissions: { verdict: "失敗", found: [], setAside: [], undecided: false, detail } };
 
 const failed = (item: Case, run: number, detail: string): Outcome => ({
   name: item.name,
@@ -138,7 +140,7 @@ export const childFailure = (child: SpawnSyncReturns<string>): string | null => 
     .join("、");
 };
 
-const scoreFolder = (item: Case, run: number, folder: string): Outcome => {
+export const scoreFolder = (item: Case, run: number, folder: string): Outcome => {
   const stateFile = path.join(folder, `${item.name}.tadashi.json`);
   const state = stateSchema.parse(JSON.parse(readFileSync(stateFile, "utf8")));
   const scored = scoreState(item.expectation, state);
@@ -183,13 +185,20 @@ const runCase = (
   }
 };
 
+const UNDECIDED_WARNING = "（注意: 調べきれなかった場面があります）";
+
 const bracketed = (found: readonly string[][]): string =>
   found.map((lines) => `[${lines.join("・")}]`).join(" ");
 
 const describePermissions = (permissions: PermissionOutcome): string => {
   const setAside =
     permissions.setAside.length === 0 ? "" : `表せなかった許可 ${permissions.setAside.join("・")}`;
-  const parts = [`ぶつかり ${permissions.found.length} 件`, bracketed(permissions.found), setAside];
+  const parts = [
+    `ぶつかり ${permissions.found.length} 件`,
+    bracketed(permissions.found),
+    setAside,
+    permissions.undecided ? UNDECIDED_WARNING : "",
+  ];
   const extra =
     permissions.detail === "" ? parts.filter((part) => part !== "").join(" ") : permissions.detail;
   return `  許可: ${permissions.verdict}: ${extra}`;
