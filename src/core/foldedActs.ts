@@ -35,15 +35,19 @@ const enclosed = (text: string): string | null => {
 
 type Evidence = { labels: readonly string[]; names: readonly string[] };
 
-const SEPARATOR_EDGES = /^[\s、,]+|[\s、,]+$/gu;
+// Brackets, commas and white space frame a remark but say nothing themselves.
+const FRAMING = /[（）()、,\s]/u;
+
+const insideNameIn = (text: string, names: readonly string[]): ((span: Span) => boolean) =>
+  insideAnyOf(
+    names.flatMap((name) => occurrences(text, name)),
+    text.length,
+  );
 
 // Comparison descriptions found in the text, except those lying inside a quantity's name: a name
 // alone (海外交通費 holding 交通費) says no more than a bare quantity would.
 const comparisonsIn = (text: string, { labels, names }: Evidence): Span[] => {
-  const insideName = insideAnyOf(
-    names.flatMap((name) => occurrences(text, name)),
-    text.length,
-  );
+  const insideName = insideNameIn(text, names);
   return labels.flatMap((label) => occurrences(text, label)).filter((span) => !insideName(span));
 };
 
@@ -54,17 +58,22 @@ const isComparisonWithSeparators = (extra: string, evidence: Evidence): boolean 
       SEPARATORS_ONLY.test(extra.slice(0, start)) && SEPARATORS_ONLY.test(extra.slice(end)),
   );
 
-// A quantity's name, bare or in brackets, is never a condition, whatever a comparison is called.
-const isBareQuantity = (extra: string, inner: string | null, names: readonly string[]): boolean =>
-  names.includes(extra.replace(SEPARATOR_EDGES, "")) ||
-  (inner !== null && names.includes(inner.trim()));
+// Something besides quantity names and framing must be written: a remark made only of those
+// (支給する（交通費）) may just name what the act is about, so it is never taken for a condition,
+// whatever a comparison is called. Framing is skipped wherever it stands, so the edges need no
+// separate stripping.
+const saysMoreThanQuantities = (extra: string, names: readonly string[]): boolean => {
+  const insideName = insideNameIn(extra, names);
+  return Array.from({ length: extra.length }, (_unused, start) => start).some(
+    (start) => !FRAMING.test(extra.charAt(start)) && !insideName({ start, end: start + 1 }),
+  );
+};
 
 // Only the text beside the shorter description counts: words the act already has are no evidence.
 const foldsCondition = (extra: string, leading: boolean, evidence: Evidence): boolean => {
-  if (extra.length === 0) return false;
-  const inner = enclosed(extra);
-  if (isBareQuantity(extra, inner, evidence.names)) return false;
+  if (!saysMoreThanQuantities(extra, evidence.names)) return false;
   if (isComparisonWithSeparators(extra, evidence)) return true;
+  const inner = enclosed(extra);
   if (inner !== null)
     return endsInCondition(inner, CONDITION_TAIL) || comparisonsIn(inner, evidence).length > 0;
   return leading && endsInCondition(extra, LEADING_TAIL);

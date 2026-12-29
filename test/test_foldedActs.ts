@@ -274,3 +274,42 @@ describe("foldedActPairs, whatever the order and the other predicates", () => {
     );
   });
 });
+
+describe("foldedActPairs, the price of the quantity rule", () => {
+  // A remark made only of quantity names, brackets, commas and white space is never a condition,
+  // even where a comparison is described in exactly those words: such remarks may just name what
+  // the act is about, and the clash search must not lose them.
+  const QUANTITY_ONLY = [
+    "支給する、（交通費）",
+    "支給する（（交通費））",
+    "支給する（交通費、交通費）",
+    "支給する（ 交通費 ）",
+    "支給する（交通費）（海外交通費）",
+  ];
+  const DESCRIBED_AS = [
+    "交通費",
+    "（交通費）",
+    "（（交通費））",
+    "交通費、交通費",
+    "（交通費）（海外交通費）",
+  ];
+
+  QUANTITY_ONLY.forEach((folded) => {
+    it(`deliberately never counts the quantity-only annotation in ${folded}`, () => {
+      DESCRIBED_AS.forEach((label) => {
+        const formalization: Formalization = {
+          ...vocabulary([
+            { id: "Pay", label: "支給する" },
+            { id: "Folded", label: folded },
+            { ...OVER, label },
+          ]),
+          quantities: [
+            { id: "Fare", label: "交通費", unit: "円" },
+            { id: "Abroad", label: "海外交通費", unit: "円" },
+          ],
+        };
+        assert.deepEqual(foldedActPairs(formalization), [], label);
+      });
+    });
+  });
+});
