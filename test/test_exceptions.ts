@@ -258,3 +258,16 @@ describe("a partial exception to a choice", () => {
     );
   });
 });
+
+describe("the formalize prompt on conditions folded into an act", () => {
+  const { system } = buildFormalizePrompt([], []);
+
+  it("keeps one predicate per act and puts the condition in when", () => {
+    assert.match(system, /同じ行いは、条件が違っても同じ述語の id で表してください/);
+    assert.match(
+      system,
+      /行いの述語の説明には、決まりが効く条件を入れず、条件は別の述語にして when に入れます/,
+    );
+    assert.match(system, /「在宅勤務する（交通費が3万円を超える場合）」のような述語は作りません/);
+  });
+});
