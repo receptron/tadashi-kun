@@ -145,10 +145,7 @@ describe("comparisons the reading made on a quantity of its own", () => {
     const { report, saves, output } = await reportOf(banned, reply);
     assert.equal(saves.length, 1, output);
     assert.equal(searched(report), "unexamined", output);
-    assert.ok(
-      report.some((line) => line.includes("見つかりませんでした")),
-      output,
-    );
+    assert.ok(!report.some((line) => line.includes("見つかりませんでした")), output);
   });
 
   it("refuse two new names for one comparison", () => {

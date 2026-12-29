@@ -27,6 +27,7 @@ export type PermissionClashes = {
   unvisited: number;
   // Permissions with no scene the rules allow, so nothing could be searched for them.
   unexamined: Permission[];
+  examinedCount: number;
 };
 
 type Search = {
@@ -143,5 +144,6 @@ export const permissionClashes = (
     tooLarge: tooLargeCount(search.scenes),
     unvisited: candidates - search.visits.made,
     unexamined: permissions.filter((permission) => !search.examined.has(permission)),
+    examinedCount: search.examined.size,
   };
 };

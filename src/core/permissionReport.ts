@@ -14,7 +14,7 @@ const NONE_FOUND = [
 const UNDECIDED = "  調べきれなかったため、ぶつかりの有無は判断できません。";
 // A permission with no scene the rules allow was never searched, so "none found" must not cover it.
 const UNEXAMINED =
-  "  次の許可は、調べられる場面がなかったため、ぶつかりを調べていません。許可が当てはまる場面で規則どうしがすでにぶつかっているか、許可が当てはまる場面が前提にありません。";
+  "  次の許可は、調べられる場面がなかったため、ぶつかりを調べていません。許可が当てはまる場面で規則どうしがすでにぶつかっている、許可が当てはまる場面が前提にない、許可の条件や前提が許可された行いと両立しない、のどれかです。";
 
 export const isCompleteSearch = (result: PermissionClashes): boolean =>
   result.unsearched === 0 && result.tooLarge === 0 && result.unvisited === 0;
@@ -60,7 +60,9 @@ export const describePermissionClashes = (
   ...(result.clashes.length > 0
     ? clashLines(formalization, result)
     : isCompleteSearch(result)
-      ? NONE_FOUND
+      ? result.examinedCount === 0 && result.unexamined.length > 0
+        ? []
+        : NONE_FOUND
       : [UNDECIDED]),
   ...unexaminedLines(result),
   ...countLines(result),

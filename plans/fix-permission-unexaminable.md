@@ -7,7 +7,7 @@
 ## やること
 
 - `src/core/permissionClashes.ts`: 許可ごとに、規則を満たすか調べた場面（上限を超えて数だけにした場面も含む）が一つでもあったかを記録し、なかった許可を `unexamined` として返す。場面そのものが許可された行いと両立しない場合も、調べた場面には数えない。今までの `clashes`・`unsearched`・`tooLarge`・`unvisited` は変えない。
-- `src/core/permissionReport.ts`: `unexamined` があれば、条文・番号・原文を並べて「調べられる場面がなかったため、ぶつかりを調べていません」と出す。候補の数の上限で調べ終わらなかったときは、たどり着かなかった許可まで並んでしまうので出さない（判断できないという行が出る）。
+- `src/core/permissionReport.ts`: `unexamined` があれば、条文・番号・原文を並べて「調べられる場面がなかったため、ぶつかりを調べていません」と出す。どの許可も調べられなかったときは「見つかりませんでした」を出さない。候補の数の上限で調べ終わらなかったときは、たどり着かなかった許可まで並んでしまうので出さない（残りの候補の数が出る）。
 - `eval/score.ts`: `unexamined` があれば `undecided` を立てる。
 - 説明書（`README.md`・`docs/guide.md`・`docs/reference.md`）に一文ずつ足す。
 
