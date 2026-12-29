@@ -72,7 +72,7 @@ describe("the permissions expectation", () => {
       ).permissions;
       if (expected?.clash !== true) return;
       const text = readFileSync(path.join(CASES, `${name}.txt`), "utf8");
-      const first = text.split("\n").find((line) => line.startsWith(`${expected.lines[0]} `));
+      const first = text.split(/\r?\n/u).find((line) => line.startsWith(`${expected.lines[0]} `));
       assert.match(first ?? "", /(?:てもよい|なくてよい)。$/u, name);
     });
   });
