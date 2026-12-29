@@ -5,6 +5,33 @@ nav_order: 7
 
 # ChangeLog
 
+## 1.4.0 (2026-12-30)
+
+npm: [`tadashi-kun@1.4.0`](https://www.npmjs.com/package/tadashi-kun/v/1.4.0)
+
+### Highlights
+
+- **「〜しなくてよい」 stays a permission** (#233, closes #232): the question step no longer asks whether an obligation and a permission covering the same case "conflict", and formalization keeps both as written. Before, `--yes` picked "they conflict" and the permission became a rule, which hid the permission clash behind a rule-rule false alarm.
+- **Permissions that could not be searched are named** (#237, closes #234): when a permission applies only where the rules already conflict, where no assumption fits, or where the act is ruled out by the scene itself, the `--permissions` report lists it instead of saying "no clash found". If no permission could be searched, the "none found" lines are dropped.
+- **`yarn eval` scores permissions** (#231, #236, closes #230 and #235): cases with a `permissions` expectation run `check --permissions` and are scored as hit, miss, false alarm, different clash, set aside or ambiguous, with a warning when the search could not finish. Six permission cases were added.
+- **Condition folded into an act's name** (#227, #229, closes #224): predicates like 「在宅勤務する（交通費が3万円を超える場合）」 are detected and dropped from permissions with a warning, and formalization is told to keep one predicate per act with conditions in `when`.
+- **Parenthetical 「…を含む」 is not an exception** (#228, closes #221): formalization is told that 「（…の場合を含む。）」 widens the scope rather than excluding it.
+
+### All changes since 1.3.0
+
+#### Features
+- #231 `yarn eval` scores permission reading and the permission clash search (closes #230).
+
+#### Fixes
+- #227 Act predicates with a condition folded into their name are detected and dropped from permissions with a warning (part of #224).
+- #228 Formalization is told that a parenthetical 「…を含む」 widens the scope and is not an exception (closes #221).
+- #229 Formalization is told to use one predicate per act and put conditions in `when` (closes #224).
+- #233 「〜しなくてよい」 is kept as a permission instead of being formalized as a rule (closes #232).
+- #237 Permissions that could not be searched are listed instead of being reported as "no clash found" (closes #234).
+
+#### Tests
+- #236 Tests for the eval warning when the permission search cannot finish (closes #235).
+
 ## 1.3.0 (2026-12-29)
 
 npm: [`tadashi-kun@1.3.0`](https://www.npmjs.com/package/tadashi-kun/v/1.3.0)
