@@ -35,8 +35,8 @@ const enclosed = (text: string): string | null => {
 
 type Evidence = { labels: readonly string[]; names: readonly string[] };
 
-// Brackets, commas and white space frame a remark but say nothing themselves.
-const FRAMING = /[（）()、,\s]/u;
+// Punctuation, symbols and white space frame a remark but say nothing themselves.
+const FRAMING = /[\p{P}\p{S}\s]/u;
 
 const insideNameIn = (text: string, names: readonly string[]): ((span: Span) => boolean) =>
   insideAnyOf(
